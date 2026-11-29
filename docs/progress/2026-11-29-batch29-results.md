@@ -1,6 +1,6 @@
 # 2026-11-29 批 29 用户可感知问题：触觉、相机马达、GPU 地址空间、开机转场、充电与基带（s1a～s2d）
 
-本批从用户反馈出发，在一天内跑了 s1a～s2d 九轮真机，内核从 `12377-b28r3` 推进到 `12377-s2d`，AIR 库加入 Mesa `0033`、`0034`。用户在 s2d 上逐项确认：后摄打开与前后切换不再有咔嗒，后摄预览不再黑白闪烁，长按菜单收起不再出现黑块，Safari 新建标签页不再整屏闪烁。中断与续做的交接见 [11 月 29 日交接](2026-11-29-handoff.md)，各轮证据在 `docs/progress/evidence/k90auto/` 下同名目录（Git 忽略）。
+本批从用户反馈出发，在一天内跑了 s1a～s2f 十一轮真机，内核从 `12377-b28r3` 推进到 `12377-s2f`，AIR 库加入 Mesa `0033`、`0034`。用户在 s2d 上逐项确认：后摄打开与前后切换不再有咔嗒，后摄预览不再黑白闪烁，长按菜单收起不再出现黑块，Safari 新建标签页不再整屏闪烁。中断与续做的交接见 [11 月 29 日交接](2026-11-29-handoff.md)，各轮证据在 `docs/progress/evidence/k90auto/` 下同名目录（Git 忽略）。
 
 ## 1. 轮次与版本
 
@@ -74,7 +74,9 @@ s2d 上 init2 返回 0，DSP 开始发反向文件请求（`apps_std fopen_env m
 - CommCenter 由设备树里名为 `baseband` 的节点决定：MobileGestalt 的 HasBaseband 按节点名判断，launchd 在加载任务时按同一节点在 `com.apple.CommCenter` 与 `com.apple.CommCenter-noncellular` 之间选一个，之后不再复查。`bb=1` 时内核在 `annibale_modem_init()` 里、1 号进程启动前发布 22 个服务并建节点。
 - `package.py` 原来按标签去重，把同名的蜂窝版 plist 丢掉了，现放行与已登记任务设备树条件互补的同名任务。s2d 上 CommCenter 以蜂窝版运行，状态栏显示「无服务」。
 - 下一个卡点：`modem boot up failure [Baseband Firmware Path Not Found]`。ABM 要求 `/private/preboot/<boot-manifest-hash>/usr/local/standalone/firmware/Baseband/Mav25` 存在，已新增 `userland/mkbbfw.py` 从系统卷的 `Mav25.Release.bbfw` 取出所需文件放进启动卷，待接入 `build.sh`。
-- s2d 的 MPSS 开机后报 `DOG detects stalled initialization` 并崩溃，内核未停止也未重启它。同期空闲温度：不开基带 38～40 °C，开基带 45～47 °C，CPU 采样 97.8% 空闲，待查基带异常后是否仍占着供电。
+- s2d 的 MPSS 开机后报 `DOG detects stalled initialization` 并崩溃，内核未停止也未重启它。同期空闲温度：不开基带 38～40 °C，开基带 45～47 °C，CPU 采样 97.8% 空闲。
+- s2e：`mkbbfw.py` 接入 `build.sh` 后不再报固件目录缺失；BBUpdater 要求 23 个镜像（约 204 MB）全部就位，只放 3 个文件时报 `Miss images`，CommCenter 反复重置基带并弹出「接入蜂窝网络时出现问题」通知。`mkbbfw.py` 已改为启动卷放链接、镜像本体放 `/private/var/annibale/baseband/Mav25/`，写入数据卷待做。`bb=1` 只用于基带测试轮。
+- s2f（内核 `12377-s2f`）：MPSS 握手后撤回 mss 与 CE0 代理投票，崩溃时按原生顺序停止并最多重启 3 次。本轮 MPSS 未崩溃，rmtfs 读写正常，DMS 读到 `operating_mode=5`（未在线），桌面空闲 10 分钟 CPU 簇约 44 °C，仍比不开基带高约 4 °C；剩余的 cx/mx 等投票未撤，撤到 0 可能影响 UFS，待定。
 
 ## 10. 天气小组件与定位
 
@@ -90,5 +92,5 @@ s2d 上 init2 返回 0，DSP 开始发反向文件请求（`apps_std fopen_env m
 - 开发轮下拔线复测（PON 日志判读）与 s1a A/B 实验。
 - 黑屏补偿在 `autounlock=0` 下验证；backboardd Accessibility 8.4 s 的来源。
 - 51 次触摸复测 `0033` 与 adreno8 改动；触觉强弱层次；长按咔嚓的来源。
-- 基带：`mkbbfw.py` 接入 `build.sh`，MPSS 崩溃与空闲功耗；传感器：`lowi_lp.conf` 等反向请求与 accel 无数据。
+- 基带：23 个固件镜像写入数据卷后看 `pbl opened` 与 Sahara；剩余 cx/mx 投票与空闲功耗。传感器：`lowi_lp.conf` 等反向请求与 accel 无数据。
 - GPU 地址空间：碎片与总量上限的长期方案。
