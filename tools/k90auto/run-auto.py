@@ -241,11 +241,25 @@ def variable(key, check=True):
     return "unknown"
 
 
+def hold_boot_menu():
+    """None when no boot menu is counting down, else whether `oem recovery` held the loader in Fastboot.
+
+    The countdown answers `getvar result` with idle, as Fastboot does, and boots boot_a's own payload
+    when it runs out. Round s1a (2026-11-29) restarted early in the kernel's start, and its teardown
+    took that idle for a loader the round never left. `getvar boot-menu` says active only during the
+    countdown; a loader without the variable answers an empty value or an error, read as no menu."""
+    if variable("boot-menu", check=False) != "active":
+        return None
+    reply = call(["oem", "recovery"], 8, False)
+    return reply["rc"] == 0 and "FAILED" not in reply["output"] and variable("boot-menu", check=False) == "off"
+
+
 payload = payload_path
 # The loader's build-id says which build is resident; a build without the RAM disk protocol would
 # silently mis-stage, so the capability is what this checks and the identity is what it records.
 loader_build_id = variable("build-id")
 assert variable("ramdisk-protocol") == "1", "the loader does not offer the RAM disk protocol"
+assert hold_boot_menu() is not False, "the loader's boot menu did not end on oem recovery; refusing to stage"
 assert fresh_loader(), "loader is not idle over an empty RAM disk; refusing to overwrite resident data"
 call(["stage", payload], 25)
 call(["oem", "ramdisk"])
@@ -608,8 +622,18 @@ def teardown():
 
 left, reset = teardown()
 off_seen, mode, seconds = False, "unknown", 0.0
+restarted = False
 if left == "idle":
-    mode = "loader"               # nothing was reset, so the loader never went away
+    # idle after `oem run` from a boot menu that still counts down: the device reset and started
+    # again on its own, which the round records and fails on; otherwise the loader never went away
+    menu = hold_boot_menu()
+    restarted = menu is not None
+    if restarted:
+        print("RESTARTED: the loader answered from its boot menu; the device had reset and started again",
+              flush=True)
+        if failed is None:
+            failed = {"state": "restarted", "elapsed_seconds": time.monotonic() - start}
+    mode = "unknown" if menu is False else "loader"
 elif reset:
     watch = time.monotonic()
     while time.monotonic() - watch < 90:
@@ -639,7 +663,7 @@ elif reset:
         time.sleep(0.5)
     seconds = time.monotonic() - watch
 summary = {"off_seen": off_seen, "mode": mode, "seconds": seconds, "left": left, "reset": reset,
-           "failed": failed, "samples": index, "loader_build_id": loader_build_id,
+           "restarted": restarted, "failed": failed, "samples": index, "loader_build_id": loader_build_id,
            "payload_sha256": manifest["payload"]["sha256"],
            "resident_boot_sha256": resident_boot["sha256"],
            "status": call(["getvar", "result"], 8, False)["output"] if mode == "loader" else None,

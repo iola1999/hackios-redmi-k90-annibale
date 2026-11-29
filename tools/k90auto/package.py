@@ -644,7 +644,15 @@ def add_rest_jobs(root, cache):
     for path in sorted(REST_DIR.glob("*.plist")):
         data = path.read_bytes()
         job = plistlib.loads(data)
-        shared = services & set(job["MachServices"])
+        # CommCenter's two plists share one label and its Mach names, and launchd loads one of them
+        # by the device tree's "baseband" node (_LimitLoadToDeviceTree / _LimitLoadFromDeviceTree):
+        # a job whose condition is the complement of a registered job of its label goes in beside it.
+        node_to, node_from = job.get("_LimitLoadToDeviceTree"), job.get("_LimitLoadFromDeviceTree")
+        twin = any(other.get("Label") == job["Label"] and
+                   ((node_to and other.get("_LimitLoadFromDeviceTree") == node_to) or
+                    (node_from and other.get("_LimitLoadToDeviceTree") == node_from))
+                   for other in jobs.values())
+        shared = set() if twin else services & set(job["MachServices"])
         if shared and any(word in path.name for word in REST_TRIAL):
             # The system image's SpringBoard and duetexpertd jobs both list
             # com.apple.proactive.HomeScreenSuggestion.xpc, and a registered name keeps the whole
@@ -653,7 +661,7 @@ def add_rest_jobs(root, cache):
                 del job["MachServices"][name]
             data = plistlib.dumps(job, fmt=plistlib.FMT_BINARY)
             shared = set()
-        if (job["Label"] in labels or job["Label"] in REST_DENY or shared
+        if ((job["Label"] in labels and not twin) or job["Label"] in REST_DENY or shared
                 or (root / "LaunchDaemons" / path.name).exists()):
             continue
         if BLUETOOTH and path.name == "com.apple.BlueTool.plist":
@@ -821,7 +829,7 @@ def main():
                             *(OSLOG_SOURCES if OSLOG_PROCESSES else []),
                             *(AX_SOURCES if AX_PROCESSES else []),
                             *(STATUSBAR_SOURCES if STATUSBAR_PROCESSES else []),
-                            *(AUDIO_SOURCES if AUDIO else []),
+                            *(AUDIO_SOURCES + ["userland/src/services/audio_plugin_actuator.inc"] if AUDIO else []),
                             *(BLUETOOL_SOURCES if BLUETOOTH else []),
                             "userland/src/inject/inject_sb26_airdrop.inc",
                             "userland/src/inject/inject_sb26_loc.inc", "userland/src/inject/inject_sb26_layers_extra.inc",

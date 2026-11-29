@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Check loader recovery identity and RAM state without sending device commands."""
+import contextlib
+import io
 from pathlib import Path
 import os
 import runpy
@@ -20,9 +22,11 @@ class RecoveryTests(unittest.TestCase):
                 loader_image="", android_transition_refused=False, legacy_terminal_recovery=False,
                  after_boot_devices=None, reboot_lk_refused=False, reboot_lk_stays_loader=False,
                  boot_result="idle", boot_ramdisk="idle 0 0 0", boot_product="xnuloader",
-                 reboot_fastboot_unsupported=False):
+                 reboot_fastboot_unsupported=False, boot_menu=""):
+        # boot_menu is the getvar boot-menu answer: "" as a loader from before the variable gives,
+        # None for an error reply
         sent = []
-        state = {"ramdisk": ramdisk, "result": result, "reset": False}
+        state = {"ramdisk": ramdisk, "result": result, "reset": False, "boot_menu": boot_menu}
 
         def execute(argv, **kwargs):
             sent.append(argv)
@@ -70,18 +74,23 @@ class RecoveryTests(unittest.TestCase):
                 self.assertTrue(state.get("active"))
                 state.update(reset=True, result=boot_result, ramdisk=boot_ramdisk, product=boot_product)
                 out = "OKAY\n"
+            elif argv == ["fastboot", "-s", "xnuloader", "getvar", "boot-menu"] and state["boot_menu"] is None:
+                out = "FAILED (remote: unknown variable)\n"
             elif argv[:4] == ["fastboot", "-s", "xnuloader", "getvar"]:
                 key = argv[-1]
                 values = {"product": state.get("product", product), "result": state["result"], "build-id": "test-build",
-                          "ramdisk-state": state["ramdisk"], "ramdisk-protocol": "1"}
+                          "ramdisk-state": state["ramdisk"], "ramdisk-protocol": "1",
+                          "boot-menu": state["boot_menu"]}
                 out = f"(bootloader) {key}: {values[key]}\nFinished.\n"
             elif argv == ["fastboot", "-s", "xnuloader", "oem", "recovery"]:
                 if legacy_terminal_recovery and runtime and not state["reset"] and state["result"].startswith("returned "):
                     state["result"] = "idle"
                     out = "OKAY\n"
+                elif runtime and not state["reset"] and not state["result"].startswith("idle"):
+                    out = "FAILED (remote: kernel resources are unavailable for recovery)\n"
                 else:
-                    out = ("FAILED (remote: kernel resources are unavailable for recovery)\n"
-                           if runtime and not state["reset"] else "OKAY\n")
+                    state["boot_menu"] = "off" if state["boot_menu"] else state["boot_menu"]
+                    out = "OKAY\n"
             elif argv == ["fastboot", "-s", "xnuloader", "oem", "ramdisk", "none"]:
                 state["ramdisk"] = "idle 0 0 0"
                 out = "OKAY\n"
@@ -124,7 +133,8 @@ class RecoveryTests(unittest.TestCase):
                 patch.dict(os.environ, {"ANDROID_SERIAL": "test-android", "K90_STOP_WAIT": "5",
                                         "LOADER_IMAGE": loader_image}), \
                 patch("subprocess.run", side_effect=execute), \
-                patch("time.sleep"), patch("time.monotonic", side_effect=range(0, 10000)):
+                patch("time.sleep"), patch("time.monotonic", side_effect=range(0, 10000)), \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
             try:
                 runpy.run_path(str(SOURCE), run_name="__main__")
             except SystemExit as error:
@@ -133,6 +143,7 @@ class RecoveryTests(unittest.TestCase):
                 outcome = 1
             else:
                 outcome = 0
+        self.printed = printed.getvalue()
         return outcome, sent
 
     def test_loader_that_enumerates_late_is_converged_from_its_runtime(self):
@@ -204,13 +215,34 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn(["fastboot", "-s", "xnuloader", "reboot"], sent)
 
     def test_runtime_without_quiescence_preserves_state(self):
-        for terminal in ("running 0 0", "hung-held 100 1", "unknown", "idle 0 0"):
+        for terminal in ("running 0 0", "hung-held 100 1", "unknown"):
             with self.subTest(terminal=terminal):
                 rc, sent = self.invoke("xnuloader\tfastboot\n", runtime=True,
                                        result="running 0 0", stop_result=terminal)
                 self.assertEqual(rc, 1)
                 self.assertFalse(any("reboot" in argv or "reboot-fastboot" in argv for argv in sent))
                 self.assertTrue(any("get_staged" in argv for argv in sent))
+
+    def test_idle_from_the_boot_menu_is_held_and_noted(self):
+        """The boot menu answers result idle while it counts down to boot boot_a by itself, at the start
+        of a recovery or after an oem stop: oem recovery holds it and the output notes the restart."""
+        recovery = ["fastboot", "-s", "xnuloader", "oem", "recovery"]
+        menu = ["fastboot", "-s", "xnuloader", "getvar", "boot-menu"]
+        for config in ({}, {"runtime": True, "result": "running 0 0", "stop_result": "idle 0 0"}):
+            with self.subTest(config=config):
+                rc, sent = self.invoke("xnuloader\tfastboot\n", boot_menu="active", **config)
+                self.assertEqual(rc, 0)
+                self.assertLess(sent.index(menu), sent.index(recovery))
+                self.assertIn("RESTARTED", self.printed)
+                self.assertFalse(any("reboot" in argv or "get_staged" in argv for argv in sent))
+
+    def test_idle_without_a_boot_menu_reading_keeps_the_earlier_recovery(self):
+        for boot_menu in ("", None, "off"):
+            with self.subTest(boot_menu=boot_menu):
+                rc, sent = self.invoke("xnuloader\tfastboot\n", boot_menu=boot_menu)
+                self.assertEqual(rc, 0)
+                self.assertIn(["fastboot", "-s", "xnuloader", "oem", "recovery"], sent)
+                self.assertNotIn("RESTARTED", self.printed)
 
     def test_failed_terminal_capture_prevents_reset(self):
         rc, sent = self.invoke("xnuloader\tfastboot\n", runtime=True,

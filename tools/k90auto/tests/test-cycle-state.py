@@ -16,8 +16,9 @@ spec.loader.exec_module(cycle)
 
 class LoaderStateTests(unittest.TestCase):
     def check_state(self, **overrides):
+        # boot-menu answers empty, as a loader from before the variable does
         replies = {"devices": "xnuloader\tfastboot\n", "product": "xnuloader",
-                   "result": "idle", "ramdisk-state": "idle 0 0 0"}
+                   "result": "idle", "boot-menu": "", "ramdisk-state": "idle 0 0 0"}
         replies.update(overrides)
         calls = []
 
@@ -55,6 +56,25 @@ class LoaderStateTests(unittest.TestCase):
                        {"ramdisk-state": "idle 0 0 0 extra"}, {"product": "annibale"}, {"rc": 1}):
             with self.subTest(config=config):
                 self.assertIsNotNone(self.check_state(**config)[0])
+
+    def test_idle_from_a_counting_boot_menu_is_not_ready(self):
+        self.assertEqual(self.check_state(**{"boot-menu": "active"})[0], "loader boot menu is still counting down")
+        for menu in ("off", ""):
+            with self.subTest(menu=menu):
+                result, calls = self.check_state(**{"boot-menu": menu})
+                self.assertIsNone(result)
+                self.assertIn(["fastboot", "-s", "xnuloader", "getvar", "boot-menu"], calls)
+
+    def test_restart_noted_by_recovery_is_printed(self):
+        note = "RESTARTED: the loader answered from its boot menu; the device had reset and started again"
+        recovered = subprocess.CompletedProcess([], 0, note + "\nloader Fastboot idle and empty RAM verified\n", "")
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(cycle, "EVIDENCE", Path(directory)), \
+                patch.object(cycle.subprocess, "run", return_value=recovered), \
+                patch.object(cycle, "loader_ready", return_value=None), \
+                patch("builtins.print") as printed:
+            self.assertIsNone(cycle.ensure_loader_idle())
+        self.assertTrue(any(note in str(call.args[0]) for call in printed.call_args_list))
 
     def test_shared_recovery_is_followed_by_independent_state_checks(self):
         sent = []

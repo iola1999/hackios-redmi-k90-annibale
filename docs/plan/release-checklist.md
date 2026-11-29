@@ -25,11 +25,12 @@
 
 ## 4. 构建与比对
 
-在新克隆根目录执行 `tools/release/build-all.sh > out-build-all.log 2>&1`，每一步的日志在 `out/release-build/<步骤>.log`。脚本退出码为 0 只说明每一步的命令成功，下面几项还要逐一核对。
+在新克隆根目录执行 `RELEASE_VERSION=vX.Y.Z tools/release/build-all.sh > out-build-all.log 2>&1`，每一步的日志在 `out/release-build/<步骤>.log`。脚本退出码为 0 只说明每一步的命令成功，下面几项还要逐一核对。
 
 - 每一步的用时与上一版对照，明显偏快或偏慢时先读日志再继续。v0.2.0 在本机（30 核）上内核全量构建约 80 秒、Mesa 37 秒、打包 9 秒；`v0.1.4` 的内核用了约 40 分钟，当时告警屏蔽没有生效，日志约 800 MB。
 - 内核：新克隆的 `hackios-xnu-kernel/out/xnu12377-local.bin` 与最后一次真机验证的内核比 SHA-256。不同时先查清差异来源，不能直接发布。v0.2.0 与 `12377-nvram1` 逐字节相同。日常增量构建按 [k90auto 说明](../../tools/k90auto/README.md)每次换新的 `KERNEL_UUID`，发布构建用 `xnu26/build-macos.sh` 的默认值，两者的 LC_UUID 不同；比对前先把真机内核的 LC_UUID 改成默认值，再比 SHA-256。
 - loader：`build-all.sh` 用最后一个改动 `xnuloader/` 的提交作为 `BUILD_ID`，与测试机上 `fastboot -s xnuloader getvar build-id` 读到的值对照。
+- loader 版本：`build-all.sh` 把 `RELEASE_VERSION` 作为 `LOADER_VERSION` 传给 `xnuloader/build.sh`，`out/release-build/loader.log` 里的 `build.sh: loader version` 一行应为 `vX.Y.Z`。漏设时得到 12 位提交哈希（有改动时带 `-dirty`），第 5 节的 `build-release.py` 会拒绝打包。
 - 引导镜像：`python3 -I hackios-xnu-kernel/prebuilt/avb/avbtool.py info_image --image hackios-xnu-kernel/out/boot-a-ios.img` 显示 96 MiB 的镜像和指向 vbmeta 的页脚。原因见第 9 节的 AVB 页脚一项。
 - `apfs-tool`：`out/apfs-tool/` 里有 `apfs-tool-Darwin`、`apfs-tool-Linux-x86_64`、`apfs-tool-Linux-aarch64`。macOS 版用 `lipo -info` 确认含 arm64 与 x86_64，`vtool -show-build` 的 `minos` 为 13.0，`otool -L` 只依赖 `/usr/lib` 下的系统库；Linux 版用 `file` 确认为静态链接。
 - 每个 `apfs-tool` 都用转换测试跑一遍：`APFS_TOOL=<程序> python3 hackios-xnu-userland/tools/apfs/test_annfs.py --rounds 2 --objects 3000`。测试用 `hackios-xnu-userland/xnu-deps/build/apfsprogs/apfsck/apfsck` 检查结果，新克隆里没有它，在日常工作区运行，或先在新克隆执行 `build-apfsck.sh`。`tools/apfs` 自上一版没有改动、程序与上一版发布记录的 SHA-256 相同时，至少跑本机架构一遍。x86_64 的 macOS 版用 `arch -x86_64` 包一层，Linux 版用 `docker run --platform linux/<平台>` 包一层，并把 `/var/folders` 挂到容器里的同一路径。
@@ -37,6 +38,8 @@
 ## 5. 生成发布包
 
 在新克隆根目录执行开发指南第 10 节第 4 步的 `build-release.py`，带上 `--expect-boot hackios-xnu-kernel/out/boot-a-ios.img`。
+
+- `build-release.py` 从 `hackios-xnu-kernel/xnuloader/loader-phone.efi` 读出 loader 版本，与命令行的版本号不一致时停止。按提示执行 `RELEASE_VERSION=vX.Y.Z tools/release/build-all.sh loader` 重建 loader 与 `boot-a-ios.img`，再重新生成。
 
 - 报「firmware this script does not know」时，根盘 `fw/` 里多了手机来源的文件，按开发指南第 10 节「发布配方的维护」补生成配方、`assemble.py` 的输入和体验说明第 5 步。改动先在日常工作区提交推送，克隆里 `git pull` 和 `git submodule update` 后再生成；改之前可以把改过的脚本复制进克隆，用 `--allow-dirty -o out/release-trial` 试跑，试跑后还原。
 
@@ -50,7 +53,7 @@
 用发布包在 macOS 上执行一次 `assemble.py build`，把得到的 `boot-ios.img` 刷进测试机，确认用户拿到的镜像能启动。设备操作遵守 AGENTS.md 第 5 节。
 
 - 经 `tools/k90auto/reboot-lk.py` 从驻留 loader 进入 LK，记录 `fastboot getvar max-download-size`。loader 外壳有变化时，按体验说明第 7 步用 `fastboot boot payload/loader-shell.img` 临时启动一次，看到开机菜单后再回到 LK。
-- `fastboot flash boot_a`、`set_active a`、`reboot`，确认 loader 的 `build-id`、内核版本与第 4 节一致，默认镜像自动启动到锁屏和主屏。
+- `fastboot flash boot_a`、`set_active a`、`reboot`，确认 loader 的 `build-id`、内核版本与第 4 节一致，开机菜单的 `Loader` 一行和 `getvar version-bootloader` 为 `vX.Y.Z`，默认镜像自动启动到锁屏和主屏。
 - 体验说明里新增或改动的命令，在测试机的 Android 下原样执行一遍，再用读出的文件合成刷机用的镜像。
 - 按本版的进展逐项抽查，至少覆盖需要用户操作的部分（v0.2.0 为 APFS 数据卷、NVRAM 与背光、panic 日志保存）。功能结论看用户最终看到的状态：背光要看开机完成后的亮度，不能只看驱动启动时的值。
 - 验证结束后设备留在 iOS 桌面。

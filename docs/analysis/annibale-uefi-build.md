@@ -42,6 +42,8 @@ PATH="$(brew --prefix llvm)/bin:$PATH" UEFI_TARGET=annibale FD_BASE=0xA7100000 F
 ```
 
 - 第一步生成 `xnuloader/loader-phone.efi`。`BUILD_ID` 的格式要求见 [`xnuloader/build.sh`](../../hackios-xnu-kernel/xnuloader/build.sh)，装好后由 `fastboot getvar build-id` 读出，并与本轮构建记录核对。build-id 只标识 loader，UEFI FD 需另行核对文件摘要。
+- 开机菜单倒计时下方显示 `Loader <版本>` 和 `Kernel <载荷里内核自带的版本串>`，载荷没有内核时显示 `Kernel unknown`；`getvar version-bootloader` 返回同一个 loader 版本，`getvar version` 仍为 `0.5`。以上为 2026-11-29 的源码改动，尚未上机验证。
+- loader 版本来自 `build.sh` 的 `LOADER_VERSION`：未设置时取 `BUILD_ID`（未给出时为 `xnuloader/` 最近一次提交）的前 12 位，`xnuloader/` 相对该提交有改动或未跟踪文件时加 `-dirty`，取不到提交时为 `unknown`。显式设置即覆盖，取值限 1～31 个 `[0-9A-Za-z._+-]` 字符、以字母或数字开头，不合法时在编译前退出。发版由 `tools/release/build-all.sh` 把 `RELEASE_VERSION` 传进来，`tools/release/build-release.py` 从 `loader-phone.efi` 读回并与发布版本号核对。
 - `cycle.py` 通过 `recover-loader.py` 恢复空闲 loader。显式指定 `LOADER_IMAGE=FILE` 或设置 `CYCLE_CHECKPOINT=1` 时执行 LK 检查点；每轮检查 `slot-retry-count:a`，低于 3 时也执行检查点。参数和恢复要求见[真机调试手册 §1](../plan/device-test-playbook.md#1-槽位假设与当前启动方式)。
 - 历史 v16 使用 `a48c7fb` 的 loader 源码，v17 沿用同一个 loader，build-id 无法区分两版 FD。2026-11-05 重建的 `loader.efi` 与 v16 里的那份只差 PE 头里 3 字节的链接时间戳。
 - `mkxnuimg.py` 发现 `Mu-Silicium/BootShim` 时按给定地址重新编译 BootShim，需要 clang 和 `llvm-objcopy`（macOS 上由 Homebrew 的 llvm 提供）；DTB 取 `Mu-Silicium/Resources/DTBs/annibale.dtb`。

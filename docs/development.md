@@ -138,6 +138,8 @@ python3 hackios-xnu-kernel/tools/reseal-loader-img.py \
   -o hackios-xnu-kernel/out/boot-a-ios.img
 ```
 
+开机菜单 `Loader` 一行和 `getvar version-bootloader` 显示的版本来自 `build.sh` 的 `LOADER_VERSION`。未设置时取 `BUILD_ID`（未给出时为 `xnuloader/` 最近一次提交）的前 12 位，`xnuloader/` 与该提交不一致（含未跟踪文件）时加 `-dirty`，取不到提交时为 `unknown`。设置 `LOADER_VERSION=<版本>` 可以覆盖，取值为 1～31 个 `[0-9A-Za-z._+-]` 字符、以字母或数字开头，不合法时 `build.sh` 在编译前退出。发版时由第 10 节的 `RELEASE_VERSION` 传入。
+
 `reseal-loader-img.py` 原样保留参考镜像里的 BootShim、UEFI、设备树和 ramdisk，只替换载荷。输出补到 96 MiB 的 `boot` 分区大小，末尾带镜像自己的 AVB 页脚（`prebuilt/avb/avbtool.py`），原因见[引导目标切换 SOP §4](plan/device-boot-target-sop.md#4-常见问题与注意事项均为实测) 第 7 条。
 
 ## 9. 部署与真机调试
@@ -168,7 +170,7 @@ cp -R "$W"/hackios-xnu-userland/{fw-gpu,fw-camera} hackios-xnu-userland/
 cp -R "$W"/hackios-xnu-kernel/out/{fw-wifi,fw-bt,fw-iris,fw-camera,handoff-loader-v19.img} hackios-xnu-kernel/out/   # fw-camera：用户态仓库里同名的是指向这里的链接
 ```
 
-3. 在新克隆根目录执行 `tools/release/build-all.sh`，按第 3～8 节构建全部产物：内核在后台构建，同时构建用户态、启动卷和 AIR 库，再打包根盘、封装 loader，最后编译安卓端分区工具和数据盘迁移用的 `apfs-tool`。`apfs-tool` 的 macOS 版（arm64 与 x86_64，最低 macOS 13）在本机编译，Linux 版在 `ubuntu:24.04` 容器里静态链接，产物在 `out/apfs-tool/`。每一步的日志在 `out/release-build/`，失败时脚本停下并打印日志末尾。只重跑某几步时把步骤名作为参数，例如 `tools/release/build-all.sh package loader`。
+3. 在新克隆根目录执行 `RELEASE_VERSION=vX.Y.Z tools/release/build-all.sh`，按第 3～8 节构建全部产物，loader 步骤把 `RELEASE_VERSION` 作为 `LOADER_VERSION` 传给 `build.sh`：内核在后台构建，同时构建用户态、启动卷和 AIR 库，再打包根盘、封装 loader，最后编译安卓端分区工具和数据盘迁移用的 `apfs-tool`。`apfs-tool` 的 macOS 版（arm64 与 x86_64，最低 macOS 13）在本机编译，Linux 版在 `ubuntu:24.04` 容器里静态链接，产物在 `out/apfs-tool/`。每一步的日志在 `out/release-build/`，失败时脚本停下并打印日志末尾。只重跑某几步时把步骤名作为参数，例如 `tools/release/build-all.sh package loader`。
 4. 在工作区根目录执行：
 
 ```sh
@@ -181,6 +183,7 @@ python3 tools/release/build-release.py vX.Y.Z \
 `build-release.py` 依次做下面几件事，任一项不满足就停止。
 
 - 检查三个仓库没有未提交的改动，记录各自的提交。
+- 从 `hackios-xnu-kernel/xnuloader/loader-phone.efi` 读出 loader 版本（镜像里 `XNULOADER-VERSION:` 之后的文字），与命令行的版本号不一致时停止，提示用 `RELEASE_VERSION=vX.Y.Z tools/release/build-all.sh loader` 重建。
 - 把根盘目录拆成本项目文件和生成方法：与 IPSW 文件逐字节相同的文件、由 iOS 原文件加上本项目改动得到的 plist、launchd 缓存、`/private/var` 模板、手机固件。
 - 用本机的 IPSW 提取结果按生成方法重新生成每个文件，重新打包根盘，结果必须与 `package.py` 输出的 `root.apfs` 逐字节相同。
 - 把参考 loader 镜像的载荷换成只含 loader 的最小载荷，用作 Release 里的 loader 外壳；用外壳与参考镜像分别封装，结果必须相同，给了 `--expect-boot` 时还要与它相同。

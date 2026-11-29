@@ -5,6 +5,8 @@
 ## 1. 当前进展、任务与决策
 
 - [进度表](plan/2026-10-23-tracking.md)：项目状态与已完成阶段。
+- [11-29 批 29 用户可感知问题](progress/2026-11-29-batch29-results.md)：触觉 FIFO 流式播放、后摄对焦马达双向驱动、GPU 地址空间回收、开机管线预热的优先级反转、充电判据与浮充电压、传感器 listener 与基带设备树节点（s1a～s2d）。
+- [11 月 29 日交接：批 29 中断时的状态与跟进清单](progress/2026-11-29-handoff.md)。转场性能、触觉、开机黑屏、充电、传感器、基带与 loader 各线的结论、未提交改动和续做顺序。
 - [11 月 24 日工作交接](progress/2026-11-24-handoff.md)。按用户报告复现画面错误、桌面手势卡顿、系统应用和相机故障，核对各项已有结果与复测条件。
 - [待办与候选](backlog/README.md)：按系统、图形、多媒体、外设、工程分类选择任务。
 - [v0.2.0 后续执行批次与待办汇总（2026-11-16）](plan/2026-11-16-followup.md)：相机、真机性能、调试工具链、存储与背光收尾及跨专题遗留事项。
@@ -105,6 +107,7 @@
 
 ## 7. 硬件、网络与多媒体
 
+- [iOS 26 CommCenter 与基带桥接设计（2026-11-29）](analysis/2026-11-29-baseband-commcenter.md)：ABM 查找的 IOKit 服务与通道、QMUX 与 QRTR 的转发、设备树 `baseband` 节点判据、固件目录与分轮验证方案。
 - [annibale（REDMI K90 / SM8750「sun」）真机设备树硬件资源图谱](analysis/annibale-hw-map.md)。
 - [annibale 触摸、按键、电量与 CPU 拓扑的硬件读取方法](analysis/2026-10-24-interactive-runtime.md)。
 - [MiCode K90 官方内核源码调研（2026-10-24）](analysis/2026-10-25-micode-annibale-reference.md)。

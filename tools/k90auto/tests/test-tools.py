@@ -78,7 +78,15 @@ elif args[:1] == ["getvar"]:
             if reads >= drop_after:
                 state = os.environ.get("FB_DROP_TO", "returned")
                 state_path.write_text(state)
+                if state.startswith("idle"):    # a loader that started again holds nothing
+                    pathlib.Path(os.environ["FB_RAMDISK"]).write_text("idle 0 0 0")
         say("result: " + state)
+    elif key == "boot-menu" and os.environ.get("FB_BOOT_MENU") == "error":
+        say("FAILED (remote: unknown variable)")
+    elif key == "boot-menu" and os.environ.get("FB_BOOT_MENU"):
+        # a loader with the variable: its menu counts down from each start until oem recovery
+        held = state_path.with_name("menu-held").exists()
+        say("boot-menu: " + ("active" if state.startswith("idle") and not held else "off"))
     elif key == "build-id":
         say("build-id: " + os.environ.get("FB_BUILD_ID", "unknown"))
     elif key == "ramdisk-protocol":
@@ -91,6 +99,7 @@ elif args[:1] == ["getvar"]:
         say(key + ": ")
 elif args[:2] == ["oem", "run"]:
     state_path.write_text(os.environ.get("FB_AFTER_RUN", "running"))
+    state_path.with_name("menu-held").unlink(missing_ok=True)   # an idle from now on is a new start
 elif args[:2] == ["oem", "stop"]:
     state_path.with_name("stopped").touch()
     if "FB_AFTER_STOP_RAMDISK" in os.environ:
@@ -104,6 +113,11 @@ elif args[:2] == ["oem", "stop"]:
         state_path.write_text(os.environ["FB_AFTER_STOP"])
 elif args == ["oem", "recovery"] and os.environ.get("LOADER_IMAGE") and not state.startswith("idle"):
     say("FAILED (remote: kernel resources are unavailable for recovery)")
+elif args == ["oem", "recovery"] and os.environ.get("FB_RECOVERY_REFUSED"):
+    say("FAILED (remote: recovery refused)")
+elif args == ["oem", "recovery"]:
+    state_path.with_name("menu-held").touch()
+    say("OKAY")
 elif args == ["oem", "android"]:
     if os.environ.get("FB_ANDROID_REFUSED") or not state.startswith("returned "):
         say("FAILED (remote: kernel resources are unavailable for Android)")
@@ -723,6 +737,46 @@ class RunAutoTests(unittest.TestCase):
         self.assertFalse(summary["ready_for_next_run"])
         self.assertNotIn(["reboot"], sent)
         self.assertIn("result: idle", summary["status"])
+
+    def test_a_restart_into_the_boot_menu_is_held_and_recorded(self):
+        """Round s1a: the device reset early in the kernel's start and came back in its boot menu, whose
+        idle the teardown took for a loader never left; the menu then booted boot_a by itself."""
+        menu, recovery = ["getvar", "boot-menu"], ["oem", "recovery"]
+        for config in ({"FB_DROP_AFTER": "1", "FB_DROP_TO": "idle"},
+                       {"FB_AFTER_STOP": "idle", "FB_AFTER_STOP_RAMDISK": "idle 0 0 0"}):
+            with self.subTest(config=config):
+                result, summary, sent, files = self.teardown_case(FB_BOOT_MENU="1", **config)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("RESTARTED", result.stdout)
+                self.assertTrue(summary["restarted"])
+                self.assertIn(summary["failed"]["state"], ("idle", "restarted"))
+                self.assertEqual([summary["left"], summary["mode"], summary["reset"]], ["idle", "loader", False])
+                # held once before staging (the menu of the start), once after the restart
+                started = sent.index(["oem", "run"])
+                self.assertIn(recovery, sent[:started])
+                self.assertIn(menu, sent[started:])
+                self.assertIn(recovery, sent[started:])
+                self.assertTrue(summary["ready_for_next_run"])
+                self.assertNotIn(["reboot"], sent)
+
+    def test_a_boot_menu_that_refuses_recovery_is_not_staged_over(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            result = self.invoke(root, self.prepare(root), FB_BOOT_MENU="1", FB_RECOVERY_REFUSED="1")
+            sent = self.sent(root)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("boot menu did not end", result.stderr)
+        self.assertFalse(any(args[:1] == ["stage"] for args in sent))
+
+    def test_an_idle_without_a_boot_menu_reading_keeps_the_earlier_teardown(self):
+        for menu in ("error", ""):
+            with self.subTest(menu=menu):
+                result, summary, sent, files = self.teardown_case(
+                    FB_BOOT_MENU=menu, FB_AFTER_STOP="idle", FB_AFTER_STOP_RAMDISK="idle 0 0 0")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertFalse(summary["restarted"])
+                self.assertEqual([summary["left"], summary["mode"]], ["idle", "loader"])
+                self.assertNotIn(["oem", "recovery"], sent)
 
     def test_final_idle_requires_complete_state_and_product(self):
         for config in ({"FB_AFTER_STOP": "idle 1 0"},

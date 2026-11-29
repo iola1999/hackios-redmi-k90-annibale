@@ -6,8 +6,9 @@
 #   $LOADER_IMAGE (default hackios-xnu-kernel/out/handoff-loader-v19.img)   the reference loader image
 #   the hackios-dev Docker image (docker/build.sh) and the host tools of the Mesa build
 # The kernel builds in the background while the userland and the AIR library do. Each phase writes
-# out/release-build/<phase>.log and prints its time.
-# usage: tools/release/build-all.sh [PHASE ...]
+# out/release-build/<phase>.log and prints its time. RELEASE_VERSION=vX.Y.Z makes the loader show that
+# version in its boot menu; build-release.py refuses a loader-phone.efi built without the same value.
+# usage: [RELEASE_VERSION=vX.Y.Z] tools/release/build-all.sh [PHASE ...]
 #        phases: ios kernel userland mesa package loader android apfstool (default: all of them)
 set -e
 cd "$(dirname "$0")/../.."
@@ -63,7 +64,9 @@ mesa() {
 package() { AX="" SHARE=1 python3 tools/k90auto/package.py; }
 
 loader() {
-	(cd "$K" && EXTRA_CFLAGS=-DDIRECT_PHONE_PLAT BUILD_ID=$(git log -1 --format=%H -- xnuloader) xnuloader/build.sh)
+	# without RELEASE_VERSION, build.sh names the commit (and "-dirty") as the loader's version
+	(cd "$K" && env ${RELEASE_VERSION:+LOADER_VERSION="$RELEASE_VERSION"} EXTRA_CFLAGS=-DDIRECT_PHONE_PLAT \
+		BUILD_ID="$(git log -1 --format=%H -- xnuloader)" xnuloader/build.sh)
 	python3 "$K/xnuloader/mkstandalone.py" --no-lz4 --kernel "$K/out/xnu12377-local.bin" \
 		--ramdisk "$K/out/ios26-resume/bbmetal-device/root.apfs" --boot-image "$U/userland/flashboot.apfs" \
 		-o "$K/out/standalone-payload.bin"
@@ -108,5 +111,5 @@ wait $kernel_pid
 phase loader
 phase android
 phase apfstool
-echo "next: python3 tools/release/build-release.py vX.Y.Z --kernel hackios-xnu-kernel/out/xnu12377-local.bin" \
+echo "next: python3 tools/release/build-release.py ${RELEASE_VERSION:-vX.Y.Z} --kernel hackios-xnu-kernel/out/xnu12377-local.bin" \
 	"--loader-image $LOADER_IMAGE --expect-boot hackios-xnu-kernel/out/boot-a-ios.img"

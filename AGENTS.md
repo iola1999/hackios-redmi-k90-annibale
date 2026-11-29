@@ -60,6 +60,7 @@ HackiOS（XNU + 未修改的 iOS 用户态，当前为 iOS 26.6.2）移植到 RE
 - **运行态稳定性巡检。** 留机前和留机期间检查三项：系统进程是否反复重启（日志里 `System shell connected` 之后紧跟 `No system apps remain. Waiting for one to spawn`，或 `ps` 里 SpringBoard、cameracaptured 的 pid 不断变化）；GPU 是否已停转（`submissions closed`、`AnnibaleGPU client refused`，停转后所有新 GPU 客户端都被拒绝）；整屏是否亮暗交替。`cycle.py` 留机前会检查前两项，发现即收尾退回 loader；手动留机或 `--hold` 轮次结束时先读 `render-report.txt` 的 restart 与 gpu 两段。
 - **整屏闪烁紧急停。** 整屏亮暗交替闪烁按紧急状态处理：用一次 `oem screenshot` 和 `oem log` 取证，随即经 `recover-loader.py` 退回 loader 停闪，不让它持续。2026-11-18 `cam3-trace2` 轮在定位授权弹窗期间 GPU 停转，SpringBoard 随后反复崩溃重启，轮次结束仍留在 iOS，整屏闪烁持续到软件恢复，据此确立。
 - **高耗能状态限时保持。** 相机传感器开启、屏幕高亮度、GPU 高档满载只在测试动作期间保持：单项完成即退出相机或对应应用，亮度回到常规档位；连续诊断轮之间让设备回到桌面待机，不在传感器开启或高亮度下长时间停留。
+- **出声与振动先征得用户同意。** 扬声器播放（`sound_test tone`、`system`、`file`、Safari 或播放器测试）和振动测试会惊扰设备旁边的人，执行前先问用户并说明时长与音量；获准后从低电平开始（`sound_test level 0.05` 之类），能用 `/dev/annibale-audio` 采样或日志判读的验证不出声。2026-11-29 一次未经告知的 2 秒半幅测试音吓到用户，据此确立。
 - **A 槽重试预算与 GPT GUID 相位。** `xnuloader` 启动时会自动维护自身槽位的重试计数与 `_a`／`_b` 分区 `PartitionTypeGUID` 相位；主机侧启动测试轮前仍需检查 `slot-retry-count:a`（低于 3 先 `set_active a`），切槽时确保 LUN 4 与 LUN 0 的活动槽位持有各自的 `PartitionTypeGUID`（非活动槽位为 `77036cd4-...`），防止触发高通 LK `ValidateSlotGuids` 校验失败。
 - **连续诊断轮设上限。** 一个批次最多 3 轮，之后停下复盘：读完这一批的读数，改测法或换变量，再启动下一批，不等用户回复。上一批没拿到结论就先改测法，不靠加轮次堆读数。只有设备进入需要人按键的状态，或下一步需要用户授权时，才停下等指令。
 - **一轮一个变量，探针合并。** 相关的观测点装进同一份库、同一轮取完；不允许一轮只回答一处小问题，也不允许同一轮换两个变量。
@@ -76,7 +77,10 @@ HackiOS（XNU + 未修改的 iOS 用户态，当前为 iOS 26.6.2）移植到 RE
   - `darwin_nvram`（32 MiB，`/dev/ufs_darwin_nvram`）放 NVRAM bank 与 panic 日志：loader 读入 bank 交给 `IODTNVRAM`，内核经 `IONVRAMController` 写回，见[持久化 NVRAM](docs/analysis/2026-11-16-persistent-nvram.md)。
   - 内核 `IOKit` 拓扑为 `disk0 -> disk0s1 -> AppleAPFSContainer (disk1) -> AppleAPFSVolume (disk1s1 System / disk1s2 Data / disk1s3 Preboot)`；`devfs` 的 `/dev/disk*` 节点与 iPhone 真机保持一致。
   - `statfs` 的 `/` 对应 `/dev/disk1s1`、`/private/var` 对应 `/dev/disk1s2`，`f_fstypename` 统一报 `"apfs"`；总容量按 `darwin` 与 `darwin_var` 真实分区字节数之和计算（无 `darwin_var` 时回退 128 GB 十进制口径），扣除系统卷、Cryptex 与 `/private/var` 实际已用空间。
-- **子 Agent 与团队成员模型选择。** 派发复杂排查、反汇编分析、内核／驱动编码或 Teamwork 成员任务时，指定使用高能力模型（`inherit`／Gemini 4 Argon 或 `pro`）。
+- **子 Agent 与团队成员模型选择。** 派发复杂排查、反汇编分析、内核／驱动编码或 Teamwork 成员任务时，指定使用高能力模型（`inherit`／Gemini 4 Argon 或 `pro`）。Claude Code 会话按难度选模型：
+  - `fable`：只用于极难问题的根因排查（固件协议、跨多个原生框架的契约推断），每批至多一到两个任务，任务说明限定范围与交付物以控制用量。
+  - `opus`：稍复杂的问题跟进，如单个服务的反汇编定因、驱动修复与方案实现。
+  - `sonnet`：简单代码编写、批量文档整理与按固定脚本执行的设备操作；设备操作仍由唯一 device 成员串行执行。
 - **主 Agent 过程与产物审查。** 派发子 Agent 或团队成员执行分析、实现、构建与真机测试后，主 Agent 必须在提交或采信结论前亲自审阅实际 `git diff`、构建树同步状态、编译日志与真机原始日志／截图，核查空壳伪实现、底层契约遗漏、锁与中断上下文错误、未提交改动混入打包，以及测试程序返回码为 0 但内核日志已报错等偏差，发现问题立即打回修正。
 
 ## 7. 其他

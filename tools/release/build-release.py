@@ -263,6 +263,14 @@ def boot_image(work, kernel, root_image, flashboot, loader_image, name):
     return out
 
 
+def loader_version(loader_efi):
+    """The version a built loader shows in its boot menu: the text after its XNULOADER-VERSION: tag
+    (xnuloader/loader_06_usb_entry.inc, LC-BID), None when the image carries no such tag."""
+    data = Path(loader_efi).read_bytes()
+    match = re.search(rb"XNULOADER-VERSION:([0-9A-Za-z._+-]{1,31})\0", data)
+    return match.group(1).decode() if match else None
+
+
 def verify_release_root(root):
     """Refuse test-only libannibale-ax.dylib or an oversized etc/inject.conf in a release root."""
     if (root / "lib/libannibale-ax.dylib").exists():
@@ -319,6 +327,10 @@ def main():
                  *apfs_tools]:
         if not path.is_file():
             raise SystemExit(f"{path}: missing; build it first (docs/development.md)")
+    shown = loader_version(loader_efi)
+    if shown != args.version:
+        raise SystemExit(f"{loader_efi} shows loader version {shown}, not {args.version}: build it with "
+                         f"RELEASE_VERSION={args.version} tools/release/build-all.sh loader")
     volume = volume_name()
     verify_release_root(root)
     system = plistlib.loads((IOS_VOLUMES["os"] / "System/Library/CoreServices/SystemVersion.plist").read_bytes())

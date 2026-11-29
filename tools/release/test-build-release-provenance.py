@@ -44,6 +44,16 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
                     fname = Path(item[field]).name
                     self.assertIn(fname, BR.LICENSES)
 
+    def test_loader_version_reads_the_menu_tag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            efi = Path(tmp) / "loader-phone.efi"
+            efi.write_bytes(b"MZ\0\0" + b"x" * 64 + b"XNULOADER-VERSION:v0.2.6\0" + b"\0" * 16)
+            self.assertEqual(BR.loader_version(efi), "v0.2.6")
+            efi.write_bytes(b"MZ" + b"XNULOADER-VERSION:af7b884730f8-dirty\0")
+            self.assertEqual(BR.loader_version(efi), "af7b884730f8-dirty")
+            efi.write_bytes(b"MZ" + b"build-id af7b884730f8dddd257ab4473203778f8537d3da\0")
+            self.assertIsNone(BR.loader_version(efi))
+
     def test_verify_release_root_strips_ax_and_keeps_statusbar(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

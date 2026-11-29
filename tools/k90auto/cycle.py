@@ -134,6 +134,10 @@ def loader_ready():
         return "loader product is not xnuloader"
     if re.fullmatch(r"idle(?: 0 0)?", loader_var("result")) is None:
         return "loader result is not idle"
+    # the boot menu also answers idle and boots boot_a when its countdown ends; a loader without
+    # getvar boot-menu answers an empty value
+    if loader_var("boot-menu") == "active":
+        return "loader boot menu is still counting down"
     if re.fullmatch(r"idle 0 0 [0-9a-fA-F]+", loader_var("ramdisk-state")) is None:
         return "loader RAM disk is not empty"
     return None
@@ -147,6 +151,9 @@ def ensure_loader_idle():
         rec = run([sys.executable, HERE / "recover-loader.py", rec_dir], capture_output=True, text=True)
         if rec.returncode:
             return "recover-loader.py failed; see its command records"
+        for line in rec.stdout.splitlines():
+            if line.startswith("RESTARTED"):
+                print(f"recover-loader.py: {line} (records in {rec_dir})", flush=True)
         return loader_ready()
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as error:
         EVIDENCE.mkdir(parents=True, exist_ok=True)

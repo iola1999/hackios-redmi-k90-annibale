@@ -55,6 +55,17 @@ def idle():
         ramdisk=value(call(pre+["getvar","ramdisk-state"]),"ramdisk-state")
     assert re.fullmatch(r"idle 0 0 [0-9a-fA-F]+",ramdisk),"loader RAM disk is not empty"
     return build_id
+restarted=False
+RESTARTED="RESTARTED: the loader answered from its boot menu; the device had reset and started again"
+def hold(pre):
+    # The boot menu also answers result idle and boots boot_a by itself when its countdown ends; an idle
+    # from it means the device had reset and started again. getvar boot-menu says active only then; a
+    # loader without it answers empty or an error, read as no menu. oem recovery holds either in Fastboot.
+    global restarted
+    out=call(pre+["getvar","boot-menu"],8,False)
+    menu=re.findall(r"^(?:\(bootloader\)[ \t]*)?boot-menu:[ \t]*([^\r\n]*?)[ \t\r]*$",out,re.M)
+    restarted|=records[-1]["rc"]==0 and "FAILED" not in out and menu==["active"]
+    call(pre+["oem","recovery"])
 def native_to_loader(from_start=False):
     deadline=time.monotonic()+60
     while True:
@@ -124,7 +135,7 @@ def converge_runtime():
     assert value(call(pre+["getvar","product"]),"product")=="xnuloader"
     state=value(call(pre+["getvar","result"]),"result")
     if re.fullmatch(r"idle(?: 0 0)?",state):
-        call(pre+["oem","recovery"])
+        hold(pre)
         return idle()
     original_build=value(call(pre+["getvar","build-id"]),"build-id")
     assert value(call(pre+["getvar","ramdisk-protocol"]),"ramdisk-protocol")=="1"
@@ -141,7 +152,7 @@ def converge_runtime():
             time.sleep(1)
         if re.fullmatch(r"idle(?: 0 0)?",state):
             # (a kernel the loader started on its own from its slot came back through a reset: a fresh loader)
-            call(pre+["oem","recovery"])
+            hold(pre)
             return idle()
     terminal=r"(?:returned|returned-held|hung|hung-held)(?: [0-9a-fA-F]+ 0)?"
     name=state.split()[0]
@@ -183,5 +194,9 @@ found=fastboots()
 assert found.count("xnuloader")<=1,"duplicate loader enumeration"
 if "xnuloader" in found:
     assert found==["xnuloader"],"ambiguous loader enumeration"
-    print("loader Fastboot idle and empty RAM verified (%s)"%converge_runtime());sys.exit(0)
-print("identified native boot to idle loader; %s"%native_to_loader(True))
+    build=converge_runtime()
+    if restarted:print(RESTARTED)
+    print("loader Fastboot idle and empty RAM verified (%s)"%build);sys.exit(0)
+build=native_to_loader(True)
+if restarted:print(RESTARTED)
+print("identified native boot to idle loader; %s"%build)

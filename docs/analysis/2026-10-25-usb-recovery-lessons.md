@@ -133,3 +133,13 @@ GPU 初始化可能已经把内存交给设备或安全固件。日志 `GPU prob
   1. 主机侧调用 `fastboot -s xnuloader oem "sh ..."` 时，单条命令总长必须控制在 119 字节以内（优先使用 `tools/k90auto/rsh.py`，其在发送前强制校验 `len(text) <= 119`），严禁发送超过 511 字节的 Fastboot 命令。
   2. `boot_fallback_enter()` 显式置 `UI.ready = 1` 并通过 `ui_flush_splash_fb()` 同步刷新 `0xfc800000` 与 `0xfd400000` 的数据缓存；`usb_command_loop()` 在 `boot_fallback_active && (usb_out_lost || usb_in_lost)` 时立即调用 `reboot()` 冷复位恢复 USB 端点。
 
+### 6.7 刚开机的菜单与 Fastboot 空闲
+
+适用于 2026-11-29 的 loader 与主机脚本改动，两者均未上机验证。
+
+- 现象：开机菜单倒计时期间 `getvar result` 回答 `idle`，与 `oem recovery` 之后的 Fastboot 空闲态相同；倒计时结束后菜单自动启动 `boot_a` 的载荷。2026-11-29 的 s1a 轮次在内核早期复位，设备重新开机进入菜单，收尾读到 `idle` 后把这一轮记成没有复位，随后菜单启动了 `boot_a` 的独立载荷。
+- 判据：
+  - `last_result` 的初值是 `idle`（[`loader_05_layout_run_kernel.inc`](../../hackios-xnu-kernel/xnuloader/loader_05_layout_run_kernel.inc)），运行内核后只会改写为 `running`、`returned`、`hung` 等状态。`oem run` 之后再读到 `idle`，说明 loader 已重新启动。
+  - `getvar boot-menu` 在倒计时和随后的 iOS 启动画面期间回答 `active`，其余时间回答 `off`。v0.2.5 及之前的 loader 不认识这个变量，回答空值。
+  - 倒计时期间的查询（`getvar`、`oem log`、`get_staged`、截图）不切换到 Fastboot 页面，也不取消倒计时。`lc_blocked_cmd` 列出的命令（`download`、`oem ramdisk`、`oem run`、`flash` 等）先结束菜单再执行，菜单不会再启动主机正在替换的载荷。
+- 主机处理：`run-auto.py`、`recover-loader.py` 读到 `idle` 后查询 `boot-menu`，为 `active` 时发 `oem recovery` 锁定 Fastboot 空闲态。`run-auto.py` 收尾遇到这种情况时在 `reboot.json` 记 `restarted: true` 并以失败结束；`cycle.py` 的终态核验把仍在倒计时的菜单视为未就绪。查询回答空值或错误时按原逻辑处理，三项终态硬校验不变。

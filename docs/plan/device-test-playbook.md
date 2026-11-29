@@ -13,7 +13,7 @@
 - 系统卷：部署在 UFS `darwin` 分区，由内核 APFS 驱动按需读取。`userland/flashboot.apfs` 是本轮构建为 4 MiB 的启动卷，用作 `md0`；`root.apfs` 是辅助盘 `md1`，挂载到 `/annibale`。部署见[双系统分区与持久化部署手册](dual-boot-setup.md)。
 - 启动参数：`make-payload.py` 的固定一组加 `cycle.py` 的 `FIXED_ARGS`，见第 8 节与 [k90auto 说明 §8](../../tools/k90auto/README.md#8-渲染问题的无人值守检查)。
 
-每轮收尾的 PSCI 复位会重新启动 `boot_a` 里的镜像，重新枚举后执行 `oem recovery` 进入 Fastboot 空闲态。`cycle.py` 每轮检查 `slot-retry-count:a`，低于 3 时经 LK 重置重试次数。启动测试轮与收尾均需核验 `product=xnuloader`、`result=idle` 和空的启动卷常驻区，恢复要求见第 6 节。
+每轮收尾的 PSCI 复位会重新启动 `boot_a` 里的镜像，重新枚举后执行 `oem recovery` 进入 Fastboot 空闲态，开机菜单的判读见第 6 节。`cycle.py` 每轮检查 `slot-retry-count:a`，低于 3 时经 LK 重置重试次数。启动测试轮与收尾均需核验 `product=xnuloader`、`result=idle` 和空的启动卷常驻区，恢复要求见第 6 节。
 
 ## 2. 操作前检查
 
@@ -93,7 +93,9 @@ fastboot -s xnuloader get_staged /tmp/hackios-screen.raw
 - `result: hung ...`：先保存可读日志，核对资源保留状态，再复位。
 - `result: hung-held ...`、`returned-held ...` 或带 fault：设备可能仍在访问原内核的内存和映射。loader 拒绝 `oem ramdisk`、`download:`、`oem run` 等会改写资源的命令（完整列表见 `xnuloader/loader_01_base_log_dt.inc` 的 `lc_blocked_cmd`），查询、日志、截图和 `reboot` 保留；没有运行中的内核可通知时，`oem stop` 返回 `FAIL`。先按第 5 节保存日志，再执行共享恢复入口；确认 USB 重新枚举与三项终态硬校验后，按第 4 节上传载荷与启动卷。
 - 带 GPU 的内核在普通退出与 panic 返回时都检查 `adreno8_reset_required` 和 `adreno8_memory_retained()`，ACK 成功、失败或分配中途失败都可能要求保留资源；需要保留时内核停在 `adreno8_quiesce()` 不返回，只能复位后再上传下一份内核，源码链见[无人值守收尾 §2](../analysis/2026-10-28-unattended-teardown.md#2-判断依据源码链)。
-- 复位后重新枚举且 `result: idle`：loader 已重新启动，按第 4 节重新上传载荷与启动卷。
+- 开机菜单倒计时（插着 USB 时 15 秒，否则 5 秒）期间，`getvar`、`oem log`、`get_staged`、截图等查询不打断启动，屏幕保持菜单，倒计时结束后自动启动 `boot_a` 的载荷。`download`、`oem ramdisk`、`oem run`、`flash` 等运行中会被拒绝的命令先结束菜单再执行。以上为 2026-11-29 的 loader 源码改动，尚未上机验证。
+- 倒计时期间 `result` 同样回答 `idle`，用 `getvar boot-menu` 区分：`active` 表示菜单仍在倒计时，`off` 表示不在菜单。v0.2.5 及之前的 loader 不认识这个变量，回答空值。判据见 [USB 恢复经验 §6.7](../analysis/2026-10-25-usb-recovery-lessons.md#67-刚开机的菜单与-fastboot-空闲)。
+- 复位后重新枚举且 `result: idle`：loader 已重新启动。`boot-menu` 为 `active` 时先发 `oem recovery` 锁定 Fastboot 空闲态，再按第 4 节重新上传载荷与启动卷。`run-auto.py` 收尾遇到这种状态时在 `reboot.json` 记 `restarted: true`，见 [k90auto 说明 §3](../../tools/k90auto/README.md#3-排队方式运行测试轮)。
 - `result: reset-failed`：PSCI 复位调用返回，直接读取日志中的返回值；loader 保留 USB 命令循环。
 - `result: no-such-core ...`：先保存 loader 原始日志，核对目标 MPIDR 和 PSCI 返回值。屏幕上的旧画面不能用来评估本轮。
 - USB 有枚举记录但命令无响应：可能是内核占用 loader 的 CPU、USB 传输等待或固件异常。记录命令、耗时、USB 枚举与画面，按 [USB 恢复经验](../analysis/2026-10-25-usb-recovery-lessons.md)分别排查；设备从 USB 整个消失时的处置也在该文档第 4 节。
