@@ -280,7 +280,8 @@ class CommandBoundsTests(unittest.TestCase):
                 self.assertEqual(list((root / "run").iterdir()), [])
 
     def test_annsh_inbox_and_4096_env_buffer_on_host(self):
-        annsh_src = (HERE.parents[1] / "hackios-xnu-userland/userland/src/apps/annsh.c").read_text()
+        annsh_dir = HERE.parents[1] / "hackios-xnu-userland/userland/src/apps"
+        annsh_src = (annsh_dir / "annsh.c").read_text()
         body = annsh_src.split("int\nmain(void)\n{")[0]
         harness = (
             "#define sysctlbyname test_sysctlbyname\n"
@@ -331,8 +332,8 @@ class CommandBoundsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             (tmp / "test_annsh.c").write_text(harness)
-            subprocess.run(["cc", "-O1", "-Wall", "-Wno-unused-function", "-o", str(tmp / "test_annsh"),
-                            str(tmp / "test_annsh.c")], check=True)
+            subprocess.run(["cc", "-O1", "-Wall", "-Wno-unused-function", "-I", str(annsh_dir),
+                            "-o", str(tmp / "test_annsh"), str(tmp / "test_annsh.c")], check=True)
             res = subprocess.run([str(tmp / "test_annsh")], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
 
@@ -483,6 +484,14 @@ class RshTests(unittest.TestCase):
                 self.assertEqual(result.returncode, status, result.stderr)
                 self.assertIn("finished", result.stdout)
                 self.assertIn(f"exit {status} after 24035 ms", result.stderr)
+
+    def test_output_after_another_process_unfinished_line_is_kept(self):
+        # kernel-12377-s2h-s2h cmd-63.log: an os_log line stopped after its timestamp
+        result = self.invoke({"s037.log": "2026-11-29 21:43:57.annsh 7| pull: push 16, 15728640 bytes\n"
+                                          "tl: x 1.annsh 7 exit 0 70 ms\nannsh 17 exit 1 1 ms\n"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "pull: push 16, 15728640 bytes\n")
+        self.assertIn("exit 0 after 70 ms", result.stderr)
 
     def test_snapshot_number_is_compared_as_an_integer(self):
         result = self.invoke({"s999.log": "annsh 8 exit 9 1 ms\n",

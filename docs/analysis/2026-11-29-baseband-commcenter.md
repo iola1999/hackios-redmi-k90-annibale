@@ -79,7 +79,9 @@ ABM 启动基带前先检查固件目录是否存在，目录不存在时以 `mo
 
 - 本机 `/chosen/boot-manifest-hash` 由 loader 写入，是 `annibale` 后补零到 48 字节（`xnuloader/loader_05_layout_run_kernel.inc`）。
 - 从 iOS 卷启动时，init 把内存里的启动卷移到 `/private/preboot`（`init_mount.inc` 的 `kern.annibale_switch_root`），所以目录要放进启动卷镜像。
-- iPhone 上这个目录由恢复流程从 `Mav25.Release.bbfw` 解出（`BBUEUR25UpdateSource::saveImages`）。整包解开约 206 MB，放不进常驻内存的启动卷；`mkbbfw.py` 默认只放 `Info.plist`、`Options.plist` 与 pbl 阶段推送的 `xbl_sc.elf`（共约 1 MB），其余镜像由内核的 Sahara 设备端决定是否请求。
+- iPhone 上这个目录由恢复流程从 `Mav25.Release.bbfw` 解出（`BBUEUR25UpdateSource::saveImages`）。BBUpdater 引导前要求 23 个镜像全部就位（见下一条），合计约 204 MB，放不进常驻内存的启动卷。
+- 镜像检查：`bootupInternal`（`libBBUpdaterDynamic` `0x20e037410`）先问 `BBUEUR25UpdateSource`（`0x20e067068`）各镜像是否已加载，缺任何一个就以 `Miss images for bootupInternal` 失败；此时引导阶段还没开始，结束阶段时触发 `Assertion failure ( fPhases.size() )`，ABM 收到的是这条断言。镜像由 `0x20e069adc` 从目录逐个 `fopen`（跟随符号链接，`0x20e07f0a8`）。EFS 镜像与 `mdmddr.mbn` 缺失时由 BBUpdater 自己生成。
+- 存放：`mkbbfw.py` 在启动卷目录里放 `Info.plist`、`Options.plist` 两个文件和 23 个指向 `/private/var/annibale/baseband/Mav25/` 的符号链接（约 4 KiB），镜像本体放在数据卷上。ABM 的目录检查用 `stat`，BBUpdater 用 `fopen`，都跟随链接。数据卷上的镜像需要另行写入一次，`mkbbfw.py --out DIR` 给出这 23 个文件。
 - 日志里的 `Creating models with personality kMav20` 是信号强度模型按厂商 1 选的族名（`capabilities::ct::getSignalStrengthPersonalityForVendor`），与射频型号 MAV25 不矛盾。
 
 ## 3. 桥接设计
@@ -151,7 +153,8 @@ ABM 启动基带前先检查固件目录是否存在，目录不存在时以 `mo
 - ✅ 已接入：构建清单 `30-iokit%conf%files.patch`；`annibale_qrtr.c` 的 96 个端口与 `annibale_qrtr_server_find()`；`annibale_modem.c` 的 `annibale_bb_poll/pending/report/modem_reset` 调用；`bb=1` 时内核自己的 QMI 客户端只保留 LOC（[annibale_modem_poll.inc](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc)）。
 - ✅ `annibale_bb_start()` 的调用点在 `annibale_modem_init()`，`bsd_init` 线程上同步执行。第一轮载荷中它在 modem 工作线程里，与 `bsd_init` 并行，没有早于 1 号进程的保证。
 - ✅ mkjobs 不再跳过 `com.apple.CommCenter.plist`。
-- ❌ 启动卷构建还没有调用 `mkbbfw.py`：`userland/build.sh` 的 `FLASHBOOT=1` 段在复制 `stage0` 之后、生成 `flashboot.boot.apfs` 之前加 `python3 mkbbfw.py $IOS/rootfs flashboot`，`FLASHBOOT_ONLY=1` 段对 `"$boot_tree/root"` 同样处理；改后需重建常驻启动卷。
+- ✅ 启动卷构建已在 `build.sh` 两处 `FLASHBOOT` 段调用 `mkbbfw.py`。
+- ❌ 数据卷上还没有 `/private/var/annibale/baseband/Mav25/` 的 23 个镜像，需要一次性写入（`mkbbfw.py --out` 生成，约 204 MB）。
 
 ## 7. 真机验证
 
@@ -168,24 +171,42 @@ ABM 启动基带前先检查固件目录是否存在，目录不存在时以 `mo
 - ⚠️ `AppleBaseband selector 15 (0 in, 0 out) -> 0xe00002c7`：选择子 15 是客户端自报名称，失败只记日志；报告为 `board calls 16 (9 unsupported, last 15)`，日志窗口里只看到 15，其余未支持的选择子要靠本轮新增的位图确认。
 - 没有任何通道打开（无 `opened`、`pbl`、`sahara`）。
 
-### 7.3 第三轮方案
+### 7.3 第三轮结果
 
-- 载荷：内核按当前工作树重建；启动卷按第 6 节接入 `mkbbfw.py` 后重建并更新常驻镜像；用户态 `OSLOG=com.apple.CommCenter` 不变；启动参数 `modem=3 bb=1`；进入桌面后观察 5 分钟。
-- 轮次结束前由 device 成员取回 `/private/var/wireless/Library/Logs/abm.workspace/` 下本轮的目录：BBUpdater 的日志不进控制台。
+轮次 `kernel-12377-s2d-s2e`（启动卷放入 3 个文件）：`Firmware Path Not Found` 消失；BBUpdater 在打开任何通道前失败，报 `Assertion failure ( fPhases.size() ) kBBUReturnBadArgument@BBUConsoleFeedback.cpp:93`，实际原因是镜像不全（第 2.7 节）。ABM 约每 10 秒重试一次，日志窗口里看到第 13 次。ABM 的上限是 15 次（`BootModule` 构造时写入，`handleBootFailed_sync` 超过后记 `Baseband is declared dead; no more boot attempts` 并停止）。
+
+### 7.4 第四轮方案
+
+- 载荷：内核按当前工作树重建（含选择子 15 与位图）；启动卷用新的 `mkbbfw.py` 重建；数据卷写入 23 个镜像；启动参数 `modem=3 bb=1`，`OSLOG=com.apple.CommCenter`。
+- 可选：在 ABM 偏好域 `com.apple.AppleBasebandManager` 写 `boot::debugArguments` 为 `-l 0xffffffff -v 6 -B oslog`，放宽 BBUpdater 的日志级别（`parseDebugArgs` 在发布版接受 `-B`、`-l`、`-v`、`-x`）。`-l`、`-v` 只控制 BBUpdater 自己的行，这些行写标准输出或已注册的全局接收端；`-B oslog` 只把调制解调器的引导日志转到 os_log。
 
 | 顺序 | 期望 | 判读 |
 |---|---|---|
-| 1 | `AppleBaseband client "CommCenter: TelephonyBaseband"`，不再出现 selector 15 的不支持行 | 选择子 15 已接受 |
-| 2 | 不再出现 `Baseband Firmware Path Not Found` | 固件目录判据满足 |
-| 3 | `annibale-bb: pbl opened`，随后 `register 4/3/0 read` | BBUpdater 已开始引导 |
-| 4 | `pbl sendImage 1060952 bytes taken and dropped` | 推送的是 `xbl_sc.elf` |
-| 5 | `annibale-bb: sahara opened` 与 `sahara write` 行 | 下一步实现 Sahara 设备端的输入 |
-| 6 | 报告行的 `selectors 0x…` | 列出其余未支持的选择子 |
+| 1 | 不再出现 `fPhases.size()` 与 `Miss images` | 镜像齐全 |
+| 2 | `AppleBaseband client "CommCenter: TelephonyBaseband"` | 选择子 15 已接受 |
+| 3 | `annibale-bb: pbl opened`，随后 `register 4/3/0 read`、`pbl sendImage 1060952 bytes` | BBUpdater 开始引导 |
+| 4 | `sahara opened` 与 `sahara write`；报告行 `selectors 0x…` | 下一步实现 Sahara 设备端 |
 
-- 通过标准：第 1～4 项出现；CommCenter 5 分钟内最多重启 1 次；内核无 panic。
-- 若第 2 项通过但没有 `pbl opened`：从 abm 日志找 BBUpdater 报缺的文件，用 `mkbbfw.py` 按名补放，或确认是否需要 `all`。
-- 中止条件同第二轮：CommCenter 反复崩溃、SpringBoard 反复重启、GPU 停转或整屏闪烁时收尾退回 loader，下一轮去掉 `bb=1` 复测。
-- 插卡时机：QMUX 客户端建立（报告 `N clients` 大于 0，CTL 为 UIM、DMS、NAS 分配客户端号）且 CommCenter 报无卡之后，预计在 Sahara 设备端完成的下一轮。
+- 通过标准：第 1～3 项出现，内核无 panic。
+- 中止条件同前。插卡仍在 Sahara 设备端完成、QMUX 客户端建立之后。
+- 开发期间 `bb=1` 只用于测试轮：基带桥不能完成引导时，ABM 按原生策略重试 15 次后宣告基带失效并停止，期间会弹出蜂窝诊断通知；发布与日常参数保持 `bb=0`，此时没有 `baseband` 节点，CommCenter 走非蜂窝版，不会尝试引导。
+
+### 7.5 第四轮结果
+
+轮次 `kernel-12377-s2h-s2h`：23 个镜像已写入数据卷，重启 CommCenter 后出现 `AppleBaseband client "CommCenter: TelephonyBaseband"`，引导仍以 `fPhases.size()` 断言失败，15 次后 `Baseband is declared dead; no more boot attempts`，没有 `pbl opened`。
+
+静态核对结果：
+
+- BBUpdater 在 CommCenter 进程内运行：`BootControllerLegacy::bootModem` 依次调用 `BBUpdaterExtremeCreate`、`BBUpdaterSetOptions`、`BBUpdaterExecCommand("performBootup")`；abm-helper 不链接 BBUpdater。
+- 本机沙盒是内核的替代策略（minisandbox），本轮日志没有针对该路径的拒绝记录。
+- 镜像目录取 `personalizedFirmwarePath()`（`0x20e032d14`，并记 `Baseband fw path that is used`）；存在检查是 `ctu::fs::file_exists`，即 `stat`；打开用 `fopen`。两者都跟随符号链接，没有 `realpath`、`O_NOFOLLOW` 或前缀校验。
+- 同一条断言既可能来自镜像不全，也可能来自更新源创建失败（`Fail to get update source for bootup`）。两者在 ABM 日志里无法区分，需要 BBUpdater 自己的日志。
+
+### 7.6 第五轮方案
+
+- 启动卷：`mkbbfw.py` 现在把包内除两份 plist 外的全部 25 个文件做成链接（按恢复流程的目录内容，新增 `restorexbl_sc.elf`、`pt.mbn`）；数据卷补推这两个文件到 `/private/var/annibale/baseband/Mav25/`。
+- BBUpdater 日志：ABM 以 CurrentUser 加 CurrentHost 读取偏好（libBasebandManager `0x2a25dd710`），实际路径是 `/private/var/wireless/Library/Preferences/ByHost/com.apple.AppleBasebandManager..plist`（iOS 主机标识为空，故两个点），放在 `Preferences/` 下不会被读。`build.sh` 调 `mkbbfw.py --prefs root/etc` 生成文件，`var.skel.extra` 由 init 以 25:25、600 拷贝到上述路径，只在目标不存在时拷贝。BBUpdater 的行要靠 `libannibale-oslog.dylib` 在 CommCenter 里注册 `BBUpdaterRegisterGlobalLogSink` 才能进内核日志，OSLOG 须写可执行文件名 `CommCenter`。
+- 判读：控制台出现 `Baseband fw path that is used:`、`File not present:`、`Loaded …` 或 `… image missing` 行，据此确定缺失的文件或失败的步骤；通过标准仍是 `pbl opened` 与 `register 4/3/0 read`。
 
 ## 8. 与参考实现的关系
 

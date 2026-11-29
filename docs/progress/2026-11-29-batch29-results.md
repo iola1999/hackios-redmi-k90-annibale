@@ -1,4 +1,4 @@
-# 2026-11-29 批 29 用户可感知问题：触觉、相机马达、GPU 地址空间、开机转场、充电与基带（s1a～s2d）
+# 2026-11-29 批 29 用户可感知问题：触觉、相机马达、GPU 地址空间、开机转场、充电、基带、传感器与灵动岛（s1a～s2s）
 
 本批从用户反馈出发，在一天内跑了 s1a～s2f 十一轮真机，内核从 `12377-b28r3` 推进到 `12377-s2f`，AIR 库加入 Mesa `0033`、`0034`。用户在 s2d 上逐项确认：后摄打开与前后切换不再有咔嗒，后摄预览不再黑白闪烁，长按菜单收起不再出现黑块，Safari 新建标签页不再整屏闪烁。中断与续做的交接见 [11 月 29 日交接](2026-11-29-handoff.md)，各轮证据在 `docs/progress/evidence/k90auto/` 下同名目录（Git 忽略）。
 
@@ -87,10 +87,100 @@ s2d 上 init2 返回 0，DSP 开始发反向文件请求（`apps_std fopen_env m
 - run-auto、recover-loader、cycle 读到 `getvar boot-menu: active` 时补发 `oem recovery` 锁定 Fastboot，避免把刚开机的菜单当成 loader 未复位。
 - 宿主测试中已有失败、与本批无关：`test-annibale-perf2.py`、`test-metal-format94.py`、`test-annibale-camera-smmu.py`、`test-annibale-perf3.py`。
 
-## 12. 剩余事项
+## 12. 夜间续做（s2j～s2s）
 
-- 开发轮下拔线复测（PON 日志判读）与 s1a A/B 实验。
-- 黑屏补偿在 `autounlock=0` 下验证；backboardd Accessibility 8.4 s 的来源。
-- 51 次触摸复测 `0033` 与 adreno8 改动；触觉强弱层次；长按咔嚓的来源。
-- 基带：s2h 已用 `tools/k90auto/push-tree.py` 把 23 个镜像写入 `/private/var/annibale/baseband/Mav25/`（1.9 MB/s），重启 CommCenter 后仍报 `fPhases.size()` 断言，待开 BBUpdater 调试日志查镜像是否可读（链接目标、沙盒）。s2h 内核按原生撤回 MPSS 全部代理投票、UFS 自投 CX/MX 与带宽，开机与读写无错误；s2g 因卸载 `ml_io_map` 永久映射在开机时 panic，已修。传感器：`lowi_lp.conf` 等反向请求与 accel 无数据。
+Devin 会话在 22:55 因用量耗尽停下，之后由 Claude Code 接手，按「主会话管设备与审阅、子 agent 离线分析与实现」的方式继续。真机轮次：
+
+| 轮次 | 内核 | 主要变量 | 结论 |
+|---|---|---|---|
+| s2j | `12377-s2j` | 触觉第三版（iOS 包络、谐振正弦、制动） | 各类事件一样强；帧率复测见 12.4 |
+| s2k | `12377-s2k` | 触觉第四版、充电插拔事件驱动、`autounlock=0` | 用户确认触觉强弱、键盘触感、插拔即时更新、开机黑屏已解决 |
+| s2l | `12377-s2k` | `bb=1`，BBUpdater 调试偏好改放 ByHost | 偏好文件就位，BBUpdater 日志仍未出现 |
+| s2m | `12377-s2m` | 触觉第五版、传感器 PD 会话 | 开机 panic：传感器会话连续页分配失败后释放零地址 |
+| s2n | `12377-s2n` | 触觉第五版、BBUpdater 日志接收端 | 用户反馈充电振动好一些但太弱；OSLOG 写成 launchd 标签，注入库没进 CommCenter |
+| s2o | `12377-s2o` | 触觉第六版、传感器修复第 1 版 | 开机 panic：apps_std 在 glink 接收路径里做 VFS，内核栈溢出 |
+| s2q | `12377-s2q` | 灵动岛常驻遮罩、触觉第六版、`bb=1` | 用户目测药丸位置正确；BBUpdater 接收端已注册但没有输出 |
+| s2r | `12377-s2r` | 传感器修复第 2 版（专用服务线程） | 传感器 PD attach、init2 成功，registry 开始读文件，`accel` 仍为 0；约 4 分钟后用户拔线录屏，手机复位 |
+| s2s | `12377-s2s` | 传感器客户端按 SUID 更新订阅 accel，annsh 归档解包 | 加速度计出样本；persist 383 个文件归档推送 2.3 s |
+
+### 12.1 触觉
+
+用户按同一组操作对时（s2j）得到的 iOS 波形与各版输出：
+
+| 操作 | iOS 波形 | 第三版 | 第四版起 |
+|---|---|---|---|
+| 从底部上滑进多任务 | 0.38、56 Hz、27 ms | 2357 mV × 4 周期 | 748 mV × 4 周期 |
+| 长按图标、控制中心长按 | 0.74、161 Hz、11 ms | 3162 mV × 2 周期 | 2682 mV × 2 周期 |
+| 设置里拨开关 | 0.62、62 Hz、11 ms | 2908 mV × 2 周期 | 889 mV × 2 周期 |
+| 插上充电器 | 0.70、134 Hz、384 ms | 1298 mV、175 Hz | 第六版 2470 mV，175 Hz 后转 129 Hz |
+
+- 第四版：每个马达周期取 iOS 波形一阶差分峰值（即幅度乘 f/f0），线性映射到 3600 mV，以本段已出现的最大幅度为上限，去掉强度曲线。iPhone 马达在低频远离谐振，同样的驱动产生的加速度小得多，旧版忽略频率，所以「软」事件反而最强。s2k 用户确认多任务、长按、开关的强弱与 iPhone 一致。
+- 第五、六版：长于 6 个周期且载频低于 160 Hz（设备树 `lra-f0-min`）的段，从第 7 个周期起把开环周期寄存器 0x5C/0x5D 改到 iOS 载频（最长 1.5 × f0 周期，原厂测阻抗时用过），制动后写回 f0；离谐振的长段上限放到 3600 mV（原厂 FIFO 长效果可到振幅 × 8300 mV，驱动里没有时长与占空比限制），谐振上的持续段仍为 1300 mV。用户反馈第五版充电振动好一些但太弱，第六版待手感复核。
+- Apple 马达参数取自 `Library/Audio/Tunings/AID8023/VAD/actuator_general` 的 `AUHapticsProtection`：f0 130 Hz、Q 7.23、动子 3.37 g、力系数 1.23 N/A、线圈 9.2 Ω。按此模型，充电振动的加速度约为长按的 2.4 倍；我们马达在 134 Hz 离谐振，第六版估计只到约 0.27 倍。要更强只能把长段驱动频率下限提到 160 Hz（约 0.9 倍，失去低沉感），由用户决定。我们马达的 Q 未测，接入完整模型需要先测。
+- 键盘：打开「设置 > 声音与触感 > 键盘反馈 > 触感」后有振动，默认关闭属原生行为。
+- 长按时的咔嚓：用户一直开着静音模式仍听到，来源是马达本身；第四版降低多数事件电压后用户未再提。
+- 插着线开机时会播一次 384 ms 的充电振动，是否原生行为待查。
+
+### 12.2 充电插拔
+
+- 这版 ADSP 会主动发 pmic_glink 通知（owner 0x800a、type 2，s2k 实测 opcode 18、通知号 0 与 5），内核收到即唤醒采样线程并发布 IOPMPowerSource；另每 0.5 s 经 SPMI 观察通道读 PMIH010X CHGR `0x06` 低 3 位作备用触发。
+- 拔线判据：同一轮应答 `0x2000c` 为 0、`0x2001` 为 7 且未读到 VBUS。只看状态 7 会误判：s2i 有 3 次在电脑口 5.1 V 上暂停充电时读到 7。
+- s2k 实测插拔电脑口与氮化镓 PD 充电器，状态都在 1 s 内发布，用户确认即时更新；PD 插上后按 `ICL 1600 mA`、`ICHG 3000 mA` 写入。
+
+### 12.3 开机黑屏
+
+- `cycle.py` 的固定参数带 `autounlock=1`，`--boot-args autounlock=0` 追加不生效（`inject_sb26.c` 只看 `autounlock=1` 是否出现），验证时要用 `CYCLE_FIXED_ARGS` 替换。
+- s2k：`finished startup after 15.77s`，开机空闲计时保持 3 次后结束，用户确认 logo 撤下后锁屏亮着、过一会儿才变暗。
+
+### 12.4 帧率复测
+
+s2j（含 adreno8 地址查找改动、Mesa `0033`/`0034`、GPU 地址回收）与 s1b 基线同一套 51 次触摸：
+
+| 手势 | s1b | s2j |
+|---|---|---|
+| 控制中心 | 61.9 fps，3 拍以上 19.5% | 71.4 fps，6.8% |
+| App 上滑回桌面 | 59.4 fps，32.7% | 69.5 fps，11.8% |
+| 回主屏 | 66.0 fps | 73.6 fps |
+| 翻页快／慢 | 106.1／114.4 fps | 100.5／110.3 fps |
+| 设置拖动／快滑 | 118.8／118.0 fps | 118.9／120.0 fps（在设置首页补测） |
+| Safari 拖动／多任务 | 115.9／120.0 fps | 112.2／117.2 fps |
+
+自动测量第一次落在用户留下的设置搜索页，拖动划在键盘上，backboardd 每帧 150～500 ms、GPU 约 1 ms，设置拖动只有 16 fps；这条键盘区域拖动卡顿另列待办。
+
+### 12.5 灵动岛常驻药丸
+
+- iPhone 平时的黑药丸由屏幕硬件提供（开孔加显示控制器屏蔽两孔之间的像素），SpringBoard 在无内容时选「No Content」样式，不画。K90 平时因此只看到圆形开孔。
+- 几何来自 `SBUISystemApertureLayoutMetrics`：`sensorRegionSize` 125.333 × 36.667 pt，`ArtworkDeviceSubType` 2622 对应顶距 14 pt，水平居中；画布 1206 × 2622 上为 (415, 42) 起 376 × 110、圆角 55。
+- 内核在送往面板的帧上加静态黑色遮罩（软件缩放与 `fb_dpu_scale` 两条路径，边缘 16 × 16 采样抗锯齿），只写扫描输出缓冲，不进入 iOS 截图与录屏；每帧约 3.6 万像素、约 5 µs。s2q 用户目测位置正确、展开岛衔接无缝。K90 开孔坐标未实测，遮罩与开孔取并集的常量已预留。
+
+### 12.6 基带
+
+- 空闲功耗：s2i（撤回全部代理投票、开基带）桌面静置 CPU 簇 40～41.5 °C；不开基带的 s2c 为 38～40 °C，s2d 为 45～47 °C。
+- BBUpdater 调试偏好：ABM 以 CurrentUser 加 CurrentHost 读 `boot::debugArguments`，路径是 `/private/var/wireless/Library/Preferences/ByHost/com.apple.AppleBasebandManager..plist`（iOS 主机标识为空）。现由 `var.skel.extra` 以 25:25 建 ByHost 目录并拷贝 `mkbbfw.py --prefs` 生成的文件，s2l 确认就位。
+- BBUpdater 的行经全局接收端输出：ABM 自己注册 `BBUpdaterRegisterGlobalLogSink`（`registerLogHandlers` `0x2a26b386c`），把每行拼成 `KIND:LINE` 以 default 级写到 `com.apple.telephony.abm:bbu`；全局只有一个槽位，s2q 我们注册的接收端被 ABM 覆盖，所以没有输出，已删除。`oslogwatch.c` 现按「分类 + 正文」匹配并转发 `[子系统:分类]`，下一轮用 `OSLOG=CommCenter`（按可执行文件名，写 launchd 标签不会注入）与 `OSLOG_MATCH="bbu|boot.ctrl|boot.mod|Sahara"`。
+- 失败点（静态）：sendImage 的完成参数满足要求，第一阶段已通过（日志有 `Finish preparing at second`）。第二阶段要等 SBL 经 sahara 通道（1）发来 Sahara Hello，最多等 40 s；基带桥对 qmux 以外的通道只记录写入、从不送帧（`AnnibaleBaseband.cpp:254`），所以第二阶段不可能通过，`done` 不会为 1。下一步是在桥里模拟 Sahara SBL 与 programmer 命令模式，还是另找真实传输路径，需要用户决定。手机卡已取出，入网不在本批范围。
+
+### 12.7 传感器
+
+- 传感器 PD 只有在自己挂上 listener 后 registry 才会读文件。内核新增 sensors 会话（等 QRTR 上出现 SNS_CLIENT 且数据卷已挂载，向 PD 2 发 INIT_ATTACH）与 apps_std 文件服务（Android 路径映射到 `/private/var/annibale/{persist,vendor,odm}/`，persist 可写）。
+- s2m：sensors 会话按连续页分配缓冲失败，失败分支释放零地址而 panic。现从 loader 预留的 `lowdma` 窗口取 64 KiB 槽位，与 root 会话同源。
+- s2o：apps_std 的 VFS 调用跑在 glink 接收路径上，而接收路径嵌套在音频 GPR 发送里，内核栈溢出。现由专用线程 `annibale-fastrpc` 服务，接收路径只入队唤醒。
+- s2r：sensors attach、register、init2 均成功，registry 读入 `sns_reg_config`、persist 配置与 odm JSON。配置文件来自 B 槽 Android（vendor 5 个、odm 69 个、persist 383 个，本地 `out/fw-sensors/android-1129/`，不入库）。
+- s2s：客户端像 Android HAL 一样带 `register_updates` 查 SUID，收到 accel 的更新后按 5 Hz 订阅（DSP 回 30 Hz），样本 `x=-115 y=8202 z=5333 mm/s^2`，合成约 9.79 m/s²。样本目前只在内核里，iOS 还读不到；backboardd 报 `missing accel HID service plugin`。
+- registry 写回失败：`sns_reg_version` 在设备上 stat 为 2，registry 每次开机重新解析，并以 `fstempfile` 加 `frename`（ext 33）保存，我们对 `frename` 回 ENOSYS，解析结果与校准写不回 persist。
+
+### 12.8 推送工具与关机原因
+
+- 推送慢的原因是每条命令约 1 s 的往返（其中约 0.5 s 是 run-auto 主循环的固定等待），逐文件方式每个文件 5 次往返；USB 本身一片 15 MiB 约 0.5 s。`push-tree.py` 现默认把目录打成一个 ustar 归档单次传输，由 annsh 新增的 `untar` 解包（只接受目录与普通文件，保留属主、权限与 mtime，CRC-32 核对），run-auto 发现请求即处理。s2s 实测 persist 383 个文件 2.3 s，原来约 21 分钟；大文件吞吐未复测。
+- s2s 开机读到 PMIC 的 9 次开机记录：最近几次多为 `PS_HOLD@RESET` 的 WARM_RESET，boot -4 为 SHUTDOWN 后由 `USB_CHARGER` 开机，本次为 HARD_RESET。s2r 拔线复位对应哪一条，需要按时间对照后再判定。
+
+## 13. 剩余事项
+
+- 开发轮下拔线复测（PON 日志判读）与 s1a A/B 实验；backboardd 加载 Accessibility 约 8.4 s 的来源。
+- 触觉：第六版充电振动的手感复核，以及是否把长段驱动频率下限提到 160 Hz 换强度；测出我们马达的 Q 后接入 Apple 马达模型；插线开机时播放充电振动是否原生。
+- 设置搜索页键盘区域拖动时 backboardd 每帧 150～500 ms。
+- 基带：sahara 通道没有应答方，是否在桥里模拟 Sahara SBL 与 programmer 命令模式待用户决定；下一轮按新的 OSLOG 设置取 `abm:bbu` 行。s2h 已把 23 个镜像写入 `/private/var/annibale/baseband/Mav25/`，s2g 卸载 `ml_io_map` 永久映射导致的开机 panic 已修。
+- 传感器：实现 `frename` 让 registry 写回 persist；iOS 侧方向与自动亮度所需的 HID 服务（backboardd 报 `missing accel HID service plugin`）。
+- 灵动岛：K90 开孔坐标实测（B 槽 Android `dumpsys display`）。
+- 推送工具：归档方式下大文件吞吐复测（基带镜像）。
 - GPU 地址空间：碎片与总量上限的长期方案。

@@ -86,21 +86,26 @@ K90_FREEZE_OFF=1 python3 tools/k90auto/run-auto.py ROUND_DIR 0 0,0,5
 
 ### 3.1 向手机推送目录
 
-`push-tree.py` 把主机上的一个目录逐文件写到手机数据卷的指定目录，例如把基带固件镜像写入 `/private/var/annibale/baseband/Mav25/`。经 USB 传输，不需要 sshd。
+`push-tree.py` 把主机上的一个目录写到手机数据卷的指定目录，例如把基带固件镜像写入 `/private/var/annibale/baseband/Mav25/`。经 USB 传输，不需要 sshd。默认把整棵目录打成一个 ustar 归档传过去，由 annsh 的 `untar` 解包；`--per-file` 是逐文件传输，用于 annsh 还没有 `untar` 的旧根镜像。
 
 ```sh
-python3 tools/k90auto/push-tree.py docs/progress/evidence/k90auto/kernel-NAME-LABEL 本机目录 /private/var/annibale/baseband/Mav25
+python3 tools/k90auto/push-tree.py docs/progress/evidence/k90auto/kernel-NAME-LABEL 本机目录 /private/var/annibale/baseband/Mav25 [--owner UID:GID]
+python3 tools/k90auto/push-tree.py - 本机目录 /private/var/annibale/baseband/Mav25 --per-file [--force]
 python3 tools/k90auto/push-tree.py - 本机目录 /private/var/annibale/baseband/Mav25 --verify-only
 ```
 
 - 通道：与 `rsh.py` 相同。`run-auto.py` 运行该轮时经 `run/` 下的命令与推送请求文件中转；留机轮次（`reboot.json` 的 `left` 为 `running-held`）或第一个参数为 `-` 时直接调用 `fastboot`，此时不得有其他进程访问设备。
-- 传输：远端先 `mkdir -p` 目标目录和各级子目录。每个文件按至多 15 MiB 分片，分片经 `oem push` 进内核的 16 MiB 收件区，annsh 的 `pull /private/var/tmp/annibale-tpiece 偏移` 写进临时文件，全部分片到齐后 `mv` 到目标路径。`pull` 一行不超过 119 字节；`mkdir`、`mv` 较长时经收件区发送，这时没有待取的分片。
-- 跳过与重传：远端已有且大小一致的文件跳过，`--force` 全部重传。任何一步失败以 1 退出；重跑时跳过已就位的文件，中断的那个文件从头重传。
-- 核对：传完后按目录列出远端文件，逐个核对大小；`--verify-only` 只做这一步。annsh 没有哈希命令，所以只核对大小，输出最后一行会注明。
-- 限制：目标目录须在 `/private/var` 下，与临时文件同在数据卷，`mv` 才能成功。路径不得含空白（annsh 按空白分词），空文件无法发送（loader 拒收长度为 0 的推送），`.DS_Store` 不推送。参数错误或轮次已结束时以 2 退出，不发任何设备命令。
-- 速度：[批 5 记录](../../docs/progress/2026-11-25-batch5-ane-fallback.md)测得 USB 通道约 1.1 MB/s，按此估算约 204 MB 的基带镜像纯传输约 3 分钟；每个分片另有一条 `pull`，每个文件另有 `rm`、`mv`、`ls` 三条命令往返，总耗时尚未实测。
+- 归档传输（默认）：主机把目录下的文件和子目录（含空文件、空目录）写成一个 ustar 归档，按至多 15 MiB 分片经 `oem push` 进内核的 16 MiB 收件区。第一片用 `pull /private/var/tmp/annibale-tree.tar` 整体覆盖写入，其余分片用带偏移的 `pull` 续写，最后执行 `untar 归档 目标目录`。往返次数为每片两次（推送与 `pull`）再加一次 `untar`。
+- 解包规则：`untar` 先对目标目录执行 `mkdir -p`，只接受普通文件和目录条目，每个目录须排在其内容之前。绝对路径、含 `..`、`.` 或空分量的名字，链接、设备、pax／GNU 扩展头，头部校验和错误，以及提前结束的归档，都会让解包停在该条目并输出一行错误。
+- 覆盖与清理：已有同名文件先写到同目录的临时名再 `rename` 替换，已有目录保留；目标位置是普通文件或符号链接而条目是目录时报错。无论成败，`untar` 都删除归档和写到一半的临时文件。
+- 属主、权限与时间：属主由 `--owner UID:GID` 指定，默认 `0:0`，与 annsh 自己建的文件相同。目录权限为 755，主机上带执行位的文件为 755，其余文件为 644；从 Android 导出的树多为 600，原样保留会让 root 属主的文件对其他守护进程不可读。mtime 取主机文件的 mtime。
+- 核对：`untar` 最后一行给出文件数、目录数、数据字节数、归档字节数和归档的 CRC-32，主机与发出的归档逐项比对，全部一致才以 0 退出，所以传输内容也得到了校验。旧根镜像的 annsh 没有 `untar` 时，工具删除已传的归档并提示改用 `--per-file`。
+- 逐文件传输（`--per-file`）：远端先 `mkdir -p` 目标目录和各级子目录，每个文件分片经 `pull /private/var/tmp/annibale-tpiece 偏移` 写进临时文件，到齐后 `mv` 到目标路径，再按目录 `ls` 核对大小。远端已有且大小一致的文件跳过，`--force` 全部重传。空文件无法发送（loader 拒收长度为 0 的推送）。
+- `--verify-only`：按目录列出远端文件，逐个核对大小，不发送任何内容。annsh 没有哈希命令，这一项和逐文件传输只核对大小，输出最后一行会注明。
+- 限制：目标目录须在 `/private/var` 下，与临时文件同在数据卷，`rename` 才能成功；归档传输期间数据卷要同时放下归档和解出的文件。`pull` 一行不超过 119 字节，`mkdir`、`mv`、`untar` 较长时经收件区发送，这时没有待取的分片。路径不得含空白（annsh 按空白分词），名字须能放进 ustar 的前缀 155 字节加名字 100 字节，`.DS_Store` 不推送。参数错误或轮次已结束时以 2 退出，名字放不进归档时以 1 退出，这几种情况都不发设备命令。
+- 速度：`kernel-12377-s2h-s2h` 与 `kernel-12377-s2n-s2n` 两轮的 `commands.jsonl` 中，一个 15 MiB 分片的 `stage` 用时 0.43～0.52 s（约 30 MB/s），annsh 写入这一片用时 32～70 ms；每条 annsh 命令或每次推送的往返中位约 1 s，其中约 0.5 s 是 `run-auto.py` 主循环的固定休眠。逐文件传输每个文件 5 次往返，s2n 推送 323 个传感器小文件平均每个 4.6～5.1 s，s2h 推送基带镜像合计 1.9 MB/s。`run-auto.py` 现在在休眠期间发现请求即提前处理；归档传输的实测速度待上机补充。
 
-分片与 `pull`／`mv` 的实现在 `devpush.py`，`push-weights.py` 也调用它。离线检查为 `python3 tools/k90auto/tests/test-push-tree.py`：用模拟的 annsh 与 fastboot 覆盖分片边界、跳过与重传、`mkdir`、各类失败的退出码、三种通道，以及 `push-weights.py` 经 `devpush.py` 的推送与核对。
+`devpush.py` 的 `push_archive` 与 `push_tree` 实现两种传输，`push-weights.py` 也调用 `push_tree`；设备侧解包在 [`annsh_untar.inc`](../../hackios-xnu-userland/userland/src/apps/annsh_untar.inc)。离线检查为 `python3 tools/k90auto/tests/test-push-tree.py`：用模拟的 annsh 与 fastboot 覆盖两种传输的分片、跳过与重传、各类失败的退出码、三种通道，以及 `push-weights.py` 经 `devpush.py` 的推送与核对；模拟手机的 `untar` 运行本机编译的 `annsh_untar.inc`。`hackios-xnu-userland/tools/tests/test-annsh-untar.py` 在 ASan／UBSan 下检查解包规则。
 
 ## 4. 判读
 

@@ -367,7 +367,7 @@ def follow_command(seq):
     """Read the log into cmd-SEQ.log every 0.2 s until command SEQ's end line is in it; False when
     CMD_FAST_FOLLOW passes first."""
     log = run / f"cmd-{seq}.log"
-    end = re.compile(rf"^annsh {seq} exit ", re.M)
+    end = re.compile(rf"annsh {seq} exit ", re.M)   # not anchored: see end_pattern in rsh.py
     deadline = time.monotonic() + CMD_FAST_FOLLOW
     while time.monotonic() < deadline:
         time.sleep(0.2)
@@ -398,6 +398,12 @@ def serve_commands():
         command_reads.remove(due)
         if call(["oem", "log"], 8, False)["rc"] == 0:
             call(["get_staged", run / f"cmd-{due[1]}.log"], 20, False)
+
+
+def requests_waiting():
+    """Whether rsh.py or devpush.py has left a command or push request."""
+    return any(entry.name.endswith(".txt") and entry.name.startswith(("cmd-request-", "push-request-"))
+               for entry in os.scandir(run))
 
 
 def serve_pushes():
@@ -540,7 +546,12 @@ while duration <= 0 or time.monotonic() - start < duration:
         screenrec.serve(run)
     except Exception as error:  # a broken recording must not end the round
         print("SCREENREC_ERROR", repr(error), flush=True)
-    time.sleep(0.5)
+    # Half a second before the next look at the loader, cut short by a request from rsh.py or
+    # devpush.py: otherwise each of their round trips waits out the rest of it, about half of the
+    # 1 s that every annsh command and pushed piece took in kernel-12377-s2h-s2h.
+    idle_until = time.monotonic() + 0.5
+    while time.monotonic() < idle_until and not requests_waiting():
+        time.sleep(0.05)
 for open_stream in list(screenrec.streams.values()):
     open_stream.close()
 print("SAMPLED_SECONDS", time.monotonic() - start, "failed_call", failed, flush=True)

@@ -3,31 +3,44 @@
 
 Shared by push-weights.py and push-tree.py; not a command of its own.
 
-Each file goes in pieces of at most PIECE bytes through the kernel's 16 MB inbox: the piece is
-pushed ("oem push", then "stage"), annsh "pull TEMP OFFSET" writes it into a short temporary path,
-and once every piece is there "mv TEMP REMOTE" gives the file its own name. The pull line has to
-fit one 119-byte "oem sh" command: rsh.py sends a longer or multi-line command through the same
-inbox, which would replace the piece waiting there. mkdir, ls and mv may be longer, because no
-piece is waiting when they run. TEMP has to be on the file system of the target for the rename;
-/private/var/tmp is on the Data volume with the rest of /private/var.
+push_archive sends a whole tree as one ustar archive: its pieces go to TEMP the way a single
+file's do below, the first with "pull TEMP" (which replaces whatever an earlier run left there),
+and annsh "untar TEMP DIR" unpacks it and removes TEMP. untar's last line carries the counts, the
+archive size and the CRC-32 the phone computed; they are compared with the archive that was sent.
+Every annsh command and every piece is one host round trip, so a tree costs two per piece and one
+for the unpacking, where push_tree costs five per file.
+
+push_tree sends file by file. Each file goes in pieces of at most PIECE bytes through the kernel's
+16 MB inbox: the piece is pushed ("oem push", then "stage"), annsh "pull TEMP OFFSET" writes it
+into a short temporary path, and once every piece is there "mv TEMP REMOTE" gives the file its own
+name. Files are compared by size only, and a file already at its size on the phone is skipped
+unless force is set.
+
+Both keep each pull line within one 119-byte "oem sh" command: rsh.py sends a longer or multi-line
+command through the same inbox, which would replace the piece waiting there. mkdir, ls, mv and
+untar may be longer, because no piece is waiting when they run. TEMP has to be on the file system
+of the target for the renames; /private/var/tmp is on the Data volume with the rest of
+/private/var.
 
 The pieces travel the way rsh.py's commands do: through run-auto.py's push requests
 (ROUND_DIR/run/push-request-*.txt) while it runs the round, and directly with fastboot for a round
 it left running-held (run/reboot.json) or for "-". Only one process may talk to the device then.
-
-Files are compared by size only: annsh has no hash command. A file already at its size on the
-phone is skipped unless force is set.
 """
 import importlib.util
 import json
+import os
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 PIECE = 15 << 20      # below the kernel's 16 MB inbox (LOADER_INBOX_SIZE in loader_return.c)
 CMD_LIMIT = 119       # bytes of one "oem sh" command (AGENTS.md section 5)
+UNTAR_WAIT = 300      # seconds for "untar" to report: it reads the archive and writes the tree once
 
 _spec = importlib.util.spec_from_file_location("install_ipa", HERE / "install-ipa.py")
 ipa = importlib.util.module_from_spec(_spec)
@@ -35,11 +48,13 @@ _spec.loader.exec_module(ipa)
 find_running_round = ipa.find_running_round
 
 
-def rsh(round_dir, *words):
+def rsh(round_dir, *words, wait=None):
     """rsh.py run for one command: returncode is the command's exit status (2 when it could not
-    be sent, 3 when its output did not end), stdout its output lines."""
+    be sent, 3 when its output did not end), stdout its output lines. WAIT replaces rsh.py's
+    default output wait, in seconds."""
+    env = None if wait is None else dict(os.environ, RSH_OUTPUT_TIMEOUT=str(wait))
     return subprocess.run([sys.executable, str(HERE / "rsh.py"), str(round_dir), *words],
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, env=env)
 
 
 def channel(round_dir):
@@ -131,6 +146,94 @@ def push_tree(round_dir, local_root, remote_root, files, force, temp, tag):
     rate = sum(s for r, s in files if existing.get(r) != s or force) / 1e6 / max(time.monotonic() - started, 1)
     print(f"{tag}: {done} files pushed, {skipped} already in place ({rate:.1f} MB/s)")
     return True
+
+
+def build_archive(local_root, entries, owner, archive, tag):
+    """ENTRIES of LOCAL_ROOT, (relative posix path, None) for a directory and (path, size) for a
+    file, each directory before what it holds, as one ustar archive into the open binary file
+    ARCHIVE. Every entry gets the numeric owner OWNER, (uid, gid), and the host's mtime. Modes are
+    those pull and mkdir -p gave: 755 for a directory, 755 for a file with an execute bit on the
+    host and 644 for any other file; trees copied off Android carry 600 modes that would leave a
+    root-owned file unreadable to the daemons. Returns (files, directories, bytes of file data),
+    or None after printing why an entry cannot go into the archive."""
+    files = dirs = data = 0
+    with tarfile.open(fileobj=archive, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        for rel, size in entries:
+            path = Path(local_root) / rel
+            info = tarfile.TarInfo(rel)
+            info.uid, info.gid = owner
+            info.uname = info.gname = ""
+            try:
+                st = path.stat()
+                info.mtime = int(st.st_mtime)
+                if size is None:
+                    info.type, info.mode = tarfile.DIRTYPE, 0o755
+                    tar.addfile(info)
+                    dirs += 1
+                    continue
+                info.mode = 0o755 if st.st_mode & 0o111 else 0o644
+                info.size = st.st_size
+                with path.open("rb") as stream:
+                    tar.addfile(info, stream)
+            except (OSError, ValueError) as error:   # ValueError: a name past ustar's 155 + 100 bytes
+                print(f"{tag}: cannot archive {rel}: {error}")
+                return None
+            files += 1
+            data += info.size
+    return files, dirs, data
+
+
+def push_archive(round_dir, local_root, remote_root, entries, owner, temp, tag):
+    """ENTRIES of LOCAL_ROOT (as build_archive takes them) to the same paths under REMOTE_ROOT as
+    one archive, unpacked by annsh "untar". Prints progress lines starting with TAG and returns
+    whether the phone unpacked the same counts from an archive of the same size and CRC-32."""
+    with tempfile.TemporaryFile() as archive:
+        counts = build_archive(local_root, entries, owner, archive, tag)
+        if counts is None:
+            return False
+        size = archive.seek(0, os.SEEK_END)
+        widest = f"pull {temp} {(size - 1) // PIECE * PIECE}"
+        if len(widest.encode("utf-8")) > CMD_LIMIT:
+            print(f"{tag}: '{widest}' does not fit one {CMD_LIMIT}-byte oem sh command")
+            return False
+        pieces = (size + PIECE - 1) // PIECE
+        print(f"{tag}: {counts[0]} files and {counts[1]} directories, {counts[2] / 1e6:.1f} MB "
+              f"in a {size / 1e6:.1f} MB archive, {pieces} piece(s)")
+        started = time.monotonic()
+        archive.seek(0)
+        crc = 0
+        for at in range(0, size, PIECE):
+            piece = archive.read(PIECE)
+            crc = zlib.crc32(piece, crc)
+            if not push(round_dir, piece):
+                print(f"{tag}: the piece at {at} of the archive did not reach the phone")
+                rsh(round_dir, "rm", temp)
+                return False
+            # "pull TEMP" answers "... N bytes to TEMP", "pull TEMP AT" "... N bytes to TEMP at AT";
+            # a failed write appends ": <error>" or names only the path
+            words = ("pull", temp) if at == 0 else ("pull", temp, str(at))
+            written = f" {len(piece)} bytes to {temp}" + ("" if at == 0 else f" at {at}")
+            answer = rsh(round_dir, *words).stdout
+            if not any(line.endswith(written) for line in answer.splitlines()):
+                print(f"{tag}: the phone did not write the piece at {at} of the archive:\n{answer[-300:]}")
+                rsh(round_dir, "rm", temp)
+                return False
+        unpacked = rsh(round_dir, "untar", temp, remote_root, wait=UNTAR_WAIT)
+    expected = (f"untar: {counts[0]} files, {counts[1]} directories, {counts[2]} bytes from a {size}-byte "
+                f"archive, crc32 {crc:08x}, into {remote_root}")
+    if unpacked.returncode == 0 and expected in unpacked.stdout.splitlines():
+        elapsed = max(time.monotonic() - started, 0.001)
+        print(f"{tag}: unpacked on the phone, crc32 {crc:08x} of the archive matched, "
+              f"{elapsed:.1f} s ({size / 1e6 / elapsed:.1f} MB/s)")
+        return True
+    if unpacked.returncode == 127 and "untar: No such file or directory" in unpacked.stdout:
+        print(f"{tag}: this round's annsh has no untar built-in (a root image built before it); "
+              f"run again with --per-file")
+        rsh(round_dir, "rm", temp)
+        return False
+    print(f"{tag}: unpacking on the phone failed (rsh exit {unpacked.returncode}); expected the line\n"
+          f"  {expected}\n{(unpacked.stdout + unpacked.stderr)[-600:]}")
+    return False
 
 
 def verify_tree(round_dir, remote_root, files, tag):

@@ -359,7 +359,7 @@ def push(round_dir, data):
         if time.monotonic() > deadline:
             Path(f.name).unlink()
             return False
-        time.sleep(0.3)
+        time.sleep(0.05)
     Path(f.name).unlink()
     return json.loads(reply.read_text())["ok"]
 

@@ -40,16 +40,19 @@ OUTPUT_TIMEOUT = int(os.environ.get("RSH_OUTPUT_TIMEOUT", "40"))  # Native calls
 
 
 def end_pattern(seq):
-    return re.compile(rf"^annsh {seq} exit (-?\d+) (\d+) ms$", re.M)
+    # Not anchored at the line start: another process's unfinished console line can precede
+    # annsh's (kernel-12377-s2h-s2h cmd-63.log: "2026-11-29 21:43:57.annsh 63| pull: ...").
+    return re.compile(rf"annsh {seq} exit (-?\d+) (\d+) ms$", re.M)
 
 
 def finish(seq, text_seen, where):
     """Print the output lines of command SEQ and return its exit status, or 3 without its end."""
     line_mark = f"annsh {seq}| "
     for line in text_seen.splitlines():
-        if line.startswith(line_mark):
-            print(line[len(line_mark):])
-        elif line.startswith(f"annsh {seq} dropped"):
+        at = line.find(line_mark)
+        if at >= 0:
+            print(line[at + len(line_mark):])
+        elif f"annsh {seq} dropped" in line:
             print(f"rsh: {line}", file=sys.stderr)
     done = end_pattern(seq).search(text_seen)
     if done is None:
@@ -161,7 +164,7 @@ def via_round(run, text):
         if time.monotonic() > deadline:
             print("rsh: run-auto.py did not pick the command up; is the round still running?", file=sys.stderr)
             return 2
-        time.sleep(0.3)
+        time.sleep(0.05)
     answer = json.loads(reply.read_text())
     if answer["seq"] is None:
         print(f"rsh: the loader did not take the command:\n{answer['output'].strip()}", file=sys.stderr)
