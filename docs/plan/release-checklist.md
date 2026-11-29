@@ -96,3 +96,4 @@
 | v0.2.3 | 新克隆 `xnu26/apply.sh` 因 `30-iokit%conf%files.patch` 块头行数未随新增 `+iokit/Kernel/AnnibaleSMC.cpp` 更新（`+80,25` 实际 `+80,26`）报错退出；`TrollStore` 新提交 `582b283` 未推送到远端导致 `git clone --recurse-submodules` 中止 | 改动 `xnu26/patches/*.patch` 后用 `git apply --check` / `patch --dry-run` 校验块头行数；新克隆或发版前先核对包括 `TrollStore` 在内的全部子模块指向提交均已推送远端 |
 | v0.2.4 | XNU `newvers.pl` 在发布构建生成的 `Darwin Kernel Version` 字符串中默认嵌入宿主机当前构建用户名 | 发布构建前核对内核版本字符串，后续已在 `KERNEL_BUILDER` 路径统一覆盖为固定构建名 `builder:xnu12377` |
 | v0.2.5 | `xnu12377-local.bin` 与真机增量编出内核同长且符号名一致，但 `__DATA`/`OSMetaClass` 段内符号按并行编译顺序排列不同导致字节偏移diff；历史提交信息重写时需同步更新子模块 gitlink 与远端标签 | 核对 `otool -l` 段布局、长度与 `nm -n` 排序符号全集一致性；全仓提交重写按「子模块优先、核对无树差、更新标签与指针」流程并提前建立本地备份引用 |
+| v0.2.6 | 最后一次真机验证的 `12377-s2s` 在暂存根里构建，`__cstring` 里的源码路径带工作区绝对前缀，比发布内核大 16,632 B，SHA-256 无法直接比 | 比 `otool -l` 各节大小与 `nm` 符号名集合，`__cstring` 去掉路径前缀后比字符串集合 |

@@ -6,6 +6,7 @@
 
 - [进度表](plan/2026-10-23-tracking.md)：项目状态与已完成阶段。
 - [11-29 批 29 用户可感知问题](progress/2026-11-29-batch29-results.md)：触觉 FIFO 流式播放、后摄对焦马达双向驱动、GPU 地址空间回收、开机管线预热的优先级反转、充电判据与浮充电压、传感器 listener 与基带设备树节点（s1a～s2d）。
+- [11 月 30 日交接：批 29 夜间续做与 v0.2.6](progress/2026-11-30-handoff.md)。各线完成状态、提交、需要用户决定的基带与充电振动事项、剩余待办与设备状态。
 - [11 月 29 日交接：批 29 中断时的状态与跟进清单](progress/2026-11-29-handoff.md)。转场性能、触觉、开机黑屏、充电、传感器、基带与 loader 各线的结论、未提交改动和续做顺序。
 - [11 月 24 日工作交接](progress/2026-11-24-handoff.md)。按用户报告复现画面错误、桌面手势卡顿、系统应用和相机故障，核对各项已有结果与复测条件。
 - [待办与候选](backlog/README.md)：按系统、图形、多媒体、外设、工程分类选择任务。
@@ -197,6 +198,7 @@
 - [11-28 批 27 天气详情渲染修复、BO 缓存复用与搜城延迟定位（b5r83）](progress/2026-11-28-batch27-weather-air-bo-cache.md)：修复 `air_metal_render_create.inc` 误删 `nir_var_function_temp` 写入（补齐 `nir_var_shader_out` 检查），`b5r83` 彻底恢复天气详情页全屏背景与 10 日温标条；合入 Mesa `0032`（`128 MiB`/`3s`/跳过忙条目/统计）与内核 `AnnibaleGPUMemory.inc`（`256 MiB` + `class 3` 保护），详情页滚动帧率升至 `97.1–109.4 fps`；零重启 `oslog` 定因搜城 `6.58 s` 延迟主因属 FairPlay Mescal `-42184` 后 `RequestRacing` 等待 `4.20 s` 转 CloudKit 兜底。
 - [11-28 批 28 多线验收、帧缓存 YUV 合成与驱动修复（b5r83 活机 + b5r84～b5r86）](progress/2026-11-28-batch28-results.md)：`b5r83` 活机验收 `G6` 可清除纹理全过与 `G14` 地图四模式全彩渲染；`b5r84` 合入 `0x7c` `host_bytes` 直用使 `backboardd` `0xf1` 清零（`107.1 fps`）；`b5r85` 修复 `AnnibaleBattery` `TimeAtHighSoc` 过 `432.50 s` 零崩溃并打通 `ADSP` `ROOT_PD` 延迟续发；`b5r86` 解析 `Actuator HAL ID 51` 并通过 `MiniFramebufferYuv.inc` 实现 Safari `'420v'` 带音频彩条播放。
 - [v0.2.5 发布记录（2026-11-28）](progress/2026-11-28-release-v0.2.5.md)：批 20～批 28 与提交历史规范整理后的里程碑发布归档，包含四仓基线提交、干净克隆八阶段全量构建校验、macOS 合成实刷 `boot_a` 上机验证与新发现差异说明。
+- [v0.2.6 发布记录（2026-11-30）](progress/2026-11-30-release-v0.2.6.md)：批 29 触觉、充电、显示、相机与传感器进展的发布归档，包含新克隆构建、内核比对、macOS 合成与刷入 `boot_a` 后的启动确认。
 
 ## 10. 代码仓库中的说明
 
