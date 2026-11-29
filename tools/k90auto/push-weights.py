@@ -17,6 +17,7 @@ Two phases:
              kernel inbox ("oem push", then annsh "pull TEMP OFFSET"), and a final "mv" gives it
              its own name -- the pull lines must stay within one 119-byte "oem sh" command, the
              mv may be staged through the inbox because the binary pieces are already on disk.
+             The transfer itself is devpush.py, shared with push-tree.py.
              --sftp instead copies the tree over Wi-Fi SSH (docs/progress/2026-11-23-ssh-over-wifi.md),
              much faster, and needs the round to run sshd.
 
@@ -29,16 +30,18 @@ round -- USB transport is checksummed, so the residual risk is accepted and docu
 piece; its 148-byte name exercises the APFS_SYNTH_NAMELEN patch as well as the file bind).
 """
 import hashlib
-import importlib.util
 import json
 import os
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import devpush  # noqa: E402
+
 WORKSPACE = HERE.parent.parent
 BATCH = WORKSPACE / "out/goal-1124/batch5"
 BATCH7 = WORKSPACE / "out/goal-1124/batch7"
@@ -47,11 +50,6 @@ STAGING = BATCH / "staging/annibale-weights"
 CANDIDATES = BATCH7 / "personsemantics-deploy/deploy-candidate"
 REMOTE_ROOT = "/private/var/annibale-weights"
 TEMP = "/private/var/tmp/annibale-wpiece"
-PIECE = 15 << 20
-
-spec = importlib.util.spec_from_file_location("install_ipa", HERE / "install-ipa.py")
-ipa = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ipa)
 
 
 def load_manifest():
@@ -140,75 +138,6 @@ def staging_files(staging, only=None):
                 continue
             files.append((rel, f.stat().st_size))
     return files
-
-
-def remote_sizes(rshv, dirs):
-    """relpath -> size of the files already on the phone, by listing each directory."""
-    sizes = {}
-    for d in sorted(dirs):
-        answer = rshv("ls", f"{REMOTE_ROOT}/{d}" if d else REMOTE_ROOT)
-        for line in answer.splitlines():
-            parts = line.split()
-            if len(parts) == 3 and parts[0] in ("f", "d"):
-                name = parts[2]
-                sizes[f"{d}/{name}".strip("/")] = int(parts[1]) if parts[0] == "f" else -1
-    return sizes
-
-
-def push_oem(round_dir, staging, files, force):
-    needed_dirs = {str(Path(rel).parent) if "/" in rel else "" for rel, _ in files}
-    rshv = lambda *words: ipa.rsh(round_dir, *words)
-
-    existing = remote_sizes(rshv, needed_dirs)
-    mkdir_lines = [f"mkdir -p {REMOTE_ROOT}"] + [f"mkdir -p {REMOTE_ROOT}/{d}" for d in sorted(needed_dirs) if d]
-    rshv("\n".join(mkdir_lines))   # multi-line: staged through the inbox, no binary in flight yet
-
-    done = skipped = 0
-    started = time.monotonic()
-    for rel, size in files:
-        if not force and existing.get(rel) == size:
-            skipped += 1
-            continue
-        remote = f"{REMOTE_ROOT}/{rel}"
-        pieces = (size + PIECE - 1) // PIECE
-        print(f"push-weights: {rel} ({size / 1e6:.1f} MB, {pieces} piece(s))")
-        rshv("rm", TEMP)
-        data = (staging / rel).read_bytes()
-        for at in range(0, size, PIECE):
-            if not ipa.push(round_dir, data[at:at + PIECE]):
-                print(f"push-weights: the piece at {at} of {rel} did not reach the phone")
-                return False
-            answer = rshv("pull", TEMP, str(at))
-            # the pull line always names path and offset, success or not; a failure appends ": <error>"
-            if f"to {TEMP} at {at}" not in answer or ": " in answer.split(f"at {at}", 1)[1].split("\n", 1)[0]:
-                print(f"push-weights: the phone did not write the piece at {at} of {rel}:\n{answer[-300:]}")
-                return False
-        rshv("mv", TEMP, remote)
-        # positive confirmation: the annsh mv builtin says nothing either way, and a spawnp
-        # failure's wording has already once slipped past a prefix check -- ask the directory
-        parent = str(Path(rel).parent) if "/" in rel else ""
-        present = remote_sizes(rshv, {parent})
-        if present.get(rel) != size:
-            print(f"push-weights: {rel} is {present.get(rel, 'absent')} after the move, not {size}")
-            return False
-        done += 1
-    rate = sum(s for r, s in files if existing.get(r) != s or force) / 1e6 / max(time.monotonic() - started, 1)
-    print(f"push-weights: {done} files pushed, {skipped} already in place ({rate:.1f} MB/s)")
-    return True
-
-
-def verify_oem(round_dir, files):
-    dirs = {str(Path(rel).parent) if "/" in rel else "" for rel, _ in files}
-    rshv = lambda *words: ipa.rsh(round_dir, *words)
-    present = remote_sizes(rshv, dirs)
-    missing = [(rel, size) for rel, size in files if present.get(rel) != size]
-    if not missing:
-        print(f"push-weights: verified: all {len(files)} files at their size in {REMOTE_ROOT}")
-        return True
-    print(f"push-weights: {len(missing)} of {len(files)} files missing or wrong-sized:")
-    for rel, size in missing[:10]:
-        print(f"  {rel}: {present.get(rel, 'absent')} vs {size}")
-    return False
 
 
 def all_parent_dirs(files):
@@ -318,15 +247,15 @@ def main():
         return 0 if sftp_batch(sftp_host, key, user, staging, files) and verify_sftp(sftp_host, key, user, files) else 1
 
     if round_dir is None:
-        round_dir = ipa.find_running_round()
+        round_dir = devpush.find_running_round()
     if round_dir is None:
         print("push-weights: no running round found; pass --round ROUND_DIR (or '-' for direct fastboot) or --sftp HOST")
         return 1
     if verify_only:
-        return 0 if verify_oem(round_dir, files) else 1
-    if not push_oem(round_dir, staging, files, force):
+        return 0 if devpush.verify_tree(round_dir, REMOTE_ROOT, files, "push-weights") else 1
+    if not devpush.push_tree(round_dir, staging, REMOTE_ROOT, files, force, TEMP, "push-weights"):
         return 1
-    return 0 if verify_oem(round_dir, files) else 1
+    return 0 if devpush.verify_tree(round_dir, REMOTE_ROOT, files, "push-weights") else 1
 
 
 if __name__ == "__main__":

@@ -51,7 +51,7 @@
 - **充电判据**：外接电源以 ADSP 12 s 内的 VBUS 应答为准；`IsCharging` 按 MCA `0x2001` 充电状态（1～4 为充电，5 为终止）。
 - **充满**：自 `a03d809f` 起没写浮充电压，充电停在约 4.39 V；现按设备树 CN 温区写 `0x2007`/`0x2006` 与电流上限，s2b 实测充到 4452 mV、显示 100%、状态 5（终止）。`0x2015` 实为 AICL 阈值（mV），不再写 1。
 - **拔线复位** 🔍：s2b（开发轮，经 USB 启动）拔线后约 5 s 内复位，取证记录最后一行仍读到 VBUS 5.06 V，NVRAM 无 panic。v0.2.5 独立启动下拔线约 40 s 未复位。s2d 起内核开机读取 PMIC SDAM 中的 PON 日志：那次记录与 loader 正常重启相同，为 `PS_HOLD@RESET type HARD_RESET fault none`，属于 SoC 侧发起的复位，不是掉电。开发轮下的拔线复测未做。
-- **待决定**：5 V 输入限流现为 2500 mA，设备树热表第 1 级为 1800 mA。
+- **电流对齐小米**：输入限流与快充电流改为按 MCA `0x2000c` 充电器类型与温区取值（SDP 500/500、CDP 900/900、DCP 1500/2000、PD 1600/3000 mA，ITERM 374 mA）；热等级由 Android 用户态下发、默认 0 级不限制，未实现。s2h 插电脑时按 SDP 限流，电池约 −226 mA 缓慢放电。
 
 ## 7. 性能
 
@@ -92,5 +92,5 @@ s2d 上 init2 返回 0，DSP 开始发反向文件请求（`apps_std fopen_env m
 - 开发轮下拔线复测（PON 日志判读）与 s1a A/B 实验。
 - 黑屏补偿在 `autounlock=0` 下验证；backboardd Accessibility 8.4 s 的来源。
 - 51 次触摸复测 `0033` 与 adreno8 改动；触觉强弱层次；长按咔嚓的来源。
-- 基带：23 个固件镜像写入数据卷后看 `pbl opened` 与 Sahara；剩余 cx/mx 投票与空闲功耗。传感器：`lowi_lp.conf` 等反向请求与 accel 无数据。
+- 基带：s2h 已用 `tools/k90auto/push-tree.py` 把 23 个镜像写入 `/private/var/annibale/baseband/Mav25/`（1.9 MB/s），重启 CommCenter 后仍报 `fPhases.size()` 断言，待开 BBUpdater 调试日志查镜像是否可读（链接目标、沙盒）。s2h 内核按原生撤回 MPSS 全部代理投票、UFS 自投 CX/MX 与带宽，开机与读写无错误；s2g 因卸载 `ml_io_map` 永久映射在开机时 panic，已修。传感器：`lowi_lp.conf` 等反向请求与 accel 无数据。
 - GPU 地址空间：碎片与总量上限的长期方案。

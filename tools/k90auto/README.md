@@ -84,6 +84,24 @@ K90_FREEZE_OFF=1 python3 tools/k90auto/run-auto.py ROUND_DIR 0 0,0,5
 
 `round-run.py ROUND_DIR [SECONDS] [TIMING]` 是 `cycle.py` 的测试轮启动入口，在 `run-auto.py` 外面加两项：一轮 5 秒内以 `returned` 结束且日志有 `PANIC caller` 时视为早期启动 panic，最多重试 `K90_PANIC_RETRY`（默认 3）次，全部 panic 时以 3 退出；设备处于 LK 时检查 `slot-retry-count:a`，低于 3 先 `set_active a`。
 
+### 3.1 向手机推送目录
+
+`push-tree.py` 把主机上的一个目录逐文件写到手机数据卷的指定目录，例如把基带固件镜像写入 `/private/var/annibale/baseband/Mav25/`。经 USB 传输，不需要 sshd。
+
+```sh
+python3 tools/k90auto/push-tree.py docs/progress/evidence/k90auto/kernel-NAME-LABEL 本机目录 /private/var/annibale/baseband/Mav25
+python3 tools/k90auto/push-tree.py - 本机目录 /private/var/annibale/baseband/Mav25 --verify-only
+```
+
+- 通道：与 `rsh.py` 相同。`run-auto.py` 运行该轮时经 `run/` 下的命令与推送请求文件中转；留机轮次（`reboot.json` 的 `left` 为 `running-held`）或第一个参数为 `-` 时直接调用 `fastboot`，此时不得有其他进程访问设备。
+- 传输：远端先 `mkdir -p` 目标目录和各级子目录。每个文件按至多 15 MiB 分片，分片经 `oem push` 进内核的 16 MiB 收件区，annsh 的 `pull /private/var/tmp/annibale-tpiece 偏移` 写进临时文件，全部分片到齐后 `mv` 到目标路径。`pull` 一行不超过 119 字节；`mkdir`、`mv` 较长时经收件区发送，这时没有待取的分片。
+- 跳过与重传：远端已有且大小一致的文件跳过，`--force` 全部重传。任何一步失败以 1 退出；重跑时跳过已就位的文件，中断的那个文件从头重传。
+- 核对：传完后按目录列出远端文件，逐个核对大小；`--verify-only` 只做这一步。annsh 没有哈希命令，所以只核对大小，输出最后一行会注明。
+- 限制：目标目录须在 `/private/var` 下，与临时文件同在数据卷，`mv` 才能成功。路径不得含空白（annsh 按空白分词），空文件无法发送（loader 拒收长度为 0 的推送），`.DS_Store` 不推送。参数错误或轮次已结束时以 2 退出，不发任何设备命令。
+- 速度：[批 5 记录](../../docs/progress/2026-11-25-batch5-ane-fallback.md)测得 USB 通道约 1.1 MB/s，按此估算约 204 MB 的基带镜像纯传输约 3 分钟；每个分片另有一条 `pull`，每个文件另有 `rm`、`mv`、`ls` 三条命令往返，总耗时尚未实测。
+
+分片与 `pull`／`mv` 的实现在 `devpush.py`，`push-weights.py` 也调用它。离线检查为 `python3 tools/k90auto/tests/test-push-tree.py`：用模拟的 annsh 与 fastboot 覆盖分片边界、跳过与重传、`mkdir`、各类失败的退出码、三种通道，以及 `push-weights.py` 经 `devpush.py` 的推送与核对。
+
 ## 4. 判读
 
 - `summary.py` 每轮一行：内核提交、关键启动参数、运行秒数、panic 次数、动画窗口帧率、显示驱动每帧耗时、GL 帧耗时 p50／p90、帧间隔分布（低于 18 ms、18～35 ms、更长）、大核最高温度、最低档时间占比、截图数与异常截图数、崩溃记录数（内核报的进程退出行）。`--verify` 检查合并结果包含每份快照里的帧窗口，缺失时以 1 退出。
