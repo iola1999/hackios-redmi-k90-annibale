@@ -2,6 +2,8 @@
 
 本文基于 `gh` 实查外部仓库源码与 README，对照看雪 `thread-293705`《IPA-Decrypt：从App Store 原包下载到离线FairPlay 解密的实现-iOS安全》摘要，并结合 `hackios-xnu-userland/userland/src/inject/` 与 `hackios-xnu-kernel/xnu/` 现有实现，评估 REDMI K90（SM8750 / XNU 12377 / iOS 26.6.2 `23G90`）在原生 FairPlay、App Store 与离线解密安装路径上的可行性。既有 `fairplayd.H2` 实测见[历次反馈复核 §3.6](2026-11-08-issue-reassessment.md#36-天气签名与-unfairplay-参考范围)与[架构审查 §12.1、§12.5](2026-11-08-architecture-review.md#121-weathermaps-与-fairplay)。
 
+§3 为 2026-11-29 补充的第三方应用商店与侧载工具评估。
+
 ## 1. 外部目标仓库源码核查
 
 - **`Re13orn/IPA-Decrypt`（下载与模拟执行层，对应看雪 `thread-293705`）**：`apps/ios/Tools/ipatool/{main.go,transfer.patch}`、`apps/ios/Tools/build-ipatool.sh` 与 `AppleAuth` 基于 `majd/ipatool` 实现 App Store / TestFlight 登录、版本选择及带 `SC_Info/*.sinf`/`.supf` 原包下载。iOS 端内嵌 `unicorn-2.1.4`（`unicorn-ios.patch`）模拟客户端 SAP，运行期需 `mmap` + `mprotect(PROT_READ|PROT_EXEC)` 动态执行页权限（`ipalab_can_execute_dynamic_code`）。
@@ -22,8 +24,46 @@
 | 3b. K90 机端运行离线解密或下载（进阶可选） | ⚠️ 仅纯解密无阻断，机端下载需验页权限 | 纯离线解密端（`fairplay-decrypt` `core.py`/`decrypt.py` 或 `IPA-Decrypt` `FairPlay.swift`）只用标准 AES/MD5 与 ZIP/Mach-O 读写，可编译运行于 K90（导入外部 `credential.bin` 与加密 IPA 后解密送 `TrollStore`）。若在 K90 机端运行 `IPA-Decrypt` iOS 版下载（`ipatool` + `unicorn-2.1.4`），需另行核查 K90 XNU/AMFI 是否允许匿名页 `mprotect(PROT_READ\|PROT_EXEC)`，且机端仍无法提取 `credential.bin` 或运行 `unfairplay` |
 | 4. 同名与纯投屏项目排除 | 已明确排除 | `mazer666/PhairPlay`、`Hackcraft-Labs/Fairplay` 与 `FairPlayTeam/*` 仅处理 AirPlay 2 握手或属同名无关项目，不列入 K90 FairPlay/App Store 路线 |
 
-## 3. 结论与下一步安排
+## 3. 第三方应用商店与侧载工具评估
+
+2026-11-29 补充评估爱思助手移动端、AltStore、SideStore 与 TrollApps 能否在 K90 上提供应用商店式的安装入口。依据为本工作区源码与作业配置、各项目 GitHub 仓库与发布记录（2026-11-29 查询）、AltStore FAQ 和爱思助手官网安装说明。本节只做只读核查，TrollApps 的上机验收见[系统待办](../backlog/system.md) S21。
+
+### 3.1 K90 的前提条件
+
+- **签名**：`hackios-xnu-kernel/xnu/files/libkern/amfi/miniamfi.c` 代替 AMFI kext 注册函数表，trust cache 为空且没有签名策略，进程持有其签名列出的权限。TrollStore 生成的 ad-hoc 签名应用可以长期运行，不需要苹果证书和描述文件。
+- **安装**：`TrollStore/build_k90.sh` 把 `trollstorehelper` 同时放进 `TrollStore.app` 包内与 `/annibale/bin/`。安装入口有「文件」选择器、分享菜单和 `apple-magnifier://install?url=` URL Scheme，卸载见系统待办 S4／S14 归档。
+- **缺失的系统服务**：`hackios-xnu-userland/userland/mkjobs.py` 的 `DENY` 含 `lockdown` 与 `usb`，`tools/k90auto/package.py` 对 `DENY` 的放行项不含这两项。iOS 侧没有 USB 设备模式，见[外设待办](../backlog/platform.md) S8。
+- **激活与推送**：`mkjobs.py` 注释记录 `apsd` 经 `mobileactivationd` 得到 `Device is probably unactivated`，推送服务器要求以 Secure Enclave 为根的设备身份，K90 上不可达。
+- **FairPlay**：见 §2 第 1、2 行。
+
+### 3.2 逐项结论
+
+| 方案 | 原设备上的工作方式 | K90 上的阻塞条件 | 结论 |
+|---|---|---|---|
+| 爱思助手移动端 | 电脑端经数据线对设备做「正版授权」并推送安装移动端；移动端的「共享正版」是爱思账号购买的 App Store 原包（`www.i4.cn/pros/ios.html`、`m.i4.cn/article/56330.html`） | 授权与推送需要 lockdown 和 USB 设备模式，原包运行需要 FairPlay 解密。官网安装说明写明未授权安装的应用会闪退（`m.i4.cn/installHelp`） | ❌ 不可行 |
+| AltStore Classic | 电脑上的 AltServer 用 Apple ID 开发证书重签应用，经 USB 或 Wi-Fi 同步连接设备的 lockdown 服务安装 | lockdownd 未注册，iOS 侧没有 USB 设备模式 | ❌ 不可行 |
+| AltStore PAL | 欧盟区替代应用市场，要求欧盟区 Apple 账户，安装经系统 MarketplaceKit | Apple 账户登录受 §2 第 2 行的条件阻塞 | ❌ 不可行 |
+| SideStore | 设备自行完成 AltServer 的工作：LocalDevVPN 把流量回环到本机，用电脑生成的配对文件建立 lockdown 会话，再经 `installation_proxy` 与 `misagent` 安装应用和描述文件；Apple ID 登录使用远程 anisette 服务，iOS 26.4 起改用 Remote Pairing（`SideStore/SideStore` 发布 `0.6.3`、issue `#1222`／`#1720`） | 配对文件需电脑经 USB 生成；lockdownd 未注册；NetworkExtension VPN 未验证；需把 K90 的设备标识登记到 Apple 开发者账号 | ❌ 不引入。打通后得到的苹果开发证书签名对 MiniAMFI 没有作用，还要受未付费 Apple ID 的限制：同时最多 3 个应用，7 天过期需续签（AltStore FAQ） |
+| TrollApps | 读取与 AltStore 兼容的 JSON 应用源，下载 IPA 后调用 TrollStore 包内的 `trollstorehelper install`（`TheResonanceTeam/TrollApps` 的 `Managers/InstallManager.swift`），GPL-3.0 | 依赖项在 K90 上齐备；最新版本 `2.3` 发布于 2024-08-27，仓库 2025-03 后无提交，iOS 26 下的运行情况未知 | ⚠️ 候选，🔍 待上机 |
+| 自研应用源页 | 在 `iola1999/TrollStore` 分支增加读取 AltStore 格式源的页面，或用网页目录经 `apple-magnifier://install?url=` 调起 TrollStore 安装 | K90 构建的 `TrollStore/TrollStore/Resources/Info.plist` 已声明 `apple-magnifier`，从 Safari 或其他应用调起安装没有实测记录 | 🔍 TrollApps 不可用时的备选 |
+
+### 3.3 应用来源的边界
+
+- AltStore 格式的源要求发布者提供可直接下载的 IPA，微信、支付宝等商业应用没有这类分发。
+- App Store 原包经 FairPlay 加密，商店前端只能安装已解密的 IPA。解密路线见 §2 第 3 行，限于本人购买或允许再分发的应用。
+- 依赖推送、App Attest／DeviceCheck 或应用内购买的应用，装上后的可用性要逐个验证。当前有安装与启动记录的第三方应用为微博、bilibili 与 Kumone，见[多主题调研 §12](2026-11-16-multi-topic-research.md#12-trollstore-安装大-ipa-报-181)。
+
+### 3.4 TrollApps 首轮上机（2026-11-29）
+
+- TrollApps `2.3` 经 Safari 下载、用户在 TrollStore 中安装后可以启动。CommCenter 日志记录 `org.resonance.store` 的数据策略为 Wi-Fi 与蜂窝均允许。
+- 默认的 3 个源都放在 `raw.githubusercontent.com`，在 TrollApps 中全部加载失败。内核 TCP 连接摘要显示 TrollApps 经 IPv6 直连该域名：三次握手完成，发出约 1.5 KB 的 TLS ClientHello 后收到 RST，没有收到任何数据。
+- 宿主机绕过本机代理、走同一家庭网络直连复现：SNI 为 `raw.githubusercontent.com` 时 TLS 阶段被重置，同一 IPv6 地址换成 `release-assets.githubusercontent.com` 可以正常响应。结论是家庭网络的直连路径会重置该域名的 TLS 连接，与 K90 无关。
+- 同一时段设备上由 root 运行的 `net_test fetch` 访问同一地址成功，其 DNS 结果是局域网代理分配的地址。设备的 DNS 列表同时含路由器通告的 IPv6 DNS，部分查询会拿到真实地址并绕过代理。
+- 默认源收录的多是面向真 iPhone 的越狱与漏洞工具（Jaility、TrollBoard、DirtyJIT 等），在 K90 上没有用途。`alt.getutm.app` 与 AltStore 官方源 `cdn.altstore.io/file/altstore/apps.json` 能按 TrollApps 的数据结构解析，宿主机直连可达。
+
+## 4. 结论与下一步安排
 
 - 维持不在缺少硬件密钥根的 K90 上实现原生 `FairPlayIOKit`、`fairplayd.H2`、`FairPlayed` 与 `AppStore` 直接登录安装。
 - 若后续需要打通受 Apple ID 加密分发的第三方 IPA 安装流程，优先按「macOS 宿主机（`IPA-Decrypt` 或 `ipatool` + `fairplay-decrypt`）下载解密 -> K90 `TrollStore` 安装」验证流程。
 - 如需在 K90 本机提供离线导入解密能力，仅移植 `fairplay-decrypt` 纯离线解密逻辑即可；若额外追求机端 `ipatool` 登录下载，须先单独验证 `unicorn-2.1.4` `PROT_EXEC` 页权限边界与 AMFI 策略。
+- 不引入爱思助手移动端、AltStore 与 SideStore；应用商店式入口在现有 TrollStore 上补齐，先上机验证 TrollApps，验收条件见[系统待办](../backlog/system.md) S21。
