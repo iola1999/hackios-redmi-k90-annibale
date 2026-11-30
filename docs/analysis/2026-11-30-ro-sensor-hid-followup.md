@@ -71,12 +71,12 @@ iPhone18,3 设备树与上述 usage pair 完全一致：accel `device-usage-page
 
 ## 5. 缺口
 
-1. `SensorLocation` 与 `Placement` 的枚举表未找到，需要 ALS 内核 HID 驱动或 IOHIDFamily 传感器头文件。
-2. 真机 ALS 服务最终发布的完整属性集合需要 kernelcache 或真机 IORegistry。
-3. `IOHIDServiceClientConformsTo` 内部究竟查 `PrimaryUsage*`、遍历 `DeviceUsagePairs` 还是二者兼容，需要反汇编 IOKit `0x197f4c008`。
-4. `IMULocationID` 的配置域、常见取值与内核服务应发布的 `LocationID` 值未确认。
+1. `SensorLocation` 与 `Placement` 的枚举表未找到，需要 IOHIDFamily 传感器头文件。kernelcache 显示内核不发布 `SensorLocation`，接近服务的 `Placement`=1 来自 personality，见[传感器内核服务](2026-11-30-ro-sensor-kernel-services.md)第 2 节。
+2. 真机 ALS 服务最终发布的完整属性集合仍需真机 IORegistry；kernelcache 能确认的部分见[传感器内核服务](2026-11-30-ro-sensor-kernel-services.md)第 2 节。
+3. 已回答：`IOHIDServiceClientConformsTo` 只遍历服务的 `DeviceUsagePairs`，不查 `PrimaryUsage*`，见 [HID 服务匹配规则](2026-11-30-ro-hid-matching-rules.md)第 2 节。
+4. 部分回答：`IMULocationID` 是 `com.apple.CoreMotion` 偏好域（locationd 用 `com.apple.locationd`）的键，键存在时才加入匹配字典，见 [HID 服务匹配规则](2026-11-30-ro-hid-matching-rules.md)第 3 节；量产 iPhone 上没有该键属推测。
 5. `CBABModuleiOS` 用 registry id 反查 IOService 的类型处理存在反编译歧义，未作为结论。
-6. 加速度计与陀螺仪事件坐标系、单位仍沿用上一批文档列出的 kernelcache 缺口。
+6. 已回答：加速度计与陀螺仪的坐标系和单位由 AOP 固件决定，内核只透传，见[传感器内核服务](2026-11-30-ro-sensor-kernel-services.md)第 5 节。
 
 ## 6. 统计与产物
 

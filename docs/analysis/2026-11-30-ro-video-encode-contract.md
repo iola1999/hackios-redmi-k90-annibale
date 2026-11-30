@@ -37,7 +37,7 @@ iPhone18,3/V57 `AVCaptureSession.plist`：`HEVCPreferred=true`；HEVC 含 `Allow
 
 已确认：`hackios-xnu-kernel` 当前没有 `AppleAVE2Driver`、AVE user client 或任何视频编码器服务实现（主会话独立 grep 复核一致）。
 
-缺口：内核侧 selector ABI、结构体字段、IOSurface/共享内存映射与 completion 语义需要 iPhone18,3 kernelcache 或含 `AppleAVE2Driver` 的 kext；VideoToolbox 属性到 0x1a0a0 Prepare 输入结构的映射需继续反编译 Prepare/Start/Process 上游；各录像模式（普通、慢动作、空间视频、ProRes、cinematic）的最终参数需分析配置合并逻辑；未做真机验证。
+内核侧 selector 表、Prepare 0x1a0a0 输入结构分区与 Open 版本串校验见 [AppleAVE2 内核接口](2026-11-30-ro-appleave2-kernel.md)。缺口：VideoToolbox 属性到 Prepare 输入结构字段的映射需继续反编译 Prepare/Start/Process 上游；各录像模式（普通、慢动作、空间视频、ProRes、cinematic）的最终参数需分析配置合并逻辑；未做真机验证。
 
 ## 6. 统计与产物
 

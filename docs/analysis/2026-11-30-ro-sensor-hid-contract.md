@@ -299,8 +299,8 @@
 
 ## 8. 缺口
 
-1. **加速度计/陀螺样本的单位与坐标系**:用户态构造函数零换算,契约在内核生产端。需要 iPhone kernelcache 里的 AOP/传感器 HID 驱动(候选:AppleSPUHIDDriver 或 AOP HID 传输相关 kext)确认:发布的 x/y/z 是 g 还是 m/s²、轴向如何、是否应用设备树 syscfg/ARot(accel-orientation)旋转矩阵。本地无 kernelcache,无法查证。间接旁证(不足以定论):设备树 accel/gyro 节点都带 orientation 校准引用,说明真机驱动在发布前做了安装方位旋转;backboardd 方向判定逻辑(在 BKOrientationManager 内部,本轮未完全展开)直接消费原始 x/y/z。
-2. `DeviceUsagePage`/`DeviceUsage` 匹配键在 IOHIDEventSystemClient 内的精确语义:是只比 PrimaryUsage*,还是遍历 DeviceUsagePairs 数组任一元素。需要进一步逆向 IOKit.framework 的 IOHIDEventSystemClientSetMatching/DeviceMatching 实现(iokit:0x197ED97D0 一带)。工程上 input26 把两键与 pairs 写成同值,规避了该差异。
+1. 已回答：内核不读 `accel-orientation`、`ARot` 等方位矩阵，样本的单位与坐标系由 AOP 固件决定，内核透传，见[传感器内核服务](2026-11-30-ro-sensor-kernel-services.md)第 5 节。
+2. 已回答：`DeviceUsagePage`／`DeviceUsage` 扁平键与 `DeviceUsagePairs` 数组键都只查服务的 `DeviceUsagePairs`，见 [HID 服务匹配规则](2026-11-30-ro-hid-matching-rules.md)第 2 节。
 3. `IOHIDEventTypeGetName` 类型名表(iokit:0x1E68DD710)本轮因 chained fixup 解码偏差未能读出,类型 15~43 的完整命名未确认;如需完整类型表要修正指针解码后重读。
 4. ALS 的匹配在 CoreBrightness.framework 内部,但具体 usage 值未落实。
   - 已确认的事实:backboardd 的 ALS 支持判定经 `BrightnessSystem isAlsSupported`。
@@ -311,17 +311,15 @@
 6. BKOrientationManager 的方向判定数学(样本到 portrait/landscape 的阈值与轴向)未展开;如需确认坐标系,可继续逆向 backboardd 内 sub_10009ADC8/sub_10009AF3C 一带,以及 foundation 里 `__BKHandleIOHIDEventFromSender`(fdn:0x229452828)之后的加速度计事件处理路径;`-[BKHIDSystemInterface hidSystem:receivedUpdatedDeviceOrientation:]`(bb:0x1000A7320)表明 BKHIDSystem 自身也参与方向事件上报,两者分工未完全厘清。
 
 7. `IOHIDServiceClientConformsTo` 调用点的立即数未在反汇编中逐条核对；若要完全闭环，可在 `CLAccelerometer::openHidDevice`（CM 0x19c61a340）头部跟踪字典插入的 NSNumber 常量。
-8. **内核侧服务创建契约细节**：IOHIDEventService/IOHIDDevice 需要哪些类与虚函数、事件如何入队（`IOHIDEventServiceUserClientCopyEvent` 对应的内核实现）、`HIDServiceSupport` 由谁设置——需 IOHIDFamily.kext 与 AppleSPUHIDDriver.kext 反汇编，kernelcache 本地不可用，待取。
+8. 部分回答：`HIDServiceSupport` 由 IOHIDFamily 的 IOHIDProviderPropertyMerger 自动合并，见[传感器内核服务](2026-11-30-ro-sensor-kernel-services.md)第 7 节；IOHIDEventService 需要的类与虚函数、事件入队的内核实现仍未查。
 9. **ALS lux 字段编号与缩放**未确认：EXBrightHIDPlugin 未直接读 0xc000x 字段；CoreBrightness 中 type 12 常量太多噪声未筛出读取点。需对 CoreBrightness 的 CBALSHID/CBHID 相关类做定向反编译。
 10. hackios 侧 Qualcomm ADSP 样本轴与 Apple 校准矩阵的对应关系需在实现时测定。
 11. **接近事件语义**：0xe0000 字段取值含义（0/1 或距离档位）未确认；EXBrightHIDPlugin 也消费 type 14，可能涉及接近时屏幕控制。
 12. K90 移植侧需要在自身设备树/驱动里复现 `iop-aop-nub` 风格节点还是改用直接发布 HID 服务，属内核侧设计问题。
 13. **IOHIDMotionEventSessionFilter 的角色**：二进制只有 `MotionEventRestricted` 等少量字符串，未深入；它按 session 过滤运动事件，与前台应用运动数据权限有关，对服务创建契约无影响。
 
-14. **内核侧消费链完全未验证**：accel-orientation、accel-nominal-extr-cal、gyro-orientation、compass-orientation、accel/gyro 各 range/sensitivity 校准、prox-calibration（DT 属性本身）、device-usage-page/device-usage 的内核翻译、SPUApp/spherecontrol/gnss 属性。
-  - 需要 kernelcache 里的 kext 反汇编确认，候选：AppleSPUHIDDriver（或 AppleSPUHIDDevice）、IOP/RTBuddy 系（AppleS5L89xxIOP/AppleIOPMAU 之类，负责把 nub 子节点属性传给 AOP 固件）、AppleAtlantisProxHIDEventDriver/AppleSphinxProxHIDEventDriver（prox）、ALS 的内核 HID 驱动（类名未确认，可能在 AppleSPUHIDDriver 内）。
-  - 本机没有苹果 kernelcache，无法核实。
-15. **ALS 服务在内核如何发布未验证**：als 节点没有 device-usage-page/device-usage，内核按什么把 als 发布成 HID 服务、CoreBrightness 又按什么匹配到它（服务名 'als' 还是其他键）未确认。需要 kernelcache 的 ALS 驱动，或对 CoreBrightness 做更深的服务匹配链反汇编（本次只证实了属性读取点）。
+14. 部分回答：内核不读 accel／gyro 方位矩阵与 `device-usage` 键，accel／gyro 校准属性由 AppleSPUHIDDriver 的出厂校准装载器读取，见[传感器内核服务](2026-11-30-ro-sensor-kernel-services.md)第 5、7 节；IOP／RTBuddy 把 nub 子节点属性交给 AOP 固件的过程，以及 prox-calibration、SPUApp／spherecontrol／gnss 属性的消费方仍未查。
+15. 已回答：内置环境光服务由 AppleSPU 系 ALS 驱动按 DeviceUsagePairs [{0xFF00,4}] 接管，见[传感器内核服务](2026-11-30-ro-sensor-kernel-services.md)第 2 节。
 16. pressure 节点 device-usage-page=20 与电源日志过滤器期望的 (32,49) 不一致（§3.3）；pressure 服务在 HID 层的实际 usagePage/usage 需要内核驱动或真机 IORegistry 确认。
 17. compass 内核服务名："compass"（IOServiceNameMatching 用的是 DT 节点名）。compass_1 节点（第二个地磁）在内核是否也发布、以什么名字发布未验证；用户态未见 'compass_1' 字符串。
 18. `function-saca`（prox）、`isp-aop-*`、`spkamp-*` 这类 len=16 的 function/配置描述符的格式与消费方未查，属内核 MFD/function 机制。

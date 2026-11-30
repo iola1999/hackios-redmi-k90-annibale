@@ -59,9 +59,9 @@ persist 写回使用高通文件服务的安全写模型：先写 `fstempfile` �
 
 ## 6. 真机日志中已确认的运行状态
 
-1. SNS_CLIENT 在 node 5、port 18 上线，内核发出四个 SUID lookup，首轮四个 SUID event 的 count 都是 0，见 `kernel-12377-s2s-s2s/run/s012.log:1891`、`:1998-2047`。
-2. registry 的可写性探测与 persist 文件被打开，见 `s012.log:1930`、`:2069-2070`。
-3. `s119.log:3288` 起有加速度计样本日志，说明至少某次启动后 accel 流曾经工作；同一文件中未检索到 `subscribed ambient_light`、`subscribed proximity` 或 lux 日志。由于串口快照可能不完整，这只能作为缺口线索。
+1. s2s 轮（`kernel-12377-s2s-s2s/run/s012.log`，串口行不带时间戳）：先出现 `sensors-ssc: SNS_CLIENT online at node 5 port 18`；内核随后对 `ambient_light`、`proximity`、`registry`、`accel` 依次发出 SUID lookup，均为 `err=0`；首轮四个 `SUID event "<名称>" count=0` 按同样顺序到达。
+2. 同一轮 registry 的可写性探测以写模式打开 `/mnt/vendor/persist/sensors/registry/registry/DIR`（`apps_std open #3 ... w size=0`），随后以读模式打开 `sns_reg_version` 与 `parsed_file_list.csv`（`#4`、`#5`）。
+3. s2s 轮加速度计出过样本，订阅方式与样本读数见[批 29 记录](../progress/2026-11-29-batch29-results.md)的 s2s 结论；当时的串口快照里未检索到 `subscribed ambient_light`、`subscribed proximity` 或 lux 日志。该快照已按 AGENTS.md 第 7 节清理，覆盖范围没有留存，这条阴性结果只作缺口线索。
 4. `input26` 有 `dispatched proximity near=0` 日志，但没有对应 SSC proximity 事件日志；该值可能来自默认远态或 fallback，不能当作 ADSP 接近数据已经到达的证明。
 
 ## 7. 推测

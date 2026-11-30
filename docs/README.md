@@ -70,8 +70,10 @@
 - [iOS 26 QuartzCore 静态分析：窗口服务器虚表、槽位与刷新周期（2026-10-29）](analysis/2026-10-29-quartzcore-vtable-26.md)。
 - [键盘区域拖动卡顿只读分析（2026-11-30）](analysis/2026-11-30-ro-keyboard-drag-backdrop.md)：键盘背板捕获组 `UIKBBackdropGroupName`、Glass 与 legacy 模糊参数、键盘手势族和 QuartzCore backdrop 捕获路径，列出 G35 的候选原因。
 - [IOSurface selector 17 通知契约只读分析（2026-11-30）](analysis/2026-11-30-ro-iosurface-selector17.md)：selector 17／18 是 use count 归零通知的登记与移除，异步结果第二个标量为 surface ID，直接调用方只有 RenderBox 与 ARKitCore，列出 MiniIOSurface 的最小契约。
+- [IOSurface selector 17／18 内核契约只读分析（2026-11-30）](analysis/2026-11-30-ro-iosurface-kernel-selectors.md)：kernelcache 中 IOSurfaceRootUserClient 的两张 60 项 selector 表、selector 17 登记的全局链表与重复登记返回值、两个 use count 类别各自从 1 变为 0 时由用户态 trap 进内核，以及项目缺少的 28 个 selector。
 - [冻结样本与卡顿根因只读分析（2026-11-30）](analysis/2026-11-30-ro-freeze-sample-analysis.md)：键盘拖动冻结时 backboardd 全部空闲；控制中心与回桌面长帧没有线程样本的原因；开机约 8.4 s 落在 backboardd 主线程等待 SpringBoard 的窗口，Accessibility 加载只用 0.36 s。
 - [性能采集方案只读分析（2026-11-30）](analysis/2026-11-30-ro-perf-capture-plan.md)：G12、G27、G29、G10、G35、P22、ENG-15、ENG-16、M11 的真机采集步骤、判据与三批轮次编排。
+- [性能采集前置条件只读分析（2026-11-30）](analysis/2026-11-30-ro-perf-capture-feasibility.md)：纯触摸进入设置搜索页的步骤、QuartzCore `CA_DUMP_BACKDROPS` 的读取与 PNG 落盘机制，以及 `ANNIBALE_PASS_LOG` 的实现已不在可考历史中、需要重写。
 - [backboardd 合成路径的处理器开销（2026-10-31）](analysis/2026-10-31-compositor-cpu-path.md)。
 - [每次开机都是首次开机（2026-10-31）](analysis/2026-10-31-every-boot-is-first-boot.md)。
 - [锁屏壁纸：MercuryPosterExtension 的渲染链路（2026-10-31）](analysis/2026-10-31-mercury-wallpaper.md)。
@@ -119,15 +121,26 @@
 - [充电触感与苹果马达模型只读分析（2026-11-30）](analysis/2026-11-30-ro-charging-haptics.md)：SpringBoard 充电提示的触发条件与 AHAP 参数、`AUHapticsProtection` 马达模型参数来源、`com.apple.audio.hapticd` 的初始化条件。
 - [熄屏、系统休眠与唤醒流程只读分析（2026-11-30）](analysis/2026-11-30-ro-sleep-wake.md)：powerd 与 IOPMrootDomain 的睡眠消息顺序、SpringBoard／BacklightServicesHost 亮屏状态机、IOMobileFramebuffer selector 12，以及项目默认拒绝休眠后还缺的平台能力。
 - [thermalmonitord 输入、档位与动作只读分析（2026-11-30）](analysis/2026-11-30-ro-thermalmonitord.md)：V57AP 温度输入表、SMC dispatcher 与 IOHID 两条输入路径、热压力档位与动作链，以及 K90 tsens／vadc 的对应关系。
+- [AppleSMC 温度分发只读分析（2026-11-30）](analysis/2026-11-30-ro-smc-sensor-dispatcher.md)：AppleSMCSensorDispatcher 的 selector 0～3 结构与 V57 设备树键表、温度值按键透传的编码、`Tarc` 在 V57 走 IOHID 回退，以及项目 AnnibaleSMC 的现状。
 - [触感合成锐度、强度映射与 K90 马达参数只读分析（2026-11-30）](analysis/2026-11-30-ro-haptic-synthesis.md)：CoreHaptics 的 sharpness 量化、V57 45 档频率表与增益、K90 hv-haptics 参数和马达 Q 值测量方案。
+- [触感事件 ID 数组只读分析（2026-11-30）](analysis/2026-11-30-ro-haptic-event-ids.md)：queryCapabilities 三个事件 ID 数组的生成位置与编码 `LayerTypeID | ZoneTypeID << 8`，充电、键盘、开关的 zone 估算，以及仍缺的 plist 原始值。
+- [触觉驱动校准数据只读分析（2026-11-30）](analysis/2026-11-30-ro-haptics-kernel-calibration.md)：AppleHapticsSupportLEAP 读取 TCal、PSCl、CLCL 的方式与回退条件、`AHSFirmwareReadyNotifier` 的发布条件、`/product/haptics` 的消费方，以及功率限制由执行器固件执行。
 - [BBUpdater 镜像清单与 Hello mode 跟进只读分析（2026-11-30）](analysis/2026-11-30-ro-baseband-itemlist-followup.md)：38 种 item type 到 Sahara 镜像 id 的映射、提取顺序、由 Done Response 决定是否续传，以及 Maverick 分支。
+- [BBUpdater 外层循环只读分析（2026-11-30）](analysis/2026-11-30-ro-bbupdater-outer-loop.md)：回环赋值 256 会被设备 Hello mode 覆盖、`MEMORY[0x2118087F0]` 是 `mav25Plus()`，以及对桥模拟的影响。
+- [AppleBasebandPCI 用户态接口只读分析（2026-11-30）](analysis/2026-11-30-ro-baseband-pci-kernel.md)：13 项 selector 表、内核侧不设超时、一次 write 一帧的帧语义、Sahara 通道在内核的建立方式，以及模拟 SBL 时内核侧要满足的行为。
 - [ALS 与 IMU 服务匹配条件跟进只读分析（2026-11-30）](analysis/2026-11-30-ro-sensor-hid-followup.md)：CoreBrightness 各模块的环境光入口条件，CoreMotion 加速度计与陀螺仪的 usage 与 `Built-In`／`LocationID` 匹配。
+- [HID 服务匹配规则只读分析（2026-11-30）](analysis/2026-11-30-ro-hid-matching-rules.md)：usage 匹配只认 `DeviceUsagePairs`、`IMULocationID` 的来源，以及加速度计、陀螺仪、接近、环境光四类服务必须发布的属性与 input26 现状对照。
+- [传感器内核驱动服务只读分析（2026-11-30）](analysis/2026-11-30-ro-sensor-kernel-services.md)：kernelcache 中各传感器驱动与 personality 属性、ALS 与接近事件的内核侧处理、`ReportInterval` 原样转发给 AOP 固件，以及坐标系由固件决定。
 - [K90 原厂传感器清单与订阅参数只读分析（2026-11-30）](analysis/2026-11-30-ro-k90-sensor-inventory.md)：原厂传感器与 SSC 数据类型、内核订阅现状、陀螺仪缺口，以及 registry 写回卡在 apps_std `frename`。
 - [开发轮拔线复位线索只读分析（2026-11-30）](analysis/2026-11-30-ro-unplug-reset.md)：候选复位路径的排除与保留、s2b 复位时间窗，以及下次真机对照的四组判据。
 - [亮度上限与 EDR／HBM 只读分析（2026-11-30）](analysis/2026-11-30-ro-brightness-edr-hbm.md)：亮度上限的三层来源、EDR 余量公式、V57AP 背光节点数值、K90 正常与 HBM 的 DBV 分界，以及项目需要补发的 EDR 属性。
+- [CoreBrightness 能力字典只读分析（2026-11-30）](analysis/2026-11-30-ro-brightness-capabilities.md)：BrightnessControl 组装能力字典的路径、`MaxNitsEDR` 与 headroom 缺键时写入的值、本项目运行时的字典内容，以及开关 EDR 的最少键。
+- [亮度属性内核侧只读分析（2026-11-30）](analysis/2026-11-30-ro-backlight-kernel.md)：AppleARMBacklight 发布 IODisplayParameters、`brightness-nits-cap` 两级钳制、V57 背光服务不直接写硬件，以及项目未实现的键。
 - [bluetoothd 配对与初始化契约只读分析（2026-11-30）](analysis/2026-11-30-ro-bluetooth-pairing.md)：初始化命令序列、`0x0c5b` 与 Apple ACI 厂商命令、配对用的 HCI 命令，以及 A2DP 的 UART 吞吐风险。
 - [录像硬件编码用户态契约只读分析（2026-11-30）](analysis/2026-11-30-ro-video-encode-contract.md)：AVE 插件注册、`AppleAVE2Driver` user client selector 表与 V57 录像编码基线配置。
+- [AppleAVE2 内核接口只读分析（2026-11-30）](analysis/2026-11-30-ro-appleave2-kernel.md)：selector 1～10 的结构尺寸、Prepare 0x1a0a0 输入结构的分区，以及 Open 的版本串校验。
 - [mediaanalysisd 人脸模型与 ANE 回退只读分析（2026-11-30）](analysis/2026-11-30-ro-mediaanalysis-ane.md)：E5RT 编译期 ANE+CPU 宽限、Espresso 的 `hasANE`／`hv_vmm_present` 平台判断、模型资产状态与人脸链收尾步骤。
+- [ANE 内核接口只读分析（2026-11-30）](analysis/2026-11-30-ro-ane-kernel-interface.md)：AppleH16ANEInterface 的两张 selector 表、推理请求只能走直连客户端、ProgramCreate 与 SendRequest 的输入结构和同步方式。
 - [annibale（REDMI K90 / SM8750「sun」）真机设备树硬件资源图谱](analysis/annibale-hw-map.md)。
 - [annibale 触摸、按键、电量与 CPU 拓扑的硬件读取方法](analysis/2026-10-24-interactive-runtime.md)。
 - [MiCode K90 官方内核源码调研（2026-10-24）](analysis/2026-10-25-micode-annibale-reference.md)。

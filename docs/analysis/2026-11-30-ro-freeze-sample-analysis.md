@@ -40,7 +40,9 @@
 
 已确认：
 
-1. backboardd 启动序列的 Accessibility 步骤是 `dispatch_once` 加载 `System/Library/AccessibilityBundles/BackBoard.axbundle` 并 initialize 其 principalClass（backboardd `start` 0x10002FE48 → 步骤块 sub_100030AFC → once 块 sub_100083B5C）。两轮实测 0.33～0.36 s 完成（s2b cmd-1.log 行 3000/3216；s2d s005.log 行 2905/3131），backboardd 整体启动 1.1～1.2 s 即 `startup complete`。「加载 axbundle 花 8.4 s」与日志直接矛盾。
+1. backboardd 启动序列的 Accessibility 步骤是 `dispatch_once` 加载 `System/Library/AccessibilityBundles/BackBoard.axbundle` 并 initialize 其 principalClass（backboardd `start` 0x10002FE48 → 步骤块 sub_100030AFC → once 块 sub_100083B5C）。两轮实测 0.33～0.36 s 完成，backboardd 整体启动 1.1～1.2 s 即 `startup complete`。「加载 axbundle 花 8.4 s」与日志直接矛盾。日志原文（backboardd `[Common]` 类别）：
+   - s2b（`kernel-12377-s2b-s2b/run/cmd-1.log`）：17:28:37.997508 `start Accessibility...`；17:28:38.357829 `Accessibility ready in 0.360319s. overall 1.0938s`；17:28:38.360872 `startup complete. 1.09685s elapsed`。
+   - s2d（`kernel-12377-s2d-s2d/run/s005.log`）：19:20:57.170852 `start Accessibility...`；19:20:57.501264 `Accessibility ready in 0.330409s. overall 1.20294s`；19:20:57.503442 `startup complete. 1.20512s elapsed`。
 2. 与 8.4 s 吻合的真实现象：backboardd 主线程在打出一行 `[AXSupportCommon] Request for application info error -10814` 后进入长静默。s2b 17:28:42.101→51.343 静默 9.24 s，其中到 boot logo 撤下正好 8.41 s；s2d 静默 11.2 s。恢复后第一行都是 `PUIProgressWindow setVisible: 0 finished`。
 3. 静默期内采集正常，backboardd 非主线程持续工作；boot logo 由 SpringBoard 成为 screen owner 触发、由非主线程在静默期内撤下。
 4. 错误格式串 `Request for application info error: %@` 在 libAccessibility.dylib（缓存地址 0x1869354C4），由日志 helper `sub_1869288F0` 输出，`AXSupportCommon` 是日志 category；-10814 是 LaunchServices 的 kLSApplicationNotFoundErr；两轮各出现一次、无重试。

@@ -84,26 +84,25 @@ item list 的插入顺序按槽位读序为 SequencerRam、SignedFirmwareSOCView
 - 2（MemoryDebug）：静默退出成功。
 - 3 或 256：回环重连；mode 3 时跳过 disconnect。
 
-外层函数是 `sub_20E1094E4`，分支在 `0x20e109c4c` 一带。值为 0 时同样回环：参数 `a4` 的 bit 0 为 0 时把模式变量置 256 后重连，为 1 时直接返回成功。这个 256 会不会被下一次 connect 写入的 Hello mode 覆盖，尚未确认。
+外层函数是 `sub_20E1094E4`，分支在 `0x20e109c4c` 一带。值为 0 时同样回环：参数 `a4` 的 bit 0 为 0 时把模式变量置 256 后重连，为 1 时直接返回成功。这个 256 会被下一次 connect 写入的设备 Hello mode 覆盖，回环后主机按设备给的 mode 走，见[BBUpdater 外层循环](2026-11-30-ro-bbupdater-outer-loop.md)。
 - 其他：日志 `unexpected hello disconnect mode %u, %s`，按错误退出。
 
 上一批「mode 0／1 都走同一条发送路径」的表面矛盾由此消解：本轮该传的镜像照传，设备在 Done Response +8 里告诉主机是否还有后续。Hello 中的 mode 只决定本轮走哪条分派路径（0／1 传镜像、2 memory debug、3 command、256 maverick），主机在 Hello Response 里回显；override 字段为 2 时强制 MemoryDebug。
 
 ## 6. Maverick（type 165）主机侧结构
 
-`sub_20E0C8454` 的 mode==256 分支：先调一个无参布尔函数（推测为 `capabilities::radio::maverick()`）；取 nonce；调虚表 +192 发送 hashes；按标志位决定是否跳过 config；调虚表 +200 收尾。
+`sub_20E0C8454` 的 mode==256 分支：先调 `capabilities::radio::mav25Plus()`（见[BBUpdater 外层循环](2026-11-30-ro-bbupdater-outer-loop.md)）；取 nonce；调虚表 +192 发送 hashes；按标志位决定是否跳过 config；调虚表 +200 收尾。
 
 除第 5 节 Done 返回 0 时的回环赋值外，未见主机把 mode 改写为 256 的代码，override 只支持 2。按现有证据，走不走 Maverick 由设备在 Hello 里申报决定。旁证：字符串 `OQC Magic is not supported on MAV basebands`、导入符号 `capabilities::radio::mav25Plus()`。推测 Maverick 的强制条件在设备端，主机能力位只决定主机能否配合完成。
 
 ## 7. 推测
 
-1. `MEMORY[0x2118087F0]` 很可能是 `capabilities::radio::maverick()`。依据是符号表中未定义导入的形态吻合，未做缓存级归属定位。
-2. 少数非直读命名（Apps、DSP、MBA、WDT、RPMElf、EFS、ACT）的具体文件名未确认，它们属 EUR10／EUR20 系，saveImages 级联不含。
-3. 槽位 0xc0 与 0xc8 两份 xbl_sc 推测分别是 normal 与 restore 用途，未逐个核对文件名字符串。
+1. 少数非直读命名（Apps、DSP、MBA、WDT、RPMElf、EFS、ACT）的具体文件名未确认，它们属 EUR10／EUR20 系，saveImages 级联不含。
+2. 槽位 0xc0 与 0xc8 两份 xbl_sc 推测分别是 normal 与 restore 用途，未逐个核对文件名字符串。
 
 ## 8. 缺口
 
-1. `MEMORY[0x2118087F0]` 的确切身份，需要在共享缓存中定位归属 dylib（预计 libTelephonyCapabilities）。
+1. 已回答：`MEMORY[0x2118087F0]` 是共享缓存跳板，目标为 libTelephonyCapabilities 的 `capabilities::radio::mav25Plus()`，见[BBUpdater 外层循环](2026-11-30-ro-bbupdater-outer-loop.md)。
 2. MAV25 设备端是否强制 Maverick，需要真机 Sahara 抓包或高通／苹果资料。
 3. 32 连发块每个块的 type 常量序列，块内 helper 含条件逻辑，未逐个还原。
 4. 16408～16418 在 sendImage 统计映射中出现的原因（线上 id 与内部 type 命名空间混用）未证实。

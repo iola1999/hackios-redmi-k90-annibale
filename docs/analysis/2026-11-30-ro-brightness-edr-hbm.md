@@ -35,15 +35,15 @@ Android DTS 数据：DCS 调光范围 0x05～0x3fff；出厂上限 `mi,mdss-fac-
 ## 6. 对本项目的直接对照
 
 1. SDR 滑块：当前 5～400 nits 猜测曲线能让 CoreBrightness 工作，但远低于 V57AP 的 1060 nits 用户可访问上限，也大概率低于 K90 正常上限。
-2. EDR／HBM：仅实现 `IOMFBBrightnessLevel` 不够。至少要发布 `user-accessible-max-nits`、`edr-max-nits`、`EDRPotentialHeadroom`、`EDRReferenceHeadroom`、ramp 时间与校准／marketing 数据，并让 brightnessCap／panelMax 能映射到 DBV 6750 以上的 HBM 命令序列。
+2. EDR／HBM：仅实现 `IOMFBBrightnessLevel` 不够。按[能力字典生成路径](2026-11-30-ro-brightness-capabilities.md)，打开 EDR 最少要发布高于 millinits 上限的 `edr-max-nits`，不发布 `EDRPotentialHeadroom` 时余量上限为缺省 2.0；brightnessCap／panelMax 还要能映射到 DBV 6750 以上的 HBM 命令序列。
 3. K90 正常／HBM 尼特分界确认前，`MaxNitsEDR` 与用户上限需按 K90 面板数据另定；V57AP 数值只作苹果原生契约示例。
 
 ## 7. 缺口
 
-1. `getBrightnessCapabilities` 的最终字典组装指令未完全确认（设备树属性到能力字典的赋值路径在 `BCAppleBacklightBrtControl initWithService:` 后半段）。
-2. 项目缺少 EDR 能力属性后的实际运行后果未验证：能力字典整体为 nil 时按缺省 1600/16/10 走，字典存在但缺键时 potential 与 `MaxNitsEDR` 为 0；本项目落在哪一种取决于 `getBrightnessCapabilities` 的字典生成路径（缺口 1）。
+1. 已回答：`BCAppleBacklightBrtControl initWithService:` 一次组装 `_capabilities`，`MaxNitsEDR` 与两个 headroom 键总会写入，见[能力字典生成路径](2026-11-30-ro-brightness-capabilities.md)。
+2. 部分回答：本项目拿到的字典存在且不缺键，可推出 MaxNits、MaxNitsPanel、MaxNitsEDR 均为 400，EDRPotentialHeadroom 2.0、EDRReferenceHeadroom 0.0，EDR 余量恒为 1.0，见[能力字典生成路径](2026-11-30-ro-brightness-capabilities.md)；仍需真机 `capabilities` 日志确认。
 3. QuartzCore／CA 的 EDR headroom 请求来源与键名编码未分析。
-4. Apple kernelcache 的 AppleARMBacklight／DCP 内核侧消费方式缺（`VirtualBrightnessLimits`、`brightness-nits-cap` 等）。
+4. 已回答：AppleARMBacklight（AppleARMPlatform）发布 IODisplayParameters 并钳制 `brightness-nits-cap`，内核不消费 `VirtualBrightnessLimits`，见[亮度内核侧](2026-11-30-ro-backlight-kernel.md)。
 5. K90 DBV 到 nits 的准确映射缺，不能只用 DBV 比例换算。
 6. libEDR 未分析。
 

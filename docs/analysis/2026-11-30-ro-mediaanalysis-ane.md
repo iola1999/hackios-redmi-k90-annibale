@@ -88,7 +88,7 @@ K90 没有 Apple ANE，项目内核也不发布 ANE 节点与服务。项目已�
 
 1. `Espresso::abstract_engine_factory`、`engine_for_platform`、`set_compatible_fallback_platform` 未完整还原。
 2. operation factory switch（`sub_19484BFC4`）尾部未完全反编译；ANE 失败后无跨后端重建是高置信结论，仍缺最后一段反证。
-3. `ANEServices.flat` 中 `_ANEDeviceInfo` 与 IOService 匹配逻辑未逐函数分析。
+3. `ANEServices.flat` 中 `_ANEDeviceInfo` 与 IOService 匹配逻辑未逐函数分析。内核侧 AppleH16ANEInterface 的 user client 与 selector 表见 [ANE 内核接口](2026-11-30-ro-ane-kernel-interface.md)。
 4. Vision 请求 revision 到具体模型的精确映射未完成。
 5. `mubb_md7/md8` 的 H18 `.e5` bundle 内部 operation 类型未解析。
 

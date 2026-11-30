@@ -271,7 +271,7 @@ plantHigh_f0 plantHigh_Q plantHigh_m plantHigh_Km plantHigh_Rcoil
 - `/arm-io/haptics-support-interface`（devicetree.txt 行 4783-4792）：`compatible='haptics-support,leap'`，`tcal-cal='syscfg/TCal'`、`pscl-cal='syscfg/PSCl'`、`clcl-cal='syscfg/CLCL'`（另有 `-mi` mismatch 变体）。`/product/haptics`（行 5296-5303）：`controller-coeff-cal='syscfg/CLCL'`、`closed-loop=1`、`power-control-features=2`、`supports-3rd-party-haptics=1`。
 - 对 VirtualAudio、AudioToolbox、CoreHaptics、audiomxd、libAudioDSP.dylib、libEmbeddedSystemAUs.dylib 六个二进制做字节串扫描：`TCal`/`PSCl`/`CLCL`/`closed-loop`(含义性引用)/`power-control-features`/`supports-3rd-party-haptics`/`controller-coeff-cal` 命中数全部为 0（libAudioDSP 里的两处 `closed-loop` 是扬声器热模型日志 "This instance is ideally closed-loop"，与本题无关）【已确认：这些用户态二进制不直接读上述键】。
 - 但 AudioToolbox 服务端确实等待内核触觉驱动的就绪信号：HapticServerManager 用 `IOServiceFirstMatch` 监听名为 `AHSFirmwareReadyNotifier` 的 IOService（见 §5）【已确认】。syscfg 校准（TCal=温度校准？/PSCl/CLCL，名称含义未确认）的读取者最可能是内核侧 `haptics-support,leap` 驱动，校准值经内核/固件消化后再以 AHS 服务属性或驱动行为间接影响用户态【推测：依据是用户态无引用 + 设备树该节点 compatible 是内核驱动匹配字符串】。
-- `/product/haptics` 的 closed-loop/power-control-features 读取者在这批二进制中未找到【缺口：需要 kernelcache（含 `haptics-support,leap` 驱动，可能名 AppleHapticsSupport 或并入 audio-control 驱动）核实 syscfg 三键与 /product/haptics 的消费方；也可能被未抽出的用户态库读取，可用 dsc.py findstr 对候选库逐一排查】。
+- `/product/haptics` 的 closed-loop、power-control-features 在 kernelcache 中零命中，内核不消费；`closed-loop` 由用户态 MobileGestalt 读取，见[触觉驱动校准](2026-11-30-ro-haptics-kernel-calibration.md)第 5 节。
 
 ### 4. com.apple.audio.hapticd 服务提供者与客户端
 
@@ -362,7 +362,7 @@ com.apple.audiomxd.plist 解析结果【已确认】：
 
 ### 7. 缺口汇总（需要的材料与下一步）
 
-1. **kernelcache/kext**：`haptics-support,leap` 驱动（名候选 AppleHapticsSupport/并入音频驱动）——核实 TCal/PSCl/CLCL syscfg 校准的消费方、`AHSFirmwareReadyNotifier` 的发布条件、`/product/haptics` 的 closed-loop 与 power-control-features 读取者。本地无苹果 kernelcache。
+1. 已回答：TCal、PSCl、CLCL 校准由 AppleHapticsSupportLEAP 从 provider 属性读取，`AHSFirmwareReadyNotifier` 在 AKCI 固件装配成功后发布，见[触觉驱动校准](2026-11-30-ro-haptics-kernel-calibration.md)。
 2. **`AHSFirmwareReadyNotifier` 发布主体**：用户态只见到监听方；发布方在内核（推测为触觉驱动固件就绪后注册同名 IOService）。
 3. **参数 id↔名称逐项对应**：libAudioDSP 压缩指针阻断字符串 xref；需要带符号/未压缩材料或动态调试核对，尤其 0x1000～0x100b 前 12 个参数与 attackBufferLength 等名字的对应，以及第 47 个参数名缺失问题。
 4. **`volt`/`volv`/`ceil`/`clip`/`mode`/`pcgn`/`_swv` 的含义与单位**：AUVolume(voli) 的 GetParameterInfo 逻辑未反查；需要继续逆向 unk_1F52C65D8 虚表的 GetParameterInfo/SetParameter 或动态查询。

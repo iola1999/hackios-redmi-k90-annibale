@@ -100,10 +100,10 @@ Hello mode=3 时，`sub_20E0C8454` 0x20e0c85e0 调虚函数 +0x100，即 `sub_20
 
 ## 4. 缺口
 
-- 尚未确认 BBUpdater 在哪一次重连、以何种条件认为「全部镜像传完」。需要继续对照 `sub_20E1094E4`、`sub_20E0C8454`、`sub_20E10AA84` 的寄存器级控制流；尤其 mode 0/1 表面矛盾。
+- 已回答：Done Response +8 决定是否继续，回环后按设备 Hello mode 走，见 [BBUpdater 清单与 Hello mode](2026-11-30-ro-baseband-itemlist-followup.md)第 5 节与[BBUpdater 外层循环](2026-11-30-ro-bbupdater-outer-loop.md)。
 - 尚未确认每个内部镜像 index 对应的文件名，因此不能给出「最小模拟应请求哪一个镜像才能让后续原生启动语义正确」。需要继续分析 `sub_20E119D04` 建 item list 与 `BBUEUR25UpdateSource` 文件顺序。
 - 尚未完整确认 libPCITransport 最底层 open pipe 的 IOConnectCall 参数；已确认 interface number、服务名构造、任务创建和读写函数表，但未逐个核对 `pci::transport::kernel` 的 open/read/write 实现。若需要内核桥精确模拟 native 行为，应继续分析 `libPCITransport.dylib` 中 `pci::transport::kernel` 与 `PCITransportBH.cpp` 对应函数。
 - `Done Response` +8 字段在标准 Sahara 资料中常被称为 status，但 BBUpdater 用 `ETLSAHModeAsString` 打印；这里只能确认 BBUpdater 把它当 mode 字符串显示，实际语义需真机抓包或高通协议资料。
 - Hello reserved 24 字节中产品类型、硬件配置、erase bit、restore cookie 的设备端校验规则未知；需要真实 SBL 抓包或高通 Sahara/programmer 文档。
 - 若必须模拟 Maverick，需要进一步分析 type 165 的版本选择、哈希顺序、root manifest/config/end 包，以及 BBUpdater 的 nonce 来源；本题只确认了入口和包长度版本差异，未完成全部字段语义。
-- 本题未使用苹果 kernelcache，未检查内核侧 `AppleBasebandPCIInterface` kext。若需要 user client 层面的准确超时、ring buffer 或帧边界语义，需要查该 kext 的 open/read/write/start 实现；本地按题目限制没有苹果 kernelcache。
+- 部分回答：AppleBasebandPCIUserClient 的 13 项 selector 表、内核侧不设超时、一次 write 一帧与 Sahara 通道的建立方式见 [AppleBasebandPCI 用户态接口](2026-11-30-ro-baseband-pci-kernel.md)；writeGated／readGated 的逐指令行为仍未查。

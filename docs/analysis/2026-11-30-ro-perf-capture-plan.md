@@ -42,7 +42,7 @@
 
 目标：复现「设置搜索页键盘区域拖动，backboardd 每帧 150～500 ms、GPU 约 1 ms」，判定键盘材质捕获、trackpad 文本交互、滑动输入或按键高亮哪条路径占主导。
 
-前置不确定项：当前自动脚本没有可靠文本输入能力，`ui.py` 读不到 SwiftUI 设置列表；主会话需先确认进入「设置搜索页并弹出键盘」的稳定坐标或 AX 路径。
+前置条件：设置搜索页可以纯触摸进入，步骤见[性能采集前置条件](2026-11-30-ro-perf-capture-feasibility.md)第 2 节；开机首开是否落在根列表、键盘的精确几何，需在第一轮截图核对。
 
 建议三臂对照：键盘区域普通划过（zigzag）、长按空格 trackpad 拖动、收起键盘后的普通滚动。采样编排：先 `ps` 找 backboardd pid，写 `prof_pid`，分段开 `prof_on`，每段结束取 `prof` 并清零重采，最后 `dump backboardd`。
 
@@ -96,8 +96,8 @@ cpus=7 本身同时是 ENG-16 的变量和 P22 的一个授权变量，必须保
 
 ## 13. 需主会话确认的缺口
 
-1. `ANNIBALE_PASS_LOG=1` 在文档中出现，但当前跟踪源码未找到实现，需确认或补实现。
-2. `CA_DUMP_BACKDROPS` 等 QuartzCore 调试变量在移植系统中的可用性未确认。
+1. `ANNIBALE_PASS_LOG` 的实现不在任何可考历史中，需按 120 Hz 文档的语义重写，见[性能采集前置条件](2026-11-30-ro-perf-capture-feasibility.md)第 4 节。
+2. QuartzCore 读取 `CA_DUMP_BACKDROPS`（浮点，剩余帧数）并把 backdrop 表面写成 PNG，见[性能采集前置条件](2026-11-30-ro-perf-capture-feasibility.md)第 3 节；移植系统上能否落盘仍未实测。
 3. loader 等待是否已有独立可调开关未确认；M11 分阶段计时需要小量代码改动。
 4. `ir3-compile-queue-probe.patch` 已在构建内：`hackios-xnu-userland/tools/mk-mesa.sh` 对 `tools/mesa/*.patch` 全部打补丁，探针无开关，`ir3q job` 行每次编译都输出（主会话核对）。
 

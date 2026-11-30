@@ -78,18 +78,22 @@ RenderBox 的直接上层包括 SwiftUI、SwiftUICore、UIKitCore、WidgetRender
 5. selector 18 必须接受 24 字节结构输入并用 +0x08 的 key 移除登记；该 key 与 selector 17 的 `refcon` 相同，内核可按 `asyncReference[2]` 建索引。
 6. 客户端退出、连接关闭或 invalidate 后不得再向 wake port 发消息。
 
+### 内核侧已确认的触发与登记细节
+
+以下由 kernelcache 与用户态反汇编确认，见[IOSurface 内核契约](2026-11-30-ro-iosurface-kernel-selectors.md)：
+
+1. use count 的增减在用户态共享内存里完成；被减的类别自身从 1 变为 0 时，用户态才以 trap 1 进入内核，两个类别各自判断。
+2. 登记表是全局的，任何进程做最后一次递减都会触发通知。
+3. 同一 client 用同一 refcon 重复登记返回 0xE00002C9，不替换旧登记；selector 18 移除不存在的 key 返回 0xE00002C2。
+
 ### 推测的触发细节
 
-1. 触发点应在 use count 从非零降到零时，依据是 ARKit 回调名与 RenderBox SurfacePool 的使用方式。
-2. 原生语义很可能要求两个 use count 类别合计为零才通知；用户态没有直接证明。
-3. 同一 key 重复登记时合理行为是替换旧登记；参照 MiniIOSurface shared event listener 的现有处理推测。
-4. 登记时已处于零 use count 的存量 surface 是否补发通知，用户态没有线索。
+1. 登记时已处于零 use count 的存量 surface 是否补发通知，用户态没有线索。
 
 ### 缺口
 
-1. 需要 IOSurface.kext 或 Apple kernelcache 确认结构输入各字段是否被内核解释、第一个异步输出 u64 的定义、重复登记与删除不存在 key 的返回值。
-2. 需要真机对照确认两个 use count category 的归零判据与通知发出的原子路径。
-3. 只实现「登记成功但永不通知」会让 selector 17 报错消失，但 RenderBox SurfacePool 与 ARKit monitor 拿不到 released surface ID，不满足原生语义。
+1. 通知消息第一个异步输出 u64 的定义，以及 trap 1 内核 handler 里的发送循环，仍未定位。
+2. 只实现「登记成功但永不通知」会让 selector 17 报错消失，但 RenderBox SurfacePool 与 ARKit monitor 拿不到 released surface ID，不满足原生语义。
 
 ## 9. 统计与产物
 

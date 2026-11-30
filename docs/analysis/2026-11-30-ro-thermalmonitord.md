@@ -106,7 +106,7 @@ thermalmonitord 目前在 `hackios-xnu-userland/userland/mkjobs.py` 的禁止启
 
 1. `componentThermalStatusLevel` 的完整生成过程与决策树到 `maxLI` 的细节仍需继续反编译。
 2. 各动作对象实际打开的 IOKit 服务、selector、单位和完成语义未完全确认。
-3. `AppleSMCSensorDispatcher` 的内核侧编码、温度单位与 selector 3 写入语义需要 kernelcache 或苹果驱动资料。
+3. 已回答：selector 0～3 的结构、值槽按键透传与 selector 3 直写 SMC 可写键的语义见 [AppleSMC 温度分发](2026-11-30-ro-smc-sensor-dispatcher.md)；V57 的 dispatcher 键表不含 `Tarc`，`Tarc` 走 IOHID 回退。
 4. K90 相机 die 温度和 UFS／NAND 温度的真实来源需要高通驱动或 Android 侧温度服务对照。
 5. `usesACSK`、power zone telemetry 和 contextual clamp 的完整数据流未展开。
 

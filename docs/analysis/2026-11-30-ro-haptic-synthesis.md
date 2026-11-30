@@ -126,8 +126,8 @@ V57 默认事件包含以下与本题相关的层。
 
 ## 9. 缺口
 
-1. 服务端 `HapticTransientEventIDs`、`HapticContinuousSustainedEventIDs`、`HapticContinuousNonsustainedEventIDs` 的元素值、排列和数量。
-2. `Concave, CurveCoefficientA, CurveCoefficientB` 的准确数学式。
+1. 部分回答：三个数组在 AudioToolbox 的触感合成解析器中生成，元素为 `LayerTypeID | ZoneTypeID << 8`，按 plist zone 顺序追加，见[触感事件 ID 数组](2026-11-30-ro-haptic-event-ids.md)；V57 实际加载的 plist 与 ZoneTypeID 原始值仍缺。
+2. `Concave`、`CurveCoefficientA`、`CurveCoefficientB` 的数学式仍未还原：解析器读取这三个键并分四类写入合成单元，与 intensity 结合的运算函数未找到，见[触感事件 ID 数组](2026-11-30-ro-haptic-event-ids.md)。
 3. `TransposeFactor` 是否叠加到静态事件播放。
 4. AudioToolbox 层解析和 libEmbeddedSystemAUs gain connection／transform 的完整实现。
 5. K90 马达 Q 值与实时阻抗寄存器单位。
