@@ -14,6 +14,7 @@
 
 - 材料：`out/ida/ro-2026-11-30/t4/` 下已抽出的 QuartzCore、TextInputUI、UIKitCore（均来自 `hackios-xnu-kernel/ios26/23G90__iPhone18,3/` 共享缓存，iOS 26 23G90）。抽出库装载地址与共享缓存地址一致（QuartzCore `0x183ed3000`、UIKitCore `0x189128000`、TextInputUI `0x1907ab000`），下文未特别说明的地址均为共享缓存地址。
 - 关键工具问题与解决：抽出文件中的数据指针是 v5 slide-info 压缩编码（`dyld_chained_ptr_arm64e_shared_cache_rebase` 位域，链式拓扑在各 subcache 的 slide info blob 里），idalib 不解码，导致 ObjC 元数据与 xref 全灭。本目录 `flatten_cache_ptrs.py` 按 dyld 公开格式（`dyld_cache_slide_info5`，实测 `page_start[]` 单位为字节、`next` 单位为 8 字节步长，与 dyld 文档伪代码不一致，已按实测修正）把链槽还原成最终地址，产出 `*.flat`；`objc_methods.py` 解析类/方法/IMP 映射（`*.methods.txt`），`resolve_stubs.py` 把 `__objc_stubs` 的每个桩解析成选择器名（`*.stubs.txt`）。
+- 后续：指针还原已并入 `dsc.py extract --flatten-pointers`，见 [QuartzCore 静态分析](2026-10-29-quartzcore-vtable-26.md)。
 - 已知工具缺口 1：约 4～15% 的类（含 CABackdropLayer 本体）的方法列表被缓存构建器去重到 libobjc 共享区（`__OBJC_RO` 子缓存），使用另一套紧凑序列化（实测头部 `entsizeAndFlags=8 count=2/3`、8 字节条目，格式未破解），这些类的 ObjC 方法表缺一角；不影响本 notes 的主要结论，因为关键依据均来自已解码的类与 C++ 渲染层。
 - 已知工具缺口 2：UIKitCore 扁平化时 445504 个指针槽中 257 个解码目标越界未写入（占 0.06%，疑为高字节标记指针），影响极小。
 - 跨镜像常量：部分被引用对象在镜像外的共享区（如 `.33.dylddata` 的共享 GOT 区），已通过整缓存读取核实。

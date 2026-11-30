@@ -44,9 +44,9 @@
 | `vtmatch` | 两个构建的虚表按槽内字符串匹配 |
 | `vcalls NAME --offset OFF` | 按槽偏移找虚拟调用点，认 arm64 的 `ldr+blr` 和 arm64e 的 `autda+add+blraa` |
 | `refs`、`findstr`、`exports` | 直接 `bl` 与 adrp 数据引用；字符串地址；导出 trie |
-| `extract NAME -o PATH` | 抽成独立 Mach-O |
+| `extract NAME -o PATH [--flatten-pointers]` | 抽成独立 Mach-O；加 `--flatten-pointers` 时把数据指针还原成目标地址 |
 
-idalib 打不开主缓存文件，`/usr/bin/dyld_info` 对主缓存报 `file not found`，IDA、`otool`、`llvm-objdump`、`nm` 都用 `extract` 的输出。输出只供静态分析：数据段里的指针保持缓存编码，IDA 不还原，代码段不受影响；IDA 的 `imagebase` 等于缓存里的镜像基址（26 为 `0x183ed3000`），地址不用换算。
+idalib 打不开主缓存文件，`/usr/bin/dyld_info` 对主缓存报 `file not found`，IDA、`otool`、`llvm-objdump`、`nm` 都用 `extract` 的输出。输出只供静态分析，代码段不受影响。默认情况下数据段里的指针保持缓存编码，IDA 不还原，ObjC 元数据和数据交叉引用都会缺失；arm64e 缓存（slide-info v5）加 `--flatten-pointers` 后，抽取时沿各页的指针链把每个槽改写为未滑动的目标地址，带标记的指针去掉高字节，23G90 的 UIKitCore 改写 445,761 个、约 1 s。IDA 的 `imagebase` 等于缓存里的镜像基址（26 为 `0x183ed3000`），地址不用换算。
 
 ## 3. 缓存格式与指针解码
 
