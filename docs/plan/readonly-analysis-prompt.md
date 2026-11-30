@@ -12,7 +12,7 @@
 ## 2. 批次记录
 
 - 第一批（2026-11-30）：[传感器 HID 接入契约](../analysis/2026-11-30-ro-sensor-hid-contract.md)、[充电触感与苹果马达模型](../analysis/2026-11-30-ro-charging-haptics.md)、[BBUpdater 第二阶段与 Sahara 通道](../analysis/2026-11-30-ro-baseband-sahara.md)、[键盘区域拖动卡顿](../analysis/2026-11-30-ro-keyboard-drag-backdrop.md)。审阅时 7 处地址复核一致；发现的问题是对项目现状的判断没有对照源码、建议与自身缺口矛盾、推测写进了「已确认」，第 4 节的约束已据此补充。
-- 第二批：题目见第 4 节，覆盖熄屏休眠、温控、触感合成、IOSurface、人脸检测回退、上一批缺口、K90 传感器清单、拔线复位、冻结样本符号化与性能采集方案。
+- 第二批（2026-11-30）：题目见第 4 节，14 份文档列在[文档入口](../README.md)第 5、7 节。审阅时 IDA 抽查 31 处地址全部成立，其中 4 处补了限定条件，BBUpdater 外层循环另补出 Done 返回 0 时的回环赋值。对照源码与进展记录改了 4 处项目现状：IOPMrootDomain 随 XNU 编入并由补丁默认拒绝休眠、mediaanalysisd 已有 `hv_vmm_present` 进程级报告与 macOS 权重部署、K90 正常亮度上限已由设备树确认、ir3 编译队列探针已在构建内。问题仍是判断项目现状时漏查上游源码、补丁与进展记录，第 4 节约束 6 已据此补充。
 
 ## 3. 审阅与入库
 
@@ -43,7 +43,7 @@
 3. 真机轮次日志（docs/progress/evidence/k90auto/<轮次>/run/sNNN.log 等）只能按具体文件路径读：先用 ls 列出文件，再逐个文件用 rg -a -F --max-count 或 Python 流式读取。这些日志单轮可达数百 MB，不要一次性加载。
 4. 不联网下载任何文件。不读 annibale-backup/（分区备份，只做恢复用）。本地没有苹果 kernelcache；需要内核扩展（kext）才能回答的点写进「缺口」，说明要查哪个 kext、查什么。
 5. 隐私：文档只写项目相对路径，不写本机用户目录等绝对路径、设备序列号、IMEI、Wi-Fi／蓝牙地址、主机名。out/fw-sensors/android-1129/ 与真机日志含本机校准数据和设备标识，只能引用文件名、传感器名、型号和数据类型，不抄校准数值和标识。
-6. 结论涉及「本项目缺少 X」「本项目已实现 Y」时，必须先用 git grep 查项目源码，并在文档里写出源码路径；没查就不能下这类结论。
+6. 结论涉及「本项目缺少 X」「本项目已实现 Y」时，必须先用 git grep 查项目源码，并在文档里写出源码路径；没查就不能下这类结论。项目内核由上游 XNU 源码、`hackios-xnu-kernel/xnu26/patches/` 补丁与 `hackios-xnu-kernel/xnu/files/` 覆盖文件三部分组成，上游已有的子系统（如 IOPMrootDomain）默认存在，要查的是补丁有没有改它。写项目现状前还要读对应待办行及其链接的进展记录，已做过的方案在那里。
 
 ## 材料位置
 - iOS 根文件系统：hackios-xnu-userland/ios26/rootfs/；Cryptex：hackios-xnu-userland/ios26/cryptex/；文件清单：hackios-xnu-userland/ios26/system.files。

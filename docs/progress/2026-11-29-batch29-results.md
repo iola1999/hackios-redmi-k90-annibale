@@ -43,7 +43,7 @@
 ## 5. 开机：SpringBoard 启动慢与 logo 后黑屏
 
 - 黑屏的直接原因：锁屏 6 s 空闲计时在 logo 遮罩后到期。补偿在 `inject_sb26.c`：开机后每 1 s 重置一次空闲计时，`FBSystemShell` 就绪（状态 ≥2）后停止。开发轮的 loader 会给未写 `autounlock=` 的载荷自动补 `autounlock=1`，验证必须显式写 `autounlock=0`，待验证。
-- SpringBoard 主队列阻塞的主因是优先级反转：annibalemetal 的请求线程用条件变量等 `QOS_CLASS_UTILITY` 的预热线程构建同一管线，开机负载下单次等到 9.3 s，而自行构建只要毫秒级。改为请求线程不等待、按自身优先级自建，重复的副本由 `rw_pipe_keep` 去重。`finished startup after` 由 s1d 的 19.74 s 降到 s2b 的 13.72 s、s2d 的 15.21 s（s2d 同时开着基带）。另有一部分时间在 backboardd 加载 Accessibility bundle（约 8.4 s），待查。
+- SpringBoard 主队列阻塞的主因是优先级反转：annibalemetal 的请求线程用条件变量等 `QOS_CLASS_UTILITY` 的预热线程构建同一管线，开机负载下单次等到 9.3 s，而自行构建只要毫秒级。改为请求线程不等待、按自身优先级自建，重复的副本由 `rw_pipe_keep` 去重。`finished startup after` 由 s1d 的 19.74 s 降到 s2b 的 13.72 s、s2d 的 15.21 s（s2d 同时开着基带）。另有约 8.4 s 落在 backboardd 主线程打出 AXSupportCommon `-10814` 之后到开机遮罩撤下之间，Accessibility bundle 加载本身只用 0.36 s，见[冻结样本只读分析](../analysis/2026-11-30-ro-freeze-sample-analysis.md) §3。
 
 ## 6. 充电、电量与拔线复位
 
@@ -176,7 +176,7 @@ s2j（含 adreno8 地址查找改动、Mesa `0033`/`0034`、GPU 地址回收）�
 
 ## 13. 剩余事项
 
-- 开发轮下拔线复测（PON 日志判读）与 s1a A/B 实验；backboardd 加载 Accessibility 约 8.4 s 的来源。
+- 开发轮下拔线复测（PON 日志判读）与 s1a A/B 实验；backboardd 开机约 8.4 s 的来源已排除 Accessibility 加载，见[冻结样本只读分析](../analysis/2026-11-30-ro-freeze-sample-analysis.md) §3。
 - 触觉：第六版充电振动的手感复核，以及是否把长段驱动频率下限提到 160 Hz 换强度；测出我们马达的 Q 后接入 Apple 马达模型；插线开机时播放充电振动是否原生。
 - 设置搜索页键盘区域拖动时 backboardd 每帧 150～500 ms。
 - 基带：sahara 通道没有应答方，是否在桥里模拟 Sahara SBL 与 programmer 命令模式待用户决定；下一轮按新的 OSLOG 设置取 `abm:bbu` 行。s2h 已把 23 个镜像写入 `/private/var/annibale/baseband/Mav25/`，s2g 卸载 `ml_io_map` 永久映射导致的开机 panic 已修。
