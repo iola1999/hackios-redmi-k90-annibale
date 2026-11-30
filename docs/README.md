@@ -33,6 +33,7 @@
 - [排查与协作手册](plan/debugging-and-collaboration.md)。
 - [性能、画面与基本功能故障排查 SOP](plan/debugging-sop.md)。从用户动作选指标、核对运行产物、设计对照和判断何时撤回候选。
 - [经验整理 Prompt](plan/experience-review-prompt.md)。
+- [只读反编译分析 Prompt](plan/readonly-analysis-prompt.md)。交给只做只读工作的模型，用本地 iOS 文件、设备树和 idalib 提前查清待办需要的苹果原生契约，含并行拆分与主会话审阅步骤。
 
 ## 3. 构建、版本与工程维护
 
@@ -67,6 +68,7 @@
 - [A830 GPU 启动参考](analysis/2026-10-24-a830-command-startup.md)。
 - [IOMobileFramebuffer 的 selector 名字与 iOS 26.6 完整表](analysis/2026-10-28-iomfb-selector-names.md)。
 - [iOS 26 QuartzCore 静态分析：窗口服务器虚表、槽位与刷新周期（2026-10-29）](analysis/2026-10-29-quartzcore-vtable-26.md)。
+- [键盘区域拖动卡顿只读分析（2026-11-30）](analysis/2026-11-30-ro-keyboard-drag-backdrop.md)：键盘背板捕获组 `UIKBBackdropGroupName`、Glass 与 legacy 模糊参数、键盘手势族和 QuartzCore backdrop 捕获路径，列出 G35 的候选原因。
 - [backboardd 合成路径的处理器开销（2026-10-31）](analysis/2026-10-31-compositor-cpu-path.md)。
 - [每次开机都是首次开机（2026-10-31）](analysis/2026-10-31-every-boot-is-first-boot.md)。
 - [锁屏壁纸：MercuryPosterExtension 的渲染链路（2026-10-31）](analysis/2026-10-31-mercury-wallpaper.md)。
@@ -109,6 +111,9 @@
 ## 7. 硬件、网络与多媒体
 
 - [iOS 26 CommCenter 与基带桥接设计（2026-11-29）](analysis/2026-11-29-baseband-commcenter.md)：ABM 查找的 IOKit 服务与通道、QMUX 与 QRTR 的转发、设备树 `baseband` 节点判据、固件目录与分轮验证方案。
+- [BBUpdater 第二阶段与 Sahara 通道只读分析（2026-11-30）](analysis/2026-11-30-ro-baseband-sahara.md)：Sahara 包格式、第二阶段时序与超时、libPCITransport 通道参数，以及在桥里模拟 SBL 的最小路径和边界。
+- [传感器 HID 接入契约只读分析（2026-11-30）](analysis/2026-11-30-ro-sensor-hid-contract.md)：backboardd 与 CoreMotion 的传感器匹配条件、加速度计与陀螺仪事件字段、`ReportInterval` 单位、V57AP 传感器节点，以及接近传感器 usage 偏差。
+- [充电触感与苹果马达模型只读分析（2026-11-30）](analysis/2026-11-30-ro-charging-haptics.md)：SpringBoard 充电提示的触发条件与 AHAP 参数、`AUHapticsProtection` 马达模型参数来源、`com.apple.audio.hapticd` 的初始化条件。
 - [annibale（REDMI K90 / SM8750「sun」）真机设备树硬件资源图谱](analysis/annibale-hw-map.md)。
 - [annibale 触摸、按键、电量与 CPU 拓扑的硬件读取方法](analysis/2026-10-24-interactive-runtime.md)。
 - [MiCode K90 官方内核源码调研（2026-10-24）](analysis/2026-10-25-micode-annibale-reference.md)。
