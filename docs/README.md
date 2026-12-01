@@ -175,6 +175,7 @@
 - [上游与同类项目 11-01～11-05 的可借用做法](analysis/2026-11-05-upstream-lessons.md)。
 - [上游 HakiOS 2.3.4 更新对比与移植分析（2026-11-06）](analysis/2026-11-06-upstream-2-3-4-analysis.md)。
 - [上游与同类项目近期更新对照（2026-11-12）](analysis/2026-11-12-upstream-review.md)。
+- [上游 HakiOS 与 UniXNU 专题与工程对照（2026-12-01）](analysis/2026-12-01-upstream-review.md)：拆解 HakiOS `tools/sapd`，对照 APNs、App Store、FairPlay 天气签名与原生 USB 的三方现状及边界，并梳理两家上游的工具链与工程实践。
 
 ## 9. 跨主题问题与阶段交接
 
