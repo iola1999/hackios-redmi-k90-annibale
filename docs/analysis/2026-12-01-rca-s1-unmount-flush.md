@@ -16,7 +16,7 @@
 
 - 当前 `apfs_data_flush()` 遍历全部 vnode。
 - 错误传播链已闭合，相关实现位于 `apfs_vfsops_write.inc:657-685`。
-- 宿主测试 `test-apfs-flush-errors.py` 覆盖五类场景。
+- 宿主测试 `test-apfs-flush-errors.py` 覆盖五类场景。新增[写回重试回归](../../hackios-xnu-kernel/tools/tests/test-apfs-drain-retry.py)执行生产 drain：虚拟两秒超时后保留部分映射、未完成写入和事务；下一次请求等两次完成后只提交一次。测试未验证真实调度、卸载后完成或硬断电。
 - commit 失败后，实现会置 `MNT_RDONLY`。
 - commit 失败后，实现会拆除写事务引擎，即 `am->am_w = NULL`。
 - 后续写返回 `EROFS`。
