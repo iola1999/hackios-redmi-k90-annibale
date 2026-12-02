@@ -4,7 +4,7 @@
 
 ## 1. 核对
 
-主会话用 idalib 复核两条（kernelcache 共享会话 82f637c8，只读未关闭）：
+主会话用 idalib 复核两条（只读 kernelcache）：
 
 1. 表 B sel17/18 表项 80 字节逐字节核对：fn、scalarIn=0、structIn=24、scalarOut=0、structOut=0、async 位 1/0 全部一致。复核成立。
 2. decompile sel17 handler 0xfffffe0009ee05ac：asyncRef+16 非空时调登记函数、为空返回 0xE00002C2 kIOReturnBadArgument，与 notes 一致。复核成立。
@@ -31,12 +31,12 @@ use count 增减是用户态共享内存 CAS（client+8 的 packed u64，低 32=
 
 ## 6. 缺口
 
-1. 内核侧 trap 1 handler 与通知发送循环未定位。头号嫌疑 `sub_FFFFFE0009EC85D4`（大小 0xa60，内部有 +0x198 add 引用）受预算限制未反编译；payload 第一个 u64 含义（候选：category 或 entry+0x50 回传）随之可解。
+1. 12 月 1 日 G34 已追到通知发送。列表分发的调用方传入 0，单条发送函数在客户仍持有该 surface 时发出两个 64 位标量 `[0, surface_id]`。12 月 2 日在独立 kernelcache 数据库副本复核了调用点 0xfffffe0009ecc7b4 和发送函数 0xfffffe0009ee5dc0。完整调用链和收件条件见[后续 G34 记录](2026-12-01-rca-g34-iosurface-selector17.md)。
 2. client+0x127 选表 bit 的设置条件。
 3. 管理对象类身份（疑 IOCoreSurfaceRoot）。
-4. entry+0x50 语义。
+4. 登记项 +0x50 记录第三个输入字段。上述发送路径未读取它，登记端的用途待查。
 5. 受限客户端的替代创建路径。
 
 ## 7. 统计与产物
 
-统计见 notes 分节；产物含 tables-parsed.txt（两表 120 项完整解析）、userland-usecount-disasm.txt（触发机制证据）与扫描器源码。IDA：kernelcache 会话 82f637c8 保持打开留给后续题目；主会话复核同会话。用户态 IOSurface.framework 反汇编证据由子 agent 在 userspace 侧完成。
+统计见 notes 分节；产物含 tables-parsed.txt（两表 120 项完整解析）、userland-usecount-disasm.txt（触发机制证据）与扫描器源码。用户态 IOSurface.framework 反汇编证据由子 agent 在 userspace 侧完成。

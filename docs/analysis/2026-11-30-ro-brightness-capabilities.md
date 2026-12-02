@@ -4,7 +4,7 @@
 
 ## 1. 核对
 
-主会话用 idalib 字节级复核两条（session 5be171c6，库 `out/ida/ro-2026-11-30/b2-11a/BrightnessControl.flat.i64`）：
+主会话用 idalib 字节级复核两条（`out/ida/ro-2026-11-30/b2-11a/BrightnessControl.flat.i64`）：
 
 1. `caps["MaxNitsEDR"]` 写入：指令序列解码 ADRL X3 目标 0x2839d7078 为 cfstring 对象，cstring 内容逐字节为「MaxNitsEDR」。复核成立。
 2. headroom 缺省常量对象：unk_2839DA780 值字节 `00 00 00 40`（float 2.0）、unk_2839DA770 全 0（float 0.0），isa 一致。复核成立。
@@ -30,23 +30,31 @@
 
 本项目内核只发布 `IODisplayParameters`（millinits 5000..400000）、`backlight-calibration-parameters`、`backlight-marketing-table` 与若干 use-* 零 data 键，git grep 确认无 `edr-max-nits`、`EDR*Headroom`、`user-accessible-max-nits`、`MaxNitsEDR`（`MiniAppleARMBacklight.cpp` 及补丁、xnuloader 范围）。
 
-因此运行时的实际字典可完整推出：MaxNits=MaxNitsPanel=MaxNitsEDR=400.0、MinNits=5.0、EDRPotentialHeadroom=2.0、EDRReferenceHeadroom=0.0、ramp 缺省 0.5/0.75。EDR 峰值被钳在 SDR 上限 400 内，满滑块余量恒 1.0。
+若成功匹配该背光服务并沿默认配置取值，生成侧预期为：MaxNits=MaxNitsPanel=MaxNitsEDR=400.0、MinNits=5.0、EDRPotentialHeadroom=2.0、EDRReferenceHeadroom=0.0、ramp 缺省 0.5/0.75。EDR 峰值被钳在 SDR 上限 400 内，满滑块余量恒 1.0。
 
 ## 5. 最少键（回答题目）
 
 - 开 EDR：只需发布 `edr-max-nits`（须高于 millinits 上限）。若 millinits 上限本身被抬到 HBM 峰值，才必须加 `user-accessible-max-nits` 压回 SDR 上限。
 - 关 EDR：维持现状即可，一个键都不用发。
 
-## 6. 内核侧与转发链
+## 6. 亮度能力字典进入 QuartzCore 的路径（12 月 2 日复核）
 
-kernelcache 明文扫描确认 `MaxNitsEDR`、`EDR*Headroom`、`edr-max-nits`、`MaxNitsPanel` 在 AP 内核出现次数为 0：键名组装只在用户态 BrightnessControl。CB→CAWindowServerDisplay 转发链已确认（CBBrightnessProxyCA→`brightnessCapabilities`，QC preset 路径回写同一套五键），但 BC 字典如何首次进入 CA 显示对象未闭合；QuartzCore 内有 `_IOMobileFramebufferGetBrightnessControlCapabilities` 导入串，可能存在经 IOMFB/DCP 的另一条路径，列入缺口。
+23G90 的 QuartzCore 从显示对象取已有亮度能力。首次查询时，QuartzCore 经 IOMobileFramebuffer 调回用户态 BrightnessControl 的 `capabilities` 方法，读取此前由背光属性生成的字典。核对位置如下。
+
+| 位置 | 观察到的行为 |
+|---|---|
+| CAWindowServerDisplay 的 getter 0x1841a9cec 和 setter 0x1841a9cb4 | 分别调用后端对象虚表偏移 344 和 352 的方法。 |
+| QuartzCore 0x1841ff09c 与 0x18420a674 | 两处传入空的字典参数并调用 0x184200d00。目标函数检查显示状态及已缓存字典；在需要重新读取时，0x184200d84 经共享缓存跳板 0x186bea010 调用 0x2294b9b04。 |
+| IOMobileFramebufferGetBrightnessControlCapabilities，0x2294b9b04 | 检查后端和显示关联对象，通过槽 0x27d1a38c8 调用。任一必要条件缺失时返回空。初始化时 0x2294b965c 从 BrightnessControl 动态绑定 BCBrtControlGetCapabilities，0x2294b9668 将结果写入同一槽。 |
+| BCBrtControlGetCapabilities，0x2294db4ec | 跳到 0x2294e6640 的 Objective-C 消息桩，selector 为 capabilities。 |
+| QuartzCore 0x184200d00 | 无覆盖参数时取查询结果；传入有效字典时使用覆盖值。在锁内更新对象偏移 27488 的缓存。特殊显示模式还有单独的 HDR10 模拟字典分支。 |
+
+项目的 `MiniIOMobileFramebuffer.cpp` 第 367 行描述属性 19 的亮度设置转发。此设置入口接受的是调整亮度的输入；上述能力查询由原生用户态库分派到 BrightnessControl。项目侧应核对背光服务的匹配、IODisplayParameters 和可选 EDR 属性是否可读，详见第 2、4 节。
 
 ## 7. 推测与缺口
 
-推测：`_capabilities` 很可能就是 CAWindowServerDisplay `brightnessCapabilities` 的内容来源或两者同源（键名完全一致、内核无明文、全缓存只有 BC 组装）；reference 0.0 缺省的位模式解读有旁证但无独立权威证据；reference 0.0 对 CBEDR 运行行为的影响未知。
-
-缺口：BC→CA 传递链未闭合；`use-AAB-architecture`、RTPLC 设备树键的消费点未覆盖；reference headroom 语义需 CBEDR 全量反编译或真机 `EDR copyStatusInfo` 验证；运行时实际字典内容需真机 `capabilities = %{public}@` 日志确认。
+23G90 原生后端的字典来源已可沿查询路径复核。K90 本轮是否取得背光对象、是否返回空字典、是否触发模式覆盖仍需同轮日志。`use-AAB-architecture`、RTPLC 的消费点和 reference headroom 对 CBEDR 的影响也仍未验证。
 
 ## 8. 统计与产物
 
-已确认 40 条、推测 4 条、缺口 4 条。IDA 库：`out/ida/ro-2026-11-30/b2-11a/CoreBrightness.flat.i64`、`BrightnessControl.flat.i64`、`out/ida/ro-2026-11-30/t4/QuartzCore.flat.i64`（子 agent 均已关闭）；主会话复核用 BrightnessControl.flat.i64 session 5be171c6。
+已确认 40 条、推测 4 条、缺口 4 条。IDA 库：`out/ida/ro-2026-11-30/b2-11a/CoreBrightness.flat.i64`、`BrightnessControl.flat.i64`、`out/ida/ro-2026-11-30/t4/QuartzCore.flat.i64`；主会话复核用 BrightnessControl.flat.i64。

@@ -1,0 +1,47 @@
+# ENG-15 多任务下的压缩与换页行为评估（2026-12-01）
+
+跟进：docs/backlog/engineering.md ENG-15。适用版本：分支 k90-port 当前工作树（12377-sdp1）。完整数据 `out/rca-2026-12-01/eng15-research.md` 与 eng15r1 轮目录。
+
+## 1. 结论（限 eng15r1 已采到的负载）
+
+六个应用启动并进行约 18 秒 scrub 后，样本中最低 available 为 5875 MB，恢复时读取的累计压缩和换页计数均为零。同轮仍有长帧。本结果支持继续使用当前内存配置。
+
+## 2. 现象与已有记录
+
+架构审查 §13 与路线图 §3.3 在案；低优先级表征测量项。采集设计见 `docs/analysis/2026-11-30-ro-perf-capture-plan.md` §9。
+
+## 3. 根因与证据链（已确认）
+
+`eng15r1` 实测证据（2026-12-01，`memorystatus_log_level=1`）：
+
+- 峰值负载点（6 应用驻留+scrub 进行中）：`memory: free 1611, programs 3784, wired 2615 (66 surfaces 214), compressor 0 (holding 0) MB; available 5875`。
+- 补采恢复点（静置数分钟后）：`free 1453, programs 3952, available 5907, compressor 0`；6 个应用（MobileSafari/Weather/Maps/Camera 等）全部驻留，无 jetsam kill。
+- `vm_stat` 全开机累计：Compressions 0、Decompressions 0、Swapins 0、Swapouts 0、Pageouts 0、compressor 页数 0。
+- hitch 交叉验证：同轮 worst 手势间隔 swap 2253（9 拍，P 93.4 ms+G 87.4 ms）发生在零内存压力窗口——这次长帧出现在累计压缩、换页均为零的轮次。
+- 基线对照：开机后空载 `free 6591, available 9449`。
+
+采样时可用内存高于 972 MB 和 486 MB 两个 jetsam 阈值。压缩活动以 vm_stat 累计量判断。
+
+## 4. 推测
+
+原计划两分钟 scrub 的后段及更重负载是否达到内存压力阈值，有待测量。
+
+## 5. 已排除的原因
+
+- 内存压缩/换页参与多任务卡顿：实测全零活动排除。
+- jetsam 杀进程导致应用重载卡顿：6 应用全程驻留排除。
+- 观测工具缺失：`kern.annibale_memory` sysctl、`/usr/bin/vm_stat`、`/usr/libexec/jetsam_priority`、`/usr/bin/footprint` 全部真机验证可用（eng15-research.md §10 的四项待验证全部闭合）。
+
+## 6. 修复方向
+
+无需修复。若未来出现更大内存负载场景（更多应用或大型游戏），可用已验证工具链复测；eng15r1 证明观测通道完备。
+
+## 7. 缺口与所需条件
+
+手势命令因 annsh 参数数量上限提前终止，实跑约 18 秒。原定 mem-peak、mem-recover 采集点缺失，60 秒周期采样与事后补采取到部分状态，实际瞬时峰值未知。
+
+## 8. 轮次与产物
+
+- `kernel-12377-sdp1-eng15r1`：30 步 tour 执行至步骤 17 中止（截断事故），有效数据覆盖 6 应用加载+scrub1。
+- 产物：轮目录 cmd-*.log、`out/rca-2026-12-01/eng15-research.md`（调研与判读表）、`out/rca-2026-12-01/eng15r1-cycle.log`。
+- 补采：赛后经 rsh 直采 recover 状态 vm_stat/sysctl/jetsam_priority/footprint/ps，输出入轮目录 cmd 日志流。

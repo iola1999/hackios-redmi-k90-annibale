@@ -4,7 +4,7 @@
 
 ## 1. 核对
 
-主会话用 idalib 复核两条（共享会话 82f637c8，只读未关闭）：
+主会话用 idalib 复核两条（只读 kernelcache）：
 
 1. ALS type 12 事件：`AppleSPUALSColorDriver::copyEvent`（0xfffffe0008403170）逐条核对——type 12 分支、lux 写入 0xC000B（浮点）、派生量写入 0xC000A、0xC0006-0xC0009 清零、5 个 float 进事件数据区。复核成立。
 2. accel type 13 字段：IOHIDFamily `sub_FFFFFE0009CE0D94` 写字段 0xD0000/0xD0001/0xD0002、派发类型 13。复核成立。

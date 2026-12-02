@@ -4,7 +4,7 @@
 
 ## 1. 核对
 
-主会话用 idalib 复核两条（session 14e1e809、b30d0d72）：
+主会话用 idalib 复核两条：
 
 1. decompile 0x1cde36964：函数为 `capabilities::radio::mav25Plus`，once 初始化后返回缓存字节 =（`_TelephonyRadiosGetRadio()` == 18），与 notes 逐行一致。复核成立。
 2. get_bytes 核对两处指令：`CMP W8,#2`+`CSEL`+`STR` 覆写序列与回环点 `MOV W8,#0x100; STR` 序列字节级一致。复核成立。
@@ -28,10 +28,25 @@
 - BBUpdater 内 mav25Plus() 有 14 处调用：dispatch 0x20e0c8544、nonce、hash query 解析、`sub_20E0E7D8C` 起 8 处成簇（EUR25 清单 SequencerRam 等 MAV25 专有镜像项门控，item type 16419）；maverick() 5 处。
 - hash query 解析按 mav25Plus() 真假选 248／200 字节两种结果布局，与 sahara 文档 type 165 协议版本长度差异互相印证。
 
+### 3.1 电台枚举的来源（2026-12-02 补 E）
+
+`_TelephonyRadiosGetRadio`（0x1aaee6c5c）和 `_TelephonyRadiosGetRadioVendor`（0x1aaee6df0）共用一次初始化。两者分别返回 0x1eacbb0bc 与 0x1eccb6120 的 32 位结果。初始化块 0x1aaf12f48 装载 MobileGestalt 并取得 `MGCopyAnswer`，依次查询 `IsVirtualDevice`、`HasBaseband`，在有基带的实体设备分支查询 `HWModelStr`。无基带分支另查 `DeviceName`。
+
+型号解析在 0x1aaef28b0，设备表分派在 0x1aaf0d3a0。V57 行 0x1aaf10de8 写入产品枚举 166 与射频枚举 18，共用尾部分支写入厂商枚举 1。K90 的 V57 配置发布 `target-sub-type=V57AP`，内核创建基带节点。沿这条身份路径可判定 `mav25Plus()` 与 `maverick()` 都为真。该结论适用于 V57、有基带的身份配置。未在本次审阅中直接读取运行进程的一次性缓存。型号与设备树对照见[基带启动记录](2026-11-29-baseband-commcenter.md)。
+
+固件目录后缀表在 `libTelephonyCapabilities` 的 0x1cde35894，按射频枚举 4～19 选择分支。可读出的对应关系如下；空后缀只表示该函数返回空字符串。
+
+| 射频枚举 | 固件目录后缀 |
+|---|---|
+| 4、7、8 | 依次为 /IBIS18、/ICE18、/ICE19 |
+| 9、10、11 | 依次为 /Mav20、/Mav21、/Mav30 |
+| 12、13、17、18 | 依次为 /Mav22、/Mav23、/Mav24、/Mav25 |
+| 5、6、14、15、16、19，以及表外值 | 空 |
+
 ## 4. 对桥模拟的直接影响（已确认推论）
 
 - Done Response +8 给 0 只会让主机重连等设备下一个 Hello；主机不会自行进入 Maverick。桥里模拟端要哪个 mode 就在每次 Hello 的 mode 字段给哪个值（override==2 除外）。
-- 主机进入 Maverick 分派的现实路径只有设备 Hello mode=256；进入后的布局版本由主机侧 mav25Plus() 决定，而它取决于主机对电台类型的探测——K90 桥环境下该探测返回什么未知（缺口 2），这决定 MAV25 专有镜像项是否进清单。
+- 主机进入 Maverick 分派的现实路径只有设备 Hello mode=256；进入后的布局版本由主机侧 mav25Plus() 决定，而它取决于主机对电台类型的探测——V57 机型在有基带分支对应射频 18（第 3.1 节），这决定 MAV25 专有镜像项是否进清单。
 
 ## 5. 推测
 
@@ -43,10 +58,9 @@
 ## 6. 缺口
 
 1. 外层循环 a4 的最终调用方与实传值（需沿三张虚表向上追虚调用链或真机日志）。
-2. `_TelephonyRadiosGetRadio()` 的电台枚举来源（IORegistry／设备树／boot-args 探测链）及 K90 桥环境下的取值。需要分析 libTelephonyUtilDynamic 初始化路径或真机日志。
-3. dispatch mode 256 分支两支的逐字段差异。
-4. override 字段（对象 +4284）的写入方。
-5. `maverick()` 5 处调用点上下文未逐个展开。
+2. dispatch mode 256 分支两支的逐字段差异。
+3. override 字段（对象 +4284）的写入方。
+4. `maverick()` 5 处调用点上下文未逐个展开。
 
 ## 7. 统计与产物
 

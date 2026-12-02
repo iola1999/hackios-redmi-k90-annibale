@@ -4,7 +4,7 @@
 
 ## 1. 核对
 
-主会话用 idalib 复核两条已确认结论（session 2f35e6b7，库 `out/ida/ro-2026-11-30/b2-4/IOKit.flat.i64`）：
+主会话用 idalib 复核两条已确认结论（`out/ida/ro-2026-11-30/b2-4/IOKit.flat.i64`）：
 
 1. `IOHIDServiceClientConformsTo`（0x197f4c008）反编译逐行一致：只遍历 service+0x88 的 DeviceUsagePairs 数组，无 Primary 回退。复核成立。
 2. `_IOHIDServiceConformsTo`（0x197ee30d8）反编译确认同样只查 `DeviceUsagePairs` 属性数组、逐元素执行 sub_197EE31F4。复核成立。
@@ -54,6 +54,6 @@ input26 注册统一发布 Primary*/DeviceUsage*/DeviceUsagePairs 同值、Built
 
 ## 6. 统计与产物
 
-已确认 11 项、推测 5 项、缺口 2 项。IDA 库：`out/ida/ro-2026-11-30/b2-4/IOKit.flat.i64`、`out/ida/ro-2026-11-30/b2-6b/CoreMotion.i64`（子 agent 均已关闭）；kernelcache.release.v57.i64 只读查询少量符号。主会话复核用 IOKit.flat.i64 session 2f35e6b7。
+已确认 11 项、推测 5 项、缺口 2 项。IDA 库：`out/ida/ro-2026-11-30/b2-4/IOKit.flat.i64`、`out/ida/ro-2026-11-30/b2-6b/CoreMotion.i64`；kernelcache.release.v57.i64 只读查询少量符号。主会话复核用 IOKit.flat.i64。
 
 kernelcache 的 `sysconfig-location-id-override` 读取逻辑（sub_FFFFFE00092AA100）是题 7 的现成线索。

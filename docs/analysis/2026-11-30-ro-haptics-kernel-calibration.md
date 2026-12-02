@@ -34,4 +34,4 @@ validateCal 校验版本/长度/u16 校验和后拆成 float 字段，三种用�
 
 ## 7. 缺口与统计
 
-缺口 6 条：sub_FFFFFE000ADB107C 确切身份、4 个去混淆 base64 键名原文、校准 blob 完整字段布局、power-control-features/controller-coeff-cal 确切消费方、AKCI 载荷方向与 FUD 路径主次（需真机日志）等。统计：已确认 22、推测 5、缺口 6。IDA：kernelcache 会话 82f637c8 只读，由主会话处置。
+缺口 6 条：sub_FFFFFE000ADB107C 确切身份、4 个去混淆 base64 键名原文、校准 blob 完整字段布局、power-control-features/controller-coeff-cal 确切消费方、AKCI 载荷方向与 FUD 路径主次（需真机日志）等。统计：已确认 22、推测 5、缺口 6。

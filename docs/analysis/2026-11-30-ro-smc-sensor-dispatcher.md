@@ -37,4 +37,4 @@ V57 dispatcher 键表不含 Tarc（kernelcache 全量扫描两种字节序零命
 
 ## 7. 缺口与统计
 
-缺口 5 条（notes 第 8 节）：mTPL/mTLL/mETW 固件侧写入点（需 t8150smc 固件）、selector 3 真实调用方（需 rootfs entitlement 扫描）、Tarc/TVRM 的 IOHID 发布者（需真机枚举或 AOP 固件，与题 7 缺口衔接）等。统计：已确认 21、推测 4、缺口 5。IDA：kernelcache 会话 82f637c8 保持打开；thermalmonitord 会话 d30c84c8 由子 agent 自开未关，后续不需要时主会话可关闭。方法学注意：kernelcache DATA_CONST 原始字节是 chained fixup 编码，表类证据以 IDA 修复后内存视图为准。
+缺口 5 条（notes 第 8 节）：mTPL/mTLL/mETW 固件侧写入点（需 t8150smc 固件）、selector 3 真实调用方（需 rootfs entitlement 扫描）、Tarc/TVRM 的 IOHID 发布者（需真机枚举或 AOP 固件，与题 7 缺口衔接）等。统计：已确认 21、推测 4、缺口 5。方法学注意：kernelcache DATA_CONST 原始字节是 chained fixup 编码，表类证据以 IDA 修复后内存视图为准。

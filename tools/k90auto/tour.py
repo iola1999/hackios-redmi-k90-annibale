@@ -14,13 +14,14 @@ differ outside the status bar are flicker or content that comes and goes.
 The round must be running under run-auto.py with on-request screenshots (shot-now.py's channel)
 and annsh in its rc.jobs. Results go to ROUND_DIR/run/tour.json, appended per call, and
 ROUND_DIR/run/tour-sheet.png holds every step so far, numbered in the order of tour.json. Exit code: 0, or 1 when a command
-or a screenshot did not come back. A failed command or missing screenshot stops later steps;
-screenshots already received remain in tour.json.
+or a screenshot did not come back. A failed command or missing screenshot stops later steps.
+Screenshots already received remain in tour.json.
 """
 import json
 import subprocess
 import sys
 import time
+from urllib.parse import quote
 from pathlib import Path
 
 import numpy as np
@@ -146,6 +147,8 @@ def main():
                 print(f"{label}: could not start command: {error}")
                 status = 1
                 break
+            output_path = run / f"tour-{quote(label, safe='')}.log"
+            output_path.write_text((sent.stdout or "") + (sent.stderr or ""))
             if sent.returncode != 0:
                 print(f"{label}: command exited {sent.returncode}: {sent.stdout[-300:]}{sent.stderr[-300:]}")
                 status = 1

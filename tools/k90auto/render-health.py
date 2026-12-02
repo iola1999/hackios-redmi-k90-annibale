@@ -93,6 +93,76 @@ OSLOG = re.compile(r"^\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d)\.\d+[+-]\d{4} ([^\[\s]+)\
 DRIVER = re.compile(r"^annibalemetal\[(\S+) (\d+)\]: (.*)")
 PROC_PID = re.compile(r"^(?:MiniIOSurface: )?([A-Za-z][\w.-]*)\[(\d+)\]")
 WATCHED = ("SpringBoard", "backboardd", "Preferences", "iconservicesagent")
+G31_KEY = re.compile(r"annibalemetal\[(\S+) (\d+)\]: g31-trace #(\d+)\b")
+G31_US = re.compile(r"\bus=(\d+)\b")
+G31_COMPLETE = re.compile(
+    r"^(?:say \d+ \S+: )?annibalemetal\[\S+ \d+\]: g31-trace #\d+ us=\d+ c\d+=\d+x\d+ fmt=\d+ sf=\d+ "
+    r"load=(?:clear|load|dontcare) mask=(?:0x[0-9a-f]+|\d+) blend=\d+ "
+    r"rgb=\d+/\d+/\d+ a=\d+/\d+/\d+ tex=\S+ sc=\S+ pipe=\S+$")
+CMD_LOG = re.compile(r"cmd-(\d+)\.log(?:\.gz)?$")
+
+
+def g31_us(line):
+    matched = G31_US.search(line)
+    return int(matched.group(1)) if matched else None
+
+
+def iter_snapshot_lines(path):
+    """One snapshot's lines without loading every cmd-*.log into memory at once."""
+    with summary.open_snapshot(path) as f:
+        for raw in f:
+            yield raw.decode("utf-8", errors="replace").replace("\x00", "").rstrip("\n")
+
+
+def harvest_g31(run, text):
+    """g31 lines from the merged snapshots plus cmd-*.log, deduplicated by (process, pid, serial).
+
+    The sidecar used to see only s*.log, so a trace line the ring dropped before the next periodic
+    snapshot was lost even when a command snapshot still held it. Command snapshots overlap the
+    periodic ones almost entirely; joining them as text would duplicate the shared stretch and a
+    backwards overlap can corrupt the merge. The probe's serial is the stable key instead. A
+    complete copy wins over a line with another record interleaved by the transport; unkeyed and
+    marker lines are kept once by exact text. Lines carry the same mach microsecond clock across
+    processes, which is the output order.
+    """
+    keyed = {}
+    unkeyed = {}
+    order = 0
+
+    def add(line):
+        nonlocal order
+        if "g31-trace" not in line:
+            return
+        us = g31_us(line)
+        complete = G31_COMPLETE.match(line) is not None
+        score = (2 if complete else 1, len(line))
+        matched = G31_KEY.search(line)
+        entry = (us, order, line)
+        if matched:
+            key = (matched.group(1), int(matched.group(2)), int(matched.group(3)))
+            if key not in keyed or score > keyed[key][0]:
+                keyed[key] = (score, entry)
+        elif line not in unkeyed:
+            unkeyed[line] = entry
+        order += 1
+
+    for line in text.splitlines():
+        add(line)
+    run_path = pathlib.Path(run)
+    cmds = []
+    for path in run_path.glob("cmd-*.log*"):
+        matched = CMD_LOG.fullmatch(path.name)
+        if matched:
+            cmds.append((int(matched.group(1)), path))
+    for _, path in sorted(cmds):
+        try:
+            for line in iter_snapshot_lines(path):
+                add(line)
+        except OSError:
+            continue
+    entries = [entry for _score, entry in keyed.values()] + list(unkeyed.values())
+    entries.sort(key=lambda entry: (entry[0] is None, entry[0] or 0, entry[1]))
+    return [line for _us, _order, line in entries]
 
 
 def merge(run):
@@ -103,8 +173,7 @@ def merge(run):
     already in the text, so only what follows it is appended, and the lines lost in between are gone."""
     text, gaps = "", 0
     for path in summary.log_files(run):
-        with open(path, "rb") as f:
-            chunk = f.read().decode("utf-8", errors="replace").replace("\x00", "")
+        chunk = summary.snapshot_text(path)
         if not text:
             text = chunk
             continue
@@ -135,10 +204,8 @@ def scan(base):
     pids = defaultdict(set)
     first_ts = last_ts = ts = None
     names, before_stop, stopped, sync_fails, sync_draws = {}, [], False, [], []
-    g31_lines, g32_lines = [], []
+    g32_lines = []
     for line in text.splitlines():
-        if "g31-trace" in line:
-            g31_lines.append(line)
         if "g32-" in line:
             g32_lines.append(line)
         if DUMP_CHUNK.search(line):
@@ -186,6 +253,7 @@ def scan(base):
                 key = (proc, normalize(msg))
                 row = unclassified.setdefault(key, {"count": 0, "example": line[:260]})
                 row["count"] += 1
+    g31_lines = harvest_g31(run, text)
     restarts = {name: sorted(pids[name]) for name in WATCHED if len(pids[name]) > 1}
     hang = None
     if stopped:

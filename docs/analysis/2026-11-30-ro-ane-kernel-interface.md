@@ -31,4 +31,4 @@ kext `com.apple.driver.AppleH16ANEInterface`（9.512.0）；伴随的 AppleT8150
 
 ## 5. 缺口与统计
 
-推测 6 条（notes 第 7 节）、缺口 10 条（第 8 节）：ANEClientHints/ANEPrivilegedVMAccess 卫星客户端 selector 表（vtable 入口已记录）、exclave 通道细节等。方法注意：vtable 指针指向 TEXT_EXEC 紧凑跳转区（arm64e 布局），selector 证据不依赖 vtable 故未解 PAC。统计：已确认约 40 条、推测 6、缺口 10。IDA：kernelcache 会话 82f637c8 由主会话关闭。
+推测 6 条（notes 第 7 节）、缺口 10 条（第 8 节）：ANEClientHints/ANEPrivilegedVMAccess 卫星客户端 selector 表（vtable 入口已记录）、exclave 通道细节等。方法注意：vtable 指针指向 TEXT_EXEC 紧凑跳转区（arm64e 布局），selector 证据不依赖 vtable 故未解 PAC。统计：已确认约 40 条、推测 6、缺口 10。

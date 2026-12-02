@@ -30,4 +30,4 @@
 
 ## 5. 缺口与统计
 
-推测 6 条、缺口 10 条（notes 第 5/6 节，含所需材料）。统计：已确认主体约 40 条、推测 6、缺口 10。产物：notes.md、strings-AppleAVE2.txt（9332 条）、dataconst-AppleAVE2.bin、decomp/ 28 份。IDA：kernelcache 会话 82f637c8 未关闭留给 12b。
+推测 6 条、缺口 10 条（notes 第 5/6 节，含所需材料）。统计：已确认主体约 40 条、推测 6、缺口 10。产物：notes.md、strings-AppleAVE2.txt（9332 条）、dataconst-AppleAVE2.bin、decomp/ 28 份。

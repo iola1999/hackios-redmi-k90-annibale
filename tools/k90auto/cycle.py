@@ -40,7 +40,7 @@ GPU_STOP = "submissions closed"   # after this the compositor draws in software,
 UNLOCK_WAIT = 420           # boot to the home screen
 SETTINGS_ICON = (0.385, 0.70)   # second column, fifth row; 0.616 is the empty space beside it
 # Kernel record used unless --kernel selects another build.
-KERNEL = "12377-st5"
+KERNEL = "12377-sdp1"
 # Additional host-built programs to copy into /annibale/bin; trollstorehelper and annsh are already built into
 # userland/root/bin by userland/build.sh and verified by package.py.
 BOOT_PROGRAMS = []

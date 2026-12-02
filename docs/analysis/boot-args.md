@@ -2,7 +2,7 @@
 
 本文由 `tools/bootargs.py` 从 `hackios-xnu-kernel` 的 `xnu/files/`、`xnu26/files/` 与 `xnu26/patches/` 生成，不要手工修改。参数的取值与作用见「读取位置」列出的源文件。运行时拼出的参数名和经由其他封装函数读取的参数不在表内。
 
-共 184 个参数。
+共 189 个参数。
 
 | 参数 | 读取位置 |
 |---|---|
@@ -64,6 +64,8 @@
 | `apfs_write_path` | `bsd/dev/annibale/annibale_apfs_check_write.c` |
 | `arm64e` | `osfmk/arm/cpuid.c` |
 | `battery` | `bsd/dev/annibale/annibale_battery.c` |
+| `battery_trace` | `bsd/dev/annibale/annibale_battery_trace.inc` |
+| `bb` | `bsd/dev/annibale/annibale_modem.c`、`iokit/Kernel/AnnibaleBasebandClients.inc` |
 | `bootcpu` | `osfmk/arm64/loader_return.c` |
 | `bt` | `bsd/dev/annibale/annibale_bt_hci.c`、`bsd/dev/mhi/mhi_pcie.c` |
 | `bt_baud` | `bsd/dev/annibale/annibale_bt_hci.c` |
@@ -96,6 +98,7 @@
 | `gpu_tl` | `bsd/dev/adreno8/adreno8_hfi.c` |
 | `haptic` | `bsd/dev/annibale/annibale_haptic.c` |
 | `haptic_amp` | `bsd/dev/annibale/annibale_haptic.c` |
+| `haptic_vmax_mv` | `bsd/dev/annibale/annibale_haptic.c` |
 | `hv_haptic` | `bsd/dev/annibale/annibale_haptic.c` |
 | `hv_wdt_pet` | `osfmk/arm64/loader_return.c` |
 | `iris_hw` | `bsd/dev/annibale/annibale_iris_hw.c` |
@@ -136,6 +139,7 @@
 | `pcie_rddm` | `bsd/dev/mhi/mhi_pcie_fw.c` |
 | `pcie_sleep_clock` | `bsd/dev/mhi/mhi_pcie_power.c`、`bsd/dev/mhi/mhi_pcie_wlfw.c` |
 | `pcie_smps_hpm` | `bsd/dev/mhi/mhi_pcie_power.c` |
+| `pon_log` | `bsd/dev/annibale/annibale_pon_log.inc` |
 | `prox_near` | `bsd/dev/annibale/annibale_sensors.c` |
 | `psci_cl5` | `osfmk/arm64/psci_smp.c` |
 | `psci_idle` | `osfmk/arm64/psci_smp.c` |
@@ -153,6 +157,7 @@
 | `sensors_rails` | `bsd/dev/annibale/annibale_sensors.c` |
 | `sensors_scan` | `bsd/dev/annibale/annibale_sensors_scan.inc` |
 | `small_cores_after` | `iokit/Kernel/GenericARMPE.cpp` |
+| `surfprobe_of` | `iokit/Kernel/MiniIOSurface.cpp` |
 | `surftrace_of` | `iokit/Kernel/MiniIOSurface.cpp` |
 | `syssleep` | `iokit/Kernel/IOPMrootDomain.cpp` |
 | `torch` | `bsd/dev/annibale/annibale_torch.c` |

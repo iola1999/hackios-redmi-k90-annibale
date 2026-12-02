@@ -377,11 +377,11 @@ com.apple.audiomxd.plist 解析结果【已确认】：
 
 本轮打开过的 IDA 输入文件（均位于 out/ida/ro-2026-11-30/t2b/）：
 
-- libAudioDSP.dylib（会话 aa998c56，已关闭；由 dsc.py 从共享缓存抽出到本目录）
-- VirtualAudio（会话 8e0d346c，已关闭）
-- AudioToolbox（会话 28520643，已关闭）
-- audiomxd（会话 3867eeb9，已关闭）
-- CoreHaptics（会话 929da293，已关闭）
+- libAudioDSP.dylib（由 dsc.py 从共享缓存抽出到本目录）
+- VirtualAudio
+- AudioToolbox
+- audiomxd
+- CoreHaptics
 
 中间产物：libAudioDSP.dylib（抽出库）、va_deferred_init.txt、va_actuator_wait_disasm.txt、at_serverinit.txt、各 .i64。未修改仓库中任何已有文件。
 

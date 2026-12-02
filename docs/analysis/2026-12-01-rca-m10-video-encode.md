@@ -1,0 +1,35 @@
+# M10 录像与多摄根因排查（2026-12-01）
+
+跟进：docs/backlog/multimedia.md M10。适用版本：分支 k90-port 当前工作树。分析范围：静态。逐条出处见 `out/rca-2026-12-01/m10/notes.md` M10 节（已确认 19/推测 9/缺口 10）。
+
+## 1. 结论（部分定因）
+
+23G90 的 AppleVideoEncoder AVC/HEVC 硬件插件需要 AppleAVE2Driver。项目缺少已验证的 Iris 录像编码会话。项目代码还会尝试注册 VCPHEVC 软件编码器供 HEIC 使用，其工厂在当前系统上的可用性、录像客户端的进程覆盖和实时帧率均待验证。
+
+## 2. 现象与已有记录
+
+VideoToolbox 编码器加载序列在 0x1904e5728 起为无分支直线代码，iPhone18,3 实际仅加载缓存中 7 个编码器。编码在 cameracaptured 进程内完成（iOS 26 无 videoencodecd），注入通道一行配置即可覆盖。
+
+## 3. 已核查的接口
+
+AppleVideoEncoder 的 AVC 与 HEVC 工厂通过 IOKit 打开 AppleAVE2Driver。用户态子模块 `userland/src/inject/inject_media.c` 的 `register_hevc_encoder()` 会动态查找 VCPHEVC 工厂并记录注册状态。符号查找、注册成功、实际编码出帧是三个分别需要核对的步骤。[编码契约](2026-11-30-ro-video-encode-contract.md)
+
+## 4. 推测
+
+编码会话工作量大头在 iris 命令流与码流装配（推测，依据为解码侧对称结构）。
+
+## 5. 现有覆盖
+
+现有资料能定位硬件编码器的依赖。录像输入格式、音视频封装、可持续帧率和多摄切换均缺目标链路实测。
+
+## 6. 修复方向
+
+自写 VT 编码插件+iris 编码会话（只描述不实现）；是否立项需用户决定（已列 needs-user）。
+
+## 7. 缺口与所需条件
+
+缺口 10 条见 notes（含 iris 编码命令流细节）；tele/ultra bin 提取为可选设备只读操作。
+
+## 8. 轮次与产物
+
+立项决策不需真机；notes：`out/rca-2026-12-01/m10/notes.md`。复核记录：`videotoolbox_iris.c` 位于 inject/、`inject_media.c:781` 的 `VTRegisterVideoEncoderWithInfo` dlsym 存在性检查经主会话核对（该行语境以 notes 为准）。

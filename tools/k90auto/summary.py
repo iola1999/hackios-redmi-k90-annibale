@@ -20,6 +20,8 @@ the check counts the status-bar blue of the wallpaper in the rows below the GMEM
 the framebuffer-fetch fault of 2026-10-25 put it.
 """
 import glob
+import gzip
+from contextlib import contextmanager
 import json
 import os
 from collections import Counter
@@ -87,6 +89,22 @@ def overlap(text, chunk, probes=(262144, 65536, 16384, 4096, 1024, 256, 64)):
     return 0
 
 
+@contextmanager
+def open_snapshot(path):
+    """Older rounds may store gzip data even when the filename still ends in .log."""
+    with open(path, "rb") as raw:
+        if raw.peek(2)[:2] == b"\x1f\x8b":
+            with gzip.GzipFile(fileobj=raw) as decoded:
+                yield decoded
+        else:
+            yield raw
+
+
+def snapshot_text(path):
+    with open_snapshot(path) as source:
+        return source.read().decode("utf-8", errors="replace").replace("\x00", "")
+
+
 def log_files(run):
     """Every file of one run that holds loader log content, in merge order.
 
@@ -94,10 +112,18 @@ def log_files(run):
     covers: the biomed round's hung-held.log held 489 frame lines past its last snapshot. verify() has
     to expect the same set this returns, or those lines read as content the merge invented.
     hung-held-serial.log stays out: it is the serial console, another source than the ring."""
-    logs = sorted(glob.glob(os.path.join(run, 's[0-9]*.log')))   # (s*.log would also take system-upload.log)
+    snapshots = {}
+    for path in sorted(Path(run).glob("s*.log*")):
+        match = re.fullmatch(r"s(\d+)\.log(?:\.gz)?", path.name)
+        if match:
+            snapshots.setdefault(int(match[1]), str(path))
+    logs = [snapshots[n] for n in sorted(snapshots)]
     for name in ('returned.log', 'hung-held.log', 'running.log'):
-        if os.path.exists(os.path.join(run, name)):
-            logs.append(os.path.join(run, name))
+        for suffix in ('', '.gz'):
+            path = Path(run) / (name + suffix)
+            if path.is_file():
+                logs.append(str(path))
+                break
     return logs
 
 
@@ -121,7 +147,7 @@ def merged_log(run):
     the ring dropped: reading only the last one reports no frame window for a run that had them."""
     text = ''
     for path in log_files(run):
-        chunk = Path(path).read_text(errors='replace').replace('\x00', '')
+        chunk = snapshot_text(path)
         if not text:
             text = chunk
             continue
@@ -407,7 +433,7 @@ def verify(base):
     run = os.path.join(base, 'run')
     wanted = {'window': {}, 'frame': {}}
     for name in log_files(run):
-        text = Path(name).read_text(errors='replace').replace('\x00', '')
+        text = snapshot_text(name)
         for kind, pattern in (('window', WINDOW_LINE), ('frame', FRAME_LINE)):
             for line, count in Counter(m.group(0) for m in pattern.finditer(text)).items():
                 wanted[kind][line] = max(wanted[kind].get(line, 0), count)

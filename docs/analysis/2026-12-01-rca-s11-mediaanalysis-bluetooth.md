@@ -1,0 +1,60 @@
+# S11 照片分析任务与后台服务
+
+适用 iOS 26.6.2（23G90）、REDMI K90。2026-12-02 复核，覆盖 s11a1、s11b、s11a2、cloudn1、xpcn2、netn3。蓝牙传输与配对的独立复核见 [P5](2026-12-01-rca-p5-bluetooth-transport.md)。
+
+## 1. 结论
+
+部分定因。mediaanalysisd 能登记照片快速分析任务；设备报告支持所检查的 GM 能力键。netn3 向 cloudphotod 的 Mach 服务发送消息后，后续四份进程快照均可见 cloudphotod。该轮有效的 launchd 缓存缺少原厂两项作业声明的四个 fastpass 活动及其依赖。日志尚未确认初始下载完成、维护任务得到调度或有场景、人脸分析结果。
+
+## 2. 现象与已有记录
+
+s11a1 拍照触发了 assetsd 的后续作业，记录中可见 QuickFaceIdentification。读数覆盖摄入入口；后台快速分析还有单独的触发条件。s11a2 实际导入一张图像并拍摄一张照片，未在该轮观察窗捕获到快速分析的直接请求。
+
+## 3. 已确认的事实
+
+- s11a2 的 `tour-xmg0.log` 和 `tour-xmg1.log` 均记录 `DeviceSupportsGenerativeModelSystems bool=1`，两次复制查询也返回 true。两次程序最终均退出 134，因此只能采信已输出的键值。
+- 三个快速任务为 maintenance、scene、face。netn3 的 `run/cmd-1.log` 记录了 mediaanalysisd 发出的注册日志，包括 `Registering fast-pass background processing task`。此处是调用方日志。
+- cloudn1 的进程快照未捕获 cloudphotod。xpcn2 的 `tour-xprobe.log` 只记录连接。netn3 的 `tour-xprobe.log` 记录向 daemon 和 syncstakeholder 两个服务发送 ping，并收到一个 daemon 事件。此探针没有解码事件类型。
+- netn3 的 `tour-xps0.log` 未列 cloudphotod；`tour-xps1.log`、`tour-xps2.log`、`tour-xps3.log` 和 `tour-xpsf.log` 均列出 PID 267、PPID 1。发送动作与进程出现的顺序支持服务可按需启动。该进程的存在并未给出任务完成标记。
+- 原生 BGST 依赖声明中，maintenance 要求 cloudphotod 的 initialdownload.fastpass 完成，scene 和 face 又依赖 maintenance。直接 XPC 请求另有入口。两条路径的静态分析及方法地址见 `out/rca-2026-12-01/s11-fastpass-contract.md`。
+- s11b 中内核表面采样只读取了局部字节。xf20 在解锁时有非零数据，用户态日志也记录其两个平面被导入。writeout 组合纹理请求的 usage 为 0x7，超过当前组合纹理实现支持范围。管线编译、表面采样与最终图片内容分别观察；已有数据不足以量化对降噪质量的影响。
+- s11a2 确认新增一份相机文件。查看器验证的是已拍摄照片，见当轮交接中的拍摄时间。该记录没有把此次新增文件与全屏预览逐一对应。
+
+### netn3 实际装载的 launchd 作业
+
+按该轮 manifest 的 ramdisk 字节数和 SHA-256 校验 root.apfs，随后从 APFS 读取 `/xpc/launchd.plist` 和两份 `/LaunchDaemons/com.apple.*.plist`。23G90 原厂缓存有 691 项作业，netn3 缓存有 556 项。两处缓存中，两项目标作业均各有一个按 Label 和完整路径匹配的条目。
+
+原厂独立 plist 与原厂缓存的四项 fastpass 声明逐字段一致。活动名按作业前缀缩写如下。
+
+| 原厂活动 | FeatureCodes | 原厂完成依赖 |
+|---|---|---|
+| cloudphotod.initialdownload.fastpass | 100、200 | 无；声明要求网络连接并发布 initialdownload.finished 等三个结果标识 |
+| mediaanalysisd.photos.maintenance.fastpass | 106 | cloudphotod.initialdownload.fastpass |
+| mediaanalysisd.photos.scene.fastpass | 100 | mediaanalysisd.photos.maintenance.fastpass |
+| mediaanalysisd.photos.face.fastpass | 200 | mediaanalysisd.photos.maintenance.fastpass |
+
+netn3 的两个缓存条目与该根盘上的独立作业 plist 分别一致。两项均保留 Mach 服务，但均未携带 LaunchEvents；其余缓存条目也未代为声明这四项。manifest 记录 REST 开启。构建器处理这类按需作业时只保留 com.apple.xpc.activity，原厂 com.apple.bg.system.task 因此未进入本轮缓存。
+
+该轮 returned.log 既有 stage0 初次绑定失败，也有 flash_root 完成后的两行 `[ ok ] /flash/System/Library/LaunchDaemons` 和 `[ ok ] /flash/System/Library/xpc`。后者对应 init_mount.inc 把根盘中的两个目录挂到系统卷，launchd 随后报告使用 `/System/Library/xpc/launchd.plist`。这条启动记录支持按上述根盘内容解释实际作业来源。
+
+daemon 能主动注册 handler，Mach 请求能唤起进程。原厂 feature 条件及依赖由 launchd 作业声明提供。该轮没有直接查询 dasd 的持久任务清单、feature 报告或完成标记，尚不能确定声明缺失对运行时调度的全部影响。
+
+## 4. 仍待区分的原因
+
+打包器裁剪 launchd 的部分 LaunchEvents，可能改变触发或依赖。程序内注册仍然可见；尚缺 dasd 对该任务的登记、依赖完成和调度结果之间的对应记录。Syndication 图库的迁移警告涉及常规分析调度，单凭这条警告无法定位快速分析的停顿位置。
+
+## 5. 已排除的原因
+
+s11a2 两次键值读数排除了该设备 GM 键为假的解释。netn3 的四份快照排除了本轮 cloudphotod 无法运行的解释。s11b 用户态的平面导入记录也排除了这条相机路径完全没有导入 xf20 的解释。
+
+## 6. 修复方向
+
+打包器、调度器、图像输入是不同位置。先把目标任务的生产者报告或直接 XPC 请求与目标 daemon 的响应对齐，再按实际失败的位置评估修改。组合纹理支持可作为单独的 Metal 能力缺口评估。
+
+## 7. 观测缺口
+
+在已核对的 netn3 首段、刺激后快照和返回日志中，未找到 initialdownload.fastpass 完成或 `Received requestFastPass` 的可归属记录。该轮没有查询调度器的持久完成状态。下次需要能分辨“尚未报告 feature”“前置任务未完成”和“已调度但处理器未执行”的至少一对上下游记录。另需把独立图片标识与解码、分析输出对应，才能判断同一张照片在哪一段失败。
+
+## 8. 轮次与产物
+
+原始日志在 `docs/progress/evidence/k90auto/` 下的 `kernel-12377-sdp1-s11a2/run/`、`kernel-12377-sdp1-xpcn2/run/`、`kernel-12377-sdp1-netn3/run/`。netn3 复核文件为 `cmd-1.log`、`cmd-3.log`、`cmd-11.log`、`s142.log`、`returned.log` 及第 3 节点名的进程快照。相机段依据 `kernel-12377-s11p1-s11b` 轮与 `out/rca-2026-12-01/s11/s11-camera-pipeline-static.md` 的源代码核对。

@@ -44,6 +44,16 @@
 
 未实现：`brightness-nits-cap`、`BLNitsCap`、`AmbientBrightness`、`IOMFBIndicatorBrightnessNits`、`backlight-level` NVRAM、framebuffer 关闭期待决机制、PreStrobe/DPB/MIE factor。用户态写这些键时项目内核无消费者，RTPLC 动态压亮与 EDR 内核钳制不生效；副作用方向是亮度不会被额外压低。
 
+### 6.1 属性 19 的输入与下层接口（2026-12-02 补 C）
+
+23G90 的两个独立查表函数 `0xfffffe0009d37cd0` 和 `0xfffffe0009d4ae08` 接受 0～283 的属性编号，分别索引表 `0xfffffe0008193c90` 和 `0xfffffe00081968b8`。两表第 19 项均为 `IOMFBBrightnessLevel`。另一个 0xfffffe0009d3f920 函数遍历启动配置，从以属性名标识的配置读取 4 字节，通过虚表 +2608 将编号和值交给 framebuffer。这条路径可核对参数宽度；名字查表并不执行面板换算。
+
+V57 的通用设置入口 `UnifiedPipeline2::setProperties`（0xfffffe0008eddb38）按编号取字典键，属性 19 经 `0xfffffe0009d37778` 的 case 19 归入类型 2，以 OSNumber 的数值分支取得 32 位输入。通用属性处理器未消费时调用虚表 +2560。两份 UnifiedPipeline2 实例虚表在该偏移都指向 0xfffffe0008ed4b08。该函数用命令 `A352`（0x41333532）向显示端发送两个 32 位整数 [属性编号, 输入值]，输入 8 字节、返回状态 4 字节。此转发函数不做数值缩放。
+
+CoreBrightness 的属性路径按 nits × 65536 编码，`0x1e2654bb8` 至 `0x1e2654bc4` 在另一个亮度分支将同一输入除以 65536。此前的用户态和滑块测试见[亮度控制](2026-11-02-brightness-control.md)。本项目的 `MiniIOMobileFramebuffer.cpp` 将字典交给 `MiniAppleARMBacklight.cpp` 的 `bl_take(dict, NULL, "IOMFBBrightnessLevel")`，按无符号 16.16 nits 乘 1000 后右移 16 位，得到 millinits，再按 5～400 nits 钳制。该属性路径的单位与 V57 主机侧一致；面板的实际 DBV 标定、HBM 阈值与 DCP 固件端字段解释须分别验证。
+
+复核产物在 `out/ida/ro-2026-11-30/b3x-C/`，含键表、具体实例虚表、CoreBrightness 取值与 A352 转发函数。
+
 ## 7. 缺口与统计
 
-缺口 4 条（notes 第 6 节）：V57 面板 DBV 最终 DCP 写入点与 AFK 命令集；IOMFB 属性 19 的 apply 换算函数；brightness-nits-max 用户态写入方与主用键；BLNitsCap 的 DCP 消息格式。统计：已确认 25、推测 4、缺口 4。IDA：kernelcache 会话 82f637c8 保持打开。注意：AppleMobileDispH18P-DCP 扫描输出中的 AppleMobileFileIntegrityUserClient 是跨 fileset 边界污染，勿引用。
+剩余缺口（原清单见 notes 第 6 节）：V57 面板 DBV 最终 DCP 写入点与 AFK 命令集；brightness-nits-max 用户态写入方与主用键；BLNitsCap 的 DCP 消息格式。注意：AppleMobileDispH18P-DCP 扫描输出中的 AppleMobileFileIntegrityUserClient 是跨 fileset 边界污染，勿引用。

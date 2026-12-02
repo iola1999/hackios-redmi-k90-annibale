@@ -47,12 +47,12 @@ class TourFailures(unittest.TestCase):
     def test_command_failure_stops_before_screenshot_and_next_action(self):
         for code in (1, 2, 3):
             with self.subTest(code=code):
-                result = self.exercise(["first=first@0", "later=later@0"],
+                result = self.exercise(["xprobe=first@0", "later=later@0"],
                                        [self.completed(code), self.completed(0)], ["later.raw"])
                 status, entries, commands, shots, sleeps, sheets, output = result
                 self.assertEqual((status, entries, len(commands), shots, sleeps, len(sheets)),
                                  (1, [], 1, 0, 0, 0))
-                self.assertIn(f"first: command exited {code}", output)
+                self.assertIn(f"xprobe: command exited {code}", output)
 
     def test_prior_entries_survive_command_failure(self):
         previous = [{"label": "old", "shot": "old.raw", "command": ""}]

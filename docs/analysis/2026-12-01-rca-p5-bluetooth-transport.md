@@ -1,0 +1,131 @@
+# P5 蓝牙配对与音频根因排查（2026-12-01）
+
+跟进：docs/backlog/platform.md P5。日期：2026-12-01。适用版本：分支 k90-port 当前工作树。分析范围：只读静态源码与既有真机记录复核。逐条出处见 `out/rca-2026-12-01/p3/notes.md`（P5 已确认 25、推测 3、缺口 6）。
+
+## 1. 结论（部分定因）
+
+启动握手超时与运行期 H4 接收异常须分别统计。x4p5r1 在实验内核中验证 TX 等待时收到 134 字节，但没有配对或音频流量。ms(100) 的五轮启动均成功，现有样本不足以将差异归因于等待时长。共享源码审查后恢复原 50 ms 等待、16 KiB 缓冲和既有 UART 行为。实验内核的行为只适用于第 11、12 节标明的载荷。
+
+## 2. 现象与已有记录
+
+- `b5r42` 只验证蓝牙硬复位、固件下载、向 bluetoothd 上报 LE 广播和 locationd 扫描，且零 CTS 卡死；该轮没有 pairing、ACL/L2CAP/SMP、A2DP 或 HFP 验收。
+- 配对协议主体在 bluetoothd 用户态，内核职责是无损转发 HCI 命令、事件与 ACL；Classic pairing、LE SMP、A2DP、HFP/SCO 在 11-30 仍全部没有真机验收结论。
+- 11 月 24 日前后 30 个 `12377-s21-*` 轮次中，25 轮完成补丁/NVM 下载并移交 bluetoothd，5 轮在读取 ROM 版本前收到超预期厂商事件流并 TX 超时。
+- 这批轮次没有 3 Mbaud 协商记录，配对密钥持久化、重连与音频路由仍缺复测。
+
+## 3. 根因与证据链（已确认）
+
+- `AnnibaleBTGetAddress()` 统一从 `/chosen/mac-address-bluetooth0` 取 6 字节地址，缺失时才用编译期 fallback；IOKit bluetooth 服务发布三个地址键，Ready 后用芯片读回地址更新服务。
+- NVM tag 2 在下载前改写为该地址，并按 TLV 线序倒序填入 6 字节；宿主测试逐项断言一致。
+- Skywalk 会话隔离按 channel 判断，旧 channel 的延迟销毁不会清掉新会话；宿主测试已覆盖。
+- H4 ACL 接收边界使用完整 16-bit 长度，4096 字节 ACL payload 的嵌入 IBS 字节不被误过滤、接收长度完整；SCO 与 event 也有边界解析。
+- `bt_answer_vendor()` 只在 `packet[0]==0x01` 且 `n==4+packet[3]` 时本地应答，不满足则透传，避免 512 字节块被误吞。
+- `0xFC48` 特殊路径先真实下发芯片并等待 Command Complete，再切主机 UART；写失败或无确认时合成错误事件并返回 true，避免二次下发。
+- `bt=4` 启动序列在固件/NVM 下载、HCI Reset、读地址与版本后，只有 boot-arg `bt_baud=3000000` 才主动切 3 Mbaud；cycle.py 默认参数不含该项。
+- bluetoothd 初始化契约包含 HCI Reset、版本/支持命令/特性/地址读取、事件掩码、Simple Pairing、LE Host、缓冲区、流控与 `Write Default Erroneous Data Reporting`；`0x0c5b` 是关键硬契约。
+- 内核已补 supported commands octet 18 的 bit 2/3；`0x0c5a/0x0c5b/0x204a` 本地应答存在，`0x204a` 的拦截动机是避免 WCN7850 切到 Extended Advertising 后拒绝 legacy scan。
+- `com.apple.bluetoothd.plist` 打包时指向 `/annibale/bin/bluetoothd`，设置 KeepAlive、`BT_HCI_TRANSPORT=H4:POSIX` 与 `BT_CHIP=ACI BT`。
+- `BTAudioHALPlugin.driver` 在系统盘存在；自定义 `AnnibaleAudio.driver` 只 bind 同名子目录，不会覆盖整个 HAL 父目录或 sibling 插件。
+- A2DP 的 AVDTP/L2CAP/ACL 在 bluetoothd 内，CoreAudio 侧经 `BTAudioHALPlugin` 与对应 XPC 配合；`bluetoothaudiod` 主要覆盖 LE Audio。
+- 接收环容量 16 KiB，写满时 `bt_ring_put_byte()` 丢弃新字节并递增 `bt_rx_lost`；该计数没有运行时 sysctl 或日志输出。
+- `bt_ring_fill()` 即使在 ring 满导致字节被丢弃时仍按 UART 输入推进 H4 包边界状态，但输出给 bluetoothd 的字节流没有补偿、整包丢弃或错误标记，HCI 帧边界因此错位。
+- 接收泵线程等待中断或 20 ms 保底轮询；UART 是 FIFO 轮询、无 DMA，RX 依赖 IRQ/轮询与 RTS/CTS 背压。
+- UART 写路径在持 `bt_ring_lock` 时同步等待最长约 1 秒并轮询 RX；大 ACL 写入期间接收路径不能在 ring 层并发消费，只能先堆积在 UART 私有 4096 字节缓冲。
+- Skywalk TX 只取每个 packet 的第一个 buflet 写入 UART；是否会产生多 buflet HCI/ACL packet 没有契约证据。
+- `bluetool` 等待 `kern.annibale.bt_ready` 最多 40 秒，但无论 ready 是 0 还是 1，都在 XPC 回复写 `result=0`。
+- `0xFC48` 在芯片确认后若主机切频失败，只回滚主机 UART 并返回 true；没有向芯片发回退命令，也没有合成明确错误事件，可能留下双方波特率不一致。
+
+## 4. 推测
+
+- A2DP 最高风险仍是 UART/ring 传输层：115200 baud 无法承担常规立体声媒体流；3 Mbaud 下也必须证明 HCI 信用、ACL 分片与 ring 消费跟得上。
+- 配对本身在低到中等 HCI 流量下可能已能工作，因为初始化、地址、事件和 ACL 边界修复都在；更可能先暴露的是经典 pairing 后持续 L2CAP/A2DP 流量。
+- 默认不启用 `bt_baud=3000000` 是最明确的配置级缺口；iOS bluetoothd 的 Apple ACI 初始化不会主动发 Qualcomm `0xFC48`，不能指望 bluetoothd 自行提速。
+
+## 5. 已排除的原因
+
+- BD_ADDR 来源不统一、ACL 16-bit 长度截断、vendor 本地应答误吞长包、`0xFC48` 失败重发：四项均已修复并有宿主测试，不能再作为当前未知失败的首要解释。
+- `BTAudioHALPlugin.driver` 缺失或被 `AnnibaleAudio.driver` 遮蔽：已排除，插件存在且 bind 不覆盖 sibling。
+- bluetoothd 未按项目打包放行：已排除，plist 指向 `/annibale/bin/bluetoothd` 且带所需环境变量。
+
+## 6. 修复方向
+
+先补最小可观测性，把 `bt_rx_lost` 暴露为 sysctl 或首次非零时打内核日志；再按 H4/HCI 契约处理 ring 溢出，至少保证丢弃边界可恢复或明确报错。随后用真机验证默认 115200 与 3 Mbaud 的配对、重连、ACL/L2CAP/SMP、A2DP/HFP 和 Skywalk 媒体通路，不能用假装 ready 成功或隐藏传输错误的方式通过流程。
+
+## 7. 缺口与所需条件
+
+- 没有 Classic pairing 的 ACL 建链、Link Key、IO Capability、User Confirmation/Passkey、Authentication、Encryption 与 Pairing complete 真机日志。
+- 没有 LE SMP 配对、密钥分发、重连加密恢复与地址解析真机日志。
+- 没有 16 KiB ring 满环边界真机或宿主端到端验证；现有宿主测试只覆盖 4096 字节 ACL 长度解析。
+- 没有 A2DP endpoint discovery、codec/capability 协商、stream start、ACL 速率、音频连续性或断连率数据；也没有 HFP/SCO 连接类型、eSCO 参数、H4 type 3 包与 CoreAudio 路由数据。
+- `BTAudioHALPlugin` 与 bluetoothd 的 XPC 建链、AudioPipe/Skywalk 媒体通路运行时语义未验证。
+- Skywalk packet 是否可能跨多个 buflet、`btsk_bufsz` 是否恒大于最大 HCI 帧、kernel pipe packet 边界契约均未证明。
+
+## 8. 轮次与产物
+
+真机轮顺序为：第 1 轮默认 115200 下仅配对，用普通经典蓝牙外设完成配对与断开重连并抓 ACL/L2CAP/SMP；第 2 轮只改 `bt_baud=3000000` 重复同一外设对照；第 3 轮只在 3 Mbaud 下做 A2DP 短播放。播放会出声，必须先征得用户同意并从低音量开始；HFP/SCO 在 A2DP 结论后另立一轮。产物为 `out/rca-2026-12-01/p3/notes.md` P5 节与本文档。复核记录：`annibale_bt_ios.c:41/714/775` ring 定义与 baud 逻辑核对一致；cycle.py 无 `bt_baud` 核对一致。
+
+## 9. btvr1/p22r2 取证：两种死亡病型（2026-12-01 深夜）
+
+批 4 与 btvr1 验证轮揭示 bluetoothd 死亡存在两种机制完全不同的病型，完整取证在 `out/rca-2026-12-01/btvr1-analysis.md`。
+
+**病型一（p22r2 型，boot 握手失败）**：boot 阶段蓝牙芯片握手失败（内核日志 `bt: uart tx deadline`、`bring-up ended without the chip ... answer ENXIO`），transport 从未建立。bluetoothd 每次死亡均为 transport-init ENXIO 触发的 `[CBCrash] Bluetooth fatal error - crashing { reason=1201 }`，由 bluetool 脚本 40 秒 bt_ready 超时双节拍驱动，间隔严格 86.08 秒，与负载无关；launchd 多次后递增节流（重生间隔 160/320/640 秒）。
+
+**病型二（btvr1 型，传输层完成事件错乱）**：boot 握手成功、transport 正常工作。死亡前 3.8 秒三条不同类型 HCI 命令（WRITE_SCAN_ENABLE/VENDOR 0xFDB2/INQUIRY）同一微秒内全部报 `HCI expected event ... STATUS 129` 且扫描启动 `Failed to start scanning with result 627`——RX 流同期存活（inquiry 结果事件仍到达），失败集中在命令完成事件配对上，指向传输层完成事件批量丢失/错乱（H4 帧错位候选，与本文件第 7 节 ring 溢出不可观测缺口吻合）。随后扫描重启 `STATUS 718` 失败，bluetoothd 打 `Bluetooth error - restarting { reason=718 }` **主动自重启**（非 crash、非 jetsam），39ms 后重生、1.1 秒恢复扫描。触发相位：设置蓝牙页退出驱动的扫描重配（全轮约 400 次同类操作仅失败 1 次）。
+
+**cpus=7 因果推翻**：38 轮 boot 握手失败签名审计（boot 初期 15 快照内 `uart tx deadline`/`bring-up ended without the chip`）命中 9 轮（23.7%）：s2s/eng16r1/g35a/m2r6/m2r7/p22r2/s1aa/p23r0/uni2——cpus=4 轮次占多数，cpus=7 三轮仅 p22r2 命中。批 4 中观察到的「cpus=7 特异性崩溃」是小样本巧合，真实因果链是握手失败概率病→crash 循环，与 CPU 配置无关。注意 m2r6/m2r7 虽有失败签名但后续相机蓝牙功能正常——部分失败为暂时性可恢复，p22r2 的特殊性在 transport 永久未建立。
+
+**方法学修正**：`bt: the chip refuses command 0x35b7` 行经内核源码核对为字节流裸扫错位误读（苹果广播制造商数据字节 `04 0F 05 90 00 B7 35` 恰好匹配扫描模式），非真实芯片拒绝，既往引用该行作证据的记录应复查。
+
+**下一步**：（1）`bt_rx_lost`/UART 缓冲溢出/shim 注入三项可观测性落地后重跑；（2）反编译 bluetoothd 定位 STATUS 129/718 与 result 627 语义；（3）boot 握手失败的 baud/时序/kernel uart 配置审计——23.7% 发生率本身是最高优先级的传输层缺陷。
+
+
+## 10. 传输层病型机制闭环：H4 帧边界错乱与内核丢字节路径（2026-12-02）
+
+bluetoothd 反编译完成，传输层病型（btvr1 型）三个关键数字语义落定：
+
+- STATUS 129=`OI_STATUS_RESET_IN_PROGRESS`：传输层判定设备复位后 HCI 层统一清空待完成命令——批量报错由 `DeviceHasBeenReset` 先行触发，三条命令均未收到线上 `0x81`。
+- result 627=`OI_HCI_DEVICE_NOT_INITIALIZED`：复位后控制器尚未重新就绪，扫描命令在本地被拒（`(status=65535)` 表示无控制器状态字节）。
+- STATUS 718=`OI_HCIERR_INVALID_PARAMETERS`（700+HCI `0x12`）：扫描重启失败参数错；`(status=65535)` 不能单独证明 `0x12` 确由芯片线上返回，需 PacketLogger 确认。
+- 自重启链受控：`Scan stopped improperly`→`restarting reason=718`→关闭 PacketLogger/XPC 退出、launchd 重生；无 SIGABRT 现场。
+
+**帧边界错乱直接证据**：复位前 0.506s 出现 `Stack.TRANSPORT unknown packet type received 0`——controller→host 的合法 H4 类型只有 2/3/4，收到 type 0 说明 bluetoothd 读到的字节流已发生帧边界错乱。与 UART/H4 字节丢失或错位假设高度吻合。
+
+**内核侧丢字节路径**（`annibale_bt_ios.c:73-79/143-153`）：内核丢弃非法边界字节，且在 16KiB `bt_ring` 满时丢弃已解析字节；丢字节位置未定——UART 线、SE14 RX、ring 溢出、Skywalk 交付四级均可能。
+
+**修复方向排序**：（1）消除 TX 最长 1s 同步等待造成的 RX 饥饿（优先，TX 等待期间 RX 无服务）；（2）扩大或双缓冲 RX ring；（3）可观测性落地——`bt_rx_lost`、UART RX overflow、TX 等待期 RX 积压、ring 丢弃偏移、逐 H4 type/length 统计；（4）PacketLogger 抓包验证 `0x12` 线上性。boot 握手失败型（23.7% 跨配置概率）与传输层型同源于 UART/GENI 链路的字节级可靠性，修复 UART RX 路径对两病型均有收益。
+
+## 11. x4p5r1 验证轮判决：机制层修复成立，统计层证据不足（2026-12-02）
+
+x4p5r1 轮（kernel-12377-x4p5rx1，2026-12-02 凌晨真机，bt=4、cpus=4、全程 115200 baud、455 秒 96 快照）完整验证分析在 `out/rca-2026-12-01/p5-uart-validation.md`，本节计数与行号出处以该报告为准。
+
+**判决一：机制层修复成立，传输层修复与可观测性本体可收口。**
+
+- 字节级闭合：`rx_bytes` 减 boot 基线与 h4 event 字节在三个独立采样点完全相等（diff 全零）——bluetoothd 驱动芯片期间进入 RX FIFO 的每个字节都是合法 H4 event 包的组成，无线上噪音、无 IBS 混入、无截断包。
+- boundary/ring/retract/rxbuf 反压/TX 超时五项计数在全部 107 组状态中全程为零；bluetoothd 自报扫描 dropped pkts 108 行全零，应用层与内核层两个独立计数口径互证。
+- TX 等待期 RX 服务激活：`rx served in tx` 从零单调增至 134 B、共六段增量，修复针对的 TX/RX 并发窗口真实发生至少六次。
+- 流量真实性四重印证：百余次扫描重配（btvr1 死亡链的直接触发操作类别）全部平稳通过、真实环境广播高峰、版本读取与握手完整、事件流全程匀速增长。
+- 加固证据：GPU fault 停转引发系统级动荡（SpringBoard 崩溃循环 8 个 pid、bluetoothd 的 XPC 客户端成批断开重连 17 次）的窗口内蓝牙传输零异常，bluetoothd pid 46 全轮唯一、`Stack did start` 仅 1 次。
+
+**判决二：统计层证据不足，单轮零死亡不能作为发病率下降的统计证据。**
+
+- 对照轮 p22r0/p22r1（老内核 cpus=4）在完整触发器压力下（97/105 次经典 inquiry、93/103 次设置页手势、65 分钟）同样全程零死亡——「cpus=4 单轮 bluetoothd 不死」在对照组先验中本就常见。
+- 本轮时长仅 7.6 分钟且 inquiry 零次、设置页手势零次，btvr1 完整触发器（经典 inquiry+设置页扫描重配并发）只命中弱化版（纯 LE 扫描重配百余次）。
+- boot 握手成功单样本对 23.7% 概率病没有判决力；RX hook 在 bring-up 完成后才注册，修复对 boot 型的收益本轮无法体现。
+
+**判决三：TX 慢写分布系 boot 固件下载线速物理必然，不构成缺陷。** 1173 次慢写全部来自 boot 期 1133 片固件+40 片 NVM 下载——平均每片约 243 字节、115200 baud 线上时间约 21 ms，超 5 ms 慢写阈值是线速物理必然；运行期 writes +375 中 slow 仅 +3（0.8%），唯一有个体行的一发 245 字节实测 22.4 ms 基本即线速时间，无 CTS 异常卡死迹象。
+
+**残余风险与收口边界**：
+
+- acl 0 字节、sco 0 字节、配对零发生——高带宽与配对场景完全未覆盖，ring 水位（采样峰值 16/65536 字节）、retract 机制、3 Mbaud 均未受真实压力；backlog P5 的配对与音频验收不能收口。
+- retract 路径在任何环境都无证据：本轮零触发，且宿主测试 `tools/tests/test-bt-hci-event.py` 的 mock `bt_ring_put_byte` 是不含 `bt_pkt_cut` 逻辑的简化版，只覆盖 4096 字节 ACL 长度解析——「ring 满时整包丢弃可恢复」的设计承诺未验证。
+- boot 握手失败型（23.7% 发生率）的修复收益未验证：RX hook 在 boot 路径不生效；该病型靠每轮真机测试累积 boot 握手成败一行记录即可，不需专门轮次。
+
+**下一步**：第二轮专项验证一轮两阶段——第一阶段默认 115200 baud 做真机经典配对，设置页手势驱动 inquiry+LE 扫描重配并发（btvr1 触发器完整版），完成配对、断开、重连并抓 ACL/L2CAP/SMP 包计数与 btstat 水位；第二阶段同轮 `bt_baud=3000000` 重启后做 A2DP 短播放，压高带宽 ACL 流量考验 ring 水位与 retract。播放出声必须先征得用户同意并从低音量开始。
+
+## 12. ms(100) boot 握手对照修复与累积统计（2026-12-02）
+
+**修复内容**：bt boot 握手轮询间隔 ms(100) 对照改动（上游 Pixel 移植补丁同源），随 x4f4 起进入内核累积统计——每轮真机 boot 自动累积一行握手成败样本，不占专门轮次。早期「TX-DEADLINE-PRESENT」记录为 grep/gzip 误报已修正。
+
+**累积样本（ms100 修复后）**：g35g/g35h/g28v1/s11b/g28v2 五轮 boot 握手全部成功（5/5）。对照修复前 38 轮审计 23.7% 失败率，5/5 方向正面但统计未显著（p≈0.26，二项检验），继续自动累积。判定标准：若修复无效，失败率 23.7% 下连中 5 次的概率约 26%——样本量不足以区分「修复有效」与「运气」，累积到 10+ 轮后重估。
+
+**搭车判决修正**：g28v2 轮蓝牙行审计中发现 `getCrashAnalyticsSamplingRate` 等正常行易被关键词误命中——统计只认 `uart tx deadline`/`bring-up ended without the chip` 两签名行，手工复核确认。

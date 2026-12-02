@@ -1,0 +1,58 @@
+# P3 Wi-Fi 长稳根因排查（2026-12-01）
+
+跟进：docs/backlog/platform.md P3。日期：2026-12-01。适用版本：分支 k90-port 当前工作树。分析范围：只读静态源码与既有真机记录复核。逐条出处见 `out/rca-2026-12-01/p3/notes.md`（P3 已确认 16、推测 4、缺口 4）。
+
+## 1. 结论（部分定因：短路径已闭合，长稳残余风险集中在底层 station 能力简化）
+
+Wi-Fi 图标灰与显式 leave 后自动重连已修复并验收；剩余长时间连接与高干扰稳定性尚无已复现根因。静态上最可疑的是 roaming 缺失、beacon-loss/connection-loss 不上报、非自愿断链依赖 wifid 自愈，以及 noise/SNR/RATE 部分固定的组合。
+
+## 2. 现象与已有记录
+
+- 控制中心关开 Wi-Fi 图标灰（`tgl33`）以及 `cwjoin`/`sets 22 leave` 后自动重连（`b5r73`）均已验证通过；当前仅余长时间连接与高干扰环境稳定性按需观察。
+- 图标灰的根因已定为内核代办 standing join 与 wifid 枚举时机错位；修复是在 power-on 且 standing join 会排队时延迟 POWER(1) 事件。
+- `b5r73` 中 `cwjoin` 退出 0、无 `-3905`、无 `kev_post_msg` 错误；显式 leave 后约 6 秒由 wifid 以 `lastJoinReason:Auto` 自动扫描并重连。
+- 扫描队列容量为 8，扫描请求按 FIFO 逐个执行；既有 `tgl14` 记录说明修复后 type-1 与 type-2 扫描都能真实执行。
+
+## 3. 根因与证据链（已确认）
+
+- 当前源码保留 `power_report_pending` 修复：power-on 成功、原先未关联、standing 存在且无排队 join 时延迟上报并排 standing join；join 完成后先补发 POWER(1)，再发 JOIN_DONE 与 LINK(1)。
+- power-off 会取消该挂起，leave 时补发（`annibale_sta.c:203-217`、`239-249`、`372-376`、`447-456`）。
+- POWER 与 LINK 事件不再是空载荷；LINK up 填 SSID、BSSID、RSSI、SNR、noise，LINK down 留空 SSID/BSSID。`sets 564` 在已经关联时也补发 SSID、BSSID、LINK 与 LQM。
+- `EVENT_ASSOC_DONE` 带 `join_result` 与 `flags=1`；`join_result` 初始为 `0xffff`，set-join 时复位并记录请求时刻。
+- 内核事件补丁已进入 series，`kev_post_msg()` 对超过 MLEN 的消息改用 `m_getcl`；批 23 已把原静默丢包定位到 500 B `EVENT_ASSOC_DONE` 与 512 B LQM 的 `EMSGSIZE`。
+- 显式 leave 走 `boundary_leave()`，只离开当前网络并清零 `last_error`；`annibale_sta` 收到 leave 后只发 LINK(0)，后续恢复是 wifid 自己扫描与 auto-join。
+- AP deauthenticate/disassociate 时驱动清 joined、下调链路并以 `ECONNRESET` 调 `lx_os_station_lost()`；事件层把非 0/1 状态编码为 involuntary、reason 4，并清空 SSID/BSSID。
+- `annibale_sta_lost()` 本身只上报事件，不排 standing join，也不直接重试；standing join 只在启动装载、power-on、驱动重新 attach 与 join 失败 fallback 四条路径自动排队。
+- 驱动层 beacon-loss 与 connection-loss 回调目前只打印一行，不清 joined、不下调链路、不调用 `lx_os_station_lost()`；`ieee80211_restart_hw()` 为空。
+- join 前从已听到结果中选信号最强者，必要时定向扫三次；关联后没有看到按信号劣化重新选择同 SSID 另一 BSSID 的路径，文件头也列出 roaming 未实现。
+- 扫描结果 noise 固定 -95、空 RSSI 回退 -55、已关联 RATE 固定 54、NOISE 固定 -95、LINK(1) 的 SNR 固定 40；RSSI 本身来自驱动状态。
+- 扫描队列满时静默丢弃最老一项，这与文件头「none may be dropped」的设计目标存在实现级偏差。
+- join 失败重试循环直接读 `asked_leave`/`asked_power`，期间不持 `sta_lock`，而两个标志的正常写入在锁内进行，构成低概率并发一致性风险。
+
+## 4. 推测
+
+- 长稳主要残余风险集中在底层 station 能力简化；POWER/ASSOC_DONE 事件修复缺失已排除。真机判据是受控非自愿断链后是否出现 involuntary LINK down 与 wifid auto-join。
+- 高干扰下即使 wifid 能 auto-join，固定的 noise/SNR/RATE 也可能削弱系统对弱信号、干扰与漫游候选的判断；该影响尚未由真机日志证明。
+- 扫描队列 8 槽在普通 wifid 扫描节奏下足够，但多客户端集中请求时最老请求被丢弃，可能让 observer 等不到 SCAN_DONE；该触发条件未在真机观察到。
+- `annibale_sta_lost()` 不自动重排 standing join 符合避免内核代办关联的方向，但前提是 wifid 已正确学习关联状态并能处理 involuntary LINK down；该前提未在 AP 主动踢线场景验证。
+
+## 5. 已排除的原因
+
+- POWER(1) 与 standing join 的枚举时序错位：已作为图标灰根因修复，`tgl33` 通过。
+- POWER、ASSOC_DONE、LINK 关键事件空载荷或 mbuf 长度导致的静默丢包：已修复并验收。
+- 显式 leave 后不能自动重连：`b5r73` 已由 wifid auto-join 实测恢复。
+
+## 6. 修复方向
+
+按 802.11 与 Apple80211 原生语义补齐底层 station 能力：beacon-loss/connection-loss 应清理链路并上报 involuntary LINK down，漫游应按真实链路质量选择 BSSID，noise/SNR/RATE 应接真实固件来源，扫描队列溢出与 join 重试并发读写也按契约收口。不能用内核无条件代办重连或填写固定质量值掩盖断链。
+
+## 7. 缺口与所需条件
+
+- p22r0 与 p22r1 的观察窗约为 58、65 分钟，覆盖同一环境内维持连接的场景。缺少高干扰、跨 AP 漫游与日常多日运行的样本。
+- 没有 AP 主动 deauthenticate/disassociate、AP 重启、弱信号或同 SSID 多 AP 场景下的自动重连证据。
+- noise、SNR、RATE 的真实固件来源未接，无法判断 wifid 在高干扰下受固定值影响的程度。
+- 扫描队列溢出、join 重试并发读、驱动重新 attach 后 standing join 三条低概率路径没有真机覆盖。
+
+## 8. 轮次与产物
+
+P3 只适合观察型轮次：第 1 轮保持当前网络长时间连接并周期记录 link state、RSSI、lastJoinReason、deauth/disassociate、扫描次数、DHCP/默认路由与重连；第 2 轮只制造一次受控非自愿断链；第 3 轮只改变弱信号/高干扰射频环境。AP 重启或环境改动需用户同意。产物为 `out/rca-2026-12-01/p3/notes.md` P3 节与本文档。复核记录：`lx_80211.c:445-455` 两个回调仅打印逐字核对一致，路径位于 `hackios-xnu-kernel/wifi/`；`annibale_sta.c:390-399` 满环丢最老逻辑核对一致。

@@ -35,6 +35,8 @@ import subprocess
 import sys
 import zlib
 
+from package_diagnostics import enabled_probes, extension_environment
+
 HERE = Path(__file__).resolve().parent        # tools/k90auto/
 REPO = HERE.parents[1]
 KERNEL_DIR = REPO / "hackios-xnu-kernel"
@@ -139,18 +141,7 @@ WIFI_CONTROL_LINES = ["d\t755\t0\t0\t/private/var/preferences/SystemConfiguratio
 # userland/build.sh's staging directory; xpc/launchd.plist is there only when it ran with IOS=../ios26
 BASE = SRC_ROOT / "userland/root" if (SRC_ROOT / "userland/root").is_dir() else USERLAND_DIR / "userland/root"
 TOOLS = WORKSPACE / "tools/apfs"
-# XPCWATCH="NAME ..." inserts libannibale-xpcwatch.dylib (userland/src/xpcwatch.c) into the programs
-# with those file names: it puts the named services they connect to, with counts, into the kernel
-# log ("say PID NAME: xpcwatch ..."). For finding the clients that reconnect in a loop.
-XPCWATCH_PROCESSES = os.environ.get("XPCWATCH", "").split()
-# OSLOG="NAME ..." inserts libannibale-oslog.dylib (userland/src/inject/oslogwatch.c) into those programs:
-# their os_log messages, default level and above, go into the kernel log ("say PID NAME: oslog ...").
-# For applications and extensions, whose standard error goes nowhere. OSLOG_LINES=N changes how many
-# messages each process forwards (4000 without it); OSLOG_MATCH="WORD|WORD" forwards only messages
-# containing one of the words.
-OSLOG_PROCESSES = os.environ.get("OSLOG", "").split()
-OSLOG_LINES = os.environ.get("OSLOG_LINES", "")
-OSLOG_MATCH = os.environ.get("OSLOG_MATCH", "")
+LOG_PROBES = enabled_probes(os.environ)
 # libannibale-ax.dylib (userland/src/inject/ax.m): dumps UI frames on com.annibale.ax for ui.py;
 # release builds pass AX="" to omit it. libannibale-statusbar.dylib (statusbar26.m): widens the
 # status bar gap by 12 pt in each named GUI process (docs/analysis/2026-11-02-status-bar-layout.md).
@@ -168,6 +159,8 @@ POSTER_METAL = os.environ.get("POSTER_METAL", "1") == "1"
 # thread stays off where the input26-service job exists, the one reader /dev/annibale-touch has.
 TOUCH_LAT = os.environ.get("TOUCH_LAT") == "1"
 SB26_EXTRA = os.environ.get("SB26_EXTRA", "").split()
+# The per-executable environment is read by inject_app.c or inject_posterboard.c.
+EXT_ENV = extension_environment(os.environ)
 INJECT = (
     "/annibale/lib/libannibale-sbmetal-experiment.dylib SpringBoard backboardd" +
     (" iconservicesagent" if os.environ.get("ICON_METAL", "1") == "1" else "") +
@@ -176,10 +169,9 @@ INJECT = (
     "/annibale/lib/libannibale-sb26.dylib SpringBoard PosterBoard MercuryPosterExtension WidgetRenderer_Default SharingUIService Preferences lsd wifid" + (" " + " ".join(SB26_EXTRA) if SB26_EXTRA else "") + "\n" +
     "/annibale/lib/libannibale-media.dylib cameracaptured mediaserverd deferredmediad\n"
     "/annibale/lib/libannibale-vt.dylib videocodecd mediaserverd com.apple.WebKit.GPU video_decode_test video_player_test\n"
-    "/annibale/lib/libannibale-app.dylib Calculator MobileNotes Reminders MobileCal Preferences MobileSMS systemstatusd Weather weatherd Maps geod MobileSafari com.apple.WebKit.Networking com.apple.WebKit.WebContent nsurlsessiond chronod\n" +
-    ("/annibale/lib/libannibale-xpcwatch.dylib " + " ".join(XPCWATCH_PROCESSES) + "\n"
-     if XPCWATCH_PROCESSES else "") +
-    ("/annibale/lib/libannibale-oslog.dylib " + " ".join(OSLOG_PROCESSES) + "\n" if OSLOG_PROCESSES else "") +
+    "/annibale/lib/libannibale-app.dylib Calculator MobileNotes Reminders MobileCal Preferences MobileSMS systemstatusd Weather weatherd Maps geod MobileSafari com.apple.WebKit.Networking com.apple.WebKit.WebContent nsurlsessiond chronod" +
+    (" com.apple.WebKit.GPU" if "com.apple.WebKit.GPU" in EXT_ENV else "") + "\n" +
+    "".join(f"/annibale/lib/{p.filename} {' '.join(p.processes)}\n" for p in LOG_PROBES) +
     ("/annibale/lib/libannibale-ax.dylib " + " ".join(AX_PROCESSES) + "\n" if AX_PROCESSES else "") +
     ("/annibale/lib/libannibale-statusbar.dylib " + " ".join(STATUSBAR_PROCESSES) + "\n" if STATUSBAR_PROCESSES else "")
 )
@@ -225,17 +217,7 @@ for item in os.environ.get("JOB_ENV", "").split():
     if not job_name.endswith(".plist") or not key:
         raise SystemExit(f"JOB_ENV item {item!r} is not NAME.plist:KEY=VALUE")
     JOB_ENV.append((job_name, key, value.replace("~", " ")))
-# EXT_ENV="MercuryPosterExtension:KEY=VALUE ..." does the same for a process with no launchd job: the
-# items for one name go into /annibale/etc/env/NAME, one KEY=VALUE a line, and the inserted library
-# sets them and starts the process again once, because libSystem reads OS_ACTIVITY_DT_MODE before any
-# inserted library runs (userland/src/inject_posterboard.c, which reads the file for
-# MercuryPosterExtension only).
-EXT_ENV = {}
-for item in os.environ.get("EXT_ENV", "").split():
-    ext_name, _, setting = item.partition(":")
-    if not ext_name or "=" not in setting or setting.startswith("="):
-        raise SystemExit(f"EXT_ENV item {item!r} is not NAME:KEY=VALUE")
-    EXT_ENV.setdefault(ext_name, []).append(setting)
+
 
 # The wallpaper and the widgets are drawn by two services this boot does not start, and each
 # lookup for them fails: SpringBoard and iconservicesagent ask for
@@ -411,9 +393,6 @@ SB26_SOURCES = ["userland/src/inject/inject_sb26.c", "userland/src/inject/inject
                 "userland/src/inject/inject_sb26_rate.c", "userland/src/inject/inject_posterboard.c"]
 SB26_FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror", "-framework", "CoreFoundation", "-framework", "Metal",
               "-lMobileGestalt"]
-XPCWATCH_SOURCES = ["userland/src/inject/xpcwatch.c"]
-OSLOG_SOURCES = ["userland/src/inject/oslogwatch.c"]
-XPCWATCH_FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror"]
 AX_SOURCES = ["userland/src/inject/ax.m"]
 STATUSBAR_SOURCES = ["userland/src/inject/statusbar26.m"]
 AX_FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror", "-framework", "UIKit", "-framework", "Foundation", "-framework", "CoreGraphics"]
@@ -798,15 +777,9 @@ def main():
                 "video_combined_test": build(VCOMB_TEST_SOURCES, "", VCOMB_TEST_FLAGS, vcomb_test, dynamic=False),
                 "metal_reflection_test": build(REFLECTION_TEST_SOURCES, "", REFLECTION_TEST_FLAGS, reflection_test, dynamic=False),
                 "app": build(APP_SOURCES, "/annibale/lib/libannibale-app.dylib", APP_FLAGS, app)}
-    xpcwatch = OUT / "libannibale-xpcwatch.dylib"
-    if XPCWATCH_PROCESSES:
-        commands["xpcwatch"] = build(XPCWATCH_SOURCES, "/annibale/lib/libannibale-xpcwatch.dylib",
-                                     XPCWATCH_FLAGS, xpcwatch)
-    oslog = OUT / "libannibale-oslog.dylib"
-    if OSLOG_PROCESSES:
-        commands["oslog"] = build(OSLOG_SOURCES, "/annibale/lib/libannibale-oslog.dylib",
-                                  XPCWATCH_FLAGS + ([f"-DOSLOG_LINES={int(OSLOG_LINES)}"] if OSLOG_LINES else []) +
-                                  ([f"-DOSLOG_MATCH={json.dumps(OSLOG_MATCH)}"] if OSLOG_MATCH else []), oslog)
+    for probe_config in LOG_PROBES:
+        commands[probe_config.name] = build([probe_config.source], "/annibale/lib/" + probe_config.filename,
+                                            probe_config.flags, OUT / probe_config.filename)
     audio = OUT / "AnnibaleAudio"
     if AUDIO:
         commands["audio"] = build(AUDIO_SOURCES, "", AUDIO_FLAGS, audio, dynamic=False)
@@ -825,8 +798,7 @@ def main():
         commands["probe"] = build(PROBE_SOURCES, "", PROBE_FLAGS, probe, dynamic=False)
     sources = {name: sha(SRC_ROOT / name)
                for name in [*SHIM_SOURCES, *DRIVER_SOURCES, *DRIVER_INCLUDES, *SB26_SOURCES,
-                            *(XPCWATCH_SOURCES if XPCWATCH_PROCESSES else []),
-                            *(OSLOG_SOURCES if OSLOG_PROCESSES else []),
+                            *(p.source for p in LOG_PROBES), *(h for p in LOG_PROBES for h in p.includes),
                             *(AX_SOURCES if AX_PROCESSES else []),
                             *(STATUSBAR_SOURCES if STATUSBAR_PROCESSES else []),
                             *(AUDIO_SOURCES + ["userland/src/services/audio_plugin_actuator.inc"] if AUDIO else []),
@@ -925,10 +897,8 @@ def main():
         "the driver in the image is not the one this pack built"
     shutil.copy2(air, dest / "lib/libannibaleair.dylib")
     shutil.copy2(sb26, dest / "lib/libannibale-sb26.dylib")
-    if XPCWATCH_PROCESSES:
-        shutil.copy2(xpcwatch, dest / "lib/libannibale-xpcwatch.dylib")
-    if OSLOG_PROCESSES:
-        shutil.copy2(oslog, dest / "lib/libannibale-oslog.dylib")
+    for probe_config in LOG_PROBES:
+        shutil.copy2(OUT / probe_config.filename, dest / "lib" / probe_config.filename)
     if AX_PROCESSES:
         shutil.copy2(ax, dest / "lib/libannibale-ax.dylib")
     if STATUSBAR_PROCESSES:
@@ -1050,8 +1020,7 @@ def main():
              | ({"/fw/" + name for name in BT_FW_FILES} - set(before))
              | ({"/fw/" + IRIS_FW_FILE} - set(before) if IRIS_FW else set())
              | {"/bin/" + program.name for program in EXTRA_PROGRAMS if "/bin/" + program.name not in before}
-             | ({"/lib/libannibale-xpcwatch.dylib"} if XPCWATCH_PROCESSES else set())
-             | ({"/lib/libannibale-oslog.dylib"} if OSLOG_PROCESSES else set())
+             | ({"/lib/" + p.filename for p in LOG_PROBES} - set(before))
              | ({"/lib/libannibale-ax.dylib"} if AX_PROCESSES else set())
              | ({"/lib/libannibale-statusbar.dylib"} if STATUSBAR_PROCESSES else set())
              | ({"/lib/libannibale-vt.dylib"} - set(before))
@@ -1072,8 +1041,7 @@ def main():
                 "/lib/libannibale-media.dylib", "/lib/libannibale-vt.dylib", "/lib/libannibale-app.dylib",
                 "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
                 "/bin/metal_reflection_test", *(["/share", "/share/av-test-4s.mp4"] if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else []),
-                *(["/lib", "/lib/libannibale-xpcwatch.dylib"] if XPCWATCH_PROCESSES else []),
-                *(["/lib", "/lib/libannibale-oslog.dylib"] if OSLOG_PROCESSES else []),
+                *("/lib/" + p.filename for p in LOG_PROBES),
                 *(["/lib", "/lib/libannibale-ax.dylib"] if AX_PROCESSES else []),
                 *(["/lib", "/lib/libannibale-statusbar.dylib"] if STATUSBAR_PROCESSES else []),
                 *([AUDIO_PLUGIN] if AUDIO else []),

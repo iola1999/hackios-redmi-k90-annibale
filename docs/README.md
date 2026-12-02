@@ -34,6 +34,7 @@
 - [性能、画面与基本功能故障排查 SOP](plan/debugging-sop.md)。从用户动作选指标、核对运行产物、设计对照和判断何时撤回候选。
 - [经验整理 Prompt](plan/experience-review-prompt.md)。
 - [只读反编译分析 Prompt](plan/readonly-analysis-prompt.md)。交给只做只读工作的模型，用本地 iOS 文件、设备树和 idalib 提前查清待办需要的苹果原生契约，含并行拆分与主会话审阅步骤。
+- [12 月根因复核与逐项结论](analysis/2026-12-02-rca-review.md)，包含本轮实测边界和待核条件。
 - [全量问题根因排查 Prompt](plan/root-cause-sweep-prompt.md)。交给可以操作真机、整夜无人值守运行的 agent，逐个查清待办里全部未结问题的根因，只做实验与记录、不修复，含任务队列、探针隔离与主会话审阅步骤。
 
 ## 3. 构建、版本与工程维护
