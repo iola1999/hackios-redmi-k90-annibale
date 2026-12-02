@@ -57,3 +57,7 @@ MiniIOSurface 未实现 selector 17/18（IOSurfaceNotifierCreate/Release 的内�
 
 - s2b 轮 `run/cmd-1.log` 两行原文逐字核对（含 24 字节 structIn 形状与 e00002c7），一致。
 - `MiniIOSurface.cpp` 45～52 行枚举跳号（13→19 无 17/18）逐字核对，一致。
+
+## 9. 同一快照中的客户端返回值
+
+s2b 的 `kernel-12377-s2b-s2b/run/cmd-1.log` 有一条内核 selector 17 未实现提示，客户端 `IOSurfaceClientSetSurfaceNotify failed e00002c7` 出现三次，其中一次带 `WidgetRenderer_Default` 的进程前缀。内核未知 selector 的日志对同一 selector 限一次，所以不能据此把请求次数定为一次。另外两行没有进程前缀。三次失败没有空闲 surface 的实际驻留时长，RenderBox 回收定时器的性能影响仍未量化。

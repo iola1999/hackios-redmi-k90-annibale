@@ -8,7 +8,7 @@ IB/CP 进度采样、HFI/hang dump 与 GX off 不读 CP 的守卫已在当前内
 
 ## 2. 现象与已有记录
 
-uni3 轮 启用 preempt 后曾停止接受 GPU 提交。健康检查失败的扩散过程与首个触发条件分别见 [X4 分析](2026-12-01-rca-x4-preempt-gpu-crash.md)。
+uni3 轮启用 preempt 后曾停止接受 GPU 提交。健康检查失败的扩散过程与首个触发条件分别见 [X4 分析](2026-12-01-rca-x4-preempt-gpu-crash.md)。
 
 ## 3. 复核依据
 
@@ -33,3 +33,9 @@ test-adreno8-g11-hang.py 在宿主验证 GX-off 与 CP 采样守卫，X4 的实�
 ## 8. 轮次与产物
 
 notes：`out/rca-2026-12-01/g10/notes.md`。GPU 故障注入需主会话或用户决定。
+
+## 9. 失败现场的采样边界
+
+逐行解压 `kernel-12377-x4p5rx1-x4p5r1/run/s017.log.gz`。先记录 `GPU power, HFI or translation check failed`，同一行的 OOB 请求位和应答位均为 1；随后记录 context 和外部 BO 的提交关闭。稍后的 SMMU 采样为 `no fault bits set`，挂起转储打印 `GX is off, no CP registers`。
+
+因此只知道取样时两个 OOB 位均置位。CP 寄存器当时未读到，SMMU 也是故障之后查询；这份样本不足以排除失败瞬间出现的 CP 或转换问题。故障发生在启用抢占的实验载荷，自然长时间运行的故障率和恢复率仍缺对照。

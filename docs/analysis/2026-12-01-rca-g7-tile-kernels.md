@@ -33,3 +33,9 @@
 ## 8. 轮次与产物
 
 无需真机轮；notes：`out/rca-2026-12-01/g2/notes.md`。
+
+## 9. 相同模块的两次翻译
+
+按模块名对齐 11 月 27 日 `out/eng10-corpus.json` 的 QuartzCore 行与 12 月 1 日 `out/rca-2026-12-01/g2/qc-report.txt`。两边的 189 个模块名全部对应。前一次 174 项翻译成功，后一次 176 项成功。
+
+新增成功的两项均为 fragment 模块。旧报告在 `fixed_frag_lph_cpf` 和 `fixed_frag_lph_cph` 报告从空指针加载，后一次分别输出 33,893 和 33,740 条 NIR 指令。其余 13 项仍因 compute 阶段引用隐式 imageblock 而被拒绝。两次记录确认了翻译结果的差异，尚缺对应 GPU 执行和图像结果。

@@ -1,10 +1,10 @@
 # S11 照片分析任务与后台服务
 
-适用 iOS 26.6.2（23G90）、REDMI K90。2026-12-02 复核，覆盖 s11a1、s11b、s11a2、cloudn1、xpcn2、netn3。蓝牙传输与配对的独立复核见 [P5](2026-12-01-rca-p5-bluetooth-transport.md)。
+适用 iOS 26.6.2（23G90）、REDMI K90。2026-12-02 复核，覆盖 s11a1、x4f3-s11、s11b、s11a2、cloudn1、xpcn2、netn3。蓝牙传输与配对的独立复核见 [P5](2026-12-01-rca-p5-bluetooth-transport.md)。
 
 ## 1. 结论
 
-部分定因。mediaanalysisd 能登记照片快速分析任务；设备报告支持所检查的 GM 能力键。netn3 向 cloudphotod 的 Mach 服务发送消息后，后续四份进程快照均可见 cloudphotod。该轮有效的 launchd 缓存缺少原厂两项作业声明的四个 fastpass 活动及其依赖。日志尚未确认初始下载完成、维护任务得到调度或有场景、人脸分析结果。
+部分定因。mediaanalysisd 能登记照片快速分析任务；设备报告支持所检查的 GM 能力键。netn3 向 cloudphotod 的 Mach 服务发送消息后，后续四份进程快照均可见 cloudphotod。七轮打包输入都缺少原厂四个 fastpass 活动及其依赖。x4f3-s11 中同一服务的普通 deferred 任务仍能提交并完成。日志尚未确认初始下载完成、维护任务得到调度或有场景、人脸分析结果。
 
 ## 2. 现象与已有记录
 
@@ -38,6 +38,24 @@ netn3 的两个缓存条目与该根盘上的独立作业 plist 分别一致。�
 该轮 returned.log 既有 stage0 初次绑定失败，也有 flash_root 完成后的两行 `[ ok ] /flash/System/Library/LaunchDaemons` 和 `[ ok ] /flash/System/Library/xpc`。后者对应 init_mount.inc 把根盘中的两个目录挂到系统卷，launchd 随后报告使用 `/System/Library/xpc/launchd.plist`。这条启动记录支持按上述根盘内容解释实际作业来源。
 
 daemon 能主动注册 handler，Mach 请求能唤起进程。原厂 feature 条件及依赖由 launchd 作业声明提供。该轮没有直接查询 dasd 的持久任务清单、feature 报告或完成标记，尚不能确定声明缺失对运行时调度的全部影响。
+
+### 七轮作业内容对照
+
+逐轮比较 manifest 中 `pack.changes` 记录的打包后 SHA-256。x4f3-s11、s11b、s11a2、cloudn1、xpcn2 与 netn3 的 launchd 缓存及两份作业 plist 三项分别相同，故 netn3 已核实的声明缺失也适用于这六轮的打包输入。
+
+s11a1 单独配置了 `com.apple.mediaanalysisd.plist:OS_ACTIVITY_DT_MODE=YES`。给上述已校验的 mediaanalysisd 作业及其缓存条目加入这一个环境变量，再以二进制 plist 序列化，作业和整个缓存的哈希分别以 `3bb8539c21d2ba8b`、`0903b630422097bd` 开头，完整哈希与 s11a1 manifest 一致。cloudphotod 作业的哈希也与 netn3 一致。因而 s11a1 同样缺少四项活动。这是对作业输入的核对，七轮均未提供恢复完整声明后的调度对照。
+
+### 同一服务中成功调度的任务
+
+`kernel-12377-x4f3-s11/run/` 提供了同一开机内的对照。先按任务标识区分照片分析的两条路径，再按进程区分提交方和执行方。
+
+| 任务 | 日志及观察 |
+|---|---|
+| maintenance、scene、face fastpass | `s013.log.gz` 第 7244～7246 行分别记录 mediaanalysisd 注册这三个处理函数。 |
+| photos.deferred 提交 | `s075.log.gz` 第 9653～9655 行记录 dasd 收到并提交这项 BGSystemTask，随后报告该标识已存在。 |
+| photos.deferred 执行 | `s132.log.gz` 第 11239 行记录 PID 257 的 mediaanalysisd 调用 launch handler。`s133.log.gz` 第 11338～11340 行依次记录任务完成码 0、标记完成和处理任务退出。 |
+
+`s075.log.gz`、`s076.log.gz`、`s077.log.gz` 中的 FaceAnalyzer 失败早于上述 deferred 处理函数启动。按资源标识去重后涉及 20 项。失败记录缺少将它们关联至本次新照片或具体 fastpass 的任务标识。现有对照排除了 x4f3-s11 内 mediaanalysisd 所有后台任务都无法调度的解释，仍需区分 fastpass 专有的声明、feature 报告与前置任务完成条件。
 
 ## 4. 仍待区分的原因
 

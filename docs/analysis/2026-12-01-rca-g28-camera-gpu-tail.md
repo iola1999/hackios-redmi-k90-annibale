@@ -15,12 +15,12 @@ g28v2 验收轮（2026-12-02，kernel-12377-x4f5-g28v2）对方向 D 的既有�
 
 - 机制层成立：pacing 真实进入拍照路径。commit 335（3 片 56ms）与 346（2 片 29ms）标记 paced；kernelRec709DownsampleYFilterOrder2、VarianceSharpening_kernel_5x5 切片实证。
 - 片长不达标：拍照窗 piece 执行 7.3～10.9ms（R 行 eop-sop 五样本），中位约 7.7ms，部分样本超过 120 Hz 的帧间隔 8.33 ms；g28v1 开机 burst 的 787µs 属轻 kernel 假象，不能代表拍照重 kernel。
-- 长链漏出：commit 337 无 pacing 标记耗时 175ms（12 个 recorded works，多次慢 commit 行卡在 dispatch）——混合 render+compute 关闭 pacing 或线程数低于 RW_YIELD_THREADS（768K）阈值，归类待定。
+- 首拍的 commit 337 有 12 个 work。实测 175.037 ms 发生在最终 flush 之前，随后对应的 GPU 提交执行 1.211 ms。该次用时不能作为一片 GPU 工作连续占用 175 ms 的依据。
 - 系统尾延迟恶化：拍照窗 backboardd fence wait max≥11485µs（v1 旁证的 5.4 倍）、cp total max≥35641µs；相机帧间隔实测 65.8ms（其中 59.8ms 处理停顿）。
-- 修复方向定量修正：切片尺寸/触发阈值对拍照重 kernel 不足——piece 目标执行时长应显式化（如 2～4ms）而非仅按线程数切；未 pacing 长 compute 链需单独处理（混合 commit 的 compute 段拆分或阈值改成本估计）。g28v1 轮相机触发失败根因已定位为 tour 步 wait-N 参数前台判定问题，与系统无关。
+- 修复方向定量修正：切片尺寸/触发阈值对拍照重 kernel 不足——piece 目标执行时长应显式化（如 2～4ms）而非仅按线程数切；commit 337 的提交前用时需要单独分析。g28v1 轮相机触发失败根因已定位为 tour 步 wait-N 参数前台判定问题，与系统无关。
 - 方向 A：多 RB 仅作 submission-boundary 调度实验；firmware 在 preemption=0 下是否 honor RB1 priority 未闭环。
 
-修复实施超出根因排查范围，本题按根因已定位收口。
+已定位拍照链中若干较长的 GPU 派发；提交前开销和显示缺口的逐帧对应仍待分解。
 
 ## 2. 现象与已有记录
 
@@ -40,6 +40,22 @@ g28v2 验收轮（2026-12-02，kernel-12377-x4f5-g28v2）对方向 D 的既有�
 - 窗内相机 GPU 执行占 121.360/122.807 ms，backboardd 只占 7.449/8.355 ms（`2026-11-22-global-review.md:260-279`）。
 - `b5r64` 实际命令行没有 `adreno8_preempt=1`；内核默认关闭并使用单 RB0 context。
 - 开启 preempt 后才注册 RB0/RB1 与槽位 2～15，`annibale_gpu_caller_slot()` 也只在该参数为真时把 backboardd 分入 high slot（`adreno8.c:73`、`399`、`annibale_gpu_dispatch.c:137-165`）。
+
+### commit 337 的提交前后计时
+
+以 g28v2 的 `run/s026.log` 为同一份原始快照。manifest 登记的 `annibalemetal_commandbuffer_submit.inc`、`annibalemetal_timing.inc` 和 `annibalemetal_completion.inc` 三份源码的完整哈希与复核时的内核子模块相同。
+
+| 阶段 | 时长 | 读数与范围 |
+|---|---:|---|
+| 进入 commit 至最终 flush 之前 | 175.037 ms | `tl: cb 337 encode 175037 refresh 37 flush 390`。encode 取方法入口以来的墙钟时间，已含 0.037 ms 的纹理刷新。 |
+| 首次取得提交锁 | <23 ms | 第一条逐 work 进度行打印 `22 ms`，毫秒数向下取整；该行位于成功取得 `rw_commit_lock` 后的工作循环中。因此至少约 152 ms 发生在取得初始锁之后。随后 68、143 ms 的记录也来自工作循环。 |
+| 最终 flush | 0.390 ms | 该段包括 flush 调用和取得提交 fence。相机的 Q5265 记录时间为 1243134797 µs，19 µs 后打印 cb 337；两者前后最近的其他相机提交分别为 Q5156 和 Q5266。 |
+| Q5265 的固件排队与执行 | 执行 1.211 ms | `tl: R 5265 ctx 1 sub 1243136116 sop 1243136114 eop 1243137325`。eop 减 sop 为 1211 µs。sop 比 sub 早 2 µs，该对时间戳不足以分辨正的排队时间。 |
+| 完成回调 | 排队 47.453 ms，等待 fence 0.001 ms | `tl: cp 337 queue 47453 fence 1 writeback 0 total 47454 status completed`。queue 是回调入队至开始执行的时间，与前面的 encode 属于不同时间段。 |
+
+两次相机提交 Q5156 和 Q5265 之间的 108 个编号均有记录，提交者全部是 backboardd。工作循环的慢日志在每个 work 执行前检查一次累计用时，达到阈值时打印。三条进度行不能定位某一个 work 内的长等待，也不能按 12 个 work 平均分配 175 ms。
+
+该提交没有逐工作项的编译起止、线程运行时间或锁等待时长。若只考察 encode 内同步编译的墙钟贡献，现有记录只能给出 0 至 175.037 ms 的范围；同窗 CPU 运算、调度等待和编译无法分别计量。实测的 7.3～10.9 ms GPU 片长来自其他已辨认的派发。历史 CCPortrait 探针单独测量管线反射，测量范围见 [M11](2026-12-01-rca-m11-shader-compile-time.md)。
 
 ## 4. 推测
 

@@ -30,11 +30,9 @@ x4r1/x4r2 已补抢占参数和 bin timeout，故障仍出现。x4p5r1 的跨队
 
 若补齐 2.1（feature data+bin timeout），preemption 或可不立即卡死，但缺恢复层意味着任何切换失败仍扩大为全 GPU 故障——小修只能取证不能交付。
 
-## 5. 已排除的原因
+## 5. 故障现场与采样顺序
 
-- SMMU translation fault：死后 `no fault bits set`。
-- CP fault：无 HFI 150、队列位置相等。
-- 客户端行为异常：连锁崩溃全部发生在停车之后，时序为下游。
+x4p5r1 在组合健康检查报错之后才读取 SMMU 故障位，读取时结果为零。转储同时记录 GX 已关闭，CP 寄存器未读取。两项检查均未取得第一次错误发生时的值。随后多个客户端被拒的时间顺序可以确认。[G11 快照分析](2026-12-01-rca-g11-gpu-hang.md)
 
 ## 6. 修复方向
 
@@ -42,7 +40,7 @@ x4r1/x4r2 已补抢占参数和 bin timeout，故障仍出现。x4p5r1 的跨队
 
 ## 7. 缺口与所需条件
 
-无。uni3 日志已足够支撑否定结论；更多取证不改变决策。
+缺第一次组合健康检查失败时各检查项的原始读数，包括该时刻的供电、时钟与地址翻译状态。uni3 的结果足以保留已有抢占默认配置。
 
 ## 8. 轮次与产物
 
@@ -83,8 +81,8 @@ x4p5r1 轮（kernel-12377-x4p5rx1，2026-12-02 凌晨真机，x4probe 寄存器�
 **候选触发条件为失败瞬间的电源或时钟读数。**
 
 - `gpu_accessible()` 失败输入五项中 OOB 已 ack 且无释放路径、HWSCHED started 未变、memory failure 事前无日志、SMMU fault 寄存器事后为零，失败后的状态不足以还原采样瞬间的所有输入。
-- postmortem 实测 power/clk 为 0（按 `GMU_PWR_GX_UP` 语义供电与 clock 都在）、GMU firmware 与 HFI 仍活着——失败瞬间很可能只读到一次 bit0/bit1 非零的瞬态，随后恢复。
-- 动态频率切换（`adreno8_speed_tick()` 下发的 HFI 30 vote）是合理怀疑方向；弱链路是失败瞬间原始 power 值未打印，当前只能按排除法定位到这一输入。
+- postmortem 实测 power/clk 为 0（按 `GMU_PWR_GX_UP` 语义供电与 clock 都在）、GMU firmware 与 HFI 仍活着——一次瞬态是候选解释，现存采样未记录对应的状态转换。
+- 动态频率切换（`adreno8_speed_tick()` 下发的 HFI 30 vote）是合理怀疑方向；弱链路是失败瞬间原始 power 值未打印，目前不能从事后读数确定是哪项输入触发失败。
 
 **判决四：preemption deadlock 未证明。** 末笔客户端提交到健康检查等待开始至多约 0.84 ms，远短于上下文等待的 2 s/5 s/30 s 级超时；无 HFI 150 context-bad、EOP timeout 或 SMMU fault 明细。本轮数据同样不能作为 preemption restore 正确性的正面证明。
 

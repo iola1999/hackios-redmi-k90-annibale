@@ -6,6 +6,8 @@
 
 g35a 的键盘拖动窗口内，backboardd 两次提交间隔可达 218 ms，GPU 完成单次工作约需 1～2 ms。g35b 至 g35e 的采样显示触摸继续投递，键入与候选栏可更新。连续移动时的消费、图层更新和下一次提交之间仍缺少直接对应关系。
 
+g35e 三次拖动各自的最长帧间隔中，上一帧复制完成到下一帧 SwapBegin 占 162.91～186.10 ms，期间仍收到 20～23 条输入，分段见第 13 节。
+
 g35e 的 Preferences 焦点句柄有有效的场景标识。g35h 改善了 InputUI 日志采集，在覆盖的回调上仍未观察到拖动事件。现有记录未能把断点归因到 SpringBoard 解析目标场景失败。各轮观测的进程、时间窗和限制见第 9 至 12 节。
 
 ## 2. 现象与已有记录
@@ -24,7 +26,7 @@ g35e 的 Preferences 焦点句柄有有效的场景标识。g35h 改善了 Input
 
 CPU 差分与采样定量：
 
-- ps 累计 CPU 差分（臂 A 4.9s 窗口）：Preferences（pid 311）user/kernel 恰为 0/0，InputUI（pid 369）恰为 0/0；backboardd +0.52/+0.36s，SpringBoard +0.32/+0.15s——键盘动画既不由前台应用也不由键盘宿主进程渲染。
+- ps 累计 CPU 差分（臂 A 4.9s 窗口）：Preferences（pid 311）user/kernel 恰为 0/0，InputUI（pid 369）恰为 0/0；backboardd +0.52/+0.36s，SpringBoard +0.32/+0.15s。这两次 ps 读数没有分辨出客户端 CPU 增量。
 - CPU 差分两轮独立复测量级一致：臂 A2 窗口 backboardd 合计 +0.88s、臂 A3 窗口 +0.22s（user+kernel 合并计）；Preferences/InputUI 两轮均严格为零。
 - `prof_pid=311` 时两种 zigzag 采样均为零条，与 ps 零增量互证；无手势 5s 空闲基线 backboardd 仅 2 条采样，手势期扰动为真实负载。
 - 内核 prof 画像两臂不具区分度：`_hw_lck_ticket_contended`（workq park/unpark/threadreq 路径）合计约 21%、`_ml_set_interrupts_enabled_with_debug` 约 12～14%；两臂触摸事件数相同（602），该扰动反映 zigzag 事件流本身的线程调度成本。
@@ -32,21 +34,21 @@ CPU 差分与采样定量：
 第二遍逐事件序列（`tl-events.json` 5128 条）修正画像：
 
 - 臂 C 基线证空：臂 C 帧比臂 A 更稀（49 vs 79 次 swap），69% 时间处于 >100ms 无帧空窗（臂 A 为 41%），有 5 段 480-520ms 全静默——列表 zigzag 期间本无内容变化，无帧是正确行为，只作事件流对照；臂 C 有帧产出时 `tl: v` ready→done 1～1.5ms。
-- 臂 B 内部自对照：touch down 后前 400ms 帧稀疏（与臂 A 相同断供形态），约 472ms 起连续 33 帧每 8.3ms 一帧，结尾段（930-991ms）又一段连续 8ms 帧——投递+消费+渲染+合成端到端管线在键盘区域完全健康。
+- 臂 B 内部自对照：touch down 后前 400ms 帧稀疏（与臂 A 相同断供形态），约 472ms 起连续 33 帧每 8.3ms 一帧，结尾段（930-991ms）又一段连续 8ms 帧。该手势的连续出帧能力已有观测，普通键移动时的消费仍需单独判断。
 
 ## 3. 根因与证据链（已确认）
 
 管线与注入侧：
 
-- 帧管线纯客户端驱动，内核侧无任何节制点（`MiniFramebufferUserClient.inc:217-250`）：`kFBMethodSwapBegin` 只发号、`kFBMethodSwapEnd` 直接 present、`kFBMethodSwapWait` 是无条件立即成功的空操作；fb_beat=0 时帧到即显，合成器不出帧的唯一原因是没人提交——断供定在用户态需求侧。
-- GPU 从不拖帧：全轮零条 `tl: X` fence 等待失败行（`AnnibaleGPU.cpp:424-443` 探针语义）；`tl: F` fence 等待全部正常完成，慢等待也就 2-5ms。
+- 已核对帧缓冲接口（`MiniFramebufferUserClient.inc:217-250`）：`kFBMethodSwapBegin` 只发号、`kFBMethodSwapEnd` 直接 present、`kFBMethodSwapWait` 是无条件立即成功的空操作。g35e 的耗时分段见第 13 节。
+- g35a 全轮零条 `tl: X` fence 等待失败行（`AnnibaleGPU.cpp:424-443` 探针语义）；`tl: F` fence 等待全部正常完成，慢等待也就 2-5ms。
 - 管线能力健康：键盘唤出动画窗口（开机 218.45-218.50s）swap 间隔约 7ms 连续成行，每帧两次 GPU 提交、fence 2ms 内完成——真动画时管线能跑满 120fps。
 - 注入侧无背压：断供期间 input26-service 已排空内核队列且在 read 空等（freeze1 转储 pid 39 唯一工作线程 tid 284 pc=_read+0x8，cmd-32.log 行 10716-10845）；注入链经 `IOHIDVirtualServiceClientDispatchEvent` 同步 MIG RPC 派发（input26_service.c:466-520/611-660），内核侧为 512 深环形队列（annibale_input.c:288-296）。
 - 两次 freeze 自动转储正是断供现场：「freeze: no frame for 303 ms after frames 50 ms apart, touched 6 ms ago」（cmd-32.log 行 10716/11674）；freeze 时刻 backboardd（pid 38，27 线程）全线程空闲——主线程在 CFRunLoop mach_msg，QuartzCore 渲染线程（tid 546/550/551/2517）mach_msg 空等，12 个以上 workq 线程停在 `__workq_kernreturn` 泊驻态，Metal/AIR 助手线程在条件变量等待，无任何线程在 HID 事件处理、hit-test 或投递路径上（freeze-symbolicated.txt）。
 
 消费端画像：
 
-- InputUI 贫血：pid 369 仅 4 线程（其余进程 7-20，SpringBoard 20、backboardd 15），终身 CPU 0.03/0.02s 全程恒定——862s 跨键盘唤出与全部 zigzag 臂零增长。
+- InputUI 的 pid 369 仅 4 线程（其余进程 7-20，SpringBoard 20、backboardd 15），终身 CPU 0.03/0.02s 全程恒定——862s 跨键盘唤出与全部 zigzag 臂零增长。
 - InputUI/inputanalyticsd 敲键盘时才按需拉起：218.45-218.50s 串口日志出现 xpcproxy[368]→inputanalyticsd[368]→InputUI[369] 的 dyld shared region unnest 级联，inputanalyticsd 自有日志「inputanalyticsd started!」。
 - InputUI 部分存活：点按打字路径功能正常（搜索框「stick」为测试前期键入，截图 g35-shot1/2，经过按下→高亮→抬手→字符插入→转发进 app 全链路）；僵死是部分性的，特定于需要持续应答的连续 move 反馈路径。
 - Preferences 的 GPU fence 活动只出现在臂 A zigzag 结束后 240ms 内（13 条 `tl: F 311` 集中在 265743-265983ms）：抬手落在某键相当于键入一个字符，搜索框文本变化引发一次性渲染，臂期间零活动。
@@ -68,28 +70,18 @@ CPU 差分与采样定量：
 - 候选 1 排除：系统手势流是 SpringBoard 开机注册的单实例全显示屏仲裁流（串口实证 valid:YES），键盘上下文无专属流注册需求，全轮零条 invalid taskPort。
 - 候选 2 排除注册缺失：流已注册且 stealing/defer 状态字只能来自应答链，客户端在回报；臂 A 期间应答及时性不可判——竞速日志是 DEBUG 级，串口拿不到。
 - 候选 3 静态机制链完整：首次触摸强制 defer→latent 准入→仅客户端回报 sending/process 后解除；臂窗口内零 canceling paths，与「投递前扣留」一致。
-- 断点收敛：SpringBoard 侧手势应答未及时推离 defer。
+- g35b 的运行记录显示 SpringBoard 已回报 dispatch mode，消歧期间仍有键盘坐标交给命中目标。时序见第 9 节。
 - 枚举解出：dispatchMode 0-3=unspecified/ignoring/sending/stealing，ambiguityRec 0-2=unspecified/defer/process。
 - 未找到固定超时常量——30-90ms 突发属事件驱动冲刷。
 - 下一轮观测：backboardd TouchEvents DEBUG 级日志（sg transition/Assuming/adding latent）。
 
 ## 4. 推测
 
-- 断点候选三处，按优先级排序（notes.md:128-134）：键盘上下文的 touch stream 注册因任务端口无效失败；系统手势客户端从未为该上下文注册或从未回报 dispatch mode；触摸流状态/策略过滤使键盘目的地滞留在 latent/defer 类状态。
-- 「消歧悬置型断供」主线假说保留待证：普通键模式连续拖动的 move 事件在消歧完成前被扣留缓冲，真实 iOS 上消歧由客户端即时完成，本移植应答环不工作、消歧永不完成、事件积压靠超时兜底按批冲刷（30-90ms 突发帧的来源）。该假说统一解释臂 B 进触控板模式后消歧消失立刻 120fps、臂 A zigzag 永不构成可识别手势而全程悬置、tap 在抬手时天然消歧打字正常、freeze 时刻没有任何线程在等待，但「move 事件被扣留等消歧」一步尚无直接证据。
-- 原「InputUI 消歧应答未就位」假说降级为候选之一：InputUI 贫血（4 线程、终身 30ms CPU）与应答环不工作互证的推断保留，但应答方归属不能定在 InputUI 本体。
-- 臂 A 突发帧内容未定：若突发是兜底冲刷时键盘端产出的批量反馈，冲刷本身解释突发；若与键盘无关（光标、残余系统动画），用户感知的「卡」是「几乎全静止+偶发跳动」——两种情形症状描述都成立，需帧内容对照区分。
-- tid 498 的 `__ulock_wait`（backboardd+exec+0x3d148，pri 37 低优先级）多半无关，定性未完成。
+普通键拖动时，按键高亮状态、手势识别和图层更新均可能影响下一次提交的时刻。三次拖动的最长间隔都跨过上端折返点。相同坐标的其他折返也出现过短间隔，命中同一坐标不足以解释差异。现有截图在手势结束后取得，无法识别这段时间里键帽、候选栏或光标是否需要更新。
 
 ## 5. 已排除的原因
 
-- GPU 渲染成本：最严重帧 G 仅 1.1～2.3ms。
-- 面板拷贝/背压：臂 A 拷贝 1.4ms 完成，空窗内无任何待拷贝帧（frame-split 手势窗 3+ 拍帧的 C p50 24ms 出现在其他场景，非臂 A）。
-- 材质捕获（Glass backdrop）CPU 成本：用户态采样 QuartzCore 函数占比极低（臂 A 约 1.1%），且无进程在空窗内燃烧 CPU。
-- 前台应用内容生产：Preferences 零 CPU。
-- vsync 节制、fence 背压、注入侧背压：第二遍排除，依据见第 3 节管线与注入侧证据。
-- 「臂 C 流畅对照」：对照前提本身无效，臂 C 无帧是正确行为。
-- 「事件 mach 投递进 InputUI 但无人消费导致全路径死」：被臂 B 后半段连续 120fps 与打字路径正常否证，死路特定于未消歧的连续 move。
+g35b 的事件按输入节奏送往系统手势和命中测试目的地，未观察到成批等待仲裁后才送达。g35e 三次键盘拖动的最长帧间隔里，约 97% 的时间在上一帧复制完成后至下一次 SwapBegin 前。上一次 GPU 完成与面板拷贝的耗时无法解释这些间隔的主体。
 
 ## 6. 修复方向
 
@@ -97,15 +89,9 @@ CPU 差分与采样定量：
 
 ## 7. 缺口与所需条件
 
-- 「move 事件确实被扣留」的直接证据——证据链最后一环。
-- InputUI（pid 369）在断供时刻的线程现场：本轮 freeze watchdog 只转储 38/29/39，369 的线程数、pc、等待通道能直接暴露僵死点。
-- 臂 A 突发帧的像素内容：需要帧级截图或层树时序对照。
-- backboardd 键盘区 hit-test 投递决策静态还原未完成：contextID→客户端判定、`SBMedusaHostedKeyboardWindow`/InputUI 远程宿主窗的事件路由（backboardd.i64 会话 fb6d2092，`sub_10000DEB8` 主体未读完）。
-- 第三环未解项：`SBMedusaHostedKeyboardWindow` 的 contextID 注册路径、`predicate=2/6` 的位语义、两个状态字节到 defer/sending/stealing/ignoring 的精确映射（notes.md:128-134）。
-- tid 498 的 `__ulock_wait` 定性。
-- 臂 C 期间 Preferences 是否真收事件并烧 CPU：无紧时间窗 ps bracket，第一轮未测。
-- input26 派发 RPC 在 zigzag 臂期间是否曾阻塞：touch_lat 采样预算每 boot 仅前 128 条，开机 15-17s 内耗尽，键盘臂完全无输入侧时间线覆盖；已测基线 post→read p50 9-10us、read→sent p50 110-140us、p95 约 1-1.5ms、max 3.5ms。
-- 真机验证点：键盘上下文是否注册 touch stream、注册时任务端口是否有效、是否收到 dispatch mode 回报。
+- 需要同一时钟上的事件消费、按键状态变更或图层提交记录，才能在 backboardd 已投递与下一帧 SwapBegin 之间进一步定位。g35a 的 freeze 栈没有覆盖当时的 Preferences 和 InputUI。
+- 需要帧窗内的像素或图层版本才能给某次提交分配对应的视觉反馈。手势结束后的截图仅能确认键入结果。
+- `sub_10000DEB8` 中的目标上下文选择与客户端内的实际接收路径仍需区分。命中 remote-keyboard 上下文、SpringBoard 场景壳 active、InputUI 中某个回调触发是三个不同观测点。
 
 ## 8. 轮次与产物
 
@@ -184,3 +170,19 @@ g35e 轮（kernel-12377-sdp1-g35e，2026-12-02 凌晨真机，Preferences/Spring
 g35f 的启动日志记录了 InputUI constructor。g35g 发现输出有每秒 200 行的全局限额。g35h 提高限额后，记录到 InputUI 侧 11 个 hook 安装成功。拖动窗口里有 Preferences 的回调，InputUI 被监测的回调没有命中。已安装 hook 只覆盖列出的函数，另一路事件处理、已激活场景中没有再次调用激活函数，以及采样丢失仍需分别检验。
 
 g35e 的 `kareqfocus` 记录区分了初始注册与 Preferences 的场景。SpringBoard 和 MercuryPoster 初始注册时的空句柄无法说明设置页请求解析失败。第 11 节中该轮的 remote-keyboard 层树显示 active、foreground。定位需要同一进程和时间窗中的正向调用记录与对应帧交付点。按续做约定，本题保留静态分析。
+
+## 13. g35e 长短帧与手势位置的同窗对照
+
+以 backboardd 连续编号的两个 `tl: s`（SwapEnd）为一对，将前一帧 `tl: v ... done`（复制完成）和后一帧 `tl: b`（SwapBegin）放入同一微秒时钟。下表统计两时刻之间位于该对帧内的时间。若后一帧已经在前一帧复制完成之前开始，这个间隔记为 0。配对要求四个时刻全部可读。
+
+| 键盘拖动 | ≥100 ms 的帧对 | 其中复制完成至下帧开始的时长中位数 | 占各自帧间隔的比例中位数 | 同臂 <16.7 ms 帧对数与该段中位数 |
+|---|---:|---:|---:|---|
+| xza1 | 5 | 137.65 ms | 97.1% | 63 对，0 ms |
+| xza2 | 9 | 123.11 ms | 97.4% | 17 对，6.17 ms |
+| xza3 | 12 | 124.80 ms | 96.9% | 24 对，6.16 ms |
+
+三组最长间隔分别发生在帧 595→596、908→909、1425→1426。总间隔分别为 183.19、190.53、166.55 ms，其中复制完成至下一帧开始占 179.05、186.10、162.91 ms。在这三个子窗口分别记录到 23、23、20 条 `tl: p` 触摸输入，均无 `tl: Q` 队列提交记录。例如帧 1425 于 1702912438 µs 完成复制，帧 1426 于 1703075345 µs 开始交换。由此能定位时间集中在哪个阶段，仍缺用户态在此阶段是否请求新画面的记录。
+
+用输入纵坐标的局部极值识别折返，只计前后都有输入、能对应连续 swap 编号的折返点。xza3 已覆盖 8 次完整往返中可确定的 7 个内侧上端折返（屏高 0.68），其中 4 次落在超过 100 ms 的帧间隔。8 个下端折返（屏高 0.92）所在间隔为 16.13～25.30 ms。xza2 对应数字分别为 3/5、0/6，xza1 为 2/3、1/4。手势包含按键行和空格键下方区域，这些同机样本不能建立原厂键盘在各个位置的预期刷新率。
+
+原始记录为 `kernel-12377-sdp1-g35e/run/s019.log` 至 `s031.log` 以及 `cmd-4.log` 至 `cmd-11.log`，手势定义见同轮 `tour.json`。按编号和时刻去重。使用第 11 节保存的输入窗口，因此 xza1 和 xza2 的起始部分未计入。复算脚本与逐对统计位于 `out/rca-2026-12-01/g35e-swap-begin.py`、`g35e-swap-begin.json`。

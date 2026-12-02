@@ -129,3 +129,18 @@ x4p5r1 轮（kernel-12377-x4p5rx1，2026-12-02 凌晨真机，bt=4、cpus=4、�
 **累积样本（ms100 修复后）**：g35g/g35h/g28v1/s11b/g28v2 五轮 boot 握手全部成功（5/5）。对照修复前 38 轮审计 23.7% 失败率，5/5 方向正面但统计未显著（p≈0.26，二项检验），继续自动累积。判定标准：若修复无效，失败率 23.7% 下连中 5 次的概率约 26%——样本量不足以区分「修复有效」与「运气」，累积到 10+ 轮后重估。
 
 **搭车判决修正**：g28v2 轮蓝牙行审计中发现 `getCrashAnalyticsSamplingRate` 等正常行易被关键词误命中——统计只认 `uart tx deadline`/`bring-up ended without the chip` 两签名行，手工复核确认。
+
+## 13. 原 sdp1 载荷的相邻两次启动
+
+review1202 与 reviewg27 的 manifest 中，内核、启动载荷、ramdisk 的 SHA-256 和启动参数相同。两轮在同一设备上都进入了 iOS 桌面，蓝牙 ROM 握手结果不同。
+
+- review1202 在第一条 ROM 命令前记录 185 字节已进入接收缓冲，随后多次发出 `bt: uart tx deadline`。第 8 份周期快照已有 `bt: stop: rom: no version answer at oversampling 16 or 32` 和 `bt: end after step 2`。
+- reviewg27 的同序号快照记录 115200 baud、16 倍采样，随后收到 `bt: version from ROM` 并开始传输固件。两份日志来自各轮的 `run/s008.log`。
+
+这组对照再次显示同一载荷可以出现两种结果，配置差异不能解释这两次启动的分叉。首条命令前的接收字节与后续超时同现，尚缺蓝牙芯片启动状态和流控引脚的同时读数来确定因果方向。两次读数只用于握手分析。
+
+## 14. 100 ms 首发等待的后续启动记录
+
+核对 8 个实验内核 `x4f4、x4f5、s11p1、p20sp、apfsp、gfrag、devp、vfsp` 的实际 Mach-O 和各轮 manifest 中的 SHA-256。反汇编的 `_bt_thread` 在首次 UART 配置成功后以 100 和 1,000,000 为参数调用 `delay_for_interval`，随后轮询接收缓冲。在与上述内核一致的 16 次启动中，15 次有 `bt: version from ROM`，1 次进入失败分支。
+
+成功轮为 g35g、g35h、g28v1、g28v2、s11b、g33v2、g33v3，以及 p20r1、p20r2、p20r4～p20r9。失败轮 p20r3 的 `kernel-12377-apfsp-p20r3/run/s004.log` 有 `uart tx deadline`、`no version answer at oversampling 16 or 32` 和 `end after step 2`。延长到 100 ms 后同一类失败仍然发生。该组还改变了其他实验输入，未与 50 ms 随机交替；从这组启动无法单独估计延时对失败率的影响。

@@ -2,7 +2,7 @@
 
 跟进：docs/backlog/engineering.md ENG-16。适用版本：分支 k90-port 当前工作树。完整数据与口径说明 `out/rca-2026-12-01/eng16-analysis.md`。
 
-## 1. 结论（已定因：保持 cpus=4，置信度中等）
+## 1. 结论（保留默认四核，安装并发未测）
 
 cpus=7 在多进程手势对照里没有前台收益，热读数还略高，维持默认 cpus=4。原设计的后台 IPA 安装臂未执行，完整判据缺一块，但已执行部分的证据方向一致，不改裁决。
 
@@ -19,6 +19,8 @@ ENG-16 属表征测量项：固定其余参数，分别测量多任务手势、�
 - 热成本不更低：cpus=7 前三个 cpufreq 窗口 hot ticks 2237 ms（uni1/uni2 为 1775/2030 ms），峰值 hottest 75.6 °C（两轮 cpus=4 为 74.0/73.6 °C）。
 
 冷开/热开耗时无差异方向：冷开 scene foreground cpus=7 慢 11/44 ms，XPC check-in 快 50/13 ms，绝对差都很小；热开慢 62/130 ms 但样本各一。
+
+从 eng16r1、eng16r2 的 `run/commands.jsonl` 提取 `oem sh`，两轮各 38 条，命令和顺序逐条相同。均未发出设计中的 IPA 安装命令，现有计数无法补回安装与前台手势重叠的性能窗口。
 
 ## 4. 推测
 
@@ -41,5 +43,5 @@ ENG-16 属表征测量项：固定其余参数，分别测量多任务手势、�
 
 - `kernel-12377-sdp1-eng16r2`（cpus=7，`CYCLE_CPU_ARGS` 注入确认生效）：hitch/frame-split/summary 产物在 `out/rca-2026-12-01/`（hitch-eng16r2.txt、fsplit-eng16r2.txt、summary-eng16r2.txt、eng16-metrics.json）。
 - 对照轮 `kernel-12377-sdp1-uni1`（热）、`kernel-12377-sdp1-uni2`（冷）。
-- eng16r1 因 `--boot-args` 与 cycle.py FIXED_ARGS 的 cpus=4 冲突作废（内核取第一个出现值），机制教训已固化：cpus 必须走 `CYCLE_CPU_ARGS`。
+- eng16r1 的实机 cmdline 按顺序出现 `cpus=4 cpus=7`（两项之间另有参数）。该轮与 eng16r2 的 `run/s010.log` 均登记 CPU 0～6，uni1 同名快照仅登记 CPU 0～3。XNU 12377 的 `pexpert/gen/bootargs.c` 解析数值项后会继续扫描，同名后项可覆盖前值。CPU 注册行不能计量各核实际负载，eng16r1 不适合作四核样本。
 - 完整分析 `out/rca-2026-12-01/eng16-analysis.md`。

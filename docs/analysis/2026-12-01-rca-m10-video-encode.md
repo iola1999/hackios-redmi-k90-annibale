@@ -4,7 +4,7 @@
 
 ## 1. 结论（部分定因）
 
-23G90 的 AppleVideoEncoder AVC/HEVC 硬件插件需要 AppleAVE2Driver。项目缺少已验证的 Iris 录像编码会话。项目代码还会尝试注册 VCPHEVC 软件编码器供 HEIC 使用，其工厂在当前系统上的可用性、录像客户端的进程覆盖和实时帧率均待验证。
+23G90 的 AppleVideoEncoder AVC/HEVC 硬件插件需要 AppleAVE2Driver。项目缺少已验证的 Iris 录像编码会话。项目代码还会尝试注册 VCPHEVC 软件编码器供 HEIC 使用，g28v2 的注册调用返回 0，录像客户端实际选择的工厂、输出样本和持续帧率仍待验证。
 
 ## 2. 现象与已有记录
 
@@ -13,6 +13,8 @@ VideoToolbox 编码器加载序列在 0x1904e5728 起为无分支直线代码，
 ## 3. 已核查的接口
 
 AppleVideoEncoder 的 AVC 与 HEVC 工厂通过 IOKit 打开 AppleAVE2Driver。用户态子模块 `userland/src/inject/inject_media.c` 的 `register_hevc_encoder()` 会动态查找 VCPHEVC 工厂并记录注册状态。符号查找、注册成功、实际编码出帧是三个分别需要核对的步骤。[编码契约](2026-11-30-ro-video-encode-contract.md)
+
+g28v2 的 `kernel-12377-x4f5-g28v2/run/s026.log` 记录 `VCPHEVC.videocodec registered for 'hvc1' (0)`。检查 `register_hevc_encoder()` 的实际分支可知，打印这一行之前已经取得创建函数，并向 VideoToolbox 提交了该工厂。日志中的进程前缀是函数内固定文案，不能据此确认录像客户端在哪个进程选择了它。该轮的主要操作是拍照，缺少录像压缩会话的选择属性及编码样本。
 
 ## 4. 推测
 

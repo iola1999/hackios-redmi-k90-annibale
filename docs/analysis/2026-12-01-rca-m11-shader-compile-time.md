@@ -4,11 +4,15 @@
 
 ## 1. 结论（历史耗时已确认，阶段归因未确定）
 
-11 月 11 日设备探针记录 slm_calc_eyes 的 native_duration_ms 为 47,705。原始测量覆盖整个探针，缺少按编译、缓存读写和等待拆分的时间。
+11 月 11 日设备探针记录 slm_calc_eyes 的 native_duration_ms 为 47,705。原始测量覆盖整个探针，缺少按库读取、管线创建和反射检查拆分的时间。历史探针自身没有创建命令缓冲或提交 GPU 派发。
 
 ## 2. 原始测量
 
 `kernel-12377-codex-1111-cd11-safe-reflection/run/probe-results.jsonl` 同时记录了 native_duration_ms 与主机看到完成的时间。slm_calc 一项为 3,141 ms，slm_calc_eyes 为 47,705 ms。
+
+用当轮 manifest 中 `pack.source_sha256` 核对内核子模块提交 `1c7628669137` 的 `tools/userland-driver/metal_reflection_test.m`，文件 SHA-256 前缀为 `8725b8d61f0d3eef`，完整哈希一致。带两个实参时，程序执行构造器检查、读取 metallib、创建库及指定名称的函数，再同步调用 `newComputePipelineStateWithFunction:options:reflection:error:` 并核对反射信息。源码中没有创建 command buffer 或编码该着色器的 GPU 派发。
+
+两次命令退出码均为 0。相邻两次探针的总时长相差 44,564 ms，所选函数和执行顺序都不同。只有进程总时间，无法单独测得管线创建耗时；该同步调用在探针内所占的墙钟时间只能限定为 0 至 47,705 ms。
 
 ## 3. 宿主对照
 
@@ -20,7 +24,7 @@
 
 ## 5. 排除范围
 
-宿主 AIR→NIR 翻译只覆盖前端，不能排除同一着色器在设备端的编译和排队开销。
+宿主 AIR→NIR 翻译只覆盖前端。设备探针没有提交 slm_calc_eyes 的运行工作量，程序内的同步管线创建仍可能等待驱动或编译器。相机 g28v2 的 175.037 ms 取自另一构建、进程及计时位置，不能用来拆分这 47,705 ms。[G28 原始计时](2026-12-01-rca-g28-camera-gpu-tail.md)
 
 ## 6. 复核方向
 
