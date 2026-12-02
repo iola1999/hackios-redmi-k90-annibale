@@ -43,3 +43,5 @@
 K90 的 `UsbfnDwc3Dxe.efi` 在 RVA `0x4d34–0x4d74` 清除运行位并等待 `DSTS` 停止位；超时分支仍进入部分软件清理。有效实例的 `StopController` 包装在 RVA `0x33cc` 无条件返回成功。后续所有权交接需独立核对硬件已停、端点完成、DMA、IRQ 和 SMMU 映射。该固件协议的 `Stop` 契约也要求停用后停止访问旧实例，重新取得 Fastboot 的入口仍待验证。
 
 loader 现在只在 `StartEx` 和两块传输缓冲均就绪后发布 USB 协议。调用过 `StartEx` 的半初始化状态留待复位。宿主新增五种故障和重复调用检查，现有恢复与持有状态各 16 种检查通过。手机版 EFI 在隔离目录编译、链接成功，尚未上机。USB 控制器交接仍待验证。[USB 启动回归](../../hackios-xnu-kernel/tools/tests/test-loader-usb-start.py)
+
+固件在清除 `RUN_STOP` 前还有一段按待处理事件计数重试的循环，未找到独立迭代上限。首轮停止测试前须先确认不依赖被测 USB 和 XNU 调度的有界恢复。新增[离线判读器](../../hackios-xnu-kernel/tools/s8-usb-stop-report.py)分别报告 EFI 返回值、硬件停止位、事件环 0 遮罩及残留；即使两次样本均已停止，IRQ、SMMU、DMA 释放和恢复仍列为未验证。判读器不访问设备。
