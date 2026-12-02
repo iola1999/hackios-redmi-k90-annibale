@@ -174,6 +174,33 @@ class LoaderStateTests(unittest.TestCase):
                 cycle.fastboot("reboot")
             run.assert_called_once_with(["fastboot", "devices"], capture_output=True, text=True, timeout=5)
 
+    def test_cycle_packs_current_utc_after_loader_preflight(self):
+        for extra, expected in (("", "boot_epoch=1801929600"),
+                                ("boot_epoch=1800000000", "boot_epoch=1800000000")):
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as directory, \
+                    patch.object(cycle, "EVIDENCE", Path(directory)), \
+                    patch.dict(sys.modules, {"numpy": object()}), \
+                    patch.dict(cycle.os.environ, {}, clear=True), \
+                    patch.object(sys, "argv", ["cycle.py", "test", "--boot-args", extra]), \
+                    patch.object(cycle, "ensure_loader_idle", return_value=None) as idle, \
+                    patch.object(cycle, "slot_preflight", return_value=None) as slot, \
+                    patch.object(cycle.time, "time", return_value=1801929600.75) as clock:
+                def run(argv, **kwargs):
+                    if argv[1].name == "package.py":
+                        clock.assert_not_called()
+                        return subprocess.CompletedProcess(argv, 0)
+                    idle.assert_called_once()
+                    slot.assert_called_once()
+                    self.assertEqual(argv[1].name, "make-payload.py")
+                    self.assertEqual([arg for arg in argv[-1].split() if arg.startswith("boot_epoch=")],
+                                     [expected])
+                    return subprocess.CompletedProcess(argv, 1, "", "")
+
+                with patch.object(cycle, "run", side_effect=run) as child, patch("builtins.print"):
+                    self.assertEqual(cycle.main(), 1)
+                    self.assertEqual(child.call_count, 2)
+                self.assertEqual(clock.call_count, int(not extra))
+
 
 class UnhealthyRoundTests(unittest.TestCase):
     SHELL = ("2026-11-18 01:38:15.400737+0800 backboardd[329:3602] [SystemShell] System shell connected: "

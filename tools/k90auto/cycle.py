@@ -5,13 +5,13 @@ usage: tools/k90auto/cycle.py LABEL [--baseline ROUND_DIR] [--seconds N] [--kern
                               [--tour STEP ...]
 
   1. package.py with the interactive jobs and annsh (the caller's environment goes through, so
-     ICON_METAL=1 and the other package switches work as they do there), then make-payload.py
-     for kernel NAME (default KERNEL) with four cores.
+     ICON_METAL=1 and the other package switches work as they do there).
   2. ensure_loader_idle() uses recover-loader.py to reach an enumerated, idle xnuloader with an
      empty resident boot image, then checks that state independently.
      When LOADER_IMAGE or CYCLE_CHECKPOINT=1 is set with ANDROID_SERIAL,
      checkpoint() resets slot A's retry count at LK and boots the requested loader image.
-  3. round-run.py in the background; once SpringBoard reports the boot unlock, tour.py runs TOUR or --tour
+  3. make-payload.py for kernel NAME (default KERNEL) with four cores and the current host UTC.
+     round-run.py in the background; once SpringBoard reports the boot unlock, tour.py runs TOUR or --tour
      (only its first step when the GPU has already stopped). By default run-auto.py is then asked to
      leave iOS running (run/leave-running) and the device stays on the home screen, unless unhealthy()
      finds a stopped GPU or a restarting SpringBoard in the round's logs. --teardown asks
@@ -40,7 +40,7 @@ GPU_STOP = "submissions closed"   # after this the compositor draws in software,
 UNLOCK_WAIT = 420           # boot to the home screen
 SETTINGS_ICON = (0.385, 0.70)   # second column, fifth row; 0.616 is the empty space beside it
 # Kernel record used unless --kernel selects another build.
-KERNEL = "12377-fix1202"
+KERNEL = "12377-irispsc1202"
 # Additional host-built programs to copy into /annibale/bin; trollstorehelper and annsh are already built into
 # userland/root/bin by userland/build.sh and verified by package.py.
 BOOT_PROGRAMS = []
@@ -239,6 +239,10 @@ def main():
         print(f"{sys.executable} has no numpy: run cycle.py with an interpreter that has numpy and Pillow")
         return 1
     EVIDENCE.mkdir(parents=True, exist_ok=True)
+    round_dir = EVIDENCE / f"kernel-{args.kernel}-{args.label}"
+    if round_dir.exists():
+        print(f"{round_dir} already exists: this label has a round record")
+        return 1
     # GPU up to 1100 MHz (speed 14; kernels from 12377-rate6 lower it to what the bin has, older ones
     # stop the GPU bring-up when asked for more than they list: 7 up to rate1, 10 for rate2 to rate4).
     gpu_speed = os.environ.get("GPU_SPEED", "14")
@@ -266,16 +270,6 @@ def main():
                        CPU_ARGS=os.environ.get("CYCLE_CPU_ARGS", "cpus=4 bootcpu=7 small_cores_after=0"),
                        BOOT_IMAGE=os.environ.get("BOOT_IMAGE", default_boot),
                        MEMSIZE="300000000", IDENTITY="v57")
-    made = run([sys.executable, HERE / "make-payload.py", args.kernel, args.label,
-                "out/ios26-resume/bbmetal-device/root.apfs",
-                " ".join(part for part in [os.environ.get("CYCLE_FIXED_ARGS", FIXED_ARGS), args.boot_args,
-                                           "fbwidth=1206 fbheight=2622 fbpitch=460"] if part)],
-               env=payload_env, capture_output=True, text=True)
-    if made.returncode:
-        print(f"make-payload.py failed: {made.stdout[-400:]}{made.stderr[-400:]}")
-        return 1
-    round_dir = EVIDENCE / f"kernel-{args.kernel}-{args.label}"
-
     problem = ensure_loader_idle()
     if problem:
         print(f"loader not ready before the round: {problem}")
@@ -291,6 +285,16 @@ def main():
     problem = slot_preflight()
     if problem:
         print(f"slot preflight failed: {problem}")
+        return 1
+    boot_args = " ".join(part for part in (os.environ.get("CYCLE_FIXED_ARGS", FIXED_ARGS),
+                                         args.boot_args, "fbwidth=1206 fbheight=2622 fbpitch=460") if part)
+    if not any(arg.split("=", 1)[0] == "boot_epoch" for arg in boot_args.split()):
+        boot_args += f" boot_epoch={int(time.time())}"
+    made = run([sys.executable, HERE / "make-payload.py", args.kernel, args.label,
+                "out/ios26-resume/bbmetal-device/root.apfs", boot_args],
+               env=payload_env, capture_output=True, text=True)
+    if made.returncode:
+        print(f"make-payload.py failed: {made.stdout[-400:]}{made.stderr[-400:]}")
         return 1
     out = open(EVIDENCE / f"cycle-{args.label}.out", "w")
     teardown = args.teardown

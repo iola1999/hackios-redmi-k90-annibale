@@ -26,14 +26,14 @@ Wi-Fi 图标灰与显式 leave 后自动重连已修复并验收；剩余长时�
 - 驱动层 beacon-loss 与 connection-loss 回调目前只打印一行，不清 joined、不下调链路、不调用 `lx_os_station_lost()`；`ieee80211_restart_hw()` 为空。
 - join 前从已听到结果中选信号最强者，必要时定向扫三次；关联后没有看到按信号劣化重新选择同 SSID 另一 BSSID 的路径，文件头也列出 roaming 未实现。
 - 扫描结果 noise 固定 -95、空 RSSI 回退 -55、已关联 RATE 固定 54、NOISE 固定 -95、LINK(1) 的 SNR 固定 40；RSSI 本身来自驱动状态。
-- 扫描队列满时静默丢弃最老一项，这与文件头「none may be dropped」的设计目标存在实现级偏差。
+- 原实现扫描队列满时丢弃最早的排队请求。现行实现向新请求返回 `EBUSY`，保留队列及结果读取位置。
 - join 失败重试循环直接读 `asked_leave`/`asked_power`，期间不持 `sta_lock`，而两个标志的正常写入在锁内进行，构成低概率并发一致性风险。
 
 ## 4. 推测
 
 - 长稳主要残余风险集中在底层 station 能力简化；POWER/ASSOC_DONE 事件修复缺失已排除。真机判据是受控非自愿断链后是否出现 involuntary LINK down 与 wifid auto-join。
 - 高干扰下即使 wifid 能 auto-join，固定的 noise/SNR/RATE 也可能削弱系统对弱信号、干扰与漫游候选的判断；该影响尚未由真机日志证明。
-- 扫描队列 8 槽在普通 wifid 扫描节奏下足够，但多客户端集中请求时最老请求被丢弃，可能让 observer 等不到 SCAN_DONE；该触发条件未在真机观察到。
+- 扫描队列满时，23G90 的 wifid 在收到 `EBUSY` 后有延时重试分支。宿主回归填满八个槽并发出第九个请求，旧实现先完成第 2 项，修复后第九项返回忙。腾出一格后重试，共完成 9 项。真机已启动该版本，队列满载仍需按实际使用观测。
 - `annibale_sta_lost()` 不自动重排 standing join 符合避免内核代办关联的方向，但前提是 wifid 已正确学习关联状态并能处理 involuntary LINK down；该前提未在 AP 主动踢线场景验证。
 
 ## 5. 已排除的原因

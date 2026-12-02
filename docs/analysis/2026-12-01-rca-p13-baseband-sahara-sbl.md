@@ -1,78 +1,60 @@
-# P13 基带第二阶段 sahara 无应答根因排查（2026-12-01）
+# P13 基带第二阶段无应答与移动数据链路
 
-适用版本：分支 k90-port 当前工作树，iOS 26.6.2。详细逐条出处见 `out/rca-2026-12-01/s11/notes.md` P13 节，协议细节见 `docs/analysis/2026-11-30-ro-baseband-sahara.md`、`2026-11-30-ro-baseband-pci-kernel.md`、`2026-11-30-ro-bbupdater-outer-loop.md`、`2026-11-30-ro-baseband-itemlist-followup.md`。
+适用 REDMI K90（SM8750）和 iOS 26.6.2（23G90）。2026-12-02 复核现行源码、原版系统组件和批 14、批 29 的留存日志。
 
-## 1. 结论（已定因，待用户决定）
+## 1. 结论
 
-第二阶段 sahara 无应答的直接根因已静态定案：项目内核桥尚未实现非 qmux 通道应答，BBUpdater 第二阶段会停在等 Hello，直至 40000 ms 超时。
+K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当前原版 CommCenter 在 V57 蜂窝配置下选择 MAV25 的 PCIe 启动流程。第二阶段的 Sahara Hello 应由进入 SBL 执行环境的 MAV25 端点发出。现有基带桥没有接到这个端点，打开 sahara 后收不到设备帧。[批 14 实测](../progress/2026-11-27-batch14-results.md#6-b5r46flipwd25-mpss-node-0-与双槽-uim-验收p13)、[原厂 PCI 用户态接口](2026-11-30-ro-baseband-pci-kernel.md)
 
-## 2. 现象与已有记录
+## 2. 本机 MPSS 启动过程
 
-- 批 29 真机状态中，第一阶段 `done = 0` 通过。
-- 第一阶段已覆盖 `pbl opened`。
-- 第一阶段已覆盖寄存器读。
-- 第一阶段已覆盖 `sendImage` 完成。
-- 第二阶段停在等 Hello。
-- 批 29 记录 §12.6 原文为「需要用户决定」。
+- `modem=3` 时加载本机固件和 DTB，经 Qualcomm PAS 验证和启动。`s2q` 记录固件 PAS 返回 0，MPSS 在 700 ms 发出 READY，随后打开 GLINK 的 IPCRTR 通道并在 QRTR 使用节点 0。[MPSS 启动源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_boot.inc)、[MPSS 工作线程](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
+- `b5r46` 记录 WDS、DMS、NAS、UIM 等 QMI 服务上线，DMS 进入 ONLINE，UIM 解析出两个空槽。该轮未插入 SIM，未验证入网、通话或数据会话。[批 14 实测](../progress/2026-11-27-batch14-results.md#6-b5r46flipwd25-mpss-node-0-与双槽-uim-验收p13)
+- 已核对 K90 的 PCIe/MHI 实现连接 WCN7850 Wi-Fi 功能。MPSS 的工作线程只把 GLINK 的 `IPCRTR` 通道交给 QRTR。在 `s2q` 记录中可见另外三个 MPSS GLINK 通道，未见 sahara。[PCIe/MHI 源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/mhi/mhi_pcie.c)、[MPSS GLINK 源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
 
-## 3. 根因与证据链（已确认）
+## 3. 原版 CommCenter 选择的接口
 
-- 项目内核桥对非 qmux 通道只记录写、不回帧。
-- `AnnibaleBaseband.cpp:254` 注释自述 `Nothing answers the other channels yet`。
-- BBUpdater 第二阶段必然停在等 Hello，直至 40000 ms 超时。
-- 这属于尚未实现的功能；未知缺陷假设不成立。
-- MAV25 镜像为 MAV25 基带硬件构建。
-- MAV25 镜像按 MAV25 基带硬件签名。
-- 目标硬件与 SM8750 内置调制解调器不同。
-- MPSS 已在运行。
-- Sahara 是 boot 期协议。
-- 项目桥写路径 `BB_FRAME_MAX` 限 64 KiB。
-- `AnnibaleBaseband.cpp:562` 对超限返回 NULL。
-- b3-10 notes §7.3 第 8 条「bb_copy_in 不限」与当前源码不符，已纠正。
-- 原厂 10 个数据入口已按 selector、虚表和 provider 逐项对应。普通 MHI channel 每段校验上限为 32 KiB，允许请求先进入软件队列。
-- 项目桥能发布数据面服务及 13 个 selector，第二阶段仍缺应答。
-- 已核实项目桥按单帧读取和写入；原厂 abort/flush 对已提交数据请求的全部完成状态尚未核实。
-- `registerRead` 行为已满足。
-- `sendImage` 行为已满足。
-- `startChannel` 行为已满足。
-- entitlement 未做，但不阻碍 BBUpdater。
+- 直接读取两份 23G90 作业 plist，确认两者使用同一 CommCenter 程序和 `_wireless` 用户。蜂窝版通过 `_LimitLoadToDeviceTree=baseband` 选中，非蜂窝版使用 `_LimitLoadFromDeviceTree=baseband`。项目的 `bb=1` 诊断配置在启动首个用户进程前发布节点和所需服务。[作业打包源码](../../hackios-xnu-userland/userland/mkjobs.py)、[基带服务发布](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)
+- MobileGestalt 报告 `HasBaseband` 后，原版 `libTelephonyUtil` 按机型表解析 V57，得到射频枚举 18、厂商 1。23G90 的 `BasebandTransport::create` 为该厂商选择 `BasebandTransportMAV`。ABM 和 BBUpdater 均导入 `TelephonyBasebandPCITransportCreate`。已核对的调用路径未发现可连接 K90 QRTR 的平台通用入口。[V57 射频枚举](2026-11-30-ro-bbupdater-outer-loop.md#31-电台枚举的来源2026-12-02-补-e)、[基带管理接口](2026-11-29-baseband-commcenter.md)
+- 原厂在初始阶段通过 `pbl` 读 BHI 寄存器并提交镜像。设备进入 SBL 后，原厂 MHI provider 才发布 `sahara` 通道。`BBUpdater` 打开通道后先读，最多等待 40,000 ms。设备端的 Hello 是开始第二阶段的条件。[MHI 通道建立](2026-11-30-ro-baseband-pci-kernel.md#5-sahara-通道建立已确认)、[BBUpdater 接收调用](2026-11-30-ro-baseband-sahara.md)
 
-## 4. 推测
+## 4. 批 29 中两个启动过程的读数
 
-- ABM 在 BBUpdater 报成功后是否依赖苹果侧「AMSS 后接口重建」事件，尚未静态确认。
-- 项目桥恒发布全部 18 通道，且无 execenv 状态机。
-- 若 ABM 等待重建事件，可能在引导完成后卡住。
+| 环节 | `s2q` 留存日志与现行实现 |
+|---|---|
+| MPSS 启动 | 本机固件 PAS 返回 0，SMP2P READY，GLINK IPCRTR 上线 |
+| 服务发布 | 基带桥发布 22/22 个 IOKit 服务，并同时发布了 `pbl` 与 `sahara` |
+| 第一阶段 | 周期统计显示 `pbl` 累计打开 16 次，`images=16`。项目 `sendImage` 直接完成请求，镜像未交给 MPSS |
+| 第二阶段 | `sahara` 累计打开 16 次，收发均为 0 B，QMUX 客户端为 0。统计中的 `reads=0` 是当次采样的待完成异步读数 |
 
-## 5. 已排除的原因
+`AnnibaleBaseband.cpp` 所有入队帧都发给 `qmux1` 或 `qmux2`。`s2q` 留存输出没有 BBUpdater 的 Hello 等待起止，40 秒上限来自对应系统二进制。`done = 0` 的阶段记录见批 29。[基带桥源码](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp)、[批 29 记录](../progress/2026-11-29-batch29-results.md#126-基带)
 
-- 另找真实传输路径：静态上无存在依据，证据见第 3 节 MAV25 构建签名、目标硬件差异与 MPSS 运行状态。
-- 必须走 Command Mode 或 Maverick：模拟 SBL 的最小消息序列可完全避开二者，backlog 行的「programmer 命令模式」是可选项。
+## 5. QMUX 服务归属修复
 
-## 6. 修复方向
+`s2q` 中 ADSP 节点 5 先公告 SSCTL（服务 `0x2b`，instance 20），随后 MPSS 节点 0 公告同一服务（instance 18）。旧查找优先选节点 0，但它离线或尚未公告时会返回 ADSP。QMUX 桥的查询现在只返回 MPSS 节点的服务，节点内仍选择最低 instance。宿主回归用生产 QRTR 注册表复现公告与撤销，旧实现会在只有 ADSP 时返回成功。[QRTR 查找源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_qrtr.c)、[宿主回归](../../hackios-xnu-kernel/tools/tests/test-qrtr-node5-publish.py)
 
-- 模拟 SBL 的最小消息序列已齐备：Hello(mode 0)→Hello Response→Read Data→原始 payload→End(status 0)→Done→Done Response(+8=1 Complete)。
-- 该序列是理论最小单会话、单镜像、单段方案。
-- 受 `BB_FRAME_MAX` 限制，模拟端 Read Data 的 length 须 ≤约 32 KiB。
+## 6. APN 与移动数据
 
-## 7. 缺口与所需条件
+- 内核的独立 WDS 路径等待 NAS 注册，随后用 IPv4 标志启动数据会话。请求没有显式指定 APN。WDS 的 Start Network 返回成功和数据会话句柄后，内核才请求当前网络参数。匹配该请求的成功响应给出地址、网关、DNS 和 MTU，内核随后调用 `annibale_ipa_configure_v4`。当前没有取得运行参数或指定 APN 生效的真机记录。[内核 WDS 请求](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc)、[WDS 响应与 IPA 配置](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)、[libqmi WDS 接口](https://freedesktop.org/software/libqmi/libqmi-glib/latest/qmi-wds.html)
+- WDS 响应按 MPSS 节点、端口、事务号、消息号和结果匹配。等待超过 45 秒时记录一次。查询运行参数超时后可显式重查，启动或停止超时后仍等待原请求的响应或服务重置。Stop Network 成功后清除已记录的会话句柄和本地 IP 状态。SSR 清除待完成请求。[WDS 宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)、[SSR 宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py)
+- `bb=1` 把 WDS 会话交给 CommCenter 侧，内核轮询分支跳过自己的 WDS 启动。基带桥的 AppleIPAppender 仍对方法返回不支持。`s2q` 和 `b5r46` 均记录 `pdp_ip0` 已附着，所核日志没有运行参数配置行。现行源码中 IPA 的 QMAP 收包入口和发送回调注册没有调用方，数据面还需接入真实 IPA/GSI 传输。[AppleIPAppender](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)、[IPA 源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
+- 项目已定义 GSI 寄存器窗口和保留内存，现行代码没有用这两处常量初始化 GSI。Linux 的 SM8750 设备树可核对固件与 GSI 保留区，IPA 的上游驱动说明了 GSI 通道、IPA 双向端点和 QMI 握手的初始化顺序。下一阶段需从 K90 的板级配置核对具体端点和 DMA 生命周期。[SM8750 设备树](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/qcom/sm8750.dtsi)、[Linux IPA 驱动](https://github.com/torvalds/linux/blob/master/drivers/net/ipa/ipa_main.c)
 
-- 需要用户决定。
-- 补 B 已定位同步等待与异步完成以及通道排队行为，仍缺 V57 控制器报告的对齐值与部分完成状态。
-- V57 配置的射频枚举 18、厂商枚举 1 已由 [BBUpdater 设备表](2026-11-30-ro-bbupdater-outer-loop.md#31-电台枚举的来源2026-12-02-补-e) 核对。后续传输契约仍需区分真实硬件与项目桥。
-- 原生 PCI 请求的提交与完成可分开观察。ring 满时的行为与分段粒度见 [PCI 用户态接口](2026-11-30-ro-baseband-pci-kernel.md)。
-- 模拟路线按设计稿预估约 300 行内核状态机。
-- 残余风险可先静态分析 libBasebandManager。
-- 残余风险也可直接真机一轮看 qmux 是否打开。
-- 实现后需一轮真机验收。
-- 验收观察项：`sahara opened`。
-- 验收观察项：Hello 往来。
-- 验收观察项：`All images transferred`。
-- 验收观察项：qmux 通道打开。
-- 验收观察项：QMI CTL 建客户端。
+## 7. 语音和短信
 
-## 8. 轮次与产物
+- `b5r46` 确认 MPSS 公告 VOICE 和 WMS。项目设备接口可提交拨号、接听、挂断及短信发送，内核记录来电状态与短信事件。仍缺真实 SIM 下的呼叫和短信验收。[批 14 实测](../progress/2026-11-27-batch14-results.md#6-b5r46flipwd25-mpss-node-0-与双槽-uim-验收p13)、[设备接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
+- 拨号、接听和挂断只提交请求，响应记录 QMI Result。`call_state` 取所选 MPSS 端点发来的 All Call Status 指示。有多个呼叫时取第一个有效的未结束状态，全部结束后清零。[语音与短信响应](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_svc.inc)、[libqmi VOICE 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-voice.json)
+- WMS Raw Send 只在 MPSS 返回成功 Result 时增加发送计数。发送的 TLV 值长度覆盖一字节格式、两字节 PDU 长度和 PDU 本体。接收路径仍按 WMS 事件计数，短信正文和对端交付需现场核对。[设备接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)、[libqmi WMS 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-wms.json)
+- 现有用户态注入代码读取内核状态以供部分 CoreTelephony 和 SystemStatus 调用。它没有接替 CommCenter 的基带启动、呼叫或短信会话。独立 QMI 接口可以验证 MPSS 的能力，原版拨号和短信应用仍依赖 CommCenter 的兼容传输。[蜂窝状态注入](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc)
 
-- 本轮产物为静态定案与模拟路线设计，尚未进入实现。
-- 复核记录：`AnnibaleBaseband.cpp:252-256` 注释原文与写路径逐字核对，一致。
-- 复核记录：同文件 560-564 行 `len > BB_FRAME_MAX` 返回 NULL 逐字核对，一致。
-- 详细出处为开头所列 notes 与四份协议分析文档。
+## 8. 验证与剩余事项
+
+- ✅ 已完成 QRTR 节点选择、WDS 请求时序、SSR 清理、VOICE 状态和 WMS 发送修复。QRTR、QMI、基带桥、modem 与固件目录共十项宿主检查成功。[VOICE 和 WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
+- ✅ 完整内核构建成功。modemfinal1 的正式硬解版加 `modem=3` 后，真机在 700 毫秒进入 MPSS READY，经 GLINK 接入节点 0 并发现七项 QMI 服务。两读均为 DMS ONLINE、无 SIM。VOICE/WMS 修复晚于该真机轮，已通过宿主与内核构建。
+- 🔍 无卡阶段继续核对 IPA/GSI 的板级资源、固件启动与 IPA QMI 握手。原版 CommCenter 仍缺少其选定的传输入口。有卡注册、通话、短信与数据收发未验收。
+
+## 9. SIM 验收顺序
+
+1. 使用测试 SIM 和受控对端。在独立 MPSS 配置下先读 DMS ONLINE、UIM 卡与应用就绪状态及 NAS 已注册状态。记录状态和错误码，隐去 SIM 标识及号码。
+2. 经同意后验证一通普通电话及双向音频。分别记录拨号或接听的 QMI Result、All Call Status 的通话与结束状态，以及两端实测音频。短信同样分开发送 Result、接收事件和对端交付。
+3. 单独验证运营商默认数据配置。依次观察 WDS Start 成功、当前网络参数、经 `pdp_ip0` 实际双向收发以及 Stop 成功。需要指定 APN 时先确认运营商配置和对应测试入口。[真机调试手册](../plan/device-test-playbook.md)

@@ -1,35 +1,43 @@
-# P7 蓝牙名称与扫描根因排查（2026-12-01）
+# P7 关于本机名称与蓝牙扫描
 
-跟进：docs/backlog/platform.md P7。适用版本：分支 k90-port 当前工作树。分析范围：静态。逐条出处见 `out/rca-2026-12-01/p17/notes.md` P7 节（已确认 7/推测 3/缺口 4）。
+适用 iOS 26.6.2（23G90）。2026-12-02 在 trio3 真机检查了设置读取和服务监听。蓝牙控制器的本机名称与设置页扫描另见[平台待办 P7](../backlog/platform.md)。
 
-## 1. 结论
+## 1. 关于本机名称为何改不动
 
-本项目 userland 源码中只在 mg_test 看到 UserAssignedDeviceName 查询；打包器过滤了 lockdown 服务。当前资料未给出苹果闭源服务的完整写入路径，也没有设备重命名前后的 HCI 名称读回。扫描过滤差异仍待设置页与命令行对照。
+设置能读出现有名称。保存改名时，Preferences 框架需要连接 `/var/run/lockdown.sock`，当前镜像缺少提供这个入口的服务。写入在连接阶段就会失败。
 
-## 2. 现象与已有记录
+| 位置 | 核对结果 |
+| --- | --- |
+| 设置 → 通用 → 关于本机 → 名称 | `GeneralSettingsUI` 在 `0x222032130` 调用 Preferences 的 `SetDeviceName`，随后直接调用 `performUpdatesAnimated:usingBlock:` 更新界面。读取时，Preferences 的 `DeviceName` 调用 `MGCopyAnswer` 查询 `UserAssignedDeviceName`。 |
+| Preferences 的 `SetDeviceName`（`0x18b8b9f1c`） | `lockdown_connect` 失败时记录 `failed to connect to lockdown` 并返回 −1。连接成功后调用 `lockdown_set_value` 和 `lockdown_disconnect`，返回 0。重新读值才能验证是否保存。 |
+| liblockdown 的 `lockdown_connect`（`0x2a45f29c8`） | 创建 Unix 流套接字并连接 `/var/run/lockdown.sock`。 |
+| lockdownd 的 `set_device_name`（`0x1000073b0`） | 锁定系统配置，依次调用 `SCPreferencesSetComputerName`、`SCPreferencesSetHostName`、`SCPreferencesSetLocalHostName`，再调用 `SCPreferencesCommitChanges` 和 `SCPreferencesApplyChanges`。 |
+| 当前打包器 | `userland/mkjobs.py` 的 `DENY` 包含 `lockdown`。`--rest` 要求作业声明 `MachServices`，原厂 `com.apple.mobile.lockdown.plist` 通过 `Sockets` 提供入口。 |
 
-bluetoothd 真机实证在运行（批 29 快照 pid 46）。批 24 教训：MobileGestalt 缓存全清策略曾致相机图标回归，改保留策略需用户知情。
+## 2. 真机基线
 
-## 3. 已确认的范围
+只读探针调用与设置相同的 `DeviceName` 得到非空字符串，只记录是否有值。文件检查与原厂 `netstat` 的 Unix 表均未发现 `/var/run/lockdown.sock`。TCP 表没有端口 62078 的监听项，IPv4、IPv6 回环连接都返回 `ECONNREFUSED`（61）。本轮未写设备名称。[只读探针源码](../../tools/k90auto/name-status.m)
 
-mg_test.c 的查询清单包含 UserAssignedDeviceName。mkjobs.py 的 DENY 包含 lockdown。两处源码可分别确认查询入口和打包选择。
+在装有 Xcode 的主机编译探针，交给设备测试成员在手机上无参数运行。它输出套接字文件的权限或查询错误码。进程退出状态只表示观测是否完成。
 
-## 4. 推测
+```sh
+mkdir -p out/name-check
+xcrun --sdk iphoneos clang -target arm64e-apple-ios16.0 -fobjc-arc -framework Foundation tools/k90auto/name-status.m -o out/name-check/name-status
+codesign -f -s - out/name-check/name-status
+```
 
-改名后重启会因缓存清除致名称丢失（可真机验证）。
+## 3. 为什么恢复单条作业仍不够
 
-## 5. 已排除的原因
+原厂作业同时声明 Unix 套接字（权限 `0777`）、两个 TCP 62078 监听、USB 事件以及两项远程服务。该版本的 `lockdownd` 会在启动时自行建立缺失的 IP 监听。
 
-当前材料仅覆盖移植源码和已检查的系统服务，未定位名称丢失的具体步骤。
+- `main` 在 `0x10000f52c` 初始化 Unix 服务，再于 `0x10000f53c` 初始化远程服务。两步都须成功才会进入事件循环。
+- 远程服务在 `0x100025b48` 和 `0x100025b58` 分别初始化 IPv4、IPv6。任一协议缺少 launchd 传入的描述符时，`0x100025ce0` 调用 `create_inet_sock`，对该协议的通配地址绑定并监听。只删除 plist 中的 TCP 套接字仍会扩大端口开放范围。
+- `main` 在 `0x10000f548` 调用另一处 IOKit 初始化，直接注册 `AppleUSBDeviceMux` 和 `IOUSBDeviceInterface` 匹配。把两个 TCP 监听都设为回环地址，仍会注册这些 USB 匹配。
 
-## 6. 修复方向
+本轮保留了现有作业配置。恢复改名还需找到能够限定到本机 Unix 客户端、保留原厂鉴权和持久化的配置。届时用中性临时名称在设置内保存，重新进入页面并重启复读，最后恢复原名并再次核对。
 
-随 P18 持久化决策一起定名称写入路径；不单独立项。
+## 4. 蓝牙广播名与扫描仍待实测
 
-## 7. 缺口与所需条件
+23G90 的 `bluetoothd` 从 MobileGestalt 读取 `UserAssignedDeviceName`。批 29 记录过 `bluetoothd` 运行。本轮尚未采到 HCI `0x0c13` 写本机名和 `0x0c14` 读本机名的配对记录。等系统改名可用后，再核对控制器名称与设置是否一致。
 
-`mg_test` 读数、HCI `0x0c13/0x0c14` 实发内容、设置页 vs 命令行扫描对照——纯观测轮。
-
-## 8. 轮次与产物
-
-notes：`out/rca-2026-12-01/p17/notes.md`。复核记录：UserAssignedDeviceName 命中分布核对一致。
+蓝牙设置和 CoreBluetooth 命令行工具使用不同的扫描入口。同场、同外设的可见性对照仍待完成。[扫描入口及过滤条件](2026-11-12-upstream-review.md#26-蓝牙名称与扫描条件)
