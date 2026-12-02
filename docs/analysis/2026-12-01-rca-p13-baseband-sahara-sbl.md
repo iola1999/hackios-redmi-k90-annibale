@@ -18,6 +18,14 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - MobileGestalt 报告 `HasBaseband` 后，原版 `libTelephonyUtil` 按机型表解析 V57，得到射频枚举 18、厂商 1。23G90 的 `BasebandTransport::create` 为该厂商选择 `BasebandTransportMAV`。ABM 和 BBUpdater 均导入 `TelephonyBasebandPCITransportCreate`。已核对的调用路径未发现可连接 K90 QRTR 的平台通用入口。[V57 射频枚举](2026-11-30-ro-bbupdater-outer-loop.md#31-电台枚举的来源2026-12-02-补-e)、[基带管理接口](2026-11-29-baseband-commcenter.md)
 - 原厂在初始阶段通过 `pbl` 读 BHI 寄存器并提交镜像。设备进入 SBL 后，原厂 MHI provider 才发布 `sahara` 通道。`BBUpdater` 打开通道后先读，最多等待 40,000 ms。设备端的 Hello 是开始第二阶段的条件。[MHI 通道建立](2026-11-30-ro-baseband-pci-kernel.md#5-sahara-通道建立已确认)、[BBUpdater 接收调用](2026-11-30-ro-baseband-sahara.md)
 
+### 3.1 设置中的蜂窝网络入口
+
+- `modemfinal1` 和 `simboot1` 的 `manifest.json` 均记录 `modem=3`，省略了 `bb`。内核启动 K90 的 MPSS 和独立 QMI 路径。`simboot1` 已读到插卡状态，设置仍缺少「蜂窝网络」入口。[内核初始化](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
+- 23G90 的原版 Preferences 在 `0x10006f2c8` 查询 MobileGestalt 的 `cellular-data` 能力。`libMobileGestalt` 在 `0x1b22c79b4` 将该查询转给 `HasBaseband`，后者在 `0x1b22b2ffc` 按设备树节点名 `baseband` 查找。`bb=1` 在 launchd 启动前发布该节点，launchd 随即选择蜂窝版 CommCenter。[MobileGestalt 设备树判据](2026-11-29-baseband-commcenter.md#26-设备树-baseband-节点)、[基带服务发布](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)
+- `s2q` 使用 `modem=3 bb=1`。内核日志确认 22 个 IOKit 服务和 `/baseband` 节点均已发布，`run/png/shot-00466.png` 同屏显示「蜂窝网络」入口和「蜂窝网络问题」通知。日常 SIM 与入网诊断继续使用 `modem=3`，由独立 QMI 路径读取状态。[批 29 记录](../progress/2026-11-29-batch29-results.md#126-基带)
+
+复核设置入口时沿用同一内核、启动卷和辅助盘。用 `cycle.py cellular-settings-diag` 单轮追加 `--boot-args 'modem=3 bb=1'`，核对 `boot_cmdline` 中的 `bb=1` 和 `device tree node /baseband made` 日志，再查看设置首页截图。后续轮次使用 `modem=3` 恢复独立 QMI 配置。[诊断轮参数](../../tools/k90auto/README.md#8-渲染问题的无人值守检查)
+
 ## 4. 批 29 中两个启动过程的读数
 
 | 环节 | `s2q` 留存日志与现行实现 |
@@ -53,7 +61,12 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - ✅ 完整内核构建成功。modemfinal1 的正式硬解版加 `modem=3` 后，真机在 700 毫秒进入 MPSS READY，经 GLINK 接入节点 0 并发现七项 QMI 服务。两读均为 DMS ONLINE、无 SIM。VOICE/WMS 修复晚于该真机轮，已通过宿主与内核构建。
 - 🔍 无卡阶段继续核对 IPA/GSI 的板级资源、固件启动与 IPA QMI 握手。原版 CommCenter 仍缺少其选定的传输入口。有卡注册、通话、短信与数据收发未验收。
 
-## 9. SIM 验收顺序
+## 9. 插卡状态、NAS 解析与后续验收
+
+- `simboot1` 与 `modemfinal1` 使用同一登记内核，均为独立 `modem=3`。`simboot1` 读到实体 SIM，DMS 在线，卡应用为 `DETECTED`，NAS 为 `searching`。接手时在设备运行态读到相同状态。卡应用 `READY`、实际注册和运营商业务仍待验收。
+- 旧 NAS Serving System 解析器将 RAT 数组的计数和首元素分别读晚一个字节。合法的单 LTE 响应可被显示为 `None`。已修正计数、数组起始偏移与长度校验，QMI／QRTR 宿主检查 91 项成功。该修复只验证读数解析，入网需另测。[NAS 读取源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_qmi.c) · [宿主回归](../../hackios-xnu-kernel/tools/qmi-test/test_encode.c)
+- 基带桥限制当前打开者提交读请求，关闭或中止时同锁取消旧读。已取出帧的回调继续完成，队列中残留的帧仍可交给新打开者。与原版 close、abort 和 flush 的对照待做。宿主回归通过，尚未在真机验证 BBUpdater 或 CommCenter 接管。[读取生命周期回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-read.py)
+- 原版接管的阶段判据：先在 `sahara` 的 selector 3 路径看到真实端点交付 Hello，再确认主机响应、BBUpdater 结束、QMUX 客户端创建和节点 0 QMI 往返。现存 0 B 的记录无法验收该链路。
 
 1. 使用测试 SIM 和受控对端。在独立 MPSS 配置下先读 DMS ONLINE、UIM 卡与应用就绪状态及 NAS 已注册状态。记录状态和错误码，隐去 SIM 标识及号码。
 2. 经同意后验证一通普通电话及双向音频。分别记录拨号或接听的 QMI Result、All Call Status 的通话与结束状态，以及两端实测音频。短信同样分开发送 Result、接收事件和对端交付。

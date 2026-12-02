@@ -36,4 +36,10 @@
 
 ## 8. 轮次与产物
 
-本轮纯静态；notes：`out/rca-2026-12-01/s8/notes.md`。复核记录：`loader_06_usb_entry.inc:53-58` usb_start 与 EFI guid 逐字核对一致；全树 `USB->stop`/`stop_ex` 仅命中 endpoint 辅助函数（控制权停止确实缺失）。
+原始静态分析记录在 `out/rca-2026-12-01/s8/notes.md`，其中核对了 `usb_start` 使用的 EFI GUID，以及 `USB->stop` 和 `stop_ex` 的调用范围。
+
+## 9. 固件停止状态与 loader 初始化回归
+
+K90 的 `UsbfnDwc3Dxe.efi` 在 RVA `0x4d34–0x4d74` 清除运行位并等待 `DSTS` 停止位；超时分支仍进入部分软件清理。有效实例的 `StopController` 包装在 RVA `0x33cc` 无条件返回成功。后续所有权交接需独立核对硬件已停、端点完成、DMA、IRQ 和 SMMU 映射。该固件协议的 `Stop` 契约也要求停用后停止访问旧实例，重新取得 Fastboot 的入口仍待验证。
+
+loader 现在只在 `StartEx` 和两块传输缓冲均就绪后发布 USB 协议。调用过 `StartEx` 的半初始化状态留待复位。宿主新增五种故障和重复调用检查，现有恢复与持有状态各 16 种检查通过。手机版 EFI 在隔离目录编译、链接成功，尚未上机。USB 控制器交接仍待验证。[USB 启动回归](../../hackios-xnu-kernel/tools/tests/test-loader-usb-start.py)
