@@ -21,6 +21,7 @@ import collections
 import math
 import os
 import re
+import statistics
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -45,11 +46,28 @@ def touch_periods(text):
     return sorted(periods, key=lambda p: p[0])
 
 
+def source_spans(text, shown):
+    spans = collections.defaultdict(set)
+    for match in re.finditer(r'tl: src (\d+) begin (\d+) end (\d+) layers (\d+)(?:\s|$)', text):
+        swap, begin, end, layers = map(int, match.groups())
+        spans[swap].add((begin, end, layers))
+    result = {}
+    for swap, candidates in spans.items():
+        if swap not in shown or len(candidates) != 1:
+            continue
+        begin, end, layers = next(iter(candidates))
+        ready, start, done = shown[swap]
+        if ready <= start <= begin <= end <= done and layers <= 15:
+            result[swap] = (begin - start, end - begin, done - end, layers)
+    return result
+
+
 def analyze(text, moving=True, hz=120):
     beat = 1e6 / hz
     swaps = {int(m.group(1)): int(m.group(2)) for m in re.finditer(r'tl: s (\d+) \d+ \d+ \S+ at (\d+)', text)}
     shown = {int(m.group(1)): tuple(int(x) for x in m.group(2, 3, 4))
              for m in re.finditer(r'tl: v (\d+) ready (\d+) shown (\d+) done (\d+)', text)}
+    source = source_spans(text, shown)
     latch = {int(m.group(1)): (int(m.group(2)), int(m.group(3)))
              for m in re.finditer(r'tl: l (\d+) at (\d+) frame (\d+) source ctl_flush(?:\s|$)', text)}
     subs = sorted({(int(m.group(3)), m.group(2), int(m.group(4)))
@@ -82,6 +100,8 @@ def analyze(text, moving=True, hz=120):
             if delta == 0 or abs(delta * beat - observed) > beat + observed * 0.01:
                 continue
             row = rows[n] = dict(n=n, t0=t0, t=t, beats=delta, period=period, P=None, G=None, C=None, subs=None)
+            if n in source:
+                row['source_span'] = source[n]
             row['others'] = collections.Counter(s[1] for s in subs[bisect.bisect_right(sub_t, t0):bisect.bisect_right(sub_t, t)]
                                                  if s[1] != 'backboardd')
             if n in swaps and n - 1 in swaps and n in shown and n - 1 in shown:
@@ -149,6 +169,15 @@ def main():
         for name in dict.fromkeys(labels):
             group = [i for i in selected if labels[i] == name]
             table(name, [r for r in rows if r['period'] in group], first_latch, group, beat)
+        if any('source_span' in r for r in rows):
+            for label, group in [('one beat', [r for r in rows if r['beats'] == 1]),
+                                 ('three or more beats', [r for r in rows if r['beats'] >= 3])]:
+                spans = [r['source_span'] for r in group if 'source_span' in r]
+                print(f'  source timing for {label}: {len(spans)}/{len(group)} intervals')
+                for mask in sorted({span[3] for span in spans}):
+                    matching = [span for span in spans if span[3] == mask]
+                    fields = ' / '.join(f'{statistics.median(phase) / 1e3:.2f}' for phase in zip(*(span[:3] for span in matching)))
+                    print(f'    layers {mask:#x}, {len(matching)} intervals: pre-source / source / submit {fields} ms')
         long = [r for r in rows if r['beats'] >= 3]
         cause = collections.Counter(
             ('+'.join(k for k in 'PGC' if r[k] > beat) or 'none over a beat') if r['P'] is not None

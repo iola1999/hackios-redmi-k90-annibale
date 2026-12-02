@@ -58,6 +58,24 @@ class HitchTests(unittest.TestCase):
         _, rows, _ = hitch.analyze(text)
         self.assertEqual([(r['n'], r['beats']) for r in rows], [(11, 1440)])
 
+    def test_source_spans_join_by_swap_and_keep_unattributed_latches(self):
+        text = trace([(96000, 1, 0, 0), (110000, 2, 0, 1), (132000, 2, 0, 2),
+                      (157000, 2, 0, 3), (190000, 3, 0, 4)],
+                     [(1, 100000, 100), (2, 125000, 103), (3, 150000, 106), (4, 175000, 109)])
+        text += '\ntl: src 2 begin 103000 end 123000 layers 1\n'
+        text += 'tl: v 2 ready 101000 shown 101000 done 124000\n'
+        text += 'tl: v 3 ready 126000 shown 126000 done 149000\n'
+        text += 'tl: v 4 ready 151000 shown 151000 done 174000\n'
+        text += 'tl: src 2 begin 103000 end 123000 layers 1\n'
+        text += 'tl: src 3 begin 129000 end 150000 layers 1\n'
+        _, rows, _ = hitch.analyze(text)
+        self.assertEqual([r['beats'] for r in rows], [3, 3, 3])
+        self.assertEqual([r.get('source_span') for r in rows], [(2000, 20000, 1000, 1), None, None])
+        text += 'tl: src 2 begin 104000 end 123000 layers 1\n'
+        text += 'tl: src 4 begin 171000 end 173000 layers 1\n'
+        _, rows, _ = hitch.analyze(text)
+        self.assertEqual([r.get('source_span') for r in rows], [None, None, (20000, 2000, 1000, 1)])
+
     def test_cli_includes_long_interval_in_rate_and_percentiles_at_60_hz(self):
         text = trace([(1000, 1, 0, 100), (12000, 2, 0, 110), (30000, 2, 0, 120), (160000, 3, 0, 120)],
                      [(30, 10000, 30), (31, 26667, 31), (32, 126667, 37)])

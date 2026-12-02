@@ -116,6 +116,7 @@ python3 tools/k90auto/push-tree.py - 本机目录 /private/var/annibale/baseband
 - `gestures.py` 按手势统计主动画的帧间隔（控制中心下拉取首帧起 1.8 s，翻页取 600 ms），输出 p50／p95／最长间隔、超过 18 ms 的比例、帧率和触摸到首帧的时间。需要 `touch_lat=1`，加 `glslow=3000` 时还给出窗口服务器每帧绘制时间。
 - `frame-split.py` 把每个动画帧拆成 backboardd 交帧（P）、GPU（G）、等节拍（bw）、拷进面板（C）四段，给出长帧归因和每段动画的帧率；需要 `touch_lat=1`。新日志另有 `panel_obs`，表示拷屏完成到观测 `CTL_FLUSH` 清零的上界。带 `tl: l` 时用 `INTF_FRAME_COUNT` 的差值计算显示间隔和长帧分组，`at` 只表示观测时刻；没有 `tl: l` 的旧日志沿用 `shown` 为拷屏开始的 copy 口径，P/G/bw/C 等原有数值不变，不将该口径视为实测面板时刻。
 - `hitch.py` 按同一触点的坐标变化筛选两端都在按住期间的显示间隔，折返和 90 ms 以上的间隔照常统计。间隔由 `tl: l` 中的 `INTF_FRAME_COUNT` 差值和面板刷新率换算。用 `--hz` 指定实测对应的面板刷新率，默认 120 Hz。输出单拍占比、p50／p95／p99／最长间隔、25／50／90 ms 以上的次数，以及触摸到首个新 swap 被锁存的观测延迟。`--labels 6:page-fast,6:page-slow` 按按下顺序命名，`--all` 另计手指不动的间隔。需启用 `touch_lat=1`。
+- 与 `touch_lat=1` 同时指定 `fb_src_tl=1` 可记录 `showLayers()` 前后的时刻。`hitch.py` 用 swap ID 关联这条锁外日志和既有完成记录，分别报告一拍和三拍以上间隔的匹配数，并按表面位掩码给出源帧前、`showLayers()` 和提交三段中位数。缺少探针记录时仍统计锁存间隔。用同一内核和镜像比较 `fb_src_tl=0/1`，先核对探针有没有改变锁存分布。
 - 抬手后的转场另用已标定的动画窗口，直接核对连续 `tl: l`、`tl: s` 和 `tl: v`。`gestures.py` 和 `frame-split.py` 默认的动画统计筛掉 90 ms 及以上的间隔，不能用它们的帧率判定该窗口的长帧。没有连续的显示记录或缺少输入覆盖的窗口需标为样本不足。
 - 现有异常截图计数针对 GMEM 分 bin 边界下方的状态栏蓝色块（2026-10-25 的 framebuffer fetch 缓存问题）。每个图形批次还需实际打开截图，检查桌面组件、多任务卡片及转场画面；采样、原图审阅和缺样判定见[真机调试手册 §7.1](../../docs/plan/device-test-playbook.md#71-图像审阅与短暂异常)。
 - 温度和 CPU 档位来自 `cpufreq=1` 或 `2` 时内核每 30 s 写的日志。`N by temperature, M without a reading` 区分限频由读数触发还是没有读数触发；判断限频是否守住看紧跟的 `hot ticks` 一行。
