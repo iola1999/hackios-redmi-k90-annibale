@@ -1,0 +1,121 @@
+"""USB clock cases for the offline loader runner tests."""
+import hashlib
+import json
+from pathlib import Path
+import struct
+import tempfile
+import time
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class BootClockCases:
+    @staticmethod
+    def xnup_entries(data):
+        magic, size = struct.unpack_from("<II", data)
+        assert magic == 0x50554E58 and size == len(data) - 8
+        entries = {}
+        offset = 8
+        while offset < len(data) - 24:
+            name, size, _ = struct.unpack_from("<16sII", data, offset)
+            end = offset + 24 + size + (-size % 16)
+            entries[name.rstrip(b"\0")] = data[offset:end]
+            offset = end
+        assert data[offset:] == bytes(24)
+        return entries
+
+    def test_usb_replaces_stale_epoch_and_hashes_the_staged_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            old = self.CMDLINE + " boot_epoch=1800000000 wifi_mac=02:00:00:00:00:01"
+            public = old.rsplit("=", 1)[0] + "=@factory"
+            base = self.prepare(root, cmdline=old, manifest_cmdline=public, memsize="180000000")
+            manifest_path = base / "manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            manifest["factory_wifi_cmdline_sha256"] = hashlib.sha256(old.encode()).hexdigest()
+            manifest_path.write_text(json.dumps(manifest))
+            template = root / manifest["payload"]["path"]
+            before = template.read_bytes()
+            start = int(time.time())
+            result = self.invoke(root, base, K90_BOOT_CLOCK="host", FB_AFTER_STOP="returned",
+                                 EXPECT_PAYLOAD_SHA256=digest(template))
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            run = base / "run"
+            stage = json.loads((run / "staged-payload.json").read_text())
+            reboot = json.loads((run / "reboot.json").read_text())
+            staged_path = run / stage["path"]
+            self.assertIn(["stage", str(staged_path)], self.sent(root))
+            self.assertEqual(template.read_bytes(), before)
+            self.assertEqual(json.loads(manifest_path.read_text()), manifest)
+            self.assertEqual(stage["template_sha256"], digest(template))
+            self.assertEqual(stage["sha256"], digest(staged_path))
+            self.assertEqual(stage["sha256"], (root / "payload-stage-sha").read_text())
+            self.assertEqual(stage["sha256"], reboot["payload_sha256"])
+            self.assertEqual(stage["bytes"], staged_path.stat().st_size)
+            self.assertEqual(stage["clock_source"], "host")
+            epoch = stage["boot_epoch"]
+            self.assertLessEqual(start, epoch)
+            self.assertLessEqual(epoch, int(time.time()))
+            self.assertGreaterEqual(stage["sample_to_oem_run_seconds"], 0)
+            self.assertEqual(stage["cmdline"], f"boot_epoch={epoch} {self.CMDLINE} wifi_mac=@factory")
+            old_entries, new_entries = map(self.xnup_entries, (before, staged_path.read_bytes()))
+            old_entries.pop(b"cmdline")
+            cmd = new_entries.pop(b"cmdline")[24:].rstrip(b"\0").decode()
+            self.assertEqual(cmd, f"boot_epoch={epoch} {self.CMDLINE} wifi_mac=02:00:00:00:00:01")
+            self.assertEqual(old_entries, new_entries)
+
+    def test_rtc_mode_stages_an_unchanged_template_without_host_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = self.prepare(root)
+            result = self.invoke(root, base, K90_BOOT_CLOCK="rtc", FB_AFTER_STOP="returned")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            stage = json.loads((base / "run/staged-payload.json").read_text())
+            template = root / stage["path"]
+            self.assertEqual(stage["boot_epoch"], None)
+            self.assertEqual(stage["clock_source"], "rtc")
+            self.assertEqual(stage["cmdline"], self.CMDLINE)
+            self.assertIn(["stage", str(template.resolve())], self.sent(root))
+            self.assertEqual(stage["sha256"], (root / "payload-stage-sha").read_text())
+            self.assertEqual(stage["sha256"], stage["template_sha256"])
+            self.assertNotIn("sample_to_oem_run_seconds", stage)
+
+    def test_usb_clock_rejects_ambiguous_time_and_templates_changed_after_preflight(self):
+        for mode, suffix, expected in (
+            ("host", " boot_epoch=1800000000 boot_epoch=1800000001", "duplicate or malformed"),
+            ("host", " boot_epoch=1", "duplicate or malformed"),
+            ("rtc", " boot_epoch=1800000000", "rtc requires a template without"),
+            ("fixed", "", "must be host or rtc"),
+            ("host", "", "changed before staging"),
+        ):
+            with self.subTest(mode=mode, suffix=suffix), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                base = self.prepare(root, cmdline=self.CMDLINE + suffix)
+                template = root / "hackios-xnu-kernel/out/payload.bin"
+                tamper = {"FB_TAMPER_TEMPLATE": template} if expected == "changed before staging" else {}
+                result = self.invoke(root, base, K90_BOOT_CLOCK=mode, **tamper)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(expected, result.stderr)
+                self.assertFalse(any(args[0] == "stage" for args in self.sent(root)))
+                self.assertFalse((base / "run/staged-payload.bin").exists())
+
+    def test_round_retry_archives_staged_bytes_and_refreshes_epoch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = self.prepare(root)
+            result = self.invoke(root, base, runner="round-run.py", K90_BOOT_CLOCK="host",
+                                 K90_PANIC_RETRY="2", FB_PANIC_FIRST="1", FB_AFTER_STOP="returned",
+                                 FB_KERNEL_LOG="PANIC caller 0x1: UBSAN trap\n")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            first, second = base / "run-attempt-1", base / "run"
+            attempts = json.loads((second / "attempts.json").read_text())["attempts"]
+            self.assertEqual([x["lottery"] for x in attempts], [True, False])
+            records = [json.loads((run / "staged-payload.json").read_text()) for run in (first, second)]
+            self.assertLess(records[0]["boot_epoch"], records[1]["boot_epoch"])
+            self.assertEqual(records[0]["template_sha256"], records[1]["template_sha256"])
+            self.assertNotEqual(records[0]["sha256"], records[1]["sha256"])
+            for run, record, attempt in zip((first, second), records, attempts):
+                self.assertEqual(digest(run / record["path"]), record["sha256"])
+                self.assertEqual(attempt["payload_sha256"], record["sha256"])

@@ -69,6 +69,8 @@ K90_FREEZE_OFF=1 python3 tools/k90auto/run-auto.py ROUND_DIR 0 0,0,5
 
 `run-auto.py` 的其余行为与开关：
 
+- USB 启动默认在上传前用主机 UTC 刷新 `boot_epoch`。模板及其授权摘要不变，`run/staged-payload.json` 记录当次上传的载荷摘要、启动参数和采样至启动的间隔。每次重试重新取时。验证设备自身 RTC 时用 `K90_BOOT_CLOCK=rtc`，载荷模板须不含 `boot_epoch`。
+
 - 启动卷：先上传 payload，使 loader 按本轮 `memsize` 分配窗口；再通过 `oem ramdisk` 上传小型 `flashboot.apfs` 启动卷，核对 loader 报告的实际长度与窗口。该卷只提供 `stage0` 和挂载目录，系统卷由内核从 `darwin` 分区按需读取，`/private/var` 由 `darwin_var` 直接持久化。
 - 帧停止 `K90_FREEZE_SECONDS`（默认 20）秒后提前收尾；`K90_FREEZE_OFF=1` 关闭这项检查，运行时长由时长参数决定。
 - `run/shot-request` 出现时拍一张（`shot-now.py` 写这个文件，`SHOT_ON_ACTION=0` 忽略）；`run/stop-request` 出现时提前收尾。

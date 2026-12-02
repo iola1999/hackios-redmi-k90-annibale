@@ -288,8 +288,6 @@ def main():
         return 1
     boot_args = " ".join(part for part in (os.environ.get("CYCLE_FIXED_ARGS", FIXED_ARGS),
                                          args.boot_args, "fbwidth=1206 fbheight=2622 fbpitch=460") if part)
-    if not any(arg.split("=", 1)[0] == "boot_epoch" for arg in boot_args.split()):
-        boot_args += f" boot_epoch={int(time.time())}"
     made = run([sys.executable, HERE / "make-payload.py", args.kernel, args.label,
                 "out/ios26-resume/bbmetal-device/root.apfs", boot_args],
                env=payload_env, capture_output=True, text=True)

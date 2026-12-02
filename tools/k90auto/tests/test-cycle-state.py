@@ -174,9 +174,8 @@ class LoaderStateTests(unittest.TestCase):
                 cycle.fastboot("reboot")
             run.assert_called_once_with(["fastboot", "devices"], capture_output=True, text=True, timeout=5)
 
-    def test_cycle_packs_current_utc_after_loader_preflight(self):
-        for extra, expected in (("", "boot_epoch=1801929600"),
-                                ("boot_epoch=1800000000", "boot_epoch=1800000000")):
+    def test_cycle_leaves_utc_sampling_to_the_usb_runner(self):
+        for extra in ("", "boot_epoch=1800000000"):
             with self.subTest(extra=extra), tempfile.TemporaryDirectory() as directory, \
                     patch.object(cycle, "EVIDENCE", Path(directory)), \
                     patch.dict(sys.modules, {"numpy": object()}), \
@@ -193,13 +192,13 @@ class LoaderStateTests(unittest.TestCase):
                     slot.assert_called_once()
                     self.assertEqual(argv[1].name, "make-payload.py")
                     self.assertEqual([arg for arg in argv[-1].split() if arg.startswith("boot_epoch=")],
-                                     [expected])
+                                     [extra] if extra else [])
                     return subprocess.CompletedProcess(argv, 1, "", "")
 
                 with patch.object(cycle, "run", side_effect=run) as child, patch("builtins.print"):
                     self.assertEqual(cycle.main(), 1)
                     self.assertEqual(child.call_count, 2)
-                self.assertEqual(clock.call_count, int(not extra))
+                clock.assert_not_called()
 
 
 class UnhealthyRoundTests(unittest.TestCase):

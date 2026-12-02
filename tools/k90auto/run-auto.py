@@ -37,6 +37,7 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 WORKSPACE = Path(__file__).resolve().parents[2]
@@ -68,6 +69,7 @@ def payload_entries(path):
             raw = source.read(24)
             if len(raw) != 24:
                 break
+            entry_start = offset
             offset += 24
             if not any(raw):
                 ended = offset == total
@@ -102,9 +104,86 @@ def payload_entries(path):
                 if not value.endswith(b"\0") or b"\0" in value[:-1]:
                     raise SystemExit(f"refusing to run: invalid {name} terminator")
                 entries[name]["text"] = value[:-1].decode("ascii")
+                if name == "cmdline":
+                    entries[name]["span"] = (entry_start, offset)
     if not ended:
         raise SystemExit(f"refusing to run: {path} has no final XNUP terminator")
     return entries
+
+
+def clock_cmdline(cmdline, mode, epoch):
+    pattern = r"(?<!\S)boot_epoch(?:=\S*)?(?!\S)"
+    matches = list(re.finditer(pattern, cmdline))
+    if mode == "rtc":
+        if matches:
+            raise SystemExit("refusing to run: K90_BOOT_CLOCK=rtc requires a template without boot_epoch")
+        return cmdline
+    if mode != "host":
+        raise SystemExit("refusing to run: K90_BOOT_CLOCK must be host or rtc")
+    if len(matches) > 1 or (matches and not re.fullmatch(r"boot_epoch=[0-9]{10}", matches[0][0])):
+        raise SystemExit("refusing to run: template has duplicate or malformed boot_epoch")
+    if not 1700000000 <= epoch < 4102444800:
+        raise SystemExit("refusing to run: host UTC is outside the kernel boot_epoch range")
+    # Put the epoch first so the loader's bounded command-line copy retains it.
+    without_epoch = re.sub(pattern + r"[ \t]?", "", cmdline)
+    result = f"boot_epoch={epoch} {without_epoch}"
+    # Xnuloader's 1024-byte buffer also needs room for up to 162 loader-supplied bytes.
+    if len(result) > 1023 - 162:
+        raise SystemExit("refusing to run: the refreshed cmdline leaves no room for loader arguments")
+    return result
+
+
+def stage_boot_payload(source_path, destination, entries, source_sha, cmdline):
+    """Stream the checked template, replacing only its XNUP cmdline entry."""
+    entry_start, entry_end = entries["cmdline"]["span"]
+    data = cmdline.encode("ascii") + b"\0"
+    entry = struct.pack("<16sII", b"cmdline", len(data), 0) + data + bytes(-len(data) % 16)
+    original_hash = hashlib.sha256()
+    new_hash = hashlib.sha256()
+    with source_path.open("rb") as source, tempfile.NamedTemporaryFile(dir=destination.parent) as draft:
+        old_header = source.read(8)
+        if len(old_header) != 8:
+            raise SystemExit("refusing to run: XNUP template changed before staging")
+        magic, size = struct.unpack("<II", old_header)
+        if magic != 0x50554E58 or not entry_end - 8 <= size <= 0x03700000 - 8:
+            raise SystemExit("refusing to run: XNUP template changed before staging")
+        new_size = size + len(entry) - (entry_end - entry_start)
+        if not 0 < new_size <= 0x03700000 - 8:
+            raise SystemExit("refusing to run: refreshed payload exceeds loader container limit")
+        original_hash.update(old_header)
+
+        def emit(data):
+            draft.write(data)
+            new_hash.update(data)
+
+        def copy(count):
+            while count:
+                chunk = source.read(min(count, 1 << 20))
+                if not chunk:
+                    raise SystemExit("refusing to run: XNUP template changed before staging")
+                original_hash.update(chunk)
+                emit(chunk)
+                count -= len(chunk)
+
+        emit(struct.pack("<II", magic, new_size))
+        copy(entry_start - 8)
+        original_hash.update(source.read(entry_end - entry_start))
+        emit(entry)
+        copy(size + 8 - entry_end)
+        if source.read(1) or original_hash.hexdigest() != source_sha:
+            raise SystemExit("refusing to run: XNUP template changed before staging")
+        draft.flush()
+        candidate = Path(draft.name)
+        actual_sha = digest(candidate)
+        verified = payload_entries(candidate)
+        if (actual_sha != new_hash.hexdigest()
+                or verified["cmdline"]["text"] != cmdline
+                or {k: v for k, v in verified.items() if k != "cmdline"}
+                != {k: v for k, v in entries.items() if k != "cmdline"}):
+            raise SystemExit("refusing to run: refreshed payload failed readback")
+        # Publish the private staging file only after readback. The template stays reusable.
+        os.link(draft.name, destination)
+    return {"path": destination.name, "bytes": new_size + 8, "sha256": actual_sha}
 
 
 base = Path(sys.argv[1])
@@ -159,9 +238,9 @@ for name, key in (("payload", "EXPECT_PAYLOAD_SHA256"), ("root", "EXPECT_ROOT_SH
         raise SystemExit(f"refusing to run: {key}={wanted[:16]} but this payload's {name} is "
                          f"{actual[:16]}; the pack that was meant to produce it did not")
 entries = payload_entries(payload_path)
-expected_kernel_bytes = entries["kernel"]["bytes"]
 if {"kernel", "ramdisk", "cmdline"} - entries.keys():
     raise SystemExit(f"refusing to run: payload entries are incomplete: {sorted(entries)}")
+expected_kernel_bytes = entries["kernel"]["bytes"]
 if {"rdimage", "rdfile", "rdres"} & entries.keys():
     raise SystemExit("refusing to run: unattended payload contains a resident-image entry")
 if entries["ramdisk"] != {"bytes": ramdisk_path.stat().st_size, "sha256": manifest["ramdisk"]["sha256"]}:
@@ -254,13 +333,31 @@ def hold_boot_menu():
     return reply["rc"] == 0 and "FAILED" not in reply["output"] and variable("boot-menu", check=False) == "off"
 
 
-payload = payload_path
 # The loader's build-id says which build is resident; a build without the RAM disk protocol would
 # silently mis-stage, so the capability is what this checks and the identity is what it records.
 loader_build_id = variable("build-id")
 assert variable("ramdisk-protocol") == "1", "the loader does not offer the RAM disk protocol"
 assert hold_boot_menu() is not False, "the loader's boot menu did not end on oem recovery; refusing to stage"
 assert fresh_loader(), "loader is not idle over an empty RAM disk; refusing to overwrite resident data"
+
+clock_mode = os.environ.get("K90_BOOT_CLOCK", "host")
+clock_sample = time.monotonic()
+boot_epoch = int(time.time()) if clock_mode == "host" else None
+actual_cmdline = clock_cmdline(cmdline, clock_mode, boot_epoch)
+if clock_mode == "host":
+    payload = run / "staged-payload.bin"
+    staged = stage_boot_payload(payload_path, payload, entries, expected["payload"], actual_cmdline)
+else:
+    payload = payload_path
+    if digest(payload) != expected["payload"]:
+        raise SystemExit("refusing to run: XNUP template changed before staging")
+    staged = {"path": manifest["payload"]["path"], "bytes": payload.stat().st_size,
+              "sha256": expected["payload"]}
+# Preserve the input manifest for reuse; record the bytes selected for this attempt separately.
+staged.update(template_sha256=expected["payload"], clock_source=clock_mode, boot_epoch=boot_epoch,
+              cmdline=clock_cmdline(expected_cmdline, clock_mode, boot_epoch))
+staged_record = run / "staged-payload.json"
+staged_record.write_text(json.dumps(staged, indent=2) + "\n")
 call(["stage", payload], 25)
 call(["oem", "ramdisk"])
 call(["stage", boot_image], 120)
@@ -269,7 +366,10 @@ match = re.search(r"ramdisk-state:\s*ready\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+(
 assert match and int(match.group(1), 16) == resident_boot["bytes"] and \
     int(match.group(2), 16) == resident_boot["bytes"] and int(match.group(3), 16) == window_bytes, ready
 start = time.monotonic()
-call(["oem", "run"])
+launch = call(["oem", "run"])
+if boot_epoch is not None:
+    staged["sample_to_oem_run_seconds"] = launch["host_monotonic"] - clock_sample
+    staged_record.write_text(json.dumps(staged, indent=2) + "\n")
 print("RUN_STARTED", flush=True)
 
 
@@ -340,7 +440,7 @@ def check_boot_header(snap_path, expected_kernel_bytes):
             "failed": {"state": "RESET_FALLBACK_DETECTED", "reason": reason, "snapshot": path.name},
             "samples": index if "index" in globals() else 0,
             "loader_build_id": loader_build_id if "loader_build_id" in globals() else "unknown",
-            "payload_sha256": manifest["payload"]["sha256"],
+            "payload_sha256": staged["sha256"],
             "resident_boot_sha256": resident_boot["sha256"],
             "status": "idle",
             "product": "xnuloader",
@@ -447,7 +547,7 @@ def leave_running(elapsed):
         index += 1
     summary = {"off_seen": False, "mode": "ios", "seconds": 0.0, "left": "running-held", "reset": False,
                "failed": failed, "samples": index, "loader_build_id": loader_build_id,
-               "payload_sha256": manifest["payload"]["sha256"],
+               "payload_sha256": staged["sha256"],
                "resident_boot_sha256": resident_boot["sha256"],
                "status": "running", "product": "xnuloader", "shots": shots,
                "ready_for_next_run": False,
@@ -675,7 +775,7 @@ elif reset:
     seconds = time.monotonic() - watch
 summary = {"off_seen": off_seen, "mode": mode, "seconds": seconds, "left": left, "reset": reset,
            "restarted": restarted, "failed": failed, "samples": index, "loader_build_id": loader_build_id,
-           "payload_sha256": manifest["payload"]["sha256"],
+           "payload_sha256": staged["sha256"],
            "resident_boot_sha256": resident_boot["sha256"],
            "status": call(["getvar", "result"], 8, False)["output"] if mode == "loader" else None,
            # the daily evidence for "the device never stays somewhere only a person can leave it":

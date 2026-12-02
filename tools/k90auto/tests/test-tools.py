@@ -16,6 +16,8 @@ import time
 import unittest
 import unittest.mock
 
+from boot_clock_cases import BootClockCases
+
 HERE = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("summary", HERE / "summary.py")
 summary = importlib.util.module_from_spec(spec)
@@ -25,7 +27,7 @@ spec.loader.exec_module(summary)
 # FB_AFTER_STOP is what `oem stop` leaves behind -- hung-held is what a kernel that held the GPU
 # reaches, and the sample taken before the stop still says running.
 FAKE_FASTBOOT = r'''#!/usr/bin/env python3
-import json, os, pathlib, sys
+import hashlib, json, os, pathlib, sys
 args = sys.argv[1:]
 lk_target = args[:2] == ["-s", "test-android"]
 if args[:2] in (["-s", "xnuloader"], ["-s", "test-android"]):
@@ -93,12 +95,20 @@ elif args[:1] == ["getvar"]:
         say("ramdisk-protocol: 1")
     elif key == "ramdisk-state":
         say("ramdisk-state: " + pathlib.Path(os.environ["FB_RAMDISK"]).read_text().strip())
+        if "FB_TAMPER_TEMPLATE" in os.environ:
+            with pathlib.Path(os.environ["FB_TAMPER_TEMPLATE"]).open("ab") as stream:
+                stream.write(b"tampered after initial validation")
     elif key == "screen" and "FB_SCREEN" in os.environ:
         say("screen: " + os.environ["FB_SCREEN"])
     else:
         say(key + ": ")
 elif args[:2] == ["oem", "run"]:
-    state_path.write_text(os.environ.get("FB_AFTER_RUN", "running"))
+    first_run = state_path.with_name("first-run")
+    if os.environ.get("FB_PANIC_FIRST") and not first_run.exists():
+        first_run.touch()
+        state_path.write_text("returned")
+    else:
+        state_path.write_text(os.environ.get("FB_AFTER_RUN", "running"))
     state_path.with_name("menu-held").unlink(missing_ok=True)   # an idle from now on is a new start
 elif args[:2] == ["oem", "stop"]:
     state_path.with_name("stopped").touch()
@@ -144,7 +154,12 @@ elif args[:1] == ["stage"]:
         reported = size + int(os.environ.get("FB_STAGE_SIZE_DELTA", "0"))
         window = os.environ.get("FB_WINDOW", "180000000")
         ramdisk_path.write_text(f"ready {reported:x} {reported:x} {window}")
+    else:
+        state_path.with_name("payload-stage-sha").write_text(hashlib.sha256(image.read_bytes()).hexdigest())
 elif args[:1] == ["reboot"]:
+    if os.environ.get("FB_PANIC_FIRST"):
+        import time
+        time.sleep(1.05)  # The second attempt must sample a different UTC second.
     if "FB_REBOOT_RC" in os.environ:
         say("FAILED (remote: reset refused)")
         sys.exit(int(os.environ["FB_REBOOT_RC"]))
@@ -633,7 +648,7 @@ class FetchTests(unittest.TestCase):
             self.assertIn("(outbox)", result.stdout)
 
 
-class RunAutoTests(unittest.TestCase):
+class RunAutoTests(BootClockCases, unittest.TestCase):
     """run-auto.py against a loader stand-in: what the teardown leaves behind, and what it stages."""
 
     MAX_BOOT_IMAGE = 64 * 1024 * 1024
@@ -648,6 +663,7 @@ class RunAutoTests(unittest.TestCase):
             (root / path).mkdir(parents=True, exist_ok=True)
         shutil.copy(HERE / "run-auto.py", root / "tools/k90auto/run-auto.py")
         shutil.copy(HERE / "recover-loader.py", root / "tools/k90auto/recover-loader.py")
+        shutil.copy(HERE / "round-run.py", root / "tools/k90auto/round-run.py")
         shutil.copy(HERE / "screenrec.py", root / "tools/k90auto/screenrec.py")
         shutil.copy(HERE / "shotraw.py", root / "tools/k90auto/shotraw.py")
         for name, body in (("fastboot", FAKE_FASTBOOT), ("adb", "#!/bin/bash\nexit 0\n")):
@@ -682,7 +698,7 @@ class RunAutoTests(unittest.TestCase):
         (root / "run-dir/manifest.json").write_text(json.dumps(record, indent=2) + "\n")
         return root / "run-dir"
 
-    def invoke(self, root, base, **extra):
+    def invoke(self, root, base, runner="run-auto.py", **extra):
         (root / "state").write_text(extra.pop("FB_INITIAL_STATE", "idle"))
         (root / "ramdisk").write_text(extra.pop("FB_INITIAL_RAMDISK", "idle 0 0 0"))
         env = dict(os.environ, PATH=str(root / "bin") + os.pathsep + os.environ["PATH"],
@@ -690,7 +706,7 @@ class RunAutoTests(unittest.TestCase):
                    FB_RAMDISK=str(root / "ramdisk"), FB_DEVICES=str(root / "devices"),
                    FB_STAGE_LOG=str(root / "stage.log"), FB_AFTER_STOP="hung-held", K90_STOP_WAIT="6")
         env.update({k: str(v) for k, v in extra.items()})
-        return subprocess.run([sys.executable, str(root / "tools/k90auto/run-auto.py"), str(base), "1"],
+        return subprocess.run([sys.executable, str(root / "tools/k90auto" / runner), str(base), "1"],
                               env=env, capture_output=True, text=True, cwd=root, timeout=180)
 
     def sent(self, root):
@@ -981,8 +997,7 @@ class RunAutoTests(unittest.TestCase):
         self.assertEqual(int(staged_bytes), 20 * 1024 * 1024)
         self.assertIn(["oem", "ramdisk"], sent)
         self.assertIn(["stage", staged_path], sent)
-        self.assertIn(["stage", str(root.resolve() / "hackios-xnu-kernel/out/payload.bin")], sent)
-        self.assertLess(sent.index(["stage", str(root.resolve() / "hackios-xnu-kernel/out/payload.bin")]),
+        self.assertLess(sent.index(["stage", str(base / "run/staged-payload.bin")]),
                         sent.index(["oem", "ramdisk"]))
         self.assertFalse(any("system.apfs" in arg or "dsu" in arg for call in sent for arg in call))
         self.assertEqual(summary["resident_boot_sha256"], boot_sha)
