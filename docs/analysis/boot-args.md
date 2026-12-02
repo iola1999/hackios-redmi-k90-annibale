@@ -2,7 +2,7 @@
 
 本文由 `tools/bootargs.py` 从 `hackios-xnu-kernel` 的 `xnu/files/`、`xnu26/files/` 与 `xnu26/patches/` 生成，不要手工修改。参数的取值与作用见「读取位置」列出的源文件。运行时拼出的参数名和经由其他封装函数读取的参数不在表内。
 
-共 190 个参数。
+共 191 个参数。
 
 | 参数 | 读取位置 |
 |---|---|
@@ -32,6 +32,7 @@
 | `ane_vmm_procs` | `bsd/kern/hvg_sysctl.c` |
 | `annibale_adsp` | `bsd/dev/annibale/annibale_adsp.c` |
 | `annibale_reboot_lk` | `bsd/dev/annibale/annibale_reboot_probe.inc` |
+| `annibale_speaker` | `bsd/dev/annibale/annibale_audio_reach.c` |
 | `apfs_cheap` | `bsd/miscfs/apfs/apfs_vfsops_mount.inc` |
 | `apfs_check` | `bsd/dev/annibale/annibale_apfs_check.c` |
 | `apfs_chunk` | `bsd/sys/annibale_apfs_check.h` |
