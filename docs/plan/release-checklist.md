@@ -56,6 +56,7 @@
 - `fastboot flash boot_a`、`set_active a`、`reboot`，确认 loader 的 `build-id`、内核版本与第 4 节一致，开机菜单的 `Loader` 一行和 `getvar version-bootloader` 为 `vX.Y.Z`，默认镜像自动启动到锁屏和主屏。
 - 体验说明里新增或改动的命令，在测试机的 Android 下原样执行一遍，再用读出的文件合成刷机用的镜像。
 - 按本版的进展逐项抽查，至少覆盖需要用户操作的部分（v0.2.0 为 APFS 数据卷、NVRAM 与背光、panic 日志保存）。功能结论看用户最终看到的状态：背光要看开机完成后的亮度，不能只看驱动启动时的值。
+- 核对独立启动载荷的实际 cmdline 保留日常功能开关，检查 `pcie=10`、`wifi=1` 与 `wifi_station=1`。用默认镜像打开「设置 → 无线局域网」，确认能扫描并加入受控热点。
 - 验证结束后设备留在 iOS 桌面。
 
 ## 7. 发布说明
