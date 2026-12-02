@@ -32,4 +32,10 @@ s1d 的 cmd-1.log 有 CoreLocation fetch was successful、-42184、Retrying: fal
 
 ## 8. 轮次与产物
 
-不需真机、不需用户决定；notes：`out/rca-2026-12-01/s12/notes.md`。复核记录：notes 中 `com.apple.weather.fallback` 权限串核对在案。
+本次静态排查记录在 `out/rca-2026-12-01/s12/notes.md`，含 `com.apple.weather.fallback` 权限核对。
+
+## 9. weatherd 后台 URLSession 唤起
+
+23G90 原版 `weatherd` 声明 `LaunchEvents` 下的 `com.apple.nsurlsessiond-events`，以 `LaunchOnDemand` 让后台会话完成时拉起 `weatherd`。打包重建该字典时漏掉了此声明。已仅为 `weatherd` 保留原版事件。宿主回归使用内置样本和 23G90 原版作业，均确认单独的作业 plist 与 launchd 缓存保留同一声明，启动条件和其他作业不变。[打包回归](../../tools/k90auto/tests/test-package-weatherd-urlsession.py)
+
+真机需先确认 `weatherd` 未运行，再关联同一后台会话的完成事件、launchd 启动和回调送达。该修复覆盖后台会话唤起，桌面天气的 `-42184` 签名失败、缓存和搜城超时仍需按前文分别验证。
