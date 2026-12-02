@@ -2,14 +2,16 @@
 
 跟进：docs/backlog/platform.md P14。日期：2026-12-01。适用版本：分支 k90-port 当前工作树。分析范围：静态源码与既有真机记录复核。详细出处见 `out/rca-2026-12-01/g28/notes.md` P14 节。
 
-## 1. 结论（已定因：样本已到内核，input26 到 iOS 的最后一跳未接通）
+## 1. 结论
 
-ADSP 加速度样本已进入内核，但内核样本结构、input26 accel/gyro HID 服务与 proximity usage 均未对齐 iOS 契约；registry 校准持久化又因 apps_std `frename ext 33` 未实现而失败。实现后需真机验收；GPS 部分受无卫星、无插卡环境限制。
+input26 为前置接近传感器发布 HID 用途 `0xff00/8` 和数值型 `Placement=1`。前者用于匹配服务，后者用于 backboardd 创建顶部接近传感器的控制对象。trio3 中，backboardd 已创建接近传感器控制对象，设置检测模式并收到了远离事件。实际通话时遮挡息屏仍待现场验证。
+
+运动传感器还有两段工作。内核已收到约 9.79 m/s² 的 ADSP 加速度样本，输入服务读到的结构里尚无加速度。陀螺仪仍缺订阅与事件解码。
 
 ## 2. 现象与已有记录
 
 - ADSP sensors PD 已走到 attach、register、init2 成功，s2s 轮加速度计样本进内核并合成约 9.79 m/s²。
-- 方向与自动亮度没有有效输入；proximity 服务按现状不能被 backboardd 的通话息屏路径认领。
+- 当时 input26 发布的 proximity usage 为 5，backboardd 的通话息屏匹配字典指定 8。方向与自动亮度还需验证各自的输入。
 - registry 写回因 `frename ext 33` 返回 ENOSYS 而不能落盘。
 - GPS 部分受无卫星、无插卡环境限制，本轮不扩展到卫星与插卡环境验收。
 
@@ -19,7 +21,7 @@ ADSP 加速度样本已进入内核，但内核样本结构、input26 accel/gyro
 - input26 `annibale_sensor_sample` 只有 ALS 与 proximity 字段；服务注册只有触摸、按键、proximity、ALS，没有 accel/gyro（`input26_service.c:101-124`、`534-624`、`626-686`）。
 - iOS 匹配链要求 accel 的 DeviceUsagePairs 含 `{0xff00,3}` 且 Built-In=true，gyro 为 `{0xff00,9}`；系统只查 DeviceUsagePairs，不查 PrimaryUsage。
 - accel 事件 type 13 的字段 `0xd0000/1/2` 为 XYZ、`0xd0003` 非 shake 为 0；gyro 为 type 20 字段 `0x140000/1/2`；均为 16.16 定点。
-- input26 prox 注册为 `0xff00/5`，而 backboardd 通话息屏与 iPhone18,3 设备树均为 `0xff00/8`，精确 usage 不匹配，`_proximityServiceWrapper` 无法认领。
+- 修订前 input26 的 prox 注册值为 `0xff00/5`。backboardd 的 `_proximityServiceWrapper` 与 iPhone18,3 设备树均要求 `0xff00/8`。当前注册值见第 9 节。
 - ALS `0xff00/4` 主路径正确。
 - 原生内核 ALS copyEvent 显式写 `0xC000B`，`0xC000A` 是另一浮点派生量；input26 写 `FIELD_ALS_ILLUMINANCE=0xc000a` 并另调 IOHIDEventCreateAmbientLightSensorEvent，最终消费哪个字段未确定。
 - registry 写回卡在 apps_std `frename`（method 31/ext 33）ENOSYS；内核当前只支持 ext 31 与 36（`annibale_adsp_apps_std.inc:57-60`、`779-786`）。
@@ -32,11 +34,11 @@ ADSP 加速度样本已进入内核，但内核样本结构、input26 accel/gyro
 
 - ADSP 加速度样本未进入内核：已排除，s2s 轮已有约 9.79 m/s² 样本。
 - ALS usage 主路径错误：已排除，`0xff00/4` 主路径正确。
-- proximity 服务未注册：已排除，服务已注册但 usage `0xff00/5` 与 iOS 契约要求的 `0xff00/8` 不匹配。
+- 修订前可以注册 proximity 虚拟服务，但注册的用途值与消费者所查值不同。
 
 ## 6. 修复方向
 
-按 iOS HID 契约补齐最后一跳：内核实现 `frename ext 33` 并公开 accel 样本结构；input26 注册符合 DeviceUsagePairs 的 accel/gyro 服务，prox 改为 `0xff00/8`，事件字段、16.16 定点、ReportInterval 与批量语义对齐原生服务。ALS 需先确定 lux 最终消费字段再修正，不能用伪造方向或无来源校准值替代真实传感器链。
+按 iOS HID 契约补齐最后一跳：内核实现 `frename ext 33` 并公开 accel 样本结构；input26 注册符合 DeviceUsagePairs 的 accel/gyro 服务，事件字段、16.16 定点、ReportInterval 与批量语义对齐原生服务。ALS 需先确定 lux 最终消费字段再修正，不能用伪造方向或无来源校准值替代真实传感器链。
 
 ## 7. 缺口与所需条件
 
@@ -48,4 +50,28 @@ ADSP 加速度样本已进入内核，但内核样本结构、input26 accel/gyro
 
 ## 8. 轮次与产物
 
-实现后一轮真机验收：内核实现 frename 与公开 accel 样本，input26 注册 `0xff00/3` accel（接受 ReportInterval/Shake）、prox 改 usage 8；判据包括 missing accel HID service plugin 清零、type 13 到达、ReportInterval 写入可达、prox 匹配、静止水平/竖直核对重力轴向、registry `ext 33 ENOSYS` 清零与 persist 文件出现。ALS 字段修正后另测自动亮度；不出声不振动。产物为 `out/rca-2026-12-01/g28/notes.md` P14 节与本文档。复核记录：`input26_service.c:684` prox_service 注册行与 `HID_PAGE_APPLE_VENDOR 0xff00` 常量核对一致；`annibale_adsp_apps_std.inc:779-786` ext 分支仅覆盖有限集核对一致。
+实现后一轮真机验收：内核实现 frename 与公开 accel 样本，input26 注册 `0xff00/3` accel（接受 ReportInterval/Shake）、prox 改 usage 8；判据包括 missing accel HID service plugin 清零、type 13 到达、ReportInterval 写入可达、静止水平/竖直核对重力轴向、registry `ext 33 ENOSYS` 清零与 persist 文件出现。ALS 字段修正后另测自动亮度；不出声不振动。产物为 `out/rca-2026-12-01/g28/notes.md` P14 节与本文档。复核记录：`input26_service.c:684` prox_service 注册行与 `HID_PAGE_APPLE_VENDOR 0xff00` 常量核对一致；`annibale_adsp_apps_std.inc:779-786` ext 分支仅覆盖有限集核对一致。
+
+## 9. 接近传感器注册修复（12 月 2 日）
+
+23G90 的 backboardd 中，`_proximityServiceWrapper` 使用的两个 NSNumber 位于 `0x10010fa88` 和 `0x10010faa0`。从实际 Mach-O 读出两个对象的数据分别为 65280 和 8。此匹配使用 DeviceUsagePage 与 DeviceUsage。[iOS HID 服务契约](2026-11-30-ro-sensor-hid-contract.md)
+
+用宿主进程调用 input26 的生产注册入口，在传给 HID 服务创建函数时读取 CoreFoundation 字典。两次构建的 DeviceUsagePairs 分别为 `{65280,5}` 和 `{65280,8}`，PrimaryUsage 同步由 5 改为 8。新程序已通过 arm64e 编译与服务签名检查。内核 SSC 宿主测试覆盖近、远两种输入，执行成功。
+
+在修订前的 sdp1 桌面，三个 EventSystem 客户端用 `IOHIDServiceClientConformsTo` 查询 Annibale proximity sensor，均只匹配用途 5。原始记录为 `out/fix-1202-device/before/hidcheck.txt`。
+
+接近样本继续来自 `/dev/annibale-sensors`，输入服务派发 type 14 事件，near 时检测掩码为 `0x41`，far 时为 0。物理遮挡事件和实际通话息屏需要有对应的传感器输入及通话场景。
+
+### 用途匹配之后的顶部位置检查
+
+p14fix1 只改 usage 时，backboardd 发现接近服务后先打印 `ignoring discrete prox service … not top placement`，接着向 NSNull 发送 `applyUIMode:` 并退出，造成界面重启。两条日志出自同一线程，相隔约 0.30 ms。原始记录在 `kernel-12377-sdp1-p14fix1/run/s005.log`。
+
+23G90 的 backboardd 在 `0x10006b89c` 取名为 Placement 的服务属性，`0x10006b8b4` 在缺少属性时进入上述忽略分支，`0x10006b8c0` 要求数值等于 1。满足条件后程序打印 `discrete prox service … top placement` 并按 NeedsHostState 选择控制对象。V57 的接近驱动发布相同的顶部位置值。[原生接近服务属性](2026-11-30-ro-sensor-kernel-services.md)
+
+input26 在创建该服务时增加数值型 Placement=1。新增的[服务注册测试](../../hackios-xnu-userland/tools/tests/test-input26-proximity.py)使用生产注册入口核对用途和位置。缺少任一条件都会使测试失败。
+
+### 修订后的真机结果
+
+trio3 的 `run/s005.log` 中，backboardd 报告 `discrete prox service … top placement`，随后实例化 `BKHIDUIDiscreteProximityServiceWrapper`，向服务设置 passive 模式。input26 收到 DetectionMode=1，发送 near=0，backboardd 记录同一发送者的 `Proximity [-]`。
+
+复用修订前的同一查询程序，三个 EventSystem 客户端均由“匹配 5”变为“匹配 8”。独立查询进程调用 copyEvent 返回空；本轮的事件消费依据是 backboardd 收到的异步事件。前后查询在 `out/fix-1202-device/before/hidcheck.txt` 和 `out/fix-1202-device/trio3/hid.txt`。本轮没有拨打电话、遮挡传感器或注入接近样本。

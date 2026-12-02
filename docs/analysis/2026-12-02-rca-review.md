@@ -41,7 +41,7 @@
 | [P11 CLPC 与动态调频](2026-12-01-rca-p11-mini-clpc.md) | 部分定因 | 三轮启动时大核加法链测得 1017 MHz，与启动时的 SCMI 读数相符。交互负载期仍缺连续硬件读数。 |
 | [P12 固件温度保护与 ACD](2026-12-01-rca-p12-thermal-protection.md) | 部分定因 | 已确认软件限频路径。硬件关断、固件自主限频条件尚无实测，不能从软件阈值判定整机唯一有效保护，也不需要主动升温到危险温度。 |
 | [P13 基带、电话、短信与移动数据](2026-12-01-rca-p13-baseband-sahara-sbl.md) | 部分定因 | 声明到上层的 sahara 通道缺少下层应答，第二阶段等待有静态解释。真实调制解调器参与及后续阶段无端到端验证。 |
-| [P14 GPS 与运动／环境传感器](2026-12-01-rca-p14-sensors-last-mile.md) | 部分定因 | ADSP 样本和 iOS HID 服务是不同环节。样本已到内核，近距 usage 为 5，报告提出的事件交付及 registry 持久化仍待实测；GPS 需要适当信号场景。 |
+| [P14 GPS 与运动／环境传感器](2026-12-01-rca-p14-sensors-last-mile.md) | 部分定因 | ADSP 样本和 iOS HID 服务是不同环节。样本已到内核，接近服务以 usage 8、Placement 1 被系统认领并上报远离事件，通话遮挡、运动事件交付及 registry 持久化仍待实测；GPS 需要适当信号场景。 |
 | [P16 GPU／VPU 停止与资源释放](2026-12-01-rca-p16-gpu-shutdown.md) | 部分定因 | 已有函数入口与实际调用点，故障后 reset_required/保留资源时提前返回。不能由该结果推断所有启动路径上整段代码不可达。正常软停和再次启动要分别验证。 |
 | [P17 AirDrop 与投屏实际传输](2026-12-01-rca-p17-airdrop-awdl.md) | 条件项 | 权限声明与界面出现不验证 AWDL 协议可用。未看到 awdl0 的生产者；固件能力、跨信道并发与其他设备互通均未验收。 |
 | [P18 网络校时与跨重启时钟](2026-12-01-rca-p18-ntp-clock.md) | 范围已核 | 三个开机窗口均观测到墙钟前跳约 22.52 天，单调钟只过约 0.83 秒。缺校时消息来源与跨重启持久化验证。 |
@@ -51,12 +51,12 @@
 | [P23 待机功耗与原厂 Android 的差距](2026-12-01-rca-p23-idle-power-gap.md) | 部分定因 | 十个相邻区间内 CL5 尝试返回计数无新增。仍缺双核同时空闲与剩余截止时间的逐次观测。 |
 | [S1 退出前全量刷新](2026-12-01-rca-s1-unmount-flush.md) | 部分定因 | 宿主复验成功，错误传播及只读转换有回归覆盖。仍需区分可恢复超时和永久介质错误，并验证卸载失败后 VFS 上的可见状态。 |
 | [S2 异常复位与写缓存一致性](2026-12-01-rca-s2-write-cache-consistency.md) | 部分定因 | 原生路径具备 FUA 与显式 flush。硬件掉电与单页原位改写的原子性未获实测保证。 |
-| [S3 真实温度上报](2026-12-01-rca-s3-battery-temperature.md) | 范围已核 | 可追踪电池温度单位。温度有效性、手电看护超温停用与再次点亮请求须分别核对，不能用 CPU 的 TSENS 温度替代电池值。 |
+| [S3 真实温度上报](2026-12-01-rca-s3-battery-temperature.md) | 范围已核 | 模拟电池超温时，五次驱动检查的点亮次数从 5 降到 0；trio3 的低档点亮、关闭和状态回读成功。 |
 | [S5 后台应用切回前台](2026-12-01-rca-s5-background-resume.md) | 缺直接观测 | s11a2 的 tour-xtshlist.log 给出 sb.moe.kumone-ios，netm3 的 returned.log 列出该进程。缺失败时的 PID 前后对照与 scene 状态。系统设置应用的冷启与切回成功不能解释某个第三方进程的历史失败。 |
 | [S7 DPU 硬件缩放与 vsync](2026-12-01-rca-s7-dpu-scale-vsync.md) | 部分定因 | 静态能追踪硬件缩放。旧 loader 几何造成的截图条纹有历史复核；该对照没有验证所有 vsync 时序。 |
 | [S8 原生 USB 设备模式](2026-12-01-rca-s8-native-usb.md) | 部分定因 | 当前调试通路依赖固件 USB。原生 DWC3 接管、苹果服务兼容和接管失败后的恢复是三个独立条件。 |
 | [S9 持久化同步的 CPU 开销](2026-12-01-rca-s9-sync-cpu-cost.md) | 部分定因 | 512 MiB 目标下三轮约 30 秒净减 84.83～88.03 MiB。原中止条件只看末 5 秒，具体分配者仍未知。 |
-| [S11 后台服务剩余尾项（`mediaanalysisd` / `bluetoothd`）](2026-12-01-rca-s11-mediaanalysis-bluetooth.md) | 部分定因 | 七轮均缺四项原厂快速任务声明。有正常延后任务完成的对照，仍缺恢复声明后的快速任务结果。 |
+| [S11 后台服务剩余尾项（`mediaanalysisd` / `bluetoothd`）](2026-12-01-rca-s11-mediaanalysis-bluetooth.md) | 部分定因 | 七轮旧镜像均缺四项原厂快速任务声明。trio3 已恢复四项声明并成功导入一张图片，仍缺人脸和场景分析的完成记录。 |
 | [S12 天气小组件 `chronod` 与搜城延迟边界](2026-12-01-rca-s12-weather-fairplay.md) | 部分定因 | 组件定位后遇 -42184 与 noWeatherData。主程序含 CloudKit 和 com.apple.weather.fallback，组件缺少这两个键。与 Safari 刷新分开判断。 |
 | [S17 LiveContainer 兼容性](2026-12-01-rca-s17-livecontainer-jit.md) | 条件项 | 缺目标应用和测试样例的端到端记录。 |
 | [S18 可写 APFS 接管 `/private/var`](2026-12-01-rca-s18-apfs-private-var.md) | 部分定因 | 宿主用实际 readdir 回调验证，读取间改变目录前缀会重复或漏读。仍缺设备端真实消费者的影响及写代数测量。 |
