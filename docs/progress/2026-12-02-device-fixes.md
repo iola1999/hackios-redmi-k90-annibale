@@ -31,6 +31,6 @@ trio3 于 22:07:36 在收集日志期间发生内核断言 `!vmrl_is_kernel_pmap
 ## 4. USB 时钟、硬解与基带后续
 
 - USB 启动改用主机 UTC。三次解锁后误差约 2.1 至 3.0 秒。独立启动仍待校时与保持测试。[时钟复核](../analysis/2026-12-01-rca-p18-ntp-clock.md#10-usb-启动使用主机-utc)
-- 1280×720 H.264 原失败短片在按固件要求扩大 COMV 后输出 60/60 帧。另三份片源均通过逐帧对照，四次均正常关闭并复用同一槽位。[硬解复测](../analysis/2026-12-01-rca-m12-software-decode.md#11-iris-运动矢量缓冲区按首个-psc-扩容)
+- 1280×720 H.264 原失败短片在按固件要求扩大 COMV 后输出 60/60 帧。另三份片源均通过逐帧对照。12 月 3 日在现有 `simboot1` 运行态再次硬解两份无音轨样本，共三次，各输出 60/60 帧，逐帧匹配软件参考，同一槽位正常关闭并复用。[硬解复测](../analysis/2026-12-01-rca-m12-software-decode.md#11-iris-运动矢量缓冲区按首个-psc-扩容)
 - Wi-Fi 扫描队列满时返回忙。宿主复现并确认九个请求依次完成，真机通过启动检查。[Wi-Fi 扫描复核](../analysis/2026-12-01-rca-p3-wifi-stability.md)
 - 新内核的本机 MPSS 启动读到 SMP2P READY、SMEM GLINK 及七个 QMI 服务。基带状态及剩余真机验收见[基带专题](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md)。

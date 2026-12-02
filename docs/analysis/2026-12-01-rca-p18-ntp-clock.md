@@ -53,3 +53,9 @@ notes：`out/rca-2026-12-01/p17/notes.md`。复核记录：`GenericARMPE.cpp:403
 正常 `cycle.py` 现在在 loader 和槽位检查后取主机 UTC 秒，将其连同启动参数一同打包校验。内核在初始化时应用有效的 `boot_epoch`。未提供该参数的启动仍走原 RTC 路径。主机时钟在打包时采样，误差包含传输、载荷校验和开机耗时。
 
 caliris2、irisdiag1、irispsc1 三次解锁后，设备 UTC 落后主机 2.051 至 3.031 秒。irispsc1 中，采样值与主机执行加载入口相差约 2.429 秒。独立启动的时钟保留与网络校时继续单独验证。
+
+## 11. PMIC 读失败与过旧初始时间
+
+主机在 12 月 2 日 23:14 留存的设备快照记录 PMK8550 计数为 252059 秒。计数加上从 Android persist 读出的偏移，给出 11 月 10 日 10:26:49.232（UTC+8）作为初始墙钟；同一快照随后记录 10:40:01.528514。此次 SPMI 读取成功，偏移为何失准仍待核对。该样本没有验证无 USB 独立上电。
+
+SPMI 读取失败与合法零秒原先共用返回值。读取失败时也会拿 persist 偏移覆盖墙钟。修复将读取结果与计数分开，失败时保留当前平台时间，USB `boot_epoch` 路径不变。宿主检查覆盖正常非零、合法零、超时、错误状态和未找到通道。`timed` 使用 `settimeofday` 与 `ntp_adjtime` 的调用已核对；实际 NTP 应答和跨重启保持仍待验收。[RTC 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ufs-rtc.py)
