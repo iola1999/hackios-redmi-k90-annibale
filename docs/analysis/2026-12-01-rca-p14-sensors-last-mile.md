@@ -81,3 +81,7 @@ trio3 的 `run/s005.log` 中，backboardd 报告 `discrete prox service … top 
 静默对照与旋转候选使用同一份 input26。对照的 backboardd 接受顶部接近服务。候选首次启动时，backboardd 先报 `not top placement`，同一线程在 0.372 ms 后因向 NSNull 发送 `applyUIMode:` 退出。第二个 backboardd 进程接受顶部服务。首次异常早于离屏探针执行；服务属性在异常启动首次读取时的值和类型仍待采集。
 
 后续诊断只替换 input26，记录发布前和首次复制均为 `CFNumber(1)`，backboardd 也接受顶部位置。该轮随后提前返回启动菜单，未捕获 `not top placement`、`applyUIMode:` 或双 PID。末次快照有 MPSS `dlw_open failed`，与 C4 开启组相同；本轮没有开启 C4。两次提前回菜单的直接复位原因尚未确定，未执行离屏或横竖屏检查。
+
+## 11. SSC 三轴只读短测
+
+候选用已通过宿主权限和 ABI 测试的诊断接口，以 root 在固定姿态读取。短测窗口取得 0/12 个样本。内核的 accel SUID 查询返回成功，但收到的 SUID 列表为空；该窗口未见后续有效更新。ADSP 传感器进程的 attach、listener 注册和 `init2` 均成功，随后读到 LSM6DSV 配置。开机后约 73 秒的快照未见有效 SUID、订阅或样本；历史 s2s 轮收到过后续更新。候选读取的 `parsed_file_list.csv` 为 253,877 字节，历史留存文件为 19,529 字节。后续在 G27 开机中只读统计了同名文件：253,877 字节，4,745 行，其中 365 行各不相同；13 个等长块的 SHA-256 均与历史文件一致，无余字节。原短测轮缺少可比的 Data 卷标识，无法回溯其文件内容。文件重复与 SUID 缺失的因果仍待隔离对照。样本序号、时间与单位未获真机验收。本轮未执行六面采样或发布 HID。

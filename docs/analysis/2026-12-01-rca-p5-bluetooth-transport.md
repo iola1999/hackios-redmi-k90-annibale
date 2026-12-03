@@ -4,7 +4,7 @@
 
 ## 1. 结论（部分定因）
 
-启动握手超时与运行期 H4 接收异常须分别统计。x4p5r1 在实验内核中验证 TX 等待时收到 134 字节，但没有配对或音频流量。ms(100) 的五轮启动均成功，现有样本不足以将差异归因于等待时长。共享源码审查后恢复原 50 ms 等待、16 KiB 缓冲和既有 UART 行为。实验内核的行为只适用于第 11、12 节标明的载荷。
+启动握手与运行期 H4 异常分别跟踪。启动方面，`b5r42` 通过旧 BT_EN/CTS 场景；100 ms 等待的后续 16 次启动仍有一次 ROM 握手失败，见第 14 节。运行期改为 H4 整帧发布（`59b10d6b`），宿主通过分包、队列续读和下标回绕。`btearc1` 已建立 A2DP 流，实际音频仍断续，3 Mbaud 切换超时，见第 15、16 节。
 
 ## 2. 现象与已有记录
 
@@ -13,7 +13,7 @@
 - 11 月 24 日前后 30 个 `12377-s21-*` 轮次中，25 轮完成补丁/NVM 下载并移交 bluetoothd，5 轮在读取 ROM 版本前收到超预期厂商事件流并 TX 超时。
 - 这批轮次没有 3 Mbaud 协商记录，配对密钥持久化、重连与音频路由仍缺复测。
 
-## 3. 根因与证据链（已确认）
+## 3. 12 月 1 日基线与旧传输路径
 
 - `AnnibaleBTGetAddress()` 统一从 `/chosen/mac-address-bluetooth0` 取 6 字节地址，缺失时才用编译期 fallback；IOKit bluetooth 服务发布三个地址键，Ready 后用芯片读回地址更新服务。
 - NVM tag 2 在下载前改写为该地址，并按 TLV 线序倒序填入 6 字节；宿主测试逐项断言一致。
@@ -49,20 +49,20 @@
 
 ## 6. 修复方向
 
-先补最小可观测性，把 `bt_rx_lost` 暴露为 sysctl 或首次非零时打内核日志；再按 H4/HCI 契约处理 ring 溢出，至少保证丢弃边界可恢复或明确报错。随后用真机验证默认 115200 与 3 Mbaud 的配对、重连、ACL/L2CAP/SMP、A2DP/HFP 和 Skywalk 媒体通路，不能用假装 ready 成功或隐藏传输错误的方式通过流程。
+`59b10d6b` 已将发布粒度改为完整 H4 帧，并记录串口速率和接收 FIFO 溢出指示。下一步确认切速后两端实际波特率，再验收配对密钥及重连、持续播放和停止。真实高负载下的满环行为与 HFP/SCO 单独验证。
 
 ## 7. 缺口与所需条件
 
 - 没有 Classic pairing 的 ACL 建链、Link Key、IO Capability、User Confirmation/Passkey、Authentication、Encryption 与 Pairing complete 真机日志。
 - 没有 LE SMP 配对、密钥分发、重连加密恢复与地址解析真机日志。
-- 没有 16 KiB ring 满环边界真机或宿主端到端验证；现有宿主测试只覆盖 4096 字节 ACL 长度解析。
-- 没有 A2DP endpoint discovery、codec/capability 协商、stream start、ACL 速率、音频连续性或断连率数据；也没有 HFP/SCO 连接类型、eSCO 参数、H4 type 3 包与 CoreAudio 路由数据。
+- 修订后的宿主回归覆盖队列满后的续读及回绕；真机高流量满环行为未验证。
+- 真实耳机已建立 ACL、协商 SBC 并报告 AVDTP START/SUSPEND；连续播放、重连、断连率和 HFP/SCO 路由仍缺验收。
 - `BTAudioHALPlugin` 与 bluetoothd 的 XPC 建链、AudioPipe/Skywalk 媒体通路运行时语义未验证。
 - Skywalk packet 是否可能跨多个 buflet、`btsk_bufsz` 是否恒大于最大 HCI 帧、kernel pipe packet 边界契约均未证明。
 
 ## 8. 轮次与产物
 
-真机轮顺序为：第 1 轮默认 115200 下仅配对，用普通经典蓝牙外设完成配对与断开重连并抓 ACL/L2CAP/SMP；第 2 轮只改 `bt_baud=3000000` 重复同一外设对照；第 3 轮只在 3 Mbaud 下做 A2DP 短播放。播放会出声，必须先征得用户同意并从低音量开始；HFP/SCO 在 A2DP 结论后另立一轮。产物为 `out/rca-2026-12-01/p3/notes.md` P5 节与本文档。复核记录：`annibale_bt_ios.c:41/714/775` ring 定义与 baud 逻辑核对一致；cycle.py 无 `bt_baud` 核对一致。
+先静默核对切速命令、应答与两端速率。切速通过后，使用同一耳机验收配对、重连和持续传输；实际听辨前征得用户同意并从低音量开始。HFP/SCO 单独验证。已有真机结果见第 11 至 16 节。
 
 ## 9. btvr1/p22r2 取证：两种死亡病型（2026-12-01 深夜）
 

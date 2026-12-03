@@ -2,7 +2,7 @@
 
 这里集中项目尚未完成的实现、验证和研究事项，供后续选择任务。2026-11-12 首次整理，2026-11-27 同步批 1～批 10 实测更新；原分析、实测和已完成结果继续保留在来源文档。项目概况见[进度表](../plan/2026-10-23-tracking.md)，文档分类见[文档入口](../README.md)。
 
-最近核对结果见[12 月根因复核与逐项结论](../analysis/2026-12-02-rca-review.md)。本批分工、近期故障和验收安排见[K90 已知问题修复与验收计划](../plan/2026-12-03-issue-fix-sweep.md)。
+先查[体验与性能问题清单](experience-and-performance.md)中的现行状态、原场景验收和关闭结论，再按[当前修复与验收计划](../plan/2026-12-03-issue-fix-sweep.md)选择任务。[12 月原根因复核](../analysis/2026-12-02-rca-review.md)保留当时的技术结论与实测范围。
 
 ## 1. 按主题选择
 
@@ -16,10 +16,11 @@
 
 每项列出当前边界、下一步与验收条件、来源。先按主题和依赖选择，再读来源中的实现与实测；编号用于引用，编号大小不表示优先级。S1～S8 沿用早期系统批次的编号。跨主题任务统一从[体验与性能问题清单](experience-and-performance.md)进入。
 
-## 2. 正在执行的批次
+## 2. 当前排期与历史批次
 
-| 批次 | 当前安排与结果 |
+| 批次 | 安排与结果 |
 |---|---|
+| 当前修复与验收 | [12 月修复与验收计划](../plan/2026-12-03-issue-fix-sweep.md)：分工与当前优先事项；问题状态和关闭结论见[体验与性能问题清单](experience-and-performance.md) |
 | 批 28 图形、内存、电源与音视频（`b5r83`～`b5r86`） | [批 28 记录](../progress/2026-11-28-batch28-results.md)：`G6` 可清除纹理、`G14` 地图模式缩略图、`M4` Safari `'420v'` 带音频彩条播放与 `S11` `batteryintelligenced` 长期运行均已验收归档；`backboardd` `0xf1` 取消映射清零（`107.1 fps`）；`P2` 已解析 `HAL ID 51` 待跟进 `hapticd`，`P14` 待核查 `adsp.b25`/`SSCRPCD`，`G31` 保留同轮抓 trace |
 | 天气渲染、BO 缓存与搜城延迟（批 27） | [批 27 记录](../progress/2026-11-28-batch27-weather-air-bo-cache.md)：`b5r83` 修复 `air_metal_render_create.inc` 误删 `path_conditional*` 并解决天气详情页与 10 日温标条全黑；合入 `0032` + `AnnibaleGPUMemory` 后详情滚动由 `25 fps` 提至 `97.1–109.4 fps`（余 `fb_dpu_scale=1`、`adreno8_inflight`、`0xf1` unmap 候选）；搜城 `6.58 s` 延迟定因 FairPlay Mescal `-42184` 触发 `RequestRacing` `4.20 s` 等待转 CloudKit 兜底 |
 | 性能、图形与传感器主线（批 7～批 10） | [批 7 用户可感知问题](../progress/2026-11-27-batch7-user-visible.md)、[批 8 性能归因](../progress/2026-11-27-batch8-opening.md)、[批 9 收官与批 10 开局](../progress/2026-11-27-batch9-opening.md) |
@@ -27,7 +28,7 @@
 | 早期系统与硬件对齐方案（历史批次与设计蓝图） | [系统后续事项](../plan/2026-11-12-system-followup.md)、[性能与原生硬件对齐改造方案](../plan/2026-11-14-performance-and-native-alignment-plan.md)、[v0.2.0 后续批次](../plan/2026-11-16-followup.md) |
 | 上游参考 | [11-12 上游与同类项目对照](../analysis/2026-11-12-upstream-review.md)，包含 HakiOS、UniXNU、Pagani、Mesa 与 Mu-Silicium |
 
-上述批次持续更新，接续前核对专题中的最新结果、产物和修改范围。候选项先验证是否适用于本项目；尚无本机结果的上游修复保持候选状态。
+历史批次用于查找原始结果和回归条件。接续任务前核对现行状态、专题中的最新结果、运行载荷和修改范围。尚无本机结果的上游修复保持候选状态。
 
 多媒体批次持续负责相机、视频硬解和音频，三项分别维护当前负责人、最近结果、阻塞与下一步。通用桌面、组件、多任务和显示性能由系统／图形批次负责；多媒体保留自身修复的截图回归，以及直接阻塞相机或视频的渲染契约工作。设备操作继续由唯一 device 成员串行执行，各项分析由所属批次推进。
 

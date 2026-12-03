@@ -4,7 +4,7 @@
 
 ## 1. 结论（故障后保留 GPU 资源）
 
-adreno8_gpu8_block_stop 在 reset_required 或存在保留资源时返回。允许清理时，其实现包括屏蔽中断及复位 CM3。软关序列全部零件（context drain、bw=0 零投票行、GX collapse/RSCC 观测点、OOB 释放、通用 HFI 发送）在仓内但从未串成链；VPU（Iris）已有原厂顺序的完整停机实现作对照。
+adreno8_gpu8_block_stop 在 reset_required 或存在保留资源时返回。允许清理时，其实现包括屏蔽中断及复位 CM3。GPU 正常软关仍缺完整顺序：context 排空、带宽归零、GX collapse/RSCC idle 确认和 OOB 释放。Iris VPU 已通过 DMA 排空后断电的验证，现行提交为 `195b97b3`，见[播放结束后的停机验证](2026-11-11-multimedia-validation.md#121-播放结束后的-vpu-停机11-24)。
 
 ## 2. 现象与已有记录
 

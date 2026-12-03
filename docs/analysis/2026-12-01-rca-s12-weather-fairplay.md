@@ -38,7 +38,7 @@ s1d 的 cmd-1.log 有 CoreLocation fetch was successful、-42184、Retrying: fal
 
 23G90 原版 `weatherd` 声明 `LaunchEvents` 下的 `com.apple.nsurlsessiond-events`，以 `LaunchOnDemand` 让后台会话完成时拉起 `weatherd`。打包重建该字典时漏掉了此声明。已仅为 `weatherd` 保留原版事件。宿主回归使用内置样本和 23G90 原版作业，均确认单独的作业 plist 与 launchd 缓存保留同一声明，启动条件和其他作业不变。[打包回归](../../tools/k90auto/tests/test-package-weatherd-urlsession.py)
 
-真机需先确认 `weatherd` 未运行，再关联同一后台会话的完成事件、launchd 启动和回调送达。该修复覆盖后台会话唤起，桌面天气的 `-42184` 签名失败、缓存和搜城超时仍需按前文分别验证。
+macOS 回环测试已验证后台下载客户端退出后，新进程用同一会话标识重新连接并收到原任务的下载和完成回调。两组分别在新进程启动前和重新连接后回复，均只有一次 HTTP 请求。新进程由测试运行器启动；iOS arm64e 版本只通过编译和链接。真机需先确认 `weatherd` 未运行，再关联同一后台会话的完成事件、launchd 启动和回调送达。该修复覆盖后台会话唤起，桌面天气的 `-42184` 签名失败、缓存和搜城超时仍需按前文分别验证。
 
 ## 10. 旧时钟开机的主程序与组件对照
 
