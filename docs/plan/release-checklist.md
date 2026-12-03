@@ -42,6 +42,8 @@
 
 - `build-release.py` 从 `hackios-xnu-kernel/xnuloader/loader-phone.efi` 读出 loader 版本，与命令行的版本号不一致时停止。按提示执行 `RELEASE_VERSION=vX.Y.Z tools/release/build-all.sh loader` 重建 loader 与 `boot-a-ios.img`，再重新生成。
 
+- 如果应用库、注入清单或其打包记录与当前检出不符，`build-release.py` 会停止。运行 `tools/release/build-all.sh package` 重建根盘，再按本节重建参考引导镜像并生成发布包。这项 SHA-256 检查只用于发现旧产物或文件混用。
+
 - 报「firmware this script does not know」时，根盘 `fw/` 里多了手机来源的文件，按开发指南第 10 节「发布配方的维护」补生成配方、`assemble.py` 的输入和体验说明第 5 步。改动先在日常工作区提交推送，克隆里 `git pull` 和 `git submodule update` 后再生成；改之前可以把改过的脚本复制进克隆，用 `--allow-dirty -o out/release-trial` 试跑，试跑后还原。
 
 - 解包核对文件清单：新增的脚本和程序都在包里（v0.2.0 起包括 `annfs-to-apfs.py`、`build-apfsck.sh`、`apfsprogs-host.patch`、`avbtool.py` 和三个 `apfs-tool`），`manifest.json` 的三个提交与已推送的提交一致。

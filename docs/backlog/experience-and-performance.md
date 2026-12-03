@@ -83,7 +83,9 @@
 | [P10](platform.md) | 原生温控服务与传感器 | 待验收 | `task-173` |
 | [P11](platform.md) | CLPC 与动态调频 | 待验收 | `task-174` |
 | [P12](platform.md) | 固件温度保护与 ACD | 待验收 | `task-175` |
-| [P13](platform.md) | 基带、电话、短信与移动数据 | 最新宿主检查通过；实卡预配、READY、同会话注册与业务待验 | `task-176` |
+| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) | 基带、电话、短信与移动数据 | 已检卡，USIM 仍为 `DETECTED`，主辅 GW 未分配。等待获准留存的同机同卡原厂脱敏时间线；HackiOS 的 USIM `READY`、同会话 NAS 注册与实际业务待验 | `task-176` |
+| [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) | 独立基带的 SystemStatus 服务显示 | 宿主回归与发布相关宿主校验通过；未验实际发布合成。真机须在 P13 同一合格轮核对 `systemstatusd` 加载和界面显示，无需单独重启 | `task-255` |
+| [P13 WDS 子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) | 移动数据会话与实际双向收发 | WDS 和 QMAP 宿主回归通过。生产 IPA/GSI 收发尚未接入；待核对收发通道及完成中断归属，并明确 BSD 地址与路由的配置归属。数据路径可用、同会话确认 USIM `READY` 和 NAS 注册并取得移动数据业务授权后，再验收参数、双向流量与 Stop 清理 | `task-256` |
 | [P14](platform.md) | GPS 与运动／环境传感器 | 待验收 | `task-177` |
 | [P16](platform.md) | GPU／VPU 停止与资源释放 | 待验收 | `task-178` |
 | [P17](platform.md) | AirDrop 与投屏实际传输 | 待验收 | `task-179` |
@@ -195,8 +197,8 @@
 | 228 | G22、U7、G25 与 U14 按原故障归档；U14 超过旧等待限的结果来自缩小释放表的受控试验。 |
 | 229、231、234、235、237 | [G27](../analysis/2026-12-01-rca-g27-app-library-paging.md)：行绘制定时已合入；四线程未缩短资源库三拍间隔，融合缩放变慢。暂停独立计时载荷。 |
 | 230、232、233、236 | [P14](../analysis/2026-12-01-rca-p14-sensors-last-mile.md)：已确认空 SUID 和重复文件内容；保留真实卷身份及写入时序的缺口，不重复原样采集。 |
-| 238、239、243、244 | [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md)：订阅选择及预配候选仍隔离；只读布局尚不能确定卡的选择策略。 |
-| 241、245、246 | [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md)：扩展格式与 NAS 应答关联已实现；真机未达到实体 USIM READY，同会话入网与业务尚未验。 |
+| 238、239、243、244 | [P13 原厂预配归因](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)：订阅选择及预配候选仍隔离；只读槽位映射无法确认订阅启用决定。 |
+| 241、245、246 | [P13 同会话验收](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)：扩展读取格式已通过真机对照；NAS 应答匹配与顺序已有宿主回归。实卡仍为 `DETECTED`，未触发 `task-241` 隔离候选的额外 NAS 查询；该候选未进入现行内核。现行日志缺少 NAS 提交、匹配应答与会话失效的关联记录，被动观测尚未实现。同会话注册和实际业务仍待验收。 |
 | 240、242 | [M1](../analysis/2026-12-01-rca-m12-software-decode.md)：受控拒绝后可停流、关闭并新开会话；不为拒绝标记单独启动。原应用与同会话换尺寸保留。 |
 | 247 | [M18](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md)：停止计数已实现并过宿主，随相机切换专项验收；历史进程重启首因仍缺。 |
 | 248 | [红果全屏](../analysis/2026-12-01-rca-m12-software-decode.md)：隔离候选四角读回通过，原应用及候选开机稳定性尚未验。 |

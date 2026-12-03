@@ -1008,7 +1008,8 @@ def main():
     # The staged root and the finished image are two different things: the check above reads the
     # directory this script filled, and only this one answers what the device will load.
     for name, product in (("/lib/libannibale.dylib", userland),
-                          ("/lib/libannibalemetal.dylib", driver)):
+                          ("/lib/libannibalemetal.dylib", driver),
+                          ("/lib/libannibale-app.dylib", app)):
         assert after[name]["sha256"] == sha(product), \
             f"{name} in root.apfs is not what this pack built"
     added = ({"/LaunchDaemons/" + name for name in EXTRA_JOBS if name not in JOBS_DROP}
@@ -1130,6 +1131,9 @@ def main():
         "probe_sources": {name: sources[name] for name in PROBE_SOURCES if name in sources},
         "build_commands": commands, "source_sha256": sources,
         "inject_conf": INJECT.strip(),
+        "package_script_sha256": sha(Path(__file__).resolve()),
+        "app_dylib_sha256": after["/lib/libannibale-app.dylib"]["sha256"],
+        "inject_conf_sha256": after["/etc/inject.conf"]["sha256"],
         "jobs_sha256": hashlib.sha256(jobs).hexdigest(), "probe": PROBE,
         "skeleton_appended": appended, "jobs_dropped": sorted(JOBS_DROP), "job_env": [f"{n}:{k}={v}" for n, k, v in JOB_ENV],
         "ext_env": [f"{n}:{s}" for n, settings in EXT_ENV.items() for s in settings],

@@ -43,10 +43,17 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 
 ## 6. APN 与移动数据
 
-- 内核的独立 WDS 路径等待 NAS 注册，随后用 IPv4 标志启动数据会话。请求没有显式指定 APN。WDS 的 Start Network 返回成功和数据会话句柄后，内核才请求当前网络参数。匹配该请求的成功响应给出地址、网关、DNS 和 MTU，内核随后调用 `annibale_ipa_configure_v4`。当前没有取得运行参数或指定 APN 生效的真机记录。[内核 WDS 请求](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc)、[WDS 响应与 IPA 配置](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)、[libqmi WDS 接口](https://freedesktop.org/software/libqmi/libqmi-glib/latest/qmi-wds.html)
-- WDS 响应按 MPSS 节点、端口、事务号、消息号和结果匹配。等待超过 45 秒时记录一次。查询运行参数超时后可显式重查，启动或停止超时后仍等待原请求的响应或服务重置。Stop Network 成功后清除已记录的会话句柄和本地 IP 状态。SSR 清除待完成请求。[WDS 宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)、[SSR 宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py)
+- 内核的独立 WDS 路径等待 NAS 注册，随后用 IPv4 标志启动数据会话。请求没有显式指定 APN。WDS 的 Start Network 返回成功和数据会话句柄后，内核才请求当前网络参数。匹配的成功响应须带四字节、非零的 IPv4 地址，内核才发布 `DATA_CONNECTED` 并调用 `annibale_ipa_configure_v4`。这只记录本地 IPv4 配置阶段，实际双向流量仍需单独验证。当前没有取得运行参数或指定 APN 生效的真机记录。[内核 WDS 请求](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc)、[WDS 响应与 IPA 配置](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)、[libqmi WDS 接口](https://freedesktop.org/software/libqmi/libqmi-glib/latest/qmi-wds.html)
+- WDS 响应按 MPSS 节点、端口、事务号、消息号和结果匹配。等待超过 45 秒时记录一次。查询运行参数超时或收到不可用的 IPv4 参数后，可显式重查。参数不可用时仍保留会话句柄，可直接发出 Stop。启动或停止超时后仍等待原请求的响应或服务重置。Stop Network 成功后清除会话句柄和本地 IP 状态，SSR 清除待完成请求。[WDS 宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)、[SSR 宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py)
+- WDS 端点撤销或换到另一个端口后，内核清除旧句柄、待处理请求和本地 IPv4 配置，并撤销 `pdp_ip0` 的链路状态。同一端点重复公告会保留现有配置。新端点须重新 Start，旧会话在远端是否结束仍未知。宿主测试覆盖了迟到的旧应答；未验证跨线程的接口发布顺序。
 - `bb=1` 把 WDS 会话交给 CommCenter 侧，内核轮询分支跳过自己的 WDS 启动。基带桥的 AppleIPAppender 仍对方法返回不支持。`s2q` 和 `b5r46` 均记录 `pdp_ip0` 已附着，所核日志没有运行参数配置行。现行源码中 IPA 的 QMAP 收包入口和发送回调注册没有调用方，数据面还需接入真实 IPA/GSI 传输。[AppleIPAppender](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)、[IPA 源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
+- `pdp_ip0` 按每批接收开始时的 MUX ID 筛选 QMAP 数据帧。宿主回归用合法 IPv4/UDP 包核对发帧、解帧和混合 MUX 批次，测试止于内存中的发送回调和 `ifnet_input` 桩。该路径尚未接入 IPA/GSI 硬件。[QMAP 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-qmap.py)
+- `ipa_output` 在发送回调返回后立即释放 QMAP 缓冲，回调返回 `0` 只计为本地发送提交成功。异步 GSI 发送须在返回前复制到传输层持有的缓冲。注销只清除回调指针；停机须禁止新提交，等待旧回调退出，并确认 DMA 已完成或停止后再释放资源。RX 输入由传输层持有，须等整批解帧返回后才能复用；协议栈收到独立的 `mbuf`。完成判据和停机权限待确认通道归属。[IPA 收发源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
 - 项目已定义 GSI 寄存器窗口和保留内存，现行代码没有用这两处常量初始化 GSI。Linux 的 SM8750 设备树可核对固件与 GSI 保留区，IPA 的上游驱动说明了 GSI 通道、IPA 双向端点和 QMI 握手的初始化顺序。下一阶段需从 K90 的板级配置核对具体端点和 DMA 生命周期。[SM8750 设备树](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/qcom/sm8750.dtsi)、[Linux IPA 驱动](https://github.com/torvalds/linux/blob/master/drivers/net/ipa/ipa_main.c)
+- 独立 `modem=3`、`bb` 未启用时，内核缓存 WDS 返回的 IPv4 参数并更新 MTU 和链路标志，尚未给 `pdp_ip0` 安装 BSD 地址或路由。负责配置的控制面仍待确定。同一会话更新参数、成功 Stop 或端点失效后，只替换或撤销该会话安装的地址和路由，保留 Wi-Fi 路由。[IPA 配置入口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L374)
+- BSD 配置设计尚未实现。只允许独立模式下获专门授权的控制面修改配置，并将每次变更关联到实际的 `pdp_ip0` 接口实例、当前 WDS 端点和 Start 会话。配置只服务于指定测试目的地址，不设置默认路由或全局 DNS。安装地址可能附带创建直连路由，须核对并记录实际新增的条目。
+- 成功 Stop 或端点失效后，只撤销该会话实际创建的地址和路由，保留 Wi-Fi 路由、既有条目和新会话创建的同值条目。拒绝来自失效会话的迟到配置。
+- 双向流量验收须用 `pdp_ip0` 的接口捕获与受控对端记录，核对同一测试流的请求和应答。接口计数和目的地址的路由查询只作旁证。
 
 ## 7. 语音和短信
 
@@ -54,6 +61,8 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 拨号、接听和挂断只提交请求，响应记录 QMI Result。`call_state` 取所选 MPSS 端点发来的 All Call Status 指示。有多个呼叫时取第一个有效的未结束状态，全部结束后清零。[语音与短信响应](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_svc.inc)、[libqmi VOICE 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-voice.json)
 - WMS Raw Send 只在 MPSS 返回成功 Result 时增加发送计数。发送的 TLV 值长度覆盖一字节格式、两字节 PDU 长度和 PDU 本体。接收路径仍按 WMS 事件计数，短信正文和对端交付需现场核对。[设备接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)、[libqmi WMS 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-wms.json)
 - 现有用户态注入代码读取内核状态以供部分 CoreTelephony 和 SystemStatus 调用。它没有接替 CommCenter 的基带启动、呼叫或短信会话。独立 QMI 接口可以验证 MPSS 的能力，原版拨号和短信应用仍依赖 CommCenter 的兼容传输。[蜂窝状态注入](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc)
+
+- 所选 VOICE 端点撤销或更换时清除 `call_state`，VOICE 和 WMS 接收只接受当前在线端点，SMS 计数仍累计。宿主生命周期回归及包含 WLAN 的隔离 ARM64 整核链接通过。同址重用和重复应答未覆盖；真实通话和短信交付仍待验收。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 
 ## 8. 验证与剩余事项
 
@@ -65,8 +74,8 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 ## 9. 插卡状态、NAS 解析与后续验收
 
 - `simboot1` 与 `modemfinal1` 使用同一登记内核，均为独立 `modem=3`。`simboot1` 读到实体 SIM，DMS 在线，卡应用为 `DETECTED`，NAS 为 `searching`。接手时在设备运行态读到相同状态。卡应用 `READY`、实际注册和运营商业务仍待验收。
-- `silent-ro1` 使用修正后的物理槽解析，读到两个活动物理槽，逻辑槽编号分别为 1 和 2。卡应用仍为 `DETECTED`，NAS 仍为 `searching`。当前日志只给出卡级 `upin=0`。下一轮需要记录预配应用索引及该应用的有效 PIN1 状态才能判断是否要求验证。该轮未发送改变卡状态的请求。
-- `silent-diag1` 只读解析主、辅 GW 预配索引及有效 PIN 状态。两个索引都未分配；唯一 USIM 应用仍为 `DETECTED`，PIN1 未初始化。旧 Qualcomm QCRIL 在应用已出现、仍为 `DETECTED` 且预配索引未分配时允许选择订阅会话。K90 下一轮先用现有 UIM 应答和通知核对卡状态有效性、扩展状态字段及忙状态。该轮未发送改变卡状态的请求。[诊断回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-uim.py)
+- `silent-ro1` 使用修正后的物理槽解析，读到两个活动物理槽，逻辑槽编号分别为 1 和 2。卡应用仍为 `DETECTED`，NAS 仍为 `searching`。该轮日志只给出卡级 `upin=0`，缺少判断是否要求验证所需的预配应用索引及该应用的有效 PIN1 状态。该轮未发送改变卡状态的请求。
+- `silent-diag1` 只读解析主、辅 GW 预配索引及有效 PIN 状态。两个索引都未分配；唯一 USIM 应用仍为 `DETECTED`，PIN1 未初始化。旧 Qualcomm QCRIL 在应用已出现、仍为 `DETECTED` 且预配索引未分配时允许选择订阅会话。该轮遗留待核项为 UIM 应答和通知中的卡状态有效性、扩展状态字段及忙状态。该轮未发送改变卡状态的请求。[诊断回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-uim.py)
 - `silent-aux1` 的自然 `0x002f` 应答和 `0x0032` 通知都有 51 字节旧版状态，未带扩展状态。其中一份应答报告槽 0 有效、槽 1 未知，且两槽均不忙；另一些消息省略有效性字段。双 GW 仍未分配，槽 0 USIM 仍为 `DETECTED`，有效 PIN 未知，NAS 仍在搜索。未发送改变卡状态的请求。
 - G27 四线程轮复用独立 `modem=3`。较早快照有 7 条 QMI 服务公告，后期累计日志没有保留这些公告。首份有效且不忙的槽 0 卡状态仍为 USIM `DETECTED`、双 GW 未分配；随后同会话的应答与通知均未出现 `READY`。NAS 在未就绪阶段仍为搜索，缺少 `READY` 后读数。该轮不需再采同类状态。
 - 只读映射候选在另一次静默开机中确认 UIM、NAS 端点和唯一 USIM 的物理槽对应关系。相关应答报告槽空闲，未上报有效性；两 GW 仍未分配，USIM 停在 `DETECTED`。没有 `READY`，追加查询未触发。候选未改变卡状态。
@@ -78,7 +87,9 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 旧 NAS Serving System 解析器将 RAT 数组的计数和首元素分别读晚一个字节。合法的单 LTE 响应可被显示为 `None`。已修正计数、数组起始偏移与长度校验，QMI／QRTR 宿主检查 91 项成功。该修复只验证读数解析，入网需另测。[NAS 读取源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_qmi.c) · [宿主回归](../../hackios-xnu-kernel/tools/qmi-test/test_encode.c)
 - NAS 注册查询仅接受来自当前在线端点、匹配待收事务的成功应答。有效通知到达后撤销旧事务；迟到应答不更新注册状态。Home Network 不进入 Serving System 解析。11 项宿主测试通过，尚未验证实卡入网。[接收回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-nas.py)
 - 选定 NAS 端点撤销或更换后，立即清除并发布注册、运营商、制式及信号缓存。宿主对照复现了新端点省略可选字段时继续显示旧运营商和制式的问题。有效的非注册状态会退出 `REGISTERED`；此改动不终止已连接的数据会话。SSR 同时清除运营商代码。NAS、SSR、UIM 和 WDS 宿主回归通过，未重复采集真机状态。
+- 所选 UIM 端点撤销或更换时清除只读快照中的旧 SIM 状态。接收路径拒绝来自离线端点的迟到应答和通知。同端点重复公告保留 SIM 状态，查询行为不变。宿主桩复现并验证了上述时序，尚未上机验证。[UIM 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-uim.py)
 - 独立 MPSS 注册诊断可在启动前显式设置 `modem=3 modem_no_wds=1`，不传 `bb=1`。该选项禁止独立 WDS 客户端发出启动、停止或运行参数请求，保留原有 NAS 查询。未设置时，WDS 默认行为和通用 `poll` 语义不变。宿主对照确认启用后通用 `poll` 仍查询 NAS，但不发送 WDS；原始 QRTR 客户端、原版基带桥及固件内动作不受此选项约束。该选项尚未上机验证。
+- 独立模式的 SystemStatus 服务显示不再把 QMI 服务上线当作有服务。它复用两秒刷新窗口内的只读快照；取不到有效快照，或快照报告归属无法确认的 `OFF`，则调用系统原方法。宿主回归覆盖缓存过期后收到网络拒绝或 SSR 后状态的情况。该显示只用于界面，不用于验收同会话注册。[用户态回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
 - 基带桥限制当前打开者提交读请求，关闭或中止时同锁取消旧读。已取出帧的回调继续完成，队列中残留的帧仍可交给新打开者。与原版 close、abort 和 flush 的对照待做。宿主回归通过，尚未在真机验证 BBUpdater 或 CommCenter 接管。[读取生命周期回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-read.py)
 - C4 开启轮和 C4 关闭的 P14 诊断轮均提前返回启动菜单，末次快照都记录 MPSS `dlw_open failed`。P14 轮的第九次 PAS_SHUTDOWN 成功，第二次 DTB 和 modem PAS 成功，之后未见新的 FATAL 上升沿、READY 或 GLINK 重新接入。两轮都缺本次复位原因。先在已验证的静默基线观察自然事件，再决定是否需要单独关闭 modem 做对照。
 - 原版接管的阶段判据：先在 `sahara` 的 selector 3 路径看到真实端点交付 Hello，再确认主机响应、BBUpdater 结束、QMUX 客户端创建和节点 0 QMI 往返。旧记录里的 0 B 无法验收该链路。静默 A/B 仅切换 `bb=1` 后，候选观察到 16 次成功打开后关闭，探针未收到 selector 3；受理、拒绝、完成及通知均未覆盖。两臂 MPSS 和 GLINK 均上线，未观测到 `execenv=1` 或 BBUpdater 启动。
@@ -96,5 +107,11 @@ macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类�
    - Android 15 仍有 [Radio HAL 订阅入口](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/tags/android-15.0.0_r1/src/java/com/android/internal/telephony/RadioSimProxy.java#671)。同版 K90 原厂 `vendor` 另有内部预配路径：`prov_check_sim_provisioning` 等待 Flex Mapping 完成，随后可排队内部预配事件，由处理器核对当前订阅、应用和请求模式，再交 UIM。UIM 检查槽与应用索引、操作、模式和应用类型后才发送请求。原厂通用启动优化分支与此分开。
    - Flex Mapping 缓存初始为零，成功或失败结束后也清零。零只能说明当前没有映射操作；不能确认预配所需的映射已生效。原厂切换接口的映射数组由上层提供，`0x0063` 只读当前物理槽映射。已确认测试卡与当前物理槽匹配，但没有原厂为该卡选择主 GW 的记录。
    - 订阅启用偏好来自原厂 `qcrilNr.db` 的 `qcril_manual_prov_table.USER_PREF`，按卡匹配。查无偏好时，原厂新卡分支才写入默认启用。选应用时优先第一个 USIM，没有 USIM 才选第一个 SIM。现有 UIM 报告可确认卡槽拓扑和应用索引，但不携带启用偏好。移植侧需从可信电话控制面取得与当前卡槽会话绑定的启用决定，再进入预配。现有 `/dev/annibale-modem` 节点权限为 `0666`，不能直接承载这份授权。宿主已验证一次性授权、状态变化撤销及拒绝后不重试；尚未接入实际发送。日常诊断和正式独立载荷组装入口均拒绝 `modem_enroll` 参数，包括值为 `0` 的写法；日常诊断仍可用只读扩展状态。参数检查之外，发布前需独立核对内核构建来源及摘要。
+   - 原厂预配归因（`task-176`）：等待获准留存的同机同卡脱敏时间线。记录必须早于首次 UIM 预配决定开始，完整覆盖首次 GW 绑定及所选应用达到 `READY`，并保留订阅启用决定、所选 GW 角色及 AP 预配请求的结果分类。
+   - 原厂时间线中，AP 发起的预配请求及其结果先于首次绑定，可用于核对 AP 发起路径。若完整记录显示在任何 AP 预配请求前，modem 已报告恢复的 GW 绑定，则记为已恢复绑定；只有绑定状态时，最多确认绑定已存在，恢复来源仍未知。若没有可见的 AP 动作，但启动早段或事务记录缺失，来源也记为未知。
+   - 原厂时间线用于判断 GW 绑定来源及预配策略。HackiOS 注册另在目标 MPSS 会话内验收：先确认所选 GW 应用 `READY`，再核对该会话中后续提交的 NAS 查询及匹配应答，或当前 NAS 端点随后送达的有效指示。
+   - 同会话 NAS 验收（`task-176`）：现有日志未记录 NAS 查询成功提交的时间和事务号，接收日志也未区分匹配应答与主动指示。日志无法确认查询是否在 `READY` 后提交、应答关联到哪次提交，也无法完整识别所选端点撤销、更换或 SSR 导致的失效边界。
+   - 被动观测设计尚未实现。拟在 `modem_lock` 内给既有事件分配同一递增序号：记录所选 GW 应用的 `READY` 及失效、NAS 成功提交及其匹配应答。主动指示只记录本机接收顺序。所选 UIM 或 NAS 端点撤销、更换、物理映射失效或 SSR 清理均结束本轮验收。缺少 `validity`、空闲状态（`idle`）或唯一 GW 绑定时，应用是否就绪仍记为未知。
+   - 新增日志默认关闭。`modem_uim_extended=1` 会改变 UIM 请求和接收校验；`modem_no_wds=1` 用于抑制独立 WDS 发送。现有两个选项均不适合用作被动观测入口。该设计只记录既有事件，无需新增设备请求，不记录卡标识、运营商或原始载荷。
 2. 经同意后验证一通普通电话及双向音频。分别记录拨号或接听的 QMI Result、All Call Status 的通话与结束状态，以及两端实测音频。短信同样分开发送 Result、接收事件和对端交付。
-3. 单独验证运营商默认数据配置。依次观察 WDS Start 成功、当前网络参数、经 `pdp_ip0` 实际双向收发以及 Stop 成功。需要指定 APN 时先确认运营商配置和对应测试入口。[真机调试手册](../plan/device-test-playbook.md)
+3. 取得移动数据业务授权、同会话注册通过且数据路径可用后，验证运营商默认数据配置。依次核对 WDS Start、当前网络参数、经 `pdp_ip0` 的实际双向收发及 Stop 清理。双向收发按 [§6 的接口与对端记录](#6-apn-与移动数据)验收。需要指定 APN 时先确认运营商配置和对应测试入口。[真机调试手册](../plan/device-test-playbook.md)

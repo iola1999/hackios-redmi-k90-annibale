@@ -285,6 +285,34 @@ def verify_release_root(root):
             raise SystemExit(f"{inject}: references test-only libannibale-ax.dylib (pack with AX='')")
 
 
+def verify_app_pack(packed, source_root):
+    """Bind the released app library and injection list to this checkout's pack inputs."""
+    manifest = packed / "manifest.json"
+    rebuild = "rerun tools/release/build-all.sh package"
+    try:
+        record = json.loads(manifest.read_text())
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"{manifest}: unreadable pack manifest; {rebuild}") from exc
+
+    if not isinstance(record, dict) or not isinstance(record.get("sources"), dict):
+        raise SystemExit(f"{manifest}: invalid app pack manifest; {rebuild}")
+
+    def require(path, fields, key):
+        expected = fields.get(key)
+        if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+            raise SystemExit(f"{manifest}: missing or invalid SHA-256 for {key}; {rebuild}")
+        if not path.is_file() or digest(path) != expected:
+            raise SystemExit(f"{path}: differs from the app pack record; {rebuild}")
+
+    require(packed / "root.apfs", record, "root_sha256")
+    require(packed / "root/lib/libannibale-app.dylib", record, "app_dylib_sha256")
+    require(packed / "root/etc/inject.conf", record, "inject_conf_sha256")
+    require(source_root / "tools/k90auto/package.py", record, "package_script_sha256")
+    for name in ("inject_app.c", "inject_app_network.inc", "inject_cellular.inc"):
+        rel = f"userland/src/inject/{name}"
+        require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
+
+
 def private(bundle):
     """Refuse a bundle with an ssh key (userland/build.sh without SHARE=1) or this machine's home path."""
     home = str(Path.home()).encode()
@@ -333,6 +361,7 @@ def main():
                          f"RELEASE_VERSION={args.version} tools/release/build-all.sh loader")
     volume = volume_name()
     verify_release_root(root)
+    verify_app_pack(PACKED, REPO)
     system = plistlib.loads((IOS_VOLUMES["os"] / "System/Library/CoreServices/SystemVersion.plist").read_bytes())
 
     print("build-release: splitting the root tree")

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify ENG-19 third-party license, provenance and submodule commit checks in build-release.py."""
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -53,6 +54,71 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             self.assertEqual(BR.loader_version(efi), "af7b884730f8-dirty")
             efi.write_bytes(b"MZ" + b"build-id af7b884730f8dddd257ab4473203778f8537d3da\0")
             self.assertIsNone(BR.loader_version(efi))
+
+    def test_app_pack_rejects_previous_source_and_mixed_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            packed = checkout / "packed"
+
+            def fixture(path, body):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(body)
+                return path
+
+            app = fixture(packed / "root/lib/libannibale-app.dylib", b"previous dylib")
+            config = fixture(packed / "root/etc/inject.conf",
+                             b"/annibale/lib/libannibale-app.dylib systemstatusd\n")
+            image = fixture(packed / "root.apfs", b"previous packed image fixture")
+            package = fixture(checkout / "tools/k90auto/package.py", b"package source")
+            sources = {f"userland/src/inject/{name}": fixture(
+                checkout / "hackios-xnu-userland/userland/src/inject" / name, name.encode())
+                for name in ("inject_app.c", "inject_app_network.inc", "inject_cellular.inc")}
+            manifest = packed / "manifest.json"
+
+            def record():
+                manifest.write_text(json.dumps({
+                    "root_sha256": BR.digest(image),
+                    "app_dylib_sha256": BR.digest(app),
+                    "inject_conf_sha256": BR.digest(config),
+                    "package_script_sha256": BR.digest(package),
+                    "sources": {name: BR.digest(path) for name, path in sources.items()},
+                }))
+
+            record()
+            BR.verify_app_pack(packed, checkout)
+            cellular = sources["userland/src/inject/inject_cellular.inc"]
+            cellular.write_bytes(b"current OFF fallback source")
+            # Old root and root image still agree; the previous release root check accepts it.
+            BR.verify_release_root(packed / "root")
+            with self.assertRaisesRegex(SystemExit, "inject_cellular.inc"):
+                BR.verify_app_pack(packed, checkout)
+
+            app.write_bytes(b"current dylib")
+            image.write_bytes(b"current packed image fixture")
+            record()
+            BR.verify_app_pack(packed, checkout)
+            for path in (app, config, image, package):
+                with self.subTest(path=path.name):
+                    original = path.read_bytes()
+                    path.write_bytes(b"stale input")
+                    with self.assertRaisesRegex(SystemExit, "differs from the app pack record"):
+                        BR.verify_app_pack(packed, checkout)
+                    path.write_bytes(original)
+            valid = json.loads(manifest.read_text())
+            for broken, message in (
+                ("{", "unreadable pack manifest"),
+                ("null", "invalid app pack manifest"),
+                (json.dumps({**valid, "sources": []}), "invalid app pack manifest"),
+                (json.dumps({**valid, "root_sha256": 123}), "invalid SHA-256 for root_sha256"),
+                (json.dumps({**valid, "sources": {}}), "invalid SHA-256 for userland/src/inject/inject_app.c"),
+            ):
+                with self.subTest(broken=message):
+                    manifest.write_text(broken)
+                    with self.assertRaisesRegex(SystemExit, message):
+                        BR.verify_app_pack(packed, checkout)
+            manifest.unlink()
+            with self.assertRaisesRegex(SystemExit, "unreadable pack manifest"):
+                BR.verify_app_pack(packed, checkout)
 
     def test_verify_release_root_strips_ax_and_keeps_statusbar(self):
         with tempfile.TemporaryDirectory() as tmp:
