@@ -49,20 +49,27 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - `bb=1` 把 WDS 会话交给 CommCenter 侧，内核轮询分支跳过自己的 WDS 启动。基带桥的 AppleIPAppender 仍对方法返回不支持。`s2q` 和 `b5r46` 均记录 `pdp_ip0` 已附着，所核日志没有运行参数配置行。现行源码中 IPA 的 QMAP 收包入口和发送回调注册没有调用方，数据面还需接入真实 IPA/GSI 传输。[AppleIPAppender](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)、[IPA 源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
 - `pdp_ip0` 按每批接收开始时的 MUX ID 筛选 QMAP 数据帧。宿主回归用合法 IPv4/UDP 包核对发帧、解帧和混合 MUX 批次，测试止于内存中的发送回调和 `ifnet_input` 桩。该路径尚未接入 IPA/GSI 硬件。[QMAP 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-qmap.py)
 - `ipa_output` 在发送回调返回后立即释放 QMAP 缓冲，回调返回 `0` 只计为本地发送提交成功。异步 GSI 发送须在返回前复制到传输层持有的缓冲。注销只清除回调指针；停机须禁止新提交，等待旧回调退出，并确认 DMA 已完成或停止后再释放资源。RX 输入由传输层持有，须等整批解帧返回后才能复用；协议栈收到独立的 `mbuf`。完成判据和停机权限待确认通道归属。[IPA 收发源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
-- 项目已定义 GSI 寄存器窗口和保留内存，现行代码没有用这两处常量初始化 GSI。Linux 的 SM8750 设备树可核对固件与 GSI 保留区，IPA 的上游驱动说明了 GSI 通道、IPA 双向端点和 QMI 握手的初始化顺序。下一阶段需从 K90 的板级配置核对具体端点和 DMA 生命周期。[SM8750 设备树](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/qcom/sm8750.dtsi)、[Linux IPA 驱动](https://github.com/torvalds/linux/blob/master/drivers/net/ipa/ipa_main.c)
-- 独立 `modem=3`、`bb` 未启用时，内核缓存 WDS 返回的 IPv4 参数并更新 MTU 和链路标志，尚未给 `pdp_ip0` 安装 BSD 地址或路由。负责配置的控制面仍待确定。同一会话更新参数、成功 Stop 或端点失效后，只替换或撤销该会话安装的地址和路由，保留 Wi-Fi 路由。[IPA 配置入口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L374)
+- 项目已定义 GSI 寄存器窗口和保留内存，现行代码没有用这两处常量初始化 GSI。Linux 的 SM8750 设备树可核对固件与 GSI 保留区，IPA 的上游驱动说明了 GSI 通道、IPA 双向端点和 QMI 握手的初始化顺序。[SM8750 设备树](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/qcom/sm8750.dtsi)、[Linux IPA 驱动](https://github.com/torvalds/linux/blob/master/drivers/net/ipa/ipa_main.c)
+- 两份留存的 K90 设备树在 `/soc/qcom,ipa@3e00000` 下均声明 AP 侧 `qcom,ee = <0>`，GSI 寄存器窗口基址为 `0x03e04000`，长度为 `0xfc000`。`ipa-irq` 对应 SPI `0x28f`（GIC INTID 687），`gsi-irq` 对应 SPI `0x1b0`（GIC INTID 464）。[Annibale 设备树](data/annibale.fdt) · [原厂分区合并设备树来源与 GIC 编号规则](annibale-hw-map.md)
+- 两树的 IPA AP、WLAN 和 uC 上下文均引用 `apps_smmu`，StreamID 分别为 `0x4a0`、`0x4a1` 和 `0x4a2`。`qcom,mhi-event-ring-id-limits = <9 0xb>` 声明 MHI 事件环范围。[设备树反编译](data/annibale.dts.gz)
+- 已核对的固件和日志未提供原厂默认 rmnet 数据通路的逐向分配及完成记录。启用前需在 K90 原厂正常运行态，对同一 rmnet 数据通路分别记录收发两向的 IPA 端点、GSI EE、通道编号和绑定的事件环。每个方向还需核对完成事件触发的 IRQ 及其中断处理方。[IPA 启用前检查](#8-验证与剩余事项)
+- 独立 `modem=3`、`bb` 未启用时，内核缓存 WDS 返回的 IPv4 参数并更新 MTU 和链路标志，尚未给 `pdp_ip0` 安装 BSD 地址或路由。`SIOCSIFADDR` 回调只更新接口标志，数据呼叫 ioctl 只控制 WDS 请求。[WDS 参数处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L374) · [接口回调](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L325) · [数据呼叫 ioctl](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c#L1130)
+- 用户态蜂窝状态注入读取内核状态，现有 DHCP 示例配置 `en0`。所查生产入口尚无负责安装和撤销 `pdp_ip0` 地址及路由的调用方。[蜂窝状态读取](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc#L35) · [DHCP 示例](../../hackios-xnu-userland/userland/jobs/rc.jobs.net#L5)
 - BSD 配置设计尚未实现。只允许独立模式下获专门授权的控制面修改配置，并将每次变更关联到实际的 `pdp_ip0` 接口实例、当前 WDS 端点和 Start 会话。配置只服务于指定测试目的地址，不设置默认路由或全局 DNS。安装地址可能附带创建直连路由，须核对并记录实际新增的条目。
-- 成功 Stop 或端点失效后，只撤销该会话实际创建的地址和路由，保留 Wi-Fi 路由、既有条目和新会话创建的同值条目。拒绝来自失效会话的迟到配置。
-- 双向流量验收须用 `pdp_ip0` 的接口捕获与受控对端记录，核对同一测试流的请求和应答。接口计数和目的地址的路由查询只作旁证。
+- 同一会话更新参数时，只替换该会话实际创建的地址和路由。成功 Stop 或端点失效后，只撤销该会话实际创建的条目，保留 Wi-Fi 路由、既有条目和新会话创建的同值条目。拒绝来自失效会话的迟到配置。
+- 数据路径可用、同一 MPSS 会话内确认 USIM `READY` 和 NAS 已注册，并取得移动数据业务授权后，再验收 WDS Start、当前网络参数、双向收发及 Stop 清理。双向流量须用 `pdp_ip0` 的接口捕获与受控对端记录核对同一测试流的请求和应答。接口计数和目的地址的路由查询只作旁证。[同会话注册判据](#9-插卡状态nas-解析与后续验收)
 
 ## 7. 语音和短信
 
 - `b5r46` 确认 MPSS 公告 VOICE 和 WMS。项目设备接口可提交拨号、接听、挂断及短信发送，内核记录来电状态与短信事件。仍缺真实 SIM 下的呼叫和短信验收。[批 14 实测](../progress/2026-11-27-batch14-results.md#6-b5r46flipwd25-mpss-node-0-与双槽-uim-验收p13)、[设备接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
 - 拨号、接听和挂断只提交请求，响应记录 QMI Result。`call_state` 取所选 MPSS 端点发来的 All Call Status 指示。有多个呼叫时取第一个有效的未结束状态，全部结束后清零。[语音与短信响应](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_svc.inc)、[libqmi VOICE 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-voice.json)
-- WMS Raw Send 只在 MPSS 返回成功 Result 时增加本地发送计数。发送的 TLV 值长度覆盖一字节格式、两字节 PDU 长度和 PDU 本体。当前发送结果未按 QMI 事务与单笔请求关联，真实对端交付需单独验收。独立接收路径只按 WMS 事件累计本地接收计数，没有读取单条消息或将其交付给系统「信息」应用的入口，短信正文仍需现场核对。[设备接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)、[WMS 接收处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_svc.inc#L987-L1009)、[libqmi WMS 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-wms.json)
+- WMS Raw Send 只在 MPSS 返回成功 Result 时增加本地发送计数。发送的 TLV 值长度覆盖一字节格式、两字节 PDU 长度和 PDU 本体。发送应答仍待按 QMI 事务与单笔请求关联，真实对端交付需单独验收。[设备接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
+- 宿主回归运行旧处理器时，仅含 ETWS 的 WMS Event Report 增加了短信接收计数。修复后，宿主回归确认仅含 ETWS 的报告、3GPP 广播和畸形帧均不计入。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
+- 现行代码要求消息来自当前在线 WMS 端点，且 QMI 帧长度与声明的 TLV 长度吻合。报告带有 transfer 时，只有结构有效的点对点 transfer 才计入。报告省略 transfer 时，须有有效的 MT 短信存储记录，存储类型为 UIM 或 NV。[WMS 接收处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_wms.inc) · [libqmi WMS 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-wms.json)
+- 短信接收仍需真机核对。待读取单条短信正文，按 transfer 的应答标志发送所需 ACK，并验收消息交付给系统「信息」应用的路径。
 - 现有用户态注入代码读取内核状态以供部分 CoreTelephony 和 SystemStatus 调用。它没有接替 CommCenter 的基带启动、呼叫或短信会话。独立 QMI 接口可以验证 MPSS 的能力，原版拨号和短信应用仍依赖 CommCenter 的兼容传输。[蜂窝状态注入](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc)
 
-- `task-257` 的宿主阶段覆盖选定 VOICE 端点撤销或更换时清除 `call_state`，以及 VOICE 和 WMS 接收只接受当前在线端点。短信计数仍累计。顶层 `5bc08a5` 记录宿主回归及含 WLAN 的隔离 ARM64 整核链接。同址重用、重复应答、真实通话及短信交付仍待验证。 [VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
+- `task-257` 首个宿主阶段覆盖选定 VOICE 端点撤销或更换时清除 `call_state`，以及 VOICE 和 WMS 接收只接受当前在线端点。短信计数仍累计。顶层 `5bc08a5` 记录当时的宿主回归及含 WLAN 的隔离 ARM64 整核链接。同址重用、重复应答、真实通话及短信交付仍待验证。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 
 - 独立模式的 [VOICE/QMI](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c#L909-L931)负责呼叫控制。[AudioReach 播放](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_reach.c#L1-L10)将主机 PCM 送到扬声器，[麦克风采集](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_mic.c#L1-L15)将本机 PCM 送回主机。首个缺项是将实际呼叫会话绑定到电话语音路由：当前生产路径未建立下行语音到本机输出、以及麦克风到上行语音端点的连接，两向音频均待验收。
 
@@ -72,6 +79,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 
 - ✅ 已完成 QRTR 节点选择、WDS 请求时序、SSR 清理、VOICE 状态和 WMS 发送修复。QRTR、QMI、基带桥、modem 与固件目录共十项宿主检查成功。[VOICE 和 WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 - ✅ 完整内核构建成功。modemfinal1 的正式硬解版加 `modem=3` 后，真机在 700 毫秒进入 MPSS READY，经 GLINK 接入节点 0 并发现七项 QMI 服务。两读均为 DMS ONLINE、无 SIM。VOICE/WMS 修复晚于该真机轮，已通过宿主与内核构建。
+- ✅ WMS 接收计数修复通过七项基带宿主回归及含 WLAN 的隔离 ARM64 整核链接，尚未上机。[WMS 接收与剩余验收](#7-语音和短信)
 - IPA PAS 15 的搬移目标取自 K90 原厂活动设备节点：`ipa_gsi_region` 基址 `0x9b090000`、区域大小 `0xa000`。原厂 MDT 三个可加载段止于 `0x8568`，按 4 KiB 向上取整后，`PAS_MEM_SETUP` 长度为 `0x9000`。[同代厂商加载规则](https://github.com/OnePlusOSS/android_kernel_oneplus_sm8750/blob/oneplus/sm8750_b_16.0.0_oneplus_13/drivers/soc/qcom/mdt_loader.c#L272-L305)
 - 宿主以原厂 MDT 与三段固件内容核对搬移，未写相邻 GPU 区。生产路径尚未启动 IPA PAS 15。启用前还需从正常运行态核对 CMD_DB 的 `IP0`、互连投票与 SMMU 流归属。原版 CommCenter 传输入口、实卡注册、通话、短信和数据收发仍待验收。
 
@@ -121,6 +129,14 @@ macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类�
    - 七项基带宿主检查通过。NAS 回归执行生产收发和失效路径，覆盖默认关闭、原版桥模式关闭、READY 前请求、端点与事务匹配、主动指示、GW 变化、槽映射和 SSR。记录只有上述诊断字段。[NAS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-nas.py)
    - 隔离 ARM64 整核编译和最终链接通过，使用 XNU `12377.121.6`、Xcode 27.1 和 iPhoneOS 27.1 定制 SDK，复用 P3 已验 WLAN 对象。产物含启动参数及诊断格式，SHA-256 为 `50f32cfcfac357679b0b4bafb4d5a4e227a37bf99cfa3188520d276c5286d225`。
    - 两份静默诊断模板已离线组装并读回。每份为 44,123,624 字节，逐字节比较只有 `modem_nas_trace` 的取值 `0` 与 `1` 相差一字节。读回核对了上列内核摘要，以及两份模板装入的相同辅助盘和启动卷。两份模板均使用独立 MPSS 模式，停用 WDS 请求、扬声器和触觉，原版基带桥未启用。
-   - 正式发布合成、真机记录的完整性、同会话 `READY` 和入网，以及实际业务仍待验收。
+   - 真机记录完整性、同会话 `READY` 和入网，以及实际业务仍待验收。独立蜂窝服务显示的发布包复核见 §9.1。
 2. 经同意后验证一通普通电话及双向音频。分别记录拨号或接听的 QMI Result、All Call Status 的通话与结束状态，以及两端实测音频。短信同样分开发送 Result、接收事件和对端交付。
 3. 取得移动数据业务授权、同会话注册通过且数据路径可用后，验证运营商默认数据配置。依次核对 WDS Start、当前网络参数、经 `pdp_ip0` 的实际双向收发及 Stop 清理。双向收发按 [§6 的接口与对端记录](#6-apn-与移动数据)验收。需要指定 APN 时先确认运营商配置和对应测试入口。[真机调试手册](../plan/device-test-playbook.md)
+
+### 9.1 SystemStatus 发布合成
+
+12 月 3 日用本地试验版本 `v0.0.0` 运行现行发布脚本。输入为顶层 `fa99688`、内核 `8d8f8707`、用户态 `01028a4`、TrollStore `0aa937c`，以及 iOS 26.6.2（23G90）提取卷。标准 `SHARE=1` 用户态阶段重建根目录，随后通过打包、loader 构建、根盘重建、参考引导镜像比对及发布包隐私检查。
+
+- 从发布归档与辅助盘 `root.apfs` 读回 `libannibale-app.dylib`、`inject.conf`，两份产物与对应清单一致。库为 arm64e，88,000 字节，ad hoc 签名核验通过，与此前由 `01028a4` 构建的隔离库字节一致。
+- `inject.conf` 包含一条将该库注入 `systemstatusd` 的规则。辅助盘内的 launchd 缓存有该作业。`task-255` 仍须在同一次合格的 P13 真机轮验证库加载和实际界面显示。
+- 本批包内核早于 WMS 短信接收计数候选。WMS 候选已有独立宿主和构建结果，真机收发与正文交付仍待验。见 §7。
