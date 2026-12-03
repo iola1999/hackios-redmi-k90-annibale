@@ -146,8 +146,8 @@
 | UX-02 | Spotify 冷启显示播放但无声，记录系统音频路由与交付 | [来源](../analysis/2026-11-08-issue-reassessment.md) |
 | UX-03 | Safari 下载显示未完成或文件交付迟缓，关联同一下载的末次写入、回调、面板与可见文件 | [来源](../analysis/2026-11-09-safari-download-fileprovider.md) |
 | UX-04 | USB 引导苹果标志后转圈并重复充电提示，采集同一窗口的进程退出、充电状态和复位来源 | [来源](../progress/2026-12-02-device-fixes.md) |
-| UX-05 | 备忘录与股票组件停在骨架，各自验证本地内容或联网请求和时间线交付 | [来源](../analysis/2026-11-08-issue-reassessment.md) |
-| UX-06 | 红果实时活动重复弹授权待确认，按明确选择始终允许、正常重启、同活动的顺序验证 | [来源](../progress/2026-11-21-user-test-issues.md) |
+| UX-05 | 备忘录与股票组件停在骨架，各自验证本地内容或联网请求和时间线交付 | [后续事项](../plan/2026-11-16-followup.md) |
+| UX-06 | 红果实时活动重复弹授权待确认，按明确选择始终允许、正常重启、同活动的顺序验证 | [来源](../plan/2026-12-03-issue-fix-sweep.md) |
 | UX-07 | Resident Evil 4 实际运行与画面兼容，先区分历史着色器记录和现行版本上的可复现故障 | [来源](../../hackios-xnu-userland/docs/air.md) |
 | UX-08 | 红果原片与全屏切换，分开验收建解码器、竖屏首帧、全屏、退出及返回 | [来源](../analysis/2026-12-01-rca-m12-software-decode.md) |
 | UX-09 | Files 分享到 TrollStore 的界面和交付等待，区分分享面板、URL 接收和确认框 | [来源](../progress/2026-12-02-device-fixes.md) |
@@ -158,6 +158,12 @@
 | S4/S14 | 第三方共享组有多个持有者时，验证卸载后仍由其余持有者使用 | [来源](system.md#3-已解决归档) |
 | S15/S16 | 分开验证输入法、Wi-Fi、桌面位置及通知授权跨重启一致性 | [来源](system.md#3-已解决归档) |
 | UX-11 | App Store 浏览、账户登录与原生加密包安装分开跟踪 | [来源](../analysis/2026-11-27-fairplay-appstore-feasibility.md) |
+| UX-12 | 语音备忘录启动黑屏退出。M8 已验证麦克风输入，应用仍需冷启动、建立录音会话、保存并重开验证。在隔离环境使用测试内容，播放前征得同意 | [旧故障](../analysis/2026-11-05-app-exits-root-cause-and-fixes.md#5-语音备忘录voicememosapp退出根因与暂缓说明) · [M8](multimedia.md#3-已解决归档) |
+| MISC-9 | 锁屏后重进设置隐私页卡住；另验控制中心蓝牙在服务超时或重启后是否恢复。两条触发分别取主线程栈 | [现场与 H4 修复](../progress/2026-11-18-ui-freeze-bluetoothd.md) |
+| UX-13 | 灵动岛物理遮罩和开孔位置，随 G21 验证；检查实屏几何、静态到展开、缩放及转场 | [批 29](../progress/2026-11-29-batch29-results.md) |
+| UX-14 | 提醒事项、备忘录、计算器的原应用回归。用测试数据新增提醒和本地备忘录，退出重开并读回；计算器冷启动后验证一次基本运算。旧镜像的临时容器做法不沿用 | [历史退出记录](../analysis/2026-11-05-app-exits-root-cause-and-fixes.md) · [进度表](../plan/2026-10-23-tracking.md) |
+| P19（SDR 调光） | 固定滑块位置，验收首次进入设置及进入子页时是否短暗；测量滑块全范围实屏亮度，核对历史约 140 nits 平台 | [原现象](../plan/2026-11-06-issues-and-followup.md) · [调光复核](../analysis/2026-12-01-rca-p19-hbm-edr.md) |
+| P5/P17（开关与发现） | 核对设置和控制中心的蓝牙状态在冷启动及多次关开后是否一致；单独验证 AirDrop「所有人」的状态变化和真实 iPhone 发现 | [历史复核](../analysis/2026-11-08-issue-reassessment.md) · [开关实测](../progress/2026-11-05-bluetooth-persistence-brightness.md) |
 | U2/U15 | 桌面左右翻页持续掉帧；归 G12、G27、G29，保留普通主屏与资源库两个触发场景 | [原反馈](../progress/2026-11-21-user-test-issues.md) |
 | U6 | 地图深色块、闪退及 GPU 停转；纯黑建筑物归 G26，退出和 GPU 恢复另按 G11/G30 验收 | [原反馈](../progress/2026-11-21-user-test-issues.md) |
 | U10 | iOS 关机后 loader 状态异常；归 P20，保留独立启动关机和 USB 测试轮两个场景 | [原反馈](../progress/2026-11-21-user-test-issues.md) |

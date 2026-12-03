@@ -28,7 +28,7 @@ input26 为前置接近传感器发布 HID 用途 `0xff00/8` 和数值型 `Place
 
 ## 4. 推测
 
-主根因在最后一跳：样本虽到内核，但未通过 input26 虚拟 HID 进入 CoreMotion、backboardd 与 CoreBrightness，方向与自动亮度因此无输入。高通 SSC 输出可能已在 ADSP 内部分校准并完成坐标变换，也可能仍需 orient 组在 AP 侧转换；接入 HID 后可用静止重力方向判定。
+主根因在最后一跳：样本虽到内核，但未通过 input26 虚拟 HID 进入 CoreMotion、backboardd 与 CoreBrightness，方向与自动亮度因此无输入。高通 SSC 输出可能已在 ADSP 内部分校准并完成坐标变换，也可能仍需 orient 组在 AP 侧转换；先核对原版设备静止时的三轴输出单位，再用 K90 的多个已知物理姿态验证轴映射。当前 SSC 加速度订阅为 5 Hz，样本时间戳在主核接收后获取。23G90 的 CoreMotion 入口读取 type 13 的 XYZ 和事件时间，并排除 shake；该入口未做单位换算。不能从 16.16 字段格式推断单位，也未确认 5 Hz 足以驱动方向更新。
 
 ## 5. 已排除的原因
 
@@ -75,3 +75,9 @@ input26 在创建该服务时增加数值型 Placement=1。新增的[服务注�
 trio3 的 `run/s005.log` 中，backboardd 报告 `discrete prox service … top placement`，随后实例化 `BKHIDUIDiscreteProximityServiceWrapper`，向服务设置 passive 模式。input26 收到 DetectionMode=1，发送 near=0，backboardd 记录同一发送者的 `Proximity [-]`。
 
 复用修订前的同一查询程序，三个 EventSystem 客户端均由“匹配 5”变为“匹配 8”。独立查询进程调用 copyEvent 返回空；本轮的事件消费依据是 backboardd 收到的异步事件。前后查询在 `out/fix-1202-device/before/hidcheck.txt` 和 `out/fix-1202-device/trio3/hid.txt`。本轮没有拨打电话、遮挡传感器或注入接近样本。
+
+## 10. 静默旋转候选中的启动异常
+
+静默对照与旋转候选使用同一份 input26。对照的 backboardd 接受顶部接近服务。候选首次启动时，backboardd 先报 `not top placement`，同一线程在 0.372 ms 后因向 NSNull 发送 `applyUIMode:` 退出。第二个 backboardd 进程接受顶部服务。首次异常早于离屏探针执行；服务属性在异常启动首次读取时的值和类型仍待采集。
+
+后续诊断只替换 input26，记录发布前和首次复制均为 `CFNumber(1)`，backboardd 也接受顶部位置。该轮随后提前返回启动菜单，未捕获 `not top placement`、`applyUIMode:` 或双 PID。末次快照有 MPSS `dlw_open failed`，与 C4 开启组相同；本轮没有开启 C4。两次提前回菜单的直接复位原因尚未确定，未执行离屏或横竖屏检查。

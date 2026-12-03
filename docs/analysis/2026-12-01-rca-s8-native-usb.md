@@ -45,3 +45,5 @@ K90 的 `UsbfnDwc3Dxe.efi` 在 RVA `0x4d34–0x4d74` 清除运行位并等待 `D
 loader 现在只在 `StartEx` 和两块传输缓冲均就绪后发布 USB 协议。调用过 `StartEx` 的半初始化状态留待复位。宿主新增五种故障和重复调用检查，现有恢复与持有状态各 16 种检查通过。手机版 EFI 在隔离目录编译、链接成功，尚未上机。USB 控制器交接仍待验证。[USB 启动回归](../../hackios-xnu-kernel/tools/tests/test-loader-usb-start.py)
 
 固件在清除 `RUN_STOP` 前还有一段按待处理事件计数重试的循环，未找到独立迭代上限。首轮停止测试前须先确认不依赖被测 USB 和 XNU 调度的有界恢复。新增[离线判读器](../../hackios-xnu-kernel/tools/s8-usb-stop-report.py)分别报告 EFI 返回值、硬件停止位、事件环 0 遮罩及残留；即使两次样本均已停止，IRQ、SMMU、DMA 释放和恢复仍列为未验证。判读器不访问设备。
+
+Haven 看门狗已有 loader 停止喂狗后复位的实测，未覆盖 EFI USB Stop 卡住、XNU 运行或其他核仍在喂狗。宿主检查确认 `armed` 只反映首次 `PET` 成功，不能确认请求的超时已生效。后续须分别确认复位来源与耗时，并核对驻留 Fastboot 的 build-id、空闲状态、空常驻区、菜单关闭及后续可查询。

@@ -88,3 +88,16 @@ Round B 执行教训（m2r2/m2r4 两轮）：
 - `camera_isp.c:243` `isp_ae` 与 `camera_isp.h:102` `ISP_AE_READBACK_FRAMES 4u` 逐字核对，一致。
 - 内核曝光元数据两帧滞后逻辑（`annibale_camera_exposure.inc` 注释「measured on the back camera」）与 notes 引用一致。
 - 详细出处为开头所列 notes。
+
+## 9. 切换前摄后的用户态重启
+
+C4 关闭组完成空闲与手势采样后，用户报告切前摄时出现转圈。随后查到 SpringBoard、backboardd 与 cameracaptured 均换了进程。USB 仍应答，显示锁存继续推进，保留窗口未见内核 panic 或 GPU 停止提交。开机日志显示接近服务为 `top placement`，未捕获此前 P14 的 `applyUIMode:` 异常。
+
+| 内核运行时间 | 已观测事件 |
+|---|---|
+| 313.000 秒 | 新 backboardd 已调用帧缓冲服务 |
+| 313.025 秒 | 旧 cameracaptured 获准生成崩溃报告 |
+| 313.364 秒 | 相机流水线下电 |
+| 318.447–318.471 秒 | 两次枚举前摄 `0x2042`，`hw_dma=0`，随后下电 |
+
+现有日志未覆盖第一个进程的退出原因、后摄末帧、切换请求、DMA 停止确认或前摄首帧。下一次采集按退出时间和旧 PID 保存三个进程的 `.ips`，再与同一单调时间线的相机切换记录核对。
