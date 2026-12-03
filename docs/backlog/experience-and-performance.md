@@ -21,6 +21,7 @@
 | [G11](graphics.md) | GPU 挂起判据（真机自然挂起观察） | 待验收 | `task-115` |
 | [G12](graphics.md) | 性能对照与可选画布 | 待验收 | `task-116` |
 | [G27](graphics.md) | 桌面翻到 App 资源库时掉帧 | 待验收 | `task-117` |
+| [显示像素格式切换](graphics.md#2-显示完成与性能) | 共享内存的 BGRA／`l10r` 在切换后可能沿用旧颜色；单独验收显示正确性 | 宿主通过，待确认独占显示与恢复入口 | `task-254` |
 | [G29](graphics.md) | SpringBoard 转场的长间隔 | 待验收 | `task-118` |
 | [G35](graphics.md) | 键盘区域拖动时 backboardd 卡顿 | 待验收 | `task-119` |
 | [G6](graphics.md) | 可清除纹理状态、清空重建和像素读回已通过 | 已归档 | `task-133` 已关闭 |
