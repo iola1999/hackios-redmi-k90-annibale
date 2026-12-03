@@ -59,7 +59,8 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 
 - ✅ 已完成 QRTR 节点选择、WDS 请求时序、SSR 清理、VOICE 状态和 WMS 发送修复。QRTR、QMI、基带桥、modem 与固件目录共十项宿主检查成功。[VOICE 和 WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 - ✅ 完整内核构建成功。modemfinal1 的正式硬解版加 `modem=3` 后，真机在 700 毫秒进入 MPSS READY，经 GLINK 接入节点 0 并发现七项 QMI 服务。两读均为 DMS ONLINE、无 SIM。VOICE/WMS 修复晚于该真机轮，已通过宿主与内核构建。
-- 🔍 无卡阶段继续核对 IPA/GSI 的板级资源、固件启动与 IPA QMI 握手。原版 CommCenter 仍缺少其选定的传输入口。有卡注册、通话、短信与数据收发未验收。
+- IPA PAS 15 的搬移目标取自 K90 原厂活动设备节点：`ipa_gsi_region` 基址 `0x9b090000`、区域大小 `0xa000`。原厂 MDT 三个可加载段止于 `0x8568`，按 4 KiB 向上取整后，`PAS_MEM_SETUP` 长度为 `0x9000`。[同代厂商加载规则](https://github.com/OnePlusOSS/android_kernel_oneplus_sm8750/blob/oneplus/sm8750_b_16.0.0_oneplus_13/drivers/soc/qcom/mdt_loader.c#L272-L305)
+- 宿主以原厂 MDT 与三段固件内容核对搬移，未写相邻 GPU 区。生产路径尚未启动 IPA PAS 15。启用前还需从正常运行态核对 CMD_DB 的 `IP0`、互连投票与 SMMU 流归属。原版 CommCenter 传输入口、实卡注册、通话、短信和数据收发仍待验收。
 
 ## 9. 插卡状态、NAS 解析与后续验收
 
@@ -67,14 +68,24 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - `silent-ro1` 使用修正后的物理槽解析，读到两个活动物理槽，逻辑槽编号分别为 1 和 2。卡应用仍为 `DETECTED`，NAS 仍为 `searching`。当前日志只给出卡级 `upin=0`。下一轮需要记录预配应用索引及该应用的有效 PIN1 状态才能判断是否要求验证。该轮未发送改变卡状态的请求。
 - `silent-diag1` 只读解析主、辅 GW 预配索引及有效 PIN 状态。两个索引都未分配；唯一 USIM 应用仍为 `DETECTED`，PIN1 未初始化。旧 Qualcomm QCRIL 在应用已出现、仍为 `DETECTED` 且预配索引未分配时允许选择订阅会话。K90 下一轮先用现有 UIM 应答和通知核对卡状态有效性、扩展状态字段及忙状态。该轮未发送改变卡状态的请求。[诊断回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-uim.py)
 - `silent-aux1` 的自然 `0x002f` 应答和 `0x0032` 通知都有 51 字节旧版状态，未带扩展状态。其中一份应答报告槽 0 有效、槽 1 未知，且两槽均不忙；另一些消息省略有效性字段。双 GW 仍未分配，槽 0 USIM 仍为 `DETECTED`，有效 PIN 未知，NAS 仍在搜索。未发送改变卡状态的请求。
+- G27 四线程轮复用独立 `modem=3`。较早快照有 7 条 QMI 服务公告，后期累计日志没有保留这些公告。首份有效且不忙的槽 0 卡状态仍为 USIM `DETECTED`、双 GW 未分配；随后同会话的应答与通知均未出现 `READY`。NAS 在未就绪阶段仍为搜索，缺少 `READY` 后读数。该轮不需再采同类状态。
+- 只读映射候选在另一次静默开机中确认 UIM、NAS 端点和唯一 USIM 的物理槽对应关系。相关应答报告槽空闲，未上报有效性；两 GW 仍未分配，USIM 停在 `DETECTED`。没有 `READY`，追加查询未触发。候选未改变卡状态。
+- 同内核静默对照只切换是否请求扩展 `GET_CARD_STATUS`。普通请求返回 51 字节 legacy 卡状态；扩展请求返回 53 字节 extended 状态，不带 legacy 或有效性字段。两组缓存均确认槽映射、卡空闲、双 GW 未分配和有效 PIN 未知。没有 `READY`，未发送预配或 PIN 请求。扩展格式已在真机验证，但未补齐预配判据。
+- 同版 [OS3.0.303.0.WPKCNXM OTA](https://bn.d.miui.com/OS3.0.303.0.WPKCNXM/annibale-ota_full-OS3.0.303.0.WPKCNXM-user-16.0-33073f2249.zip) 的 `vendor`、`modem` 与 `modemfirmware` 均与 OTA metadata 的分区 SHA-256 一致。本次仅定向提取所需数据，未验证整包签名。
+- 三轮 TFTP 记录均缺少 `rf_static_940_00_00.mbn`，同版原厂分区也未在该路径提供此文件。目录中的 `rf_config_0940_0_0.mbn` 不作替代。
 - `silent-ro1` 用 `annibale_speaker=0 hv_haptic=0` 启动。设备日志确认跳过扬声器初始化，设备节点检查未发现马达。扬声器参数同时停用内置麦克风依赖的 AudioReach 传输，不控制蓝牙或外接音频。默认值保持原行为。
 - 旧 NAS Serving System 解析器将 RAT 数组的计数和首元素分别读晚一个字节。合法的单 LTE 响应可被显示为 `None`。已修正计数、数组起始偏移与长度校验，QMI／QRTR 宿主检查 91 项成功。该修复只验证读数解析，入网需另测。[NAS 读取源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_qmi.c) · [宿主回归](../../hackios-xnu-kernel/tools/qmi-test/test_encode.c)
+- NAS 注册查询仅接受来自当前在线端点、匹配待收事务的成功应答。有效通知到达后撤销旧事务；迟到应答不更新注册状态。Home Network 不进入 Serving System 解析。11 项宿主测试通过，尚未验证实卡入网。[接收回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-nas.py)
 - 基带桥限制当前打开者提交读请求，关闭或中止时同锁取消旧读。已取出帧的回调继续完成，队列中残留的帧仍可交给新打开者。与原版 close、abort 和 flush 的对照待做。宿主回归通过，尚未在真机验证 BBUpdater 或 CommCenter 接管。[读取生命周期回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-read.py)
 - C4 开启轮和 C4 关闭的 P14 诊断轮均提前返回启动菜单，末次快照都记录 MPSS `dlw_open failed`。P14 轮的第九次 PAS_SHUTDOWN 成功，第二次 DTB 和 modem PAS 成功，之后未见新的 FATAL 上升沿、READY 或 GLINK 重新接入。两轮都缺本次复位原因。先在已验证的静默基线观察自然事件，再决定是否需要单独关闭 modem 做对照。
 - 原版接管的阶段判据：先在 `sahara` 的 selector 3 路径看到真实端点交付 Hello，再确认主机响应、BBUpdater 结束、QMUX 客户端创建和节点 0 QMI 往返。旧记录里的 0 B 无法验收该链路。静默 A/B 仅切换 `bb=1` 后，候选观察到 16 次成功打开后关闭，探针未收到 selector 3；受理、拒绝、完成及通知均未覆盖。两臂 MPSS 和 GLINK 均上线，未观测到 `execenv=1` 或 BBUpdater 启动。
 
-23G90 的 `libPCITransport` 在打开通道后还需初始化两个方向，处理 selector 7 的异步完成，并创建通知任务。初始化失败会关闭已打开的通道，首读不会到达。本轮未记录 selector 7、关闭来源或调用进程，无法确定实际分支。优先检查已有 `PCITransport` 和 BBUpdater 日志；缺失时按同一个打开序号记录方向、投递结果和关闭入口。
+23G90 的 `libPCITransport` 在打开通道后还需初始化两个方向，处理 selector 7 的异步完成，并创建通知任务。初始化失败会关闭已打开的通道，首读不会到达。第二次静默 A/B 在候选中记录到 16 次打开。每次都有方向 0 和 1 的 selector 7 到达，异步通知共 32 次，内核投递均返回 `0x0`。16 次均经 selector 1 显式关闭，未见 `clientClose` 或 selector 3。候选观察 120.41 秒；对照观察 120.58 秒，无 Sahara 事件。两组只记录到 `execenv=0`，候选也未见 BBUpdater 启动或 `Waiting for Hello`。下一步需核对用户态是否处理回调、通知任务是否创建以及传输构造的返回值。
 
-1. 使用测试 SIM 和受控对端。在独立 MPSS 配置下先读 DMS ONLINE、UIM 卡与应用就绪状态及 NAS 已注册状态。记录状态和错误码，隐去 SIM 标识及号码。
+1. 使用经授权的测试 SIM 和受控对端。在同一 MPSS 会话内先核对有效、空闲卡槽到 GW 预配应用的映射，再确认所选应用 `READY`。确认就绪后才采信最新 NAS 注册读数。明确需要 PIN 验证则停止本轮，由卡所有者在原厂支持的界面处理。只保留状态和错误分类，不记录卡标识或号码。
+   - 有效且空闲但持续未分配时，先对照同型号原厂系统的预配事件顺序。旧 QCRIL 的非 DSDA2 路径由上层请求触发，经 [NAS 映射订阅](https://github.com/AnClark/android_vendor_qcom_proprietary-1/blob/c6dd6f2a54c5e8c078271e0a221c4b622d2079bb/qcril/qcril_qmi/qcril_qmi_nas.c#L26378) 后交 [UIM 选择 GW 会话](https://github.com/AnClark/android_vendor_qcom_proprietary-1/blob/c6dd6f2a54c5e8c078271e0a221c4b622d2079bb/qcril/common/uim/qcril_uim_card.c#L373)。`DETECTED` 通知允许选择，并无自动激活动作。
+   - Android 15 仍有 [Radio HAL 订阅入口](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/tags/android-15.0.0_r1/src/java/com/android/internal/telephony/RadioSimProxy.java#671)。同版 K90 原厂 `vendor` 另有内部预配路径：`prov_check_sim_provisioning` 等待 Flex Mapping 完成，随后可排队内部预配事件，由处理器核对当前订阅、应用和请求模式，再交 UIM。UIM 检查槽与应用索引、操作、模式和应用类型后才发送请求。原厂通用启动优化分支与此分开。
+   - Flex Mapping 缓存初始为零，成功或失败结束后也清零。零只能说明当前没有映射操作；不能确认预配所需的映射已生效。
+   - 订阅启用偏好来自原厂 `qcrilNr.db` 的 `qcril_manual_prov_table.USER_PREF`，按卡匹配。查无偏好时，原厂新卡分支才写入默认启用。选应用时优先第一个 USIM，没有 USIM 才选第一个 SIM。现有 UIM 报告可确认卡槽拓扑和应用索引，但不携带启用偏好。移植侧需从可信电话控制面取得与当前卡槽会话绑定的启用决定，再进入预配。现有 `/dev/annibale-modem` 节点权限为 `0666`，不能直接承载这份授权。宿主已验证一次性授权、状态变化撤销及拒绝后不重试；尚未接入实际发送。
 2. 经同意后验证一通普通电话及双向音频。分别记录拨号或接听的 QMI Result、All Call Status 的通话与结束状态，以及两端实测音频。短信同样分开发送 Result、接收事件和对端交付。
 3. 单独验证运营商默认数据配置。依次观察 WDS Start 成功、当前网络参数、经 `pdp_ip0` 实际双向收发以及 Stop 成功。需要指定 APN 时先确认运营商配置和对应测试入口。[真机调试手册](../plan/device-test-playbook.md)
