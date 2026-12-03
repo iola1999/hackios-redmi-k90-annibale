@@ -66,3 +66,11 @@ Wi-Fi 图标灰与显式 leave 后自动重连已修复并验收；剩余长时�
 ## 9. 轮次与产物
 
 P3 只适合观察型轮次：第 1 轮保持当前网络长时间连接并周期记录 link state、RSSI、lastJoinReason、deauth/disassociate、扫描次数、DHCP/默认路由与重连；第 2 轮只制造一次受控非自愿断链；第 3 轮只改变弱信号/高干扰射频环境。AP 重启或环境改动需用户同意。产物为 `out/rca-2026-12-01/p3/notes.md` P3 节与本文档。复核记录：`lx_80211.c:445-455` 两个回调仅打印逐字核对一致，路径位于 `hackios-xnu-kernel/wifi/`；`annibale_sta.c:390-399` 满环丢最老逻辑核对一致。
+
+## 10. P13 静默载荷的 Wi-Fi 连通性
+
+12 月 4 日，旧 P13 静默载荷启用 `pcie=10`。MHI 和 WLAN 固件就绪，内核创建 `en0`。载荷缺少设备出厂 Wi-Fi 地址，驱动拒绝创建 station。日志同时记录 `firmware-2.bin` 返回 `ENOENT` 和固件就绪。
+
+对照保持内核、辅助盘、启动卷和其他启动参数相同，只在启动参数中补入设备的出厂 Wi-Fi 地址。恢复轮完成扫描和关联，`en0` 为 active，经 DHCP 获取 IPv4 地址，默认路由走 `en0`。
+
+同一开机以 `modem=0` 运行。随包 `net_test` 在 12 秒限时内解析 `example.com`，HTTPS 返回 HTTP 200，退出码为 0。默认路由与 Reachability 结果确认流量走 Wi-Fi。

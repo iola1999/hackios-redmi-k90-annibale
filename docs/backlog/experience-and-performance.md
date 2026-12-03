@@ -83,8 +83,8 @@
 | [P10](platform.md) | 原生温控服务与传感器 | 待验收 | `task-173` |
 | [P11](platform.md) | CLPC 与动态调频 | 待验收 | `task-174` |
 | [P12](platform.md) | 固件温度保护与 ACD | 待验收 | `task-175` |
-| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) | 基带、电话、短信与移动数据 | 已检卡，USIM 仍为 `DETECTED`，主辅 GW 未分配。被动 NAS 记录已过宿主。`modem=0` 的真机轮已验同一描述符降权后的状态访问和控制权限。等待获准的原厂时间线及 K90 同会话 `READY`、注册和业务验收 | `task-176` |
-| [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成) | 独立基带的 SystemStatus 服务显示 | MPSS 关闭的静默真机轮已验 `01028a4` 发布库载入。运营商缓存修复 `c8f0b97` 已过宿主、隔离 arm64e 链接与本地发布包读回，真机载入待验。界面状态与实卡注册须在同一合格轮核对 | `task-255` |
+| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | 基带、电话、短信与移动数据 | 原厂 Android 验证 PIN 后进入 `HOME NR`，GW 绑定来源仍未知。HackiOS 首轮 PIN 验证成功并短暂注册到 5G，冷却后重启时双 GW 未分配。连续 `READY` 区间内的注册和业务仍待验 | `task-176` |
+| [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成) | 独立基带的 SystemStatus 服务显示 | 已验证 `01028a4` 和 `c8f0b97` 发布库的真机载入。界面状态与实卡注册须在同一合格轮核对 | `task-255` |
 | [P13 WDS 子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) | 移动数据会话与实际双向收发 | WDS 在 UIM 失效后须重新确认 `READY` 和 NAS 注册。有效 NAS 指示撤销在途恢复查询后，既有轮询会重发并等待新的匹配应答。宿主及隔离链接通过。生产 IPA/GSI 收发尚未接入，待确定通道、中断和 BSD 地址与路由的归属。数据路径可用、同会话确认 USIM `READY` 和 NAS 注册并取得移动数据业务授权后，再验收参数、双向流量与 Stop 清理 | `task-256` |
 | [P14](platform.md) | ADSP 文件位置及短写修复已通过宿主。仍待确认实际 Data 卷、CSV 写入顺序、重复内容与空 SUID 的关系及 iOS 消费者 | 待验收 | `task-177` |
 | [P16](platform.md) | 原场景 Iris VPU 停机已通过，仍待 GPU 正常释放、再启动及故障复位 | 待验收 | `task-178` |
@@ -198,7 +198,7 @@
 | 229、231、234、235、237 | [G27](../analysis/2026-12-01-rca-g27-app-library-paging.md)已合入行绘制定时。四线程未缩短资源库三拍，融合缩放在宿主更慢。保留有明确变更的候选对照。 |
 | 230、232、233、236 | [P14](../analysis/2026-12-01-rca-p14-sensors-last-mile.md)已记录空 SUID、重复 CSV 以及 ADSP 文件位置和短写的宿主修复。待查真实 Data 卷及同轮写入时序。 |
 | 238、239、243、244 | [P13 原厂预配归因](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)。订阅选择及预配候选仍隔离。只读槽位映射已确认，原厂订阅启用决定及首次 GW 绑定仍缺同机同卡的获准时间线。 |
-| 241、245、246 | [P13 同会话验收](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)。扩展读取格式已过真机对照，实卡仍为 `DETECTED`。`task-241` 隔离候选的额外 NAS 查询当轮未触发。后续默认关闭的被动记录已过宿主，用于同一 READY 区间内关联 NAS 请求、应答与失效边界。实卡注册与业务待验。 |
+| 241、245、246 | [P13 同会话验收](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)。早期真机对照已验证扩展读取格式，当轮实卡为 `DETECTED`，`task-241` 隔离候选的额外 NAS 查询未触发。默认关闭的被动记录已过宿主，用于同一 READY 区间内关联 NAS 请求、应答与失效边界。[12 月 4 日实卡复测](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) |
 | 240、242 | [M1 硬解恢复](../analysis/2026-12-01-rca-m12-software-decode.md)中，受控拒绝后可停流、关闭并新开会话。原应用及同会话换尺寸仍待验收。 |
 | 247 | [M18 停止计数](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启)。用户态 `fb18bbd` 在工作线程退出后读取计数，宿主通过。随相机切换验收，旧进程重启的首次故障仍缺记录。 |
 | 248 | [红果全屏](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配)。旧隔离候选四角读回通过，留机检查失败。内核 `43716cde` 修复 resolve 生命周期并补宿主回归。仍需验候选开机稳定性及原应用进出全屏。 |
@@ -217,6 +217,6 @@
 |---|---|
 | 251 | 同步现行计划、进度和文档入口。旧交接保留当期实测并指向现行状态。 |
 | 254 | 显示像素格式切换。列入 §1，独占显示与恢复验证是上机前置条件。 |
-| 255 | [P13 SystemStatus 界面显示](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成)。`01028a4` 的发布包与静默真机映射库读回一致。`c8f0b97` 的发布归档与辅助盘均已读回，现行待验见 §3。 |
+| 255 | [P13 SystemStatus 界面显示](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成)。两版发布库均与真机映射库读回一致，现行待验见 §3。 |
 | 256 | P13 WDS 移动数据。`f7ef97f6` 的注册重查及后续 NAS 恢复查询补发均已过宿主和隔离链接。真机恢复与数据路径待验，见 §3。 |
 | 257 | 顶层 `5bc08a5` 记录端点生命周期回归和隔离构建。WMS 接收计数分类与 Raw Send 事务匹配已通过宿主回归及隔离 ARM64 链接。独立双向音频、真机短信收发及正文交付、原版应用端到端操作仍待验收。[P13 语音与短信](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#7-语音和短信) |
