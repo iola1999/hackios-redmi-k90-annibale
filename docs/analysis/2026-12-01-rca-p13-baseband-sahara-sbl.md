@@ -59,12 +59,16 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 
 - `b5r46` 确认 MPSS 公告 VOICE 和 WMS。项目设备接口可提交拨号、接听、挂断及短信发送，内核记录来电状态与短信事件。仍缺真实 SIM 下的呼叫和短信验收。[批 14 实测](../progress/2026-11-27-batch14-results.md#6-b5r46flipwd25-mpss-node-0-与双槽-uim-验收p13)、[设备接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
 - 拨号、接听和挂断只提交请求，响应记录 QMI Result。`call_state` 取所选 MPSS 端点发来的 All Call Status 指示。有多个呼叫时取第一个有效的未结束状态，全部结束后清零。[语音与短信响应](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_svc.inc)、[libqmi VOICE 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-voice.json)
-- WMS Raw Send 只在 MPSS 返回成功 Result 时增加发送计数。发送的 TLV 值长度覆盖一字节格式、两字节 PDU 长度和 PDU 本体。接收路径仍按 WMS 事件计数，短信正文和对端交付需现场核对。[设备接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)、[libqmi WMS 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-wms.json)
+- WMS Raw Send 只在 MPSS 返回成功 Result 时增加本地发送计数。发送的 TLV 值长度覆盖一字节格式、两字节 PDU 长度和 PDU 本体。当前发送结果未按 QMI 事务与单笔请求关联，真实对端交付需单独验收。独立接收路径只按 WMS 事件累计本地接收计数，没有读取单条消息或将其交付给系统「信息」应用的入口，短信正文仍需现场核对。[设备接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)、[WMS 接收处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_svc.inc#L987-L1009)、[libqmi WMS 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-wms.json)
 - 现有用户态注入代码读取内核状态以供部分 CoreTelephony 和 SystemStatus 调用。它没有接替 CommCenter 的基带启动、呼叫或短信会话。独立 QMI 接口可以验证 MPSS 的能力，原版拨号和短信应用仍依赖 CommCenter 的兼容传输。[蜂窝状态注入](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc)
 
 - 所选 VOICE 端点撤销或更换时清除 `call_state`，VOICE 和 WMS 接收只接受当前在线端点，SMS 计数仍累计。宿主生命周期回归及包含 WLAN 的隔离 ARM64 整核链接通过。同址重用和重复应答未覆盖；真实通话和短信交付仍待验收。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 
+- 独立模式的 [VOICE/QMI](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c#L909-L931)负责呼叫控制。[AudioReach 播放](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_reach.c#L1-L10)将主机 PCM 送到扬声器，[麦克风采集](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_mic.c#L1-L15)将本机 PCM 送回主机。首个缺项是将实际呼叫会话绑定到电话语音路由：当前生产路径未建立下行语音到本机输出、以及麦克风到上行语音端点的连接，两向音频均待验收。
+
 ## 8. 验证与剩余事项
+
+- 默认 NAS 注册日志保留注册状态和制式，省去运营商名称、MCC 和 MNC。IPA 运行参数日志保留配置状态、MTU 和链路状态，省去网络地址。状态接口与无线行为保持不变。九项宿主回归及包含 WLAN 的隔离 ARM64 整核链接通过，尚未上机验证。
 
 - ✅ 已完成 QRTR 节点选择、WDS 请求时序、SSR 清理、VOICE 状态和 WMS 发送修复。QRTR、QMI、基带桥、modem 与固件目录共十项宿主检查成功。[VOICE 和 WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 - ✅ 完整内核构建成功。modemfinal1 的正式硬解版加 `modem=3` 后，真机在 700 毫秒进入 MPSS READY，经 GLINK 接入节点 0 并发现七项 QMI 服务。两读均为 DMS ONLINE、无 SIM。VOICE/WMS 修复晚于该真机轮，已通过宿主与内核构建。
@@ -107,10 +111,11 @@ macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类�
    - Android 15 仍有 [Radio HAL 订阅入口](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/tags/android-15.0.0_r1/src/java/com/android/internal/telephony/RadioSimProxy.java#671)。同版 K90 原厂 `vendor` 另有内部预配路径：`prov_check_sim_provisioning` 等待 Flex Mapping 完成，随后可排队内部预配事件，由处理器核对当前订阅、应用和请求模式，再交 UIM。UIM 检查槽与应用索引、操作、模式和应用类型后才发送请求。原厂通用启动优化分支与此分开。
    - Flex Mapping 缓存初始为零，成功或失败结束后也清零。零只能说明当前没有映射操作；不能确认预配所需的映射已生效。原厂切换接口的映射数组由上层提供，`0x0063` 只读当前物理槽映射。已确认测试卡与当前物理槽匹配，但没有原厂为该卡选择主 GW 的记录。
    - 订阅启用偏好来自原厂 `qcrilNr.db` 的 `qcril_manual_prov_table.USER_PREF`，按卡匹配。查无偏好时，原厂新卡分支才写入默认启用。选应用时优先第一个 USIM，没有 USIM 才选第一个 SIM。现有 UIM 报告可确认卡槽拓扑和应用索引，但不携带启用偏好。移植侧需从可信电话控制面取得与当前卡槽会话绑定的启用决定，再进入预配。现有 `/dev/annibale-modem` 节点权限为 `0666`，不能直接承载这份授权。宿主已验证一次性授权、状态变化撤销及拒绝后不重试；尚未接入实际发送。日常诊断和正式独立载荷组装入口均拒绝 `modem_enroll` 参数，包括值为 `0` 的写法；日常诊断仍可用只读扩展状态。参数检查之外，发布前需独立核对内核构建来源及摘要。
+   - 设备节点的权限设计（`task-176`）：保留状态 `read()`、`GET_STATUS` 和状态 sysctl，维持 SystemStatus 的只读访问。`POLL` 和其他有副作用的控制操作须依据本次调用者的凭据授权；ioctl 与文本写入入口均须在改变状态或提交请求前完成检查。专用控制方及其授权来源尚未确定。
    - 原厂预配归因（`task-176`）：等待获准留存的同机同卡脱敏时间线。记录必须早于首次 UIM 预配决定开始，完整覆盖首次 GW 绑定及所选应用达到 `READY`，并保留订阅启用决定、所选 GW 角色及 AP 预配请求的结果分类。
    - 原厂时间线中，AP 发起的预配请求及其结果先于首次绑定，可用于核对 AP 发起路径。若完整记录显示在任何 AP 预配请求前，modem 已报告恢复的 GW 绑定，则记为已恢复绑定；只有绑定状态时，最多确认绑定已存在，恢复来源仍未知。若没有可见的 AP 动作，但启动早段或事务记录缺失，来源也记为未知。
-   - 原厂时间线用于判断 GW 绑定来源及预配策略。HackiOS 注册另在目标 MPSS 会话内验收：先确认所选 GW 应用 `READY`，再核对该会话中后续提交的 NAS 查询及匹配应答，或当前 NAS 端点随后送达的有效指示。
-   - 同会话 NAS 验收（`task-176`）：现有日志未记录 NAS 查询成功提交的时间和事务号，接收日志也未区分匹配应答与主动指示。日志无法确认查询是否在 `READY` 后提交、应答关联到哪次提交，也无法完整识别所选端点撤销、更换或 SSR 导致的失效边界。
+   - 原厂时间线用于判断 GW 绑定来源及预配策略。HackiOS 注册另在目标 MPSS 会话内验收，只采信所选 GW 应用持续有效的同一 `READY` 区间内，向当前 NAS 端点成功提交的查询及其匹配应答，或该区间内收到的当前端点有效主动指示。`READY` 前提交的查询即使随后收到应答，诊断也不采信。`READY` 失效后，从重新确认 `READY` 起计，诊断不采信前一区间的事务或缓存。
+   - 同会话 NAS 验收（`task-176`）：现有日志未记录 NAS 查询成功提交的时间和事务号，也未区分匹配应答与主动指示，或完整记录端点变更及 SSR 的失效边界。若记录缺段，无法确认顺序、事务关联或排除中途失效，则记为未知。以上是诊断采信规则，现行驱动仍按 NAS 事务与端点匹配处理应答。
    - 被动观测设计尚未实现。拟在 `modem_lock` 内给既有事件分配同一递增序号：记录所选 GW 应用的 `READY` 及失效、NAS 成功提交及其匹配应答。主动指示只记录本机接收顺序。所选 UIM 或 NAS 端点撤销、更换、物理映射失效或 SSR 清理均结束本轮验收。缺少 `validity`、空闲状态（`idle`）或唯一 GW 绑定时，应用是否就绪仍记为未知。
    - 新增日志默认关闭。`modem_uim_extended=1` 会改变 UIM 请求和接收校验；`modem_no_wds=1` 用于抑制独立 WDS 发送。现有两个选项均不适合用作被动观测入口。该设计只记录既有事件，无需新增设备请求，不记录卡标识、运营商或原始载荷。
 2. 经同意后验证一通普通电话及双向音频。分别记录拨号或接听的 QMI Result、All Call Status 的通话与结束状态，以及两端实测音频。短信同样分开发送 Result、接收事件和对端交付。

@@ -52,6 +52,7 @@
 
 - 轮次目录 `docs/progress/evidence/k90auto/kernel-<NAME>-<LABEL>/`（Git 忽略）含 `manifest.json` 与 `run/`：`s###.log` 快照、`shot-#####.raw` 截图、`commands.jsonl`、`reboot.json`。
 - 性能轮收尾跑 `summary.py --verify`、`summary.py --markdown`、`gestures.py` 和 `tools/round-stats.py`，参数都是轮次目录；`cycle.py` 另写 `render-report.txt`。
+- 需要共享验收统计时，在轮次结束后单独运行 `python3 tools/k90auto/render-health.py "$round" --share-stats`，可加 `--baseline "$baseline"`。共享输出是 JSON，只有固定分类的计数、合并缺口数、出现重启的监控进程数及 GPU 停转状态。此模式不写诊断侧车。原有 `render-report.txt` 和诊断侧车留作本地排查；共享统计不处理这些文件。
 - `--verify` 检查快照并集等于合并结果且无重复，非 0 时本轮不计成功。所有快照都缺同一段时它照样通过，覆盖看 `coverage:` 行。
 - `reboot.json` 的 `left`、`reset`、`seconds`、`mode` 说明收尾路径，`logs` 记各日志字节数，`shots` 是截图张数，`frozen` 记冻结时的帧号与空档。判断跑完看 `run-*.log` 的 `SAMPLED_SECONDS` 是否约等于设定时长。
 - 一轮收尾前不读它的目录，读了则标记 `partial, through s0NN`。

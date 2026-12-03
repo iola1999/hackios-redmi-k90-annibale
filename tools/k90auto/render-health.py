@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """List the rendering failures one round logged, grouped by kind, without looking at the screen.
 
-usage: tools/k90auto/render-health.py ROUND_DIR [--baseline ROUND_DIR] [--examples N]
+usage: tools/k90auto/render-health.py ROUND_DIR [--baseline ROUND_DIR] [--examples N] [--share-stats]
 
 Every s*.log is the newest 1.3 MB of the loader's ring, and backboardd's per-frame statistics fill
 that in about three minutes, so the snapshots are merged first (summary.merged_log's overlap rule).
@@ -20,6 +20,7 @@ names.
 Exit code: 0 always; this reports, it does not gate.
 """
 import argparse
+import json
 import os
 import pathlib
 import re
@@ -196,7 +197,7 @@ def normalize(text):
     return re.sub(r"\d{4,}", "#", text)[:150]
 
 
-def scan(base):
+def scan(base, *, collect_traces=True):
     run = os.path.join(summary.round_dir(base), "run")
     text, gaps = merge(run)
     rows = {}
@@ -206,7 +207,7 @@ def scan(base):
     names, before_stop, stopped, sync_fails, sync_draws = {}, [], False, [], []
     g32_lines = []
     for line in text.splitlines():
-        if "g32-" in line:
+        if collect_traces and "g32-" in line:
             g32_lines.append(line)
         if DUMP_CHUNK.search(line):
             continue
@@ -253,7 +254,7 @@ def scan(base):
                 key = (proc, normalize(msg))
                 row = unclassified.setdefault(key, {"count": 0, "example": line[:260]})
                 row["count"] += 1
-    g31_lines = harvest_g31(run, text)
+    g31_lines = harvest_g31(run, text) if collect_traces else []
     restarts = {name: sorted(pids[name]) for name in WATCHED if len(pids[name]) > 1}
     hang = None
     if stopped:
@@ -276,12 +277,39 @@ def save_sidecars(round_arg, result):
             (out_dir / filename).write_text("\n".join(lines) + "\n")
 
 
+def share_stats(result):
+    # Use fixed labels and counts only; process names and normalized reasons come from the logs.
+    if not result["bytes"]:
+        raise ValueError("empty round")
+    counts = defaultdict(int)
+    for (kind, _, _), row in result["rows"].items():
+        counts[kind] += row["count"]
+    return {
+        "merge_gaps": result["gaps"],
+        "gpu_stopped": result["hang"] is not None,
+        "restarted_watched_processes": len(result["restarts"]),
+        "classified": {kind: counts[kind] for kind, _, _ in SIGNATURES},
+        "unclassified": sum(row["count"] for row in result["unclassified"].values()),
+    }
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("round")
     ap.add_argument("--baseline")
     ap.add_argument("--examples", type=int, default=1, help="print the first line of each row (0: none)")
+    ap.add_argument("--share-stats", action="store_true", help="print fixed-category counts and status as JSON; no trace sidecars")
     args = ap.parse_args()
+    if args.share_stats:
+        try:
+            report = {"round": share_stats(scan(args.round, collect_traces=False))}
+            if args.baseline:
+                report["baseline"] = share_stats(scan(args.baseline, collect_traces=False))
+        except (EOFError, OSError, ValueError):
+            # Filesystem errors and parse errors can contain input paths or content.
+            ap.exit(1, "render-health: could not read input round\n")
+        print(json.dumps(report, indent=2))
+        return
     now = scan(args.round)
     save_sidecars(args.round, now)
     old = scan(args.baseline) if args.baseline else None
