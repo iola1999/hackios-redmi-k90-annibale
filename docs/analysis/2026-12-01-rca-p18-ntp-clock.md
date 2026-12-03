@@ -4,7 +4,7 @@
 
 ## 1. 结论（时钟跳变已观测，校时来源未确认）
 
-开机时间有 RTC+persist ats 来源且链路正确，timed 真机实证在运行（批 29 快照 pid 40 uid 266），但 `GenericARMPE::setGMTTimeOfDay` 只写内存 `gBootEpoch`（`GenericARMPE.cpp:403-411` 逐字核实：`gBootEpoch = secs - uptime` 无任何介质写回）——NTP 校正重启即回退，且 timed 是否真正完成过 NTP 校时无证据。
+启动日志已记录 PMIC 计数与 `persist` 偏移合成的初始时间。批 29 快照确认 `timed` 在运行，历史墙钟跳变的来源仍未确认。`GenericARMPE::setGMTTimeOfDay` 只更新内存中的 `gBootEpoch`；NTP 校时成功及成功后的跨重启保持均未验收。
 
 ## 2. 现象与已有记录
 
@@ -59,6 +59,10 @@ caliris2、irisdiag1、irispsc1 三次解锁后，设备 UTC 落后主机 2.051 
 主机在 12 月 2 日 23:14 留存的设备快照记录 PMK8550 计数为 252059 秒。计数加上从 Android persist 读出的偏移，给出 11 月 10 日 10:26:49.232（UTC+8）作为初始墙钟；同一快照随后记录 10:40:01.528514。此次 SPMI 读取成功，偏移为何失准仍待核对。该样本没有验证无 USB 独立上电。
 
 SPMI 读取失败与合法零秒原先共用返回值。读取失败时也会拿 persist 偏移覆盖墙钟。修复将读取结果与计数分开，失败时保留当前平台时间，USB `boot_epoch` 路径不变。宿主检查覆盖正常非零、合法零、超时、错误状态和未找到通道。`timed` 使用 `settimeofday` 与 `ntp_adjtime` 的调用已核对；实际 NTP 应答和跨重启保持仍待验收。[RTC 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ufs-rtc.py)
+
+PMIC 与 `persist` 的合成 UTC 过去没有上限。宿主回归用偏移 `4102444680000 ms` 加 PMIC 计数 `120 s`，复现了旧代码把 `2100-01-01 00:00:00 UTC` 写为墙钟并输出 `RTC synced`。修复后，合成 UTC 达到 2100 年即保留平台时钟并记录原因，沿用 USB `boot_epoch` 原有的上限。[宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ufs-rtc.py)覆盖上限前 1 毫秒、恰到上限和偏移全为 `0xff` 三种输入。
+
+11 月 10 日的历史墙钟在允许范围内，本次上限检查不会改变该样本的结果。无 USB 独立上电和成功校时后的跨重启保持仍待验收。
 
 ## 12. 复用载荷中的旧 USB 启动时间
 
