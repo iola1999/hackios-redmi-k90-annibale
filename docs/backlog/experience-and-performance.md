@@ -83,7 +83,7 @@
 | [P10](platform.md) | 原生温控服务与传感器 | 待验收 | `task-173` |
 | [P11](platform.md) | CLPC 与动态调频 | 待验收 | `task-174` |
 | [P12](platform.md) | 固件温度保护与 ACD | 待验收 | `task-175` |
-| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) | 基带、电话、短信与移动数据 | 已检卡，USIM 仍为 `DETECTED`，主辅 GW 未分配。被动 NAS 记录已过宿主。等待获准的原厂时间线及 K90 同会话 `READY`、注册和业务验收 | `task-176` |
+| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) | 基带、电话、短信与移动数据 | 已检卡，USIM 仍为 `DETECTED`，主辅 GW 未分配。被动 NAS 记录已过宿主。`modem=0` 的真机轮已验同一描述符降权后的状态访问和控制权限。等待获准的原厂时间线及 K90 同会话 `READY`、注册和业务验收 | `task-176` |
 | [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) | 独立基带的 SystemStatus 服务显示 | 本地隔离发布合成和包内读回通过，已核对 `01028a4` 的 arm64e 库与注入配置。真机须在 P13 同一合格轮核对 `systemstatusd` 加载和界面显示 | `task-255` |
 | [P13 WDS 子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) | 移动数据会话与实际双向收发 | WDS 和 QMAP 宿主回归通过。生产 IPA/GSI 收发尚未接入；待核对收发通道及完成中断归属，并明确 BSD 地址与路由的配置归属。数据路径可用、同会话确认 USIM `READY` 和 NAS 注册并取得移动数据业务授权后，再验收参数、双向流量与 Stop 清理 | `task-256` |
 | [P14](platform.md) | ADSP 文件位置及短写修复已通过宿主。仍待确认实际 Data 卷、CSV 写入顺序、重复内容与空 SUID 的关系及 iOS 消费者 | 待验收 | `task-177` |
@@ -219,4 +219,4 @@
 | 254 | 显示像素格式切换。列入 §1，独占显示与恢复验证是上机前置条件。 |
 | 255 | [P13 SystemStatus 界面显示](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成)。本地发布包和辅助盘读回通过，真机加载及同轮界面仍待验收。 |
 | 256 | P13 WDS 移动数据。列入 §3，待确认 IPA/GSI 收发归属及真实数据路径。 |
-| 257 | 顶层 `5bc08a5` 记录端点生命周期回归和隔离构建。WMS 接收计数修复已通过宿主回归及隔离 ARM64 链接。独立双向音频、真机短信收发及正文交付、原版应用端到端操作仍待验收。[P13 语音与短信](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#7-语音和短信) |
+| 257 | 顶层 `5bc08a5` 记录端点生命周期回归和隔离构建。WMS 接收计数分类与 Raw Send 事务匹配已通过宿主回归及隔离 ARM64 链接。独立双向音频、真机短信收发及正文交付、原版应用端到端操作仍待验收。[P13 语音与短信](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#7-语音和短信) |
