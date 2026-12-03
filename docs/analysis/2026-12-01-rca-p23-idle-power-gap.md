@@ -61,7 +61,7 @@ R0 长静置实测（`kernel-12377-sdp1-sdp1-p23r0`，psci_idle=1 psci_cl5=1 adr
 
 ## 8. 轮次与产物
 
-R0 使用 `psci_idle=1 psci_cl5=1 adreno8_ifpc=1` 长静置 30～60 分钟并以 `--hold` 留机，每 5 分钟读电池温度、电流、档位占比、c4/cl5 计数，回答「全开还差多少」。R1 用同参加交互混排，验证 cl5_denied 不爆、唤醒无回归，回答「可否默认化」。Android debugfs 需切 B 槽，成本高可后排。产物为 `out/rca-2026-12-01/p19/notes.md` P23 节与本文档。复核记录：cycle.py FIXED_ARGS 段对 `psci_idle`、`psci_cl5`、`adreno8_ifpc` 零命中核对一致，默认配置无省电参数成立。
+R0 的长静置记录见第 3、9 节。剩余验收包括同供电与负载下的 Android 待机能耗对照，以及省电选项开启时的交互和唤醒回归。原厂 debugfs 数据需在 Android 运行时获取。
 
 ## 9. 每个采样间隔的 CL5 计数
 

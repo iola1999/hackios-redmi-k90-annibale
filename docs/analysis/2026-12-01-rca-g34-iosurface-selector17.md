@@ -49,7 +49,15 @@ MiniIOSurface 未实现 selector 17/18（IOSurfaceNotifierCreate/Release 的内�
 
 ## 7. 缺口与所需条件
 
-以相同负载对比空闲 surface 的保留时间和内存高水位。
+### 关闭批次的合入条件（task-53 静态复核）
+
+- 关闭连接会在一次 `gSurfaceLock` 持有期间移除全部引用，并为每次归零时符合条件的每个登记分配一个临时投递对象。批次节点数是各归零 surface 的合格登记数之和。旧宿主用例的 256 个登记、两份 surface 对应 512 个节点；这个数是单个用例的峰值。
+- [MiniIOSurface 的全局表](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniIOSurface.cpp#L91)有 16,384 个槽，槽 0 保留。待发送项持有 surface，因此可用槽数只约束同批涉及的不同 surface 数。每连接的[引用数组](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniIOSurface.cpp#L1114)按需扩容；旧候选只检查同连接的重复 refcon，未设逐连接或全局登记配额。现有配额无法推出关闭批次的临时对象数或内存上限。
+- task-53 将登记节点移到锁外分配；关闭期间的投递节点仍在锁内分配。XNU 12377.121.6 的 `IOMallocTypeImpl` 使用 `Z_WAITOK | Z_ZERO`，常规小对象路径还加 `Z_NOFAIL`，所以不能把返回空指针当作生产内存压力下的处理保证。若分配返回空，候选停止收集当前归零事件的剩余登记，已记录项保留，关闭仍继续处理后续引用。该分支不会回滚计数或重试遗漏的通知。Mach 队列满时的可丢弃发送只约束发送阶段，发生在这批节点分配之后。
+
+暂缓合入。现有 23G90 复核未确定原版的登记配额、关闭时临时资源上限，以及内存不足时是否允许漏发。候选需要给出可验证的批次资源上限和分配失败行为，同时保留归零瞬间的收件范围、surface 引用持有和注销顺序。按 surface 提前解锁发送会允许其他连接在后续归零前改变 use count 或登记范围，不能直接采用。
+
+真实 23G90 用户态的回调与关闭行为尚未验收。RenderBox 仍需以相同负载对比空闲 surface 的保留时间和内存高水位。
 
 ## 8. 轮次与产物
 

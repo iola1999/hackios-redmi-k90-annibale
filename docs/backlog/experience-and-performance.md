@@ -10,17 +10,17 @@
 |---|---|---|---|
 | [G2](graphics.md) | framebuffer fetch 与多附件 | 待验收 | `task-97` |
 | [G3](graphics.md) | Mesa `0018` 修复两类误编译；宿主 16/16，两轮 A830 像素匹配 | 已归档 | `task-104` 已关闭 |
-| [G7](graphics.md) | AIR 未覆盖指令与验证语料 | 待验收 | `task-105` |
-| [G18](graphics.md) | 应用打开黑闪、转场空窗与通知中心亮屏 | 待验收 | `task-106` |
-| [G28](graphics.md) | 相机拍照处理的 GPU 派发尾项 | 待验收 | `task-107` |
+| [G7](graphics.md) | 已覆盖的 tile 样本有宿主结果。余 13 个 Apple4+ 模块待 Tile RenderPipeline 与实际消费者可用 | 条件待办 | `task-105` |
+| [G18](graphics.md) | 冷开和相机返回再开应用的短时黑闪待验。通知中心盖板场景另在 `b5r59` 通过 | 待验收 | `task-106` |
+| [G28](graphics.md) | 保留拍照后长间隔和照片分析。黑照、锐化与派发上限已有验收 | 待验收 | `task-107` |
 | [G31](graphics.md) | Safari 标签概览 `96×96` 间歇性 Alpha 格栅伪影 | 待验收 | `task-108` |
-| [G33](graphics.md) | GPU 地址空间耗尽与碎片 | 待验收 | `task-109` |
-| [G34](graphics.md) | MiniIOSurface 未实现 selector 17（`IOSurfaceNotifierCreate`） | 待验收 | `task-110` |
+| [G33](graphics.md) | `8b7953f6` 的等待后回收已过宿主。`s2d` 的 40 MiB 分配失败和同负载重试仍待验 | 待验收 | `task-109` |
+| [G34](graphics.md) | 已定位 selector 17／18 的通知契约，隔离候选通过宿主。资源上限、分配失败和 23G90 回调仍待核对 | 隔离候选 | `task-110` |
 | [S7](graphics.md) | DPU 硬件缩放与 vsync | 待验收 | `task-113` |
 | [G10](graphics.md) | 大 attachment 与实际绘制面积 | 待验收 | `task-114` |
 | [G11](graphics.md) | GPU 挂起判据（真机自然挂起观察） | 待验收 | `task-115` |
 | [G12](graphics.md) | 性能对照与可选画布 | 待验收 | `task-116` |
-| [G27](graphics.md) | 桌面翻到 App 资源库时掉帧 | 待验收 | `task-117` |
+| [G27](graphics.md) | 四线程未减少资源库三拍，融合缩放在宿主更慢。保留行绘制定时用于下一候选对照 | 待验收 | `task-117` |
 | [显示像素格式切换](graphics.md#2-显示完成与性能) | 共享内存的 BGRA／`l10r` 在切换后可能沿用旧颜色；单独验收显示正确性 | 宿主通过，待确认独占显示与恢复入口 | `task-254` |
 | [G29](graphics.md) | SpringBoard 转场的长间隔 | 待验收 | `task-118` |
 | [G35](graphics.md) | 键盘区域拖动时 backboardd 卡顿 | 待验收 | `task-119` |
@@ -34,7 +34,7 @@
 | [G30](graphics.md) | 优先级与基础恢复已验；仅余故障单槽隔离和其他客户端继续提交 | 待验收 | `task-140` |
 | [G5](graphics.md) | 自动解锁的图标遮挡竞态已修；仅余手动上滑与冷缓存恢复时长 | 待验收 | `task-152` |
 | [G25](graphics.md) | 「照片」图库网格缩略图，真机 82/82 正常显示 | 已归档 | `task-153` 已关闭 |
-| [G26](graphics.md) | 「地图」建筑物纯黑；已通过 8 次冷启和分级缩放 | 已归档 | `task-154` 已关闭 |
+| [G26](graphics.md) | 原城市级缩放抽查的 11 处建筑足迹均为非黑，前台约 6 分钟无停转或闪退 | 已归档 | `task-154` 已关闭 |
 | [G13](graphics.md) | `setScissorRects:count:` 已修复，原局部重绘场景无残留 | 已归档 | `task-155` 已关闭 |
 | [G21](graphics.md) | 已核实物理输出 `1156×2510` 和逻辑画布 `1206×2622` | 已归档 | `task-156` 已关闭 |
 | [G4](graphics.md) | 布尔 shuffle 已修并通过宿主；其余仅有新着色器、超大 SSBO 或 Mesa 升级时核对 | 条件待办 | `task-157` |
@@ -47,13 +47,13 @@
 | 编号 | 问题 | 状态  Teamwork |
 |---|---|---|---|
 | [M1](multimedia.md) | 应用播放兼容与硬解会话恢复 | 待验收 | `task-96` |
-| [M2](multimedia.md) | 真实相机流与 DMA | 待验收 | `task-98` |
+| [M2](multimedia.md) | 持续流、DMA 和后摄亮度循环已有验收。仅余前摄有效照度阶跃及停流复验 | 待验收 | `task-98` |
 | [M18](multimedia.md) | 切换前摄后桌面与相机进程重启 | 待验收 | `task-111` |
 | [相机停止计数](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启) | 相机停止时并发读取帧计数 | 宿主通过，真机待验 | `task-247` |
 | [M3](multimedia.md) | 扬声器实际出声与音量控制 | 待验收 | `task-112` |
-| [M16](multimedia.md) | 后摄切入／对焦／离开时 VCM 对焦马达与 OIS 咔嗒碰撞声 | 待验收 | `task-120` |
+| [M16](multimedia.md) | `s2d` 已验切入、切换无咔嗒。仅余近远点按对焦听感与 OIS 来源 | 待验收 | `task-120` |
 | [M6](multimedia.md) | 相机画质调校（人像模式属外部边界） | 待验收 | `task-131` |
-| [M7](multimedia.md) | 相机硬件资料核对 | 待验收 | `task-132` |
+| [M7](multimedia.md) | 板级核对、条纹及 TFE2 单帧 RAW 已有记录。ISP 持续输出待重建旧诊断输入后验收 | 条件待办 | `task-132` |
 | [M10](multimedia.md) | 录像与多摄功能 | 待验收 | `task-141` |
 | [M11](multimedia.md) | SLM 管线探针耗时 | 待验收 | `task-145` |
 | [M12](multimedia.md) | 软件解码覆盖与线程开销 | 待验收 | `task-160` |
@@ -74,22 +74,22 @@
 |---|---|---|---|
 | [S3](platform.md) | 真实温度上报 | 待验收 | `task-165` |
 | [P2](platform.md) | 触觉反馈与手电档位 | 待验收 | `task-166` |
-| [P3](platform.md) | Wi-Fi 图标与长稳观测 | 待验收 | `task-167` |
+| [P3](platform.md) | 图标、主动关联及显式断开后重连已验收。`6662e6e7` 的扫描撤销已过宿主与隔离整核链接，固件取消、超时及高干扰或漫游待验 | 待验收 | `task-167` |
 | [P5](platform.md) | 蓝牙配对、重连与音频 | 待验收 | `task-168` |
 | [P7](platform.md) | 蓝牙名称与扫描条件 | 待验收 | `task-169` |
 | [P8](platform.md) | 充电状态与功率 | 待验收 | `task-170` |
-| [S8](platform.md) | 原生 USB 设备模式 | 待验收 | `task-171` |
+| [S8](platform.md) | 已知驻留 Fastboot 查询可用。待验独立有界复位的新实例、复位来源、用时及 DWC3/DMA 归属 | 待验收 | `task-171` |
 | [P9](platform.md) | 关屏、系统休眠与唤醒 | 待验收 | `task-172` |
 | [P10](platform.md) | 原生温控服务与传感器 | 待验收 | `task-173` |
 | [P11](platform.md) | CLPC 与动态调频 | 待验收 | `task-174` |
 | [P12](platform.md) | 固件温度保护与 ACD | 待验收 | `task-175` |
-| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) | 基带、电话、短信与移动数据 | 已检卡，USIM 仍为 `DETECTED`，主辅 GW 未分配。等待获准留存的同机同卡原厂脱敏时间线；HackiOS 的 USIM `READY`、同会话 NAS 注册与实际业务待验 | `task-176` |
+| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) | 基带、电话、短信与移动数据 | 已检卡，USIM 仍为 `DETECTED`，主辅 GW 未分配。被动 NAS 记录已过宿主。等待获准的原厂时间线及 K90 同会话 `READY`、注册和业务验收 | `task-176` |
 | [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) | 独立基带的 SystemStatus 服务显示 | 宿主回归与发布相关宿主校验通过；未验实际发布合成。真机须在 P13 同一合格轮核对 `systemstatusd` 加载和界面显示，无需单独重启 | `task-255` |
 | [P13 WDS 子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) | 移动数据会话与实际双向收发 | WDS 和 QMAP 宿主回归通过。生产 IPA/GSI 收发尚未接入；待核对收发通道及完成中断归属，并明确 BSD 地址与路由的配置归属。数据路径可用、同会话确认 USIM `READY` 和 NAS 注册并取得移动数据业务授权后，再验收参数、双向流量与 Stop 清理 | `task-256` |
-| [P14](platform.md) | GPS 与运动／环境传感器 | 待验收 | `task-177` |
-| [P16](platform.md) | GPU／VPU 停止与资源释放 | 待验收 | `task-178` |
+| [P14](platform.md) | ADSP 文件位置及短写修复已通过宿主。仍待确认实际 Data 卷、CSV 写入顺序、重复内容与空 SUID 的关系及 iOS 消费者 | 待验收 | `task-177` |
+| [P16](platform.md) | 原场景 Iris VPU 停机已通过，仍待 GPU 正常释放、再启动及故障复位 | 待验收 | `task-178` |
 | [P17](platform.md) | AirDrop 与投屏实际传输 | 待验收 | `task-179` |
-| [P18](platform.md) | 网络校时与跨重启时钟 | 待验收 | `task-180` |
+| [P18](platform.md) | USB 当次 UTC 已验，RTC 失败及越界处理已有宿主检查。旧日期、独立上电、联网校时及跨重启保持待验 | 待验收 | `task-180` |
 | [P19](platform.md) | DCS 渐变与 HBM | 待验收 | `task-181` |
 | [P20](platform.md) | iOS 关机与重启后 loader 的处理 | 待验收 | `task-182` |
 | [P22](platform.md) | 交互期间的温度限频 | 待验收 | `task-183` |
@@ -104,17 +104,17 @@
 
 | 编号 | 问题 | 状态  Teamwork |
 |---|---|---|---|
-| [S1](system.md) | 退出前全量刷新 | 待验收 | `task-121` |
-| [S2](system.md) | 异常复位与写缓存一致性 | 待验收 | `task-122` |
-| [S5](system.md) | 后台应用切回前台 | 待验收 | `task-123` |
-| [S9](system.md) | 持久化同步的 CPU 开销 | 待验收 | `task-124` |
+| [S1](system.md) | 普通退出刷新已验收。测试卷仍需分开验证 drain 超时、checkpoint 错误及最终提交失败 | 待验收 | `task-121` |
+| [S2](system.md) | 常规刷写已回归，专项验证 FUA 与写回超时。任意原位更新的掉电原子性按需求触发 | 待验收 | `task-122` |
+| [S5](system.md) | 设置图标切回已验，原第三方应用因签名加载失败还没有可复用进程 | 待验收 | `task-123` |
+| [S9](system.md) | 可写 APFS 的同步 CPU、实际 `ENOSPC` 及事务回滚 | 待验收 | `task-124` |
 | [S11](system.md) | 后台服务剩余尾项（`mediaanalysisd` / `bluetoothd`） | 待验收 | `task-125` |
 | [S12](system.md) | 天气小组件 `chronod` 与搜城延迟边界 | 待验收 | `task-126` |
-| [S17](system.md) | LiveContainer 兼容性 | 待验收 | `task-127` |
-| [S18](system.md) | 可写 APFS 接管 `/private/var` | 待验收 | `task-128` |
-| [S19](system.md) | `24 MHz` Mach 时钟用户态快路径评估 | 待验收 | `task-129` |
+| [S17](system.md) | 已核对 JIT 相关内核行为，等明确需验收的 LiveContainer 版本与应用 | 条件待办 | `task-127` |
+| [S18](system.md) | `/private/var` 已由 APFS 接管。待核原生 APFS 目录续读与写代数、E5RT 缓存以及 K90 孤儿文件行为 | 待验收 | `task-128` |
+| [S19](system.md) | 保留 24 MHz 换算，先明确 23G90 音频时间契约和可比性能样本 | 条件待办 | `task-129` |
 | [S21](system.md) | 应用商店式安装入口 | 待验收 | `task-130` |
-| [S11（`batteryintelligenced`）](system.md) | `TimeAtHighSoc` 崩溃已修，两轮跨原崩溃窗口 | 已归档 | `task-142` 已关闭 |
+| [S11（`batteryintelligenced`）](system.md) | `TimeAtHighSoc` 崩溃已修。`b5r85` 跨原崩溃窗口，`b5r86` 回归稳定 | 已归档 | `task-142` 已关闭 |
 | [S11（`locationd`）](system.md) | 关抢占时写路径 `EFAULT` 已修，宿主和六轮真机回归通过 | 已归档 | `task-143` 已关闭 |
 | [S20](system.md) | UFS 异步错误处理已修，宿主错误注入与真机持续读取分别通过 | 已归档 | `task-144` 已关闭 |
 | [S13](system.md) | 裁剪系统卷引起的 Spotlight 崩溃已归档；仅余 ScreenContinuity 功能验证 | 待验收 | `task-146` |
@@ -140,13 +140,13 @@
 |---|---|---|---|
 | X1 | 充电振动手感，按 P2 任务保留机械振幅、谐振与用户听感验收 | [RCA 复核](../analysis/2026-12-02-rca-review.md) | `task-166` |
 | NET-APP | Safari 实际测试页初开及两次刷新均返回 HTTP 200 并渲染，原网络故障判断已排除 | [批 N](../progress/2026-12-02-batch-n-results.md#1-safari-实际刷新的页面) | `task-159` 已关闭 |
-| X2 | USB 下发吞吐与交互等待，分开测传输、校验和设备写入 | [来源](../analysis/2026-12-01-rca-x2-push-throughput.md) | `task-162` |
-| X3 | 开机等待 backboardd 或首屏迟到，分开测服务启动和首次显示 | [来源](../analysis/2026-12-01-rca-x3-backboardd-boot-wait.md) | `task-164` |
+| X2 | 小文件归档提速已验。大文件仍须分别验证传输、校验以及同步到持久存储后的有效吞吐 | [批 29 小文件](../progress/2026-11-29-batch29-results.md#128-推送工具与关机原因) · [大文件分段计时](../analysis/2026-12-01-rca-x2-push-throughput.md) | `task-162` |
+| X3 | 已定位 SpringBoard 发出撤下启动画面请求。仍需查请求前的等待与首次可交互时刻 | [启动分段](../analysis/2026-12-01-rca-x3-backboardd-boot-wait.md) | `task-164` |
 | X4 | GPU 抢占异常，首个失败条件与安全恢复 | [来源](../analysis/2026-12-01-rca-x4-preempt-gpu-crash.md) | `task-194` |
 | U1 | 缺少启动图标或上滑无响应，复核冷缓存和独立启动物理上滑 | [来源](../progress/2026-11-21-user-test-issues.md) | `task-152` |
-| U4 | 相机返回后再开设置偶发横黑带，按原序列复测并与 G18 对照 | [来源](../progress/2026-11-21-user-test-issues.md) | `task-196` |
-| U5 | 设置底部搜索框及状态栏配色，核对浅色模式冷开与滚动 | [来源](../progress/2026-11-21-user-test-issues.md) | `task-199` |
-| U11 | TrollStore 桌面图标灰条已修复，清缓存并重启后显示正常 | [原场景与验收](../progress/2026-11-21-user-test-issues.md) | `task-200` 已关闭 |
+| U4 | 相机返回后两次打开设置的 10 fps 录屏未见横黑带。保留原动作顺序，用能捕获短时黑带的采样复验并与 G18 对照 | [原反馈与录屏](../progress/2026-11-21-user-test-issues.md#4-开发分支上的复现结果) | `task-196` |
+| U5 | 冷开设置及滚动后截图的状态栏与搜索框已正常。滚动中短时偏深仍待按浅色模式连续观察 | [原反馈与复测](../progress/2026-11-21-user-test-issues.md#4-开发分支上的复现结果) | `task-199` |
+| U11 | 内核 `7e5a3cee` 修复 `444f` 转换后，清缓存并重启，TrollStore 桌面图标显示正常 | [原场景与验收](../progress/2026-11-21-user-test-issues.md#81-trollstore-图标u11) | `task-200` 已关闭 |
 | U12 | 所检红果安装包缺少声明的 iPhone 图标资源；按该包的输入约束归档 | [原包核查](../progress/2026-11-21-user-test-issues.md#82-红果短剧图标u12) | `task-201` 已关闭 |
 | UX-01 | 拖动主屏图标跨页时断触，观察连续触点和最终落点 | [来源](../analysis/2026-11-08-issue-reassessment.md) | `task-202` |
 | UX-02 | Spotify 冷启显示播放但无声，记录系统音频路由与交付 | [来源](../analysis/2026-11-08-issue-reassessment.md) | `task-203` |
@@ -156,14 +156,14 @@
 | UX-06 | 已见的「始终允许」符合原版两阶段。若完成授权、正常重启后同活动仍询问，再排查 | [来源](../plan/2026-12-03-issue-fix-sweep.md) | `task-207` 条件待办 |
 | UX-07 | Resident Evil 4 实际运行与画面兼容，先区分历史着色器记录和现行版本上的可复现故障 | [来源](../../hackios-xnu-userland/docs/air.md) | `task-208` |
 | UX-08 播放 | 红果原片无法正常播放，验收创建解码器、竖屏首帧与连续播放 | [来源](../analysis/2026-12-01-rca-m12-software-decode.md) | `task-96` |
-| UX-08 全屏 | 竖向 IOSurface 导入横向 framebuffer 失败，验收全屏、退出及返回 | [横向分配记录](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) | `task-248` |
-| UX-09 | 空分享面板已修复；仅跟踪大 IPA 送达 TrollStore 前的 12.242 秒停帧 | [大文件记录](../progress/2026-12-02-device-fixes.md) | `task-209` |
+| UX-08 全屏 | 旧候选已通过四角读回，现行 resolve 修复已有宿主检查。候选开机稳定性及原应用进入、退出全屏与返回仍待验收 | [横向分配记录](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) | `task-248` |
+| UX-09 | 空分享面板已验收。仅跟踪 TrollStore 收到大 IPA 的 URL 前 12.242 秒的停帧。确认原 IPA 位置，在既有健康轮次复用原场景，同一次停帧采集 Files 和 `SharingUIService` 的等待栈 | [大文件记录](../progress/2026-12-02-device-fixes.md#3-当晚新增问题) | `task-209` |
 | UX-10 | 知乎单次白屏未伴随崩溃，原轮 Safari 回归通过。等相同导航的新记录再排查 | [原轮记录](../progress/2026-11-27-batch7-user-visible.md#2-b5r18-四判决11-27-下午pre-0024-基线稳定轮-41-分钟) | `task-210` 条件待办 |
 | U3/U9 | 后摄实际方向与预览延迟、照片缩放前后方向分别验收 | [来源](../progress/2026-11-21-user-test-issues.md) | `task-216` |
 | U18/U20 | 相机暗光、户外、变焦及双向曝光补偿分别按原场景回归 | [来源](../progress/2026-11-21-user-test-issues.md) | `task-221` |
 | G23/G24 | G23 主屏和 Files 长按异常已归档。普通 G24 转场也已通过，仅保留高驻留压力下的半屏分配条件 | [原场景与验收](../analysis/2026-11-17-transient-render-and-icon-fixes.md) | `task-218` 已关闭；`task-223` 条件待办 |
-| S14 | 第三方共享组有多个持有者时，验证卸载后仍由其余持有者使用 | [来源](system.md#3-已解决归档) | `task-150` |
-| S15 | 分开验证输入法、Wi-Fi、桌面位置及其余通知授权的跨重启一致性 | [来源](system.md#3-已解决归档) | `task-147` |
+| S14 | 第三方共享组有多个持有者时，验证卸载后其余持有者仍能使用容器 | [现行验收](system.md#2-可选择的后续事项) · [普通卸载回归](system.md#3-已解决归档) | `task-150` |
+| S15 | 分开验证输入法、Wi-Fi、桌面位置及其余通知授权的跨重启一致性 | [现行验收](system.md#2-可选择的后续事项) · [已验文件](system.md#3-已解决归档) | `task-147` |
 | UX-11 | App Store 浏览、账户登录与原生加密包安装分开跟踪 | [来源](../analysis/2026-11-27-fairplay-appstore-feasibility.md) | `task-211` |
 | UX-12 | 语音备忘录启动黑屏退出。M8 已验证麦克风输入，应用仍需冷启动、建立录音会话、保存并重开验证。在隔离环境使用测试内容，播放前征得同意 | [旧故障](../analysis/2026-11-05-app-exits-root-cause-and-fixes.md#5-语音备忘录voicememosapp退出根因与暂缓说明) · [M8](multimedia.md#3-已解决归档) | `task-87` |
 | MISC-9 | 锁屏后重进设置隐私页卡住；另验控制中心蓝牙在服务超时或重启后是否恢复。两条触发分别取主线程栈 | [现场与 H4 修复](../progress/2026-11-18-ui-freeze-bluetoothd.md) | `task-212`, `task-225` |
@@ -188,19 +188,35 @@
 
 ## 7. 近期研究的归属与验收范围
 
-审计基线：顶层 `63bbc47`、内核 `d6ad68b5`、用户态 `fb18bbd`。上面六节为问题状态，下面只列近期阶段与原问题的对应关系。阶段结论不改变原问题的关闭条件。
+本次核对从顶层 `5b44255`、内核 `38d41e93`、用户态 `01028a4` 的工作树开始。§1–§6 按 Markdown 表格数据行计数，共 152 行。一个问题可以有多个场景，同一行也可能引用多个任务号。下表覆盖 `226–250` 共 25 个阶段任务，原审计阶段对应顶层 `63bbc47`、内核 `d6ad68b5`、用户态 `fb18bbd`。阶段归属根据仓库交接记录及三个仓库的提交对照。逐张任务卡原件及实时状态尚未取得。阶段结果按所属问题的验收条件判断。
 
 | 近期任务 | 已核对的结论及后续范围 |
 |---|---|
-| 226 | [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md)：内核投递有记录，Apple 用户态回调与 Sahara Hello 未确认；不重复原投递对照。 |
-| 227 | [S8](../analysis/2026-12-01-rca-s8-native-usb.md)：已知首次喂狗成功，独立有界恢复仍待验；不重复旧 Stop。 |
-| 228 | G22、U7、G25 与 U14 按原故障归档；U14 超过旧等待限的结果来自缩小释放表的受控试验。 |
-| 229、231、234、235、237 | [G27](../analysis/2026-12-01-rca-g27-app-library-paging.md)：行绘制定时已合入；四线程未缩短资源库三拍间隔，融合缩放变慢。暂停独立计时载荷。 |
-| 230、232、233、236 | [P14](../analysis/2026-12-01-rca-p14-sensors-last-mile.md)：已确认空 SUID 和重复文件内容；保留真实卷身份及写入时序的缺口，不重复原样采集。 |
-| 238、239、243、244 | [P13 原厂预配归因](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)：订阅选择及预配候选仍隔离；只读槽位映射无法确认订阅启用决定。 |
-| 241、245、246 | [P13 同会话验收](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)：扩展读取格式已通过真机对照；NAS 应答匹配与顺序已有宿主回归。实卡仍为 `DETECTED`，未触发 `task-241` 隔离候选的额外 NAS 查询；该候选未进入现行内核。现行日志缺少 NAS 提交、匹配应答与会话失效的关联记录，被动观测尚未实现。同会话注册和实际业务仍待验收。 |
-| 240、242 | [M1](../analysis/2026-12-01-rca-m12-software-decode.md)：受控拒绝后可停流、关闭并新开会话；不为拒绝标记单独启动。原应用与同会话换尺寸保留。 |
-| 247 | [M18](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md)：停止计数已实现并过宿主，随相机切换专项验收；历史进程重启首因仍缺。 |
-| 248 | [红果全屏](../analysis/2026-12-01-rca-m12-software-decode.md)：隔离候选四角读回通过，原应用及候选开机稳定性尚未验。 |
-| 249 | P19 开机亮度抖动已验收并关闭，无须重复启动。 |
-| 250 | 本次审计；状态归入上面对应问题及 Teamwork 卡。 |
+| 226 | [P13 接管](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)已有内核投递与宿主生命周期记录，K90 Apple 用户态回调及 Sahara Hello 尚待验证。 |
+| 227 | [S8](../analysis/2026-12-01-rca-s8-native-usb.md)已知首次喂狗成功，驻留查询仅覆盖当前 Fastboot 实例。独立复位须证明新实例、复位来源和有界耗时。 |
+| 228 | [G22、G25](graphics.md#3-已解决归档)与[U7、U14](../progress/2026-11-21-user-test-issues.md#64-验证)按原故障归档。U14 超过旧等待限的四次对照使用缩小后的释放表。 |
+| 229、231、234、235、237 | [G27](../analysis/2026-12-01-rca-g27-app-library-paging.md)已合入行绘制定时。四线程未缩短资源库三拍，融合缩放在宿主更慢。保留有明确变更的候选对照。 |
+| 230、232、233、236 | [P14](../analysis/2026-12-01-rca-p14-sensors-last-mile.md)已记录空 SUID、重复 CSV 以及 ADSP 文件位置和短写的宿主修复。待查真实 Data 卷及同轮写入时序。 |
+| 238、239、243、244 | [P13 原厂预配归因](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)。订阅选择及预配候选仍隔离。只读槽位映射已确认，原厂订阅启用决定及首次 GW 绑定仍缺同机同卡的获准时间线。 |
+| 241、245、246 | [P13 同会话验收](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)。扩展读取格式已过真机对照，实卡仍为 `DETECTED`。`task-241` 隔离候选的额外 NAS 查询当轮未触发。后续默认关闭的被动记录已过宿主，用于同一 READY 区间内关联 NAS 请求、应答与失效边界。实卡注册与业务待验。 |
+| 240、242 | [M1 硬解恢复](../analysis/2026-12-01-rca-m12-software-decode.md)中，受控拒绝后可停流、关闭并新开会话。原应用及同会话换尺寸仍待验收。 |
+| 247 | [M18 停止计数](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启)。用户态 `fb18bbd` 在工作线程退出后读取计数，宿主通过。随相机切换验收，旧进程重启的首次故障仍缺记录。 |
+| 248 | [红果全屏](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配)。旧隔离候选四角读回通过，留机检查失败。内核 `43716cde` 修复 resolve 生命周期并补宿主回归。仍需验候选开机稳定性及原应用进出全屏。 |
+| 249 | [P19 开机亮度抖动](../progress/2026-11-27-batch8-opening.md#5-b5r24-判决11-27-凌晨flipwd13-组合轮)按 `b5r24` 原场景及交互验收关闭，现行内核保留修复。硬件渐变与 HBM 由 `task-181` 跟踪。 |
+| 250 | 历史问题和近期任务的逐项复核归入本表。计划与交接的同步对应 `task-251`。 |
+
+### 7.1 清单行数沿革
+
+- `42e1eaa` 和 `63bbc47` 的六节问题表均为 144 行。
+- `3c1363f` 增至 149 行。相机停止计数、解锁亮度、开机亮度抖动及 G33 已验场景各增加一行，UX-08 拆分播放与全屏后增加一行。S4／S14 和 S15／S16 的历史交叉引用各保留仍待验的子项，行数相同。
+- 后续提交增加显示像素格式、P13 界面和 P13 WDS 三行，达到 152 行。各节依次为 33、21、27、19、5、47 行。
+
+## 8. 后续登记
+
+| 任务 | 已核对的范围 |
+|---|---|
+| 251 | 同步现行计划、进度和文档入口。旧交接保留当期实测并指向现行状态。 |
+| 254 | 显示像素格式切换。列入 §1，独占显示与恢复验证是上机前置条件。 |
+| 255 | P13 SystemStatus 界面显示。列入 §3，发布合成与同轮真机显示仍待验收。 |
+| 256 | P13 WDS 移动数据。列入 §3，待确认 IPA/GSI 收发归属及真实数据路径。 |
+| 257 | [P13 语音与短信](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#7-语音和短信)的宿主阶段。顶层 `5bc08a5` 记录端点生命周期回归和隔离构建。独立双向音频、短信正文交付与原版应用端到端操作仍待验收。 |

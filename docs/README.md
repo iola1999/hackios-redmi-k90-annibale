@@ -4,7 +4,7 @@
 
 ## 1. 当前进展、任务与决策
 
-- [体验与性能问题清单](backlog/experience-and-performance.md)：现行问题状态、原场景验收、关闭结论和独立 Teamwork 任务号。
+- [体验与性能问题清单](backlog/experience-and-performance.md)汇总原场景验收、剩余条件、关闭记录和 Teamwork 任务号。近期任务范围与清单行数见[清单 §7](backlog/experience-and-performance.md#7-近期研究的归属与验收范围)。
 - [K90 已知问题修复与验收计划](plan/2026-12-03-issue-fix-sweep.md)：现行优先级、分工和真机验收安排。
 - [进度表](plan/2026-10-23-tracking.md)：项目状态与已完成阶段。
 - [待办与候选](backlog/README.md)：按系统、图形、多媒体、外设、工程查找技术细节和候选。

@@ -38,7 +38,7 @@ input26 为前置接近传感器发布 HID 用途 `0xff00/8` 和数值型 `Place
 
 ## 6. 修复方向
 
-按 iOS HID 契约补齐最后一跳：内核实现 `frename ext 33` 并公开 accel 样本结构；input26 注册符合 DeviceUsagePairs 的 accel/gyro 服务，事件字段、16.16 定点、ReportInterval 与批量语义对齐原生服务。ALS 需先确定 lux 最终消费字段再修正，不能用伪造方向或无来源校准值替代真实传感器链。
+接近服务的用途和顶部位置已有实现，见第 9 节。运动传感器仍需公开内核样本并注册对应的 input26 HID 服务，按原生契约核对事件字段、16.16 定点、ReportInterval 与批量语义。ALS 需先确定系统读取的 lux 字段。registry 的重命名和重启持久化单独验收，现行内核的文件写入修复见第 11 节。
 
 ## 7. 缺口与所需条件
 
@@ -86,4 +86,6 @@ trio3 的 `run/s005.log` 中，backboardd 报告 `discrete prox service … top 
 
 候选用已通过宿主权限和 ABI 测试的诊断接口，以 root 在固定姿态读取。短测窗口取得 0/12 个样本。内核的 accel SUID 查询返回成功，但收到的 SUID 列表为空；该窗口未见后续有效更新。ADSP 传感器进程的 attach、listener 注册和 `init2` 均成功，随后读到 LSM6DSV 配置。开机后约 73 秒的快照未见有效 SUID、订阅或样本；历史 s2s 轮收到过后续更新。候选读取的 `parsed_file_list.csv` 为 253,877 字节，历史留存文件为 19,529 字节。后续在 G27 开机中只读统计了同名文件：253,877 字节，4,745 行，其中 365 行各不相同；13 个等长块的 SHA-256 均与历史文件一致，无余字节。原短测轮缺少可比的 Data 卷标识，无法回溯其文件内容。文件重复与 SUID 缺失的因果仍待隔离对照。样本序号、时间与单位未获真机验收。本轮未执行六面采样或发布 HID。
 
-[文件代理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_adsp_apps_std.inc)原先对 `w` 句柄也按文件末尾写入。宿主经生产 RPC 分派交错打开两个 `w` 句柄，各从偏移 0 写入 4 字节，旧实现留下 8 字节；改按各句柄的写入位置后留下 4 字节，`a` 仍按末尾追加。宿主同时验证了 `w` 的短写重试。设备端缺少 CSV 的打开模式和写入序列，尚无法将 13 份重复归因于该缺陷，也未确认文件内容与 SSC 空 SUID 存在因果关系。
+内核 `8e5f0cbd` 修复了[文件代理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_adsp_apps_std.inc)对 `w` 句柄按文件末尾写入的问题。宿主经生产 RPC 分派交错打开两个 `w` 句柄，各从偏移 0 写入 4 字节。旧实现留下 8 字节，改按句柄位置写入后留下 4 字节。追加模式及 `w` 的短写重试也通过宿主检查。
+
+设备端仍缺 CSV 的打开模式、写入序列及当轮 Data 卷身份。13 份重复内容的生成过程和 SSC 返回空 SUID 的原因尚未确定。

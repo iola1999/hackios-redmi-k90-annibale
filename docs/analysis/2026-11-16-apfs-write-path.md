@@ -171,4 +171,14 @@ ANNFS 不记录设备号，迁移后字符设备的设备号为 0；套接字和
 - panic 跨核停止与调用栈回溯已在第二阶段补齐（`stage2-r4`）：`GenericARMPE::haltRestart` 忽略非终态通知，`model_dep.c` 增加 `psci_panic_stop_loser`、跳过空 `coresight_base` 的 `dbgwrap` 并放宽 `DebuggerXCallEnter` 同步等待上限至 100 ms，`loader_return.c` 提取 `panic_info` 文本段；双核并发 `panic_test=4` 后 `/private/var/db/panic.log` 完整产出 4 核寄存器、26 帧回溯与 `Stackshot Succeeded`（298,754 字节）。
 - 持久化 NVRAM 与 `darwin_nvram` 分区（含 `ufs_native=0` 经 loader 块服务写回与解锁后亮度保留）已完成真机验证，见[持久化 NVRAM](2026-11-16-persistent-nvram.md)。
 - 内核 `ramfs_disk*.inc` 与 `init` 按 ANNFS 挂载路径已在第二阶段移除（`S25` 结案）；保留 `annfs-to-apfs.py`、`apfs-tool annfs` 与 `annfs-inspect.py` 供旧安装迁移，`darwin_var` 非 APFS 时 `init` 输出迁移提示并停机。APFS 下实测卸载 183.7 MB `Weibo` 耗时 5.76 s、卸载 24.4 MB `bili` 耗时 0.43 s、覆盖重装耗时 5.35 s（`S21`、`S23` 结案）。
-- 已知限制：`readdir` 按条目位置续读，目录在两次续读之间变化时可能重复或跳过条目；打开中的孤儿文件 `fstat` 报 `nlink` 为 1；暂不维护写入代数（`va_write_gencount`）。
+- 当时记录的其他限制：打开中的孤儿文件 `fstat` 报 `nlink` 为 1。目录续读和写入代数的后续复核见第 8.6 节。
+
+### 8.6 S18 目录续读和写入代数
+
+- **目录续读。** 原宿主夹具在内核 `6662e6e7` 的生产回调上复跑：目录不变时从预期的第 16 项续读；在已读前缀删除一项后从第 17 项续读，插入一项后从第 15 项续读。当前回调按合成 dirent 流的字节位置续读。
+- **目录接口边界。** [POSIX `readdir`](https://pubs.opengroup.org/onlinepubs/9799919799/functions/readdir.html) 不规定打开或回零后新增、删除的条目是否返回；[`seekdir`](https://pubs.opengroup.org/onlinepubs/9799919799/functions/seekdir.html) 使用同一目录流的 `telldir` 位置。[Darwin `getdirentries(2)`](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/getdirentries.2.html) 规定使用已返回的位置或零。两套接口均未承诺目录修改后的快照续读。
+- **原生 APFS 参照。** iOS 23G90 的 libc 会回放保存的页首位置，原生 APFS 驱动在目录变更后是否拒绝旧位置尚未实测。macOS 27.0（26A428）原生 APFS 可重放未变更目录的位置；删除条目后，同一位置仍可能读成功，但返回的首项不同。
+- **写入代数。** 同一 macOS 版本的原生 APFS 声明支持 `ATTR_CMN_GEN_COUNT`。宿主测得创建为 `1`，首次写入为 `2`，等长覆盖为 `3`，`fsync` 后仍为 `3`，截断后为 `4`，随后 `chmod` 和 `setxattr` 均保持 `4`。内核 `6662e6e7` 的写事务宿主对照中，两次等长覆盖改变了字节，截断将长度从 4096 字节改为 4 字节；每次提交后重新打开镜像，磁盘 inode 的写代数仍为 `0`。该对照未经过 K90 的 VFS 调用，iOS 23G90 的原生递增时机也未实测。
+- **消费者待核。** 当前 `getattr` 上报磁盘 inode 的 `va_write_gencount`，已修复 E5RT 请求属性时的 `EINVAL`。E5RT 将其与创建时间、文件 ID 一起作为缓存标识，但尚无同一 inode 内容被原位更新后重新查缓存的记录，见[批 5 复核](../progress/2026-11-25-batch5-ane-fallback.md#17-getattrlist-根因闭合与-flipwd8提交待-b5r10-验证)。目录续读待取得具名消费者的接口要求，或复现目录不变时合法位置无法回放；并发增删的宿主结果留作对照。
+- **普通文件的最后一次 `unlink`。** [POSIX `unlink`](https://pubs.opengroup.org/onlinepubs/9799919799/functions/unlink.html) 要求删除链接后递减链接数，最后一条链接删除后，有打开引用的文件仍保留内容。macOS 27.0（26A428）原生 APFS 的宿主对照中，保持描述符打开并依次删除两个链接，`fstat` 的 `st_nlink` 从 `2` 降为 `1`、再降为 `0`。inode 不变，两个路径均返回 `ENOENT`，原描述符仍可读取内容。
+- **现行 K90 源码。** 内核 `7088fb0b` 在正常删除最后一条链接后保留已打开的 vnode，[设置 `an_orphan`](../../hackios-xnu-kernel/xnu/files/bsd/miscfs/apfs/apfs_vnops_dir.inc#L207-L231)，并[上报链接数 `0`](../../hackios-xnu-kernel/xnu/files/bsd/miscfs/apfs/apfs_vnops.c#L395-L407)。第 8.5 节的历史 `nlink=1` 记录不适用于这条路径。K90 尚未实测；`rename` 替换、失败及崩溃清理不在本次复核范围内。

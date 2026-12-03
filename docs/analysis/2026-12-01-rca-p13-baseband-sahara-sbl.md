@@ -62,7 +62,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - WMS Raw Send 只在 MPSS 返回成功 Result 时增加本地发送计数。发送的 TLV 值长度覆盖一字节格式、两字节 PDU 长度和 PDU 本体。当前发送结果未按 QMI 事务与单笔请求关联，真实对端交付需单独验收。独立接收路径只按 WMS 事件累计本地接收计数，没有读取单条消息或将其交付给系统「信息」应用的入口，短信正文仍需现场核对。[设备接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)、[WMS 接收处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_svc.inc#L987-L1009)、[libqmi WMS 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-wms.json)
 - 现有用户态注入代码读取内核状态以供部分 CoreTelephony 和 SystemStatus 调用。它没有接替 CommCenter 的基带启动、呼叫或短信会话。独立 QMI 接口可以验证 MPSS 的能力，原版拨号和短信应用仍依赖 CommCenter 的兼容传输。[蜂窝状态注入](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc)
 
-- 所选 VOICE 端点撤销或更换时清除 `call_state`，VOICE 和 WMS 接收只接受当前在线端点，SMS 计数仍累计。宿主生命周期回归及包含 WLAN 的隔离 ARM64 整核链接通过。同址重用和重复应答未覆盖；真实通话和短信交付仍待验收。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
+- `task-257` 的宿主阶段覆盖选定 VOICE 端点撤销或更换时清除 `call_state`，以及 VOICE 和 WMS 接收只接受当前在线端点。短信计数仍累计。顶层 `5bc08a5` 记录宿主回归及含 WLAN 的隔离 ARM64 整核链接。同址重用、重复应答、真实通话及短信交付仍待验证。 [VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 
 - 独立模式的 [VOICE/QMI](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c#L909-L931)负责呼叫控制。[AudioReach 播放](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_reach.c#L1-L10)将主机 PCM 送到扬声器，[麦克风采集](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_mic.c#L1-L15)将本机 PCM 送回主机。首个缺项是将实际呼叫会话绑定到电话语音路由：当前生产路径未建立下行语音到本机输出、以及麦克风到上行语音端点的连接，两向音频均待验收。
 
@@ -115,8 +115,12 @@ macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类�
    - 原厂预配归因（`task-176`）：等待获准留存的同机同卡脱敏时间线。记录必须早于首次 UIM 预配决定开始，完整覆盖首次 GW 绑定及所选应用达到 `READY`，并保留订阅启用决定、所选 GW 角色及 AP 预配请求的结果分类。
    - 原厂时间线中，AP 发起的预配请求及其结果先于首次绑定，可用于核对 AP 发起路径。若完整记录显示在任何 AP 预配请求前，modem 已报告恢复的 GW 绑定，则记为已恢复绑定；只有绑定状态时，最多确认绑定已存在，恢复来源仍未知。若没有可见的 AP 动作，但启动早段或事务记录缺失，来源也记为未知。
    - 原厂时间线用于判断 GW 绑定来源及预配策略。HackiOS 注册另在目标 MPSS 会话内验收，只采信所选 GW 应用持续有效的同一 `READY` 区间内，向当前 NAS 端点成功提交的查询及其匹配应答，或该区间内收到的当前端点有效主动指示。`READY` 前提交的查询即使随后收到应答，诊断也不采信。`READY` 失效后，从重新确认 `READY` 起计，诊断不采信前一区间的事务或缓存。
-   - 同会话 NAS 验收（`task-176`）：现有日志未记录 NAS 查询成功提交的时间和事务号，也未区分匹配应答与主动指示，或完整记录端点变更及 SSR 的失效边界。若记录缺段，无法确认顺序、事务关联或排除中途失效，则记为未知。以上是诊断采信规则，现行驱动仍按 NAS 事务与端点匹配处理应答。
-   - 被动观测设计尚未实现。拟在 `modem_lock` 内给既有事件分配同一递增序号：记录所选 GW 应用的 `READY` 及失效、NAS 成功提交及其匹配应答。主动指示只记录本机接收顺序。所选 UIM 或 NAS 端点撤销、更换、物理映射失效或 SSR 清理均结束本轮验收。缺少 `validity`、空闲状态（`idle`）或唯一 GW 绑定时，应用是否就绪仍记为未知。
-   - 新增日志默认关闭。`modem_uim_extended=1` 会改变 UIM 请求和接收校验；`modem_no_wds=1` 用于抑制独立 WDS 发送。现有两个选项均不适合用作被动观测入口。该设计只记录既有事件，无需新增设备请求，不记录卡标识、运营商或原始载荷。
+   - 同会话 NAS 验收（`task-176`）可在独立模式用 `modem_nas_trace=1` 记录既有事件。默认关闭。`modem_uim_extended=1` 用于 UIM 扩展读取，`modem_no_wds=1` 用于抑制独立 WDS 请求。被动观测使用独立启动参数。[启动参数目录](boot-args.md)
+   - 记录字段为 `seq`、`ticks`、`ready`、`event`、`port`、`txn` 和 `value`。事件在 `modem_lock` 内排序。`ready` 是最近有效 READY 区间的起始序号，未建立区间时为 0。`ready` 事件的 `value` 为 GW 角色，NAS 应答或指示的 `value` 为注册状态枚举。端点端口和事务号用于关联请求。同一次内核启动按序号核对记录连续性，并以 SSR 标记结束当前 MPSS 会话。
+   - 建立 READY 区间须有确认的物理槽映射，以及当前 UIM 应答中的单一 GW 绑定、USIM `READY`、有效性和非忙状态。卡状态变为未知、物理映射失效、选定 UIM 或 NAS 端点撤销或更换、MPSS SSR 都结束区间。卡状态通知缺少忙状态，从下一份合格应答重新确认区间。卡状态应答若先于物理槽映射完成，须等映射确认后的下一份合格卡状态应答才能建立区间。保存区间起点及后续连续记录。匹配应答必须和 `nas-send` 使用相同非零 `ready`、端口及事务号。主动指示按该有效区间内的当前端点记录采信。缺段时记为未知。
+   - 七项基带宿主检查通过。NAS 回归执行生产收发和失效路径，覆盖默认关闭、原版桥模式关闭、READY 前请求、端点与事务匹配、主动指示、GW 变化、槽映射和 SSR。记录只有上述诊断字段。[NAS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-nas.py)
+   - 隔离 ARM64 整核编译和最终链接通过，使用 XNU `12377.121.6`、Xcode 27.1 和 iPhoneOS 27.1 定制 SDK，复用 P3 已验 WLAN 对象。产物含启动参数及诊断格式，SHA-256 为 `50f32cfcfac357679b0b4bafb4d5a4e227a37bf99cfa3188520d276c5286d225`。
+   - 两份静默诊断模板已离线组装并读回。每份为 44,123,624 字节，逐字节比较只有 `modem_nas_trace` 的取值 `0` 与 `1` 相差一字节。读回核对了上列内核摘要，以及两份模板装入的相同辅助盘和启动卷。两份模板均使用独立 MPSS 模式，停用 WDS 请求、扬声器和触觉，原版基带桥未启用。
+   - 正式发布合成、真机记录的完整性、同会话 `READY` 和入网，以及实际业务仍待验收。
 2. 经同意后验证一通普通电话及双向音频。分别记录拨号或接听的 QMI Result、All Call Status 的通话与结束状态，以及两端实测音频。短信同样分开发送 Result、接收事件和对端交付。
 3. 取得移动数据业务授权、同会话注册通过且数据路径可用后，验证运营商默认数据配置。依次核对 WDS Start、当前网络参数、经 `pdp_ip0` 的实际双向收发及 Stop 清理。双向收发按 [§6 的接口与对端记录](#6-apn-与移动数据)验收。需要指定 APN 时先确认运营商配置和对应测试入口。[真机调试手册](../plan/device-test-playbook.md)
