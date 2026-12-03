@@ -48,10 +48,16 @@ def touch_periods(text):
 
 def source_spans(text, shown):
     spans = collections.defaultdict(set)
-    for match in re.finditer(r'tl: src (\d+) begin (\d+) end (\d+) layers (\d+)(?:\s|$)', text):
-        swap, begin, end, layers = map(int, match.groups())
+    rows = collections.defaultdict(set)
+    for match in re.finditer(r'tl: src (\d+) begin (\d+) end (\d+) layers (\d+)(?=\s|$)([^\r\n]*)', text):
+        swap, begin, end, layers = map(int, match.groups()[:4])
         spans[swap].add((begin, end, layers))
+        suffix = match[5].strip()
+        if suffix:
+            detail = re.fullmatch(r'dirty (\d+) draw (\d+) mode (unchanged|inline|helper) band (\d+)', suffix)
+            rows[swap].add(detail.groups() if detail else None)
     result = {}
+    split = {}
     for swap, candidates in spans.items():
         if swap not in shown or len(candidates) != 1:
             continue
@@ -59,15 +65,24 @@ def source_spans(text, shown):
         ready, start, done = shown[swap]
         if ready <= start <= begin <= end <= done and layers <= 15:
             result[swap] = (begin - start, end - begin, done - end, layers)
-    return result
+            if layers == 1 and len(rows[swap]) == 1 and None not in rows[swap]:
+                dirty, draw, mode, band = next(iter(rows[swap]))
+                dirty, draw, band = int(dirty), int(draw), int(band)
+                other = end - begin - dirty - draw
+                if other >= 0 and (mode != 'unchanged' or draw == band == 0):
+                    split[swap] = (dirty, draw, other, mode, band)
+    return result, split
 
 
 def analyze(text, moving=True, hz=120):
     beat = 1e6 / hz
     swaps = {int(m.group(1)): int(m.group(2)) for m in re.finditer(r'tl: s (\d+) \d+ \d+ \S+ at (\d+)', text)}
-    shown = {int(m.group(1)): tuple(int(x) for x in m.group(2, 3, 4))
-             for m in re.finditer(r'tl: v (\d+) ready (\d+) shown (\d+) done (\d+)', text)}
-    source = source_spans(text, shown)
+    completions = collections.defaultdict(set)
+    for match in re.finditer(r'tl: v (\d+) ready (\d+) shown (\d+) done (\d+)(?=\s|$)', text):
+        swap, ready, start, done = map(int, match.groups())
+        completions[swap].add((ready, start, done))
+    shown = {swap: next(iter(records)) for swap, records in completions.items() if len(records) == 1}
+    source, split = source_spans(text, shown)
     latch = {int(m.group(1)): (int(m.group(2)), int(m.group(3)))
              for m in re.finditer(r'tl: l (\d+) at (\d+) frame (\d+) source ctl_flush(?:\s|$)', text)}
     subs = sorted({(int(m.group(3)), m.group(2), int(m.group(4)))
@@ -102,6 +117,8 @@ def analyze(text, moving=True, hz=120):
             row = rows[n] = dict(n=n, t0=t0, t=t, beats=delta, period=period, P=None, G=None, C=None, subs=None)
             if n in source:
                 row['source_span'] = source[n]
+            if n in split:
+                row['row_split'] = split[n]
             row['others'] = collections.Counter(s[1] for s in subs[bisect.bisect_right(sub_t, t0):bisect.bisect_right(sub_t, t)]
                                                  if s[1] != 'backboardd')
             if n in swaps and n - 1 in swaps and n in shown and n - 1 in shown:
@@ -178,6 +195,17 @@ def main():
                     matching = [span for span in spans if span[3] == mask]
                     fields = ' / '.join(f'{statistics.median(phase) / 1e3:.2f}' for phase in zip(*(span[:3] for span in matching)))
                     print(f'    layers {mask:#x}, {len(matching)} intervals: pre-source / source / submit {fields} ms')
+                if any('row_split' in r for r in rows):
+                    for scene in dict.fromkeys(labels[r['period']] if labels else 'all' for r in group):
+                        selected_rows = [r for r in group if not labels or labels[r['period']] == scene]
+                        parts = [r['row_split'] for r in selected_rows if 'row_split' in r]
+                        counts = collections.Counter(p[3] for p in parts)
+                        print(f'    {scene}: RGB rows {len(parts)}/{len(selected_rows)}; {dict(counts)}')
+                        for mode in sorted(counts):
+                            fields = zip(*(p[:3] + (p[4],) for p in parts if p[3] == mode))
+                            dirty, draw, other, band = map(statistics.median, fields)
+                            print(f'      {mode}: dirtyBand / row draw / other {dirty / 1000:.3f} / '
+                                  f'{draw / 1000:.3f} / {other / 1000:.3f} ms; candidate band {band:g} rows')
         long = [r for r in rows if r['beats'] >= 3]
         cause = collections.Counter(
             ('+'.join(k for k in 'PGC' if r[k] > beat) or 'none over a beat') if r['P'] is not None

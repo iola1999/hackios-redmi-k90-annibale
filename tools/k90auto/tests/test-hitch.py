@@ -76,12 +76,49 @@ class HitchTests(unittest.TestCase):
         _, rows, _ = hitch.analyze(text)
         self.assertEqual([r.get('source_span') for r in rows], [None, None, (20000, 2000, 1000, 1)])
 
+    def test_conflicting_completion_keeps_the_latch_but_discards_timing(self):
+        text = trace([(96000, 1, 0, 0), (110000, 2, 0, 1), (140000, 3, 0, 2)],
+                     [(1, 100000, 100), (2, 125000, 103)])
+        complete = '\ntl: v 2 ready 101000 shown 102000 done 124000\n'
+        base = '\ntl: src 2 begin 103000 end 123000 layers 1\n'
+        split = base.rstrip() + ' dirty 5000 draw 10000 mode helper band 500\n'
+        text += complete + complete + split
+        _, rows, _ = hitch.analyze(text + base)
+        self.assertEqual(rows[0]['row_split'], (5000, 10000, 5000, 'helper', 500))
+        truncated = base.rstrip() + ' dirty 5000 draw\n'
+        _, rows, _ = hitch.analyze(text + truncated)
+        self.assertEqual(rows[0]['source_span'], (1000, 20000, 1000, 1))
+        self.assertNotIn('row_split', rows[0])
+        for extra in (complete.replace('102000', '102500'), base.replace('103000', '104000')):
+            for candidate in (text + extra, extra + text):
+                _, rows, _ = hitch.analyze(candidate)
+                self.assertEqual([(r['n'], r['beats']) for r in rows], [(2, 3)])
+                self.assertNotIn('source_span', rows[0])
+                self.assertNotIn('row_split', rows[0])
+
+    def test_row_split_distinguishes_unchanged_missing_and_invalid(self):
+        shown = {i: (0, 1, 31) for i in range(1, 9)}
+        src = 'tl: src {} begin 2 end 30 layers {}{}\n'
+        helper = ' dirty 3 draw 20 mode helper band 2622'
+        unchanged = ' dirty 10 draw 0 mode unchanged band 0'
+        text = ''.join(src.format(i, mask, suffix) for i, mask, suffix in [
+            (4, 1, ''), (1, 1, helper), (2, 1, unchanged), (1, 1, helper),
+            (3, 1, ' dirty 10 draw 21 mode inline band 42'),
+            (5, 1, helper), (5, 1, unchanged), (6, 3, helper),
+            (7, 1, unchanged.replace('band 0', 'band 1')),
+            (8, 1, ' dirty 2 draw 1 mode inline band 42')])
+        spans, split = hitch.source_spans(text, shown)
+        self.assertEqual(set(spans), set(shown))
+        self.assertEqual(split, {1: (3, 20, 5, 'helper', 2622), 2: (10, 0, 18, 'unchanged', 0),
+                                 8: (2, 1, 25, 'inline', 42)})
+
     def test_cli_includes_long_interval_in_rate_and_percentiles_at_60_hz(self):
         text = trace([(1000, 1, 0, 100), (12000, 2, 0, 110), (30000, 2, 0, 120), (160000, 3, 0, 120)],
                      [(30, 10000, 30), (31, 26667, 31), (32, 126667, 37)])
         text += ('\ntl: s 30 38 5 backboardd at 5000\ntl: s 31 38 5 backboardd at 22000'
                  '\ntl: v 30 ready 6000 shown 6500 done 7000'
-                 '\ntl: v 31 ready 23000 shown 24000 done 25000\n')
+                 '\ntl: v 31 ready 23000 shown 24000 done 25000\n'
+                 'tl: src 31 begin 24200 end 24900 layers 1 dirty 100 draw 550 mode helper band 512\n')
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp) / 'run'
             run.mkdir()
@@ -95,6 +132,9 @@ class HitchTests(unittest.TestCase):
         self.assertIn('p50 9.00 ms (1/1 periods)', result.stdout)
         self.assertIn("{'phase records missing': 1}", result.stdout)
         self.assertIn('scroll ', result.stdout)
+        self.assertIn('scroll: RGB rows 1/1', result.stdout)
+        self.assertIn('helper: dirtyBand / row draw / other 0.100 / 0.550 / 0.050 ms; candidate band 512 rows', result.stdout)
+        self.assertIn('scroll: RGB rows 0/1', result.stdout)
 
 
 if __name__ == '__main__':
