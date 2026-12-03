@@ -84,7 +84,7 @@
 | [P11](platform.md) | CLPC 与动态调频 | 待验收 | `task-174` |
 | [P12](platform.md) | 固件温度保护与 ACD | 待验收 | `task-175` |
 | [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | 基带、电话、短信与移动数据 | HackiOS 在连续 `READY` 区间内确认 5G 注册。90.01 秒无主动 USB 命令的对照结束后仍为 5G 已注册。原厂首次 GW 绑定来源仍未知。更长时间运行、重启后恢复和蜂窝业务仍待验 | `task-176` |
-| [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成) | 独立基带的 SystemStatus 服务显示 | 已验证 `01028a4` 和 `c8f0b97` 发布库的真机载入。界面状态与实卡注册须在同一合格轮核对 | `task-255` |
+| [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成) | 独立基带的 SystemStatus 服务显示 | 已验证 `01028a4` 和 `c8f0b97` 发布库的真机载入。同次独立基带开机的状态栏裁剪仅见 Wi-Fi 和电量，设置主列表无「蜂窝网络」。界面状态与实卡注册仍待核对。[同开机观察](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | `task-255` |
 | [P13 WDS 子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) | 移动数据会话与实际双向收发 | WDS 在 UIM 失效后须重新确认 `READY` 和 NAS 注册。有效 NAS 指示撤销在途恢复查询后，既有轮询会重发并等待新的匹配应答。宿主及隔离链接通过。生产 IPA/GSI 收发尚未接入，待确定通道、中断和 BSD 地址与路由的归属。数据路径可用、同会话确认 USIM `READY` 和 NAS 注册并取得移动数据业务授权后，再验收参数、双向流量与 Stop 清理 | `task-256` |
 | [P14](platform.md) | ADSP 文件位置及短写修复已通过宿主。仍待确认实际 Data 卷、CSV 写入顺序、重复内容与空 SUID 的关系及 iOS 消费者 | 待验收 | `task-177` |
 | [P16](platform.md) | 原场景 Iris VPU 停机已通过，仍待 GPU 正常释放、再启动及故障复位 | 待验收 | `task-178` |

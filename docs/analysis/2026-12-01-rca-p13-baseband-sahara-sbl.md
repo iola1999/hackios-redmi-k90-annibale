@@ -6,7 +6,7 @@
 
 K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当前原版 CommCenter 在 V57 蜂窝配置下选择 MAV25 的 PCIe 启动流程。第二阶段的 Sahara Hello 应由进入 SBL 执行环境的 MAV25 端点发出。现有基带桥没有接到这个端点，打开 sahara 后收不到设备帧。[批 14 实测](../progress/2026-11-27-batch14-results.md#6-b5r46flipwd25-mpss-node-0-与双槽-uim-验收p13)、[原厂 PCI 用户态接口](2026-11-30-ro-baseband-pci-kernel.md)
 
-12 月 4 日，独立基带真机通过实体 USIM 的 PIN 验证及卡状态重查。候选 `p13-nas-system-info` 在同一 MPSS 会话的连续 `READY` 区间内收到 5G 已注册通知。同一载荷在 90.01 秒无主动 USB 命令的对照结束后仍读到 5G 已注册。更长时间运行和重启后恢复仍待验收。[真机记录](#94-12-月-4-日的实体卡与注册读数)
+12 月 4 日，独立基带真机通过实体 USIM 的 PIN 验证及卡状态重查。候选 `p13-nas-system-info` 在同一 MPSS 会话的连续 `READY` 区间内收到 5G 已注册通知。后续 MPSS 诊断在无主动 USB 命令的窗口内记录到复位，触发源仍未知。更长时间运行和重启后恢复仍待验收。[同会话注册记录](#94-12-月-4-日的实体卡与注册读数) · [MPSS 与复位对照](#95-mpss-服务公告与复位对照)
 
 ## 2. 本机 MPSS 启动过程
 
@@ -25,6 +25,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - `modemfinal1` 和 `simboot1` 的 `manifest.json` 均记录 `modem=3`，省略了 `bb`。内核启动 K90 的 MPSS 和独立 QMI 路径。`simboot1` 已读到插卡状态，设置仍缺少「蜂窝网络」入口。[内核初始化](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
 - 23G90 的原版 Preferences 在 `0x10006f2c8` 查询 MobileGestalt 的 `cellular-data` 能力。`libMobileGestalt` 在 `0x1b22c79b4` 将该查询转给 `HasBaseband`，后者在 `0x1b22b2ffc` 按设备树节点名 `baseband` 查找。`bb=1` 在 launchd 启动前发布该节点，launchd 随即选择蜂窝版 CommCenter。[MobileGestalt 设备树判据](2026-11-29-baseband-commcenter.md#26-设备树-baseband-节点)、[基带服务发布](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)
 - `s2q` 使用 `modem=3 bb=1`。内核日志确认 22 个 IOKit 服务和 `/baseband` 节点均已发布，`run/png/shot-00466.png` 同屏显示「蜂窝网络」入口和「蜂窝网络问题」通知。日常 SIM 与入网诊断继续使用 `modem=3`，由独立 QMI 路径读取状态。[批 29 记录](../progress/2026-11-29-batch29-results.md#126-基带)
+- 12 月 4 日复用独立配置的同一次开机进入原版设置，主列表仍无「蜂窝网络」入口。同轮 NAS 后续收到 5G 注册通知。原版接管仍待验收。[同开机设置与 NAS 记录](#94-12-月-4-日的实体卡与注册读数)
 
 复核设置入口时沿用同一内核、启动卷和辅助盘。用 `cycle.py cellular-settings-diag` 单轮追加 `--boot-args 'modem=3 bb=1'`，核对 `boot_cmdline` 中的 `bb=1` 和 `device tree node /baseband made` 日志，再查看设置首页截图。后续轮次使用 `modem=3` 恢复独立 QMI 配置。[诊断轮参数](../../tools/k90auto/README.md#8-渲染问题的无人值守检查)
 
@@ -85,6 +86,8 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - BSD 配置设计尚未实现。只允许独立模式下获专门授权的控制面修改配置，并将每次变更关联到实际的 `pdp_ip0` 接口实例、当前 WDS 端点和 Start 会话。配置只服务于指定测试目的地址，不设置默认路由或全局 DNS。安装地址可能附带创建直连路由，须核对并记录实际新增的条目。
 - 同一会话更新参数时，只替换该会话实际创建的地址和路由。成功 Stop 或端点失效后，只撤销该会话实际创建的条目，保留 Wi-Fi 路由、既有条目和新会话创建的同值条目。拒绝来自失效会话的迟到配置。
 - 数据路径可用、同一 MPSS 会话内确认 USIM `READY` 和 NAS 已注册，并取得移动数据业务授权后，再验收 WDS Start、当前网络参数、双向收发及 Stop 清理。双向流量须用 `pdp_ip0` 的接口捕获与受控对端记录核对同一测试流的请求和应答。接口计数和目的地址的路由查询只作旁证。[同会话注册判据](#9-插卡状态nas-解析与后续验收)
+- 手动 WDS 候选冷启动后，首份 UIM 卡状态显示唯一实体 USIM 所在槽有效且空闲。主、辅 GW 均未分配，应用为 `DETECTED`，PIN 未知。NAS 报告 `reg=2`，仍在搜索。该轮在 GW 绑定之前停止业务验收，未提交 PIN，也未发送 WDS Start 或 Stop。
+- 该 WDS 候选的较早试验未见目标 QRTR 公告，且在 DMS 阶段前中断。后续 MPSS 诊断轮保留了目标公告和 DMS 记录，较早轮次的中断原因仍未知。[MPSS 实测](#95-mpss-服务公告与复位对照)
 
 ## 7. 语音和短信
 
@@ -213,6 +216,11 @@ K90 使用内核 `7c947233` 对应构建。与已验静默基线使用相同辅�
 
 首次预配决定之前的窗口缺失，或 AP 请求与应答无法关联时，GW 绑定来源记为未知。此时可按留存记录确认已经观察到的绑定和应用状态。
 
+- 原厂 B 槽同次开机的 `dumpsys isub` 显示该实体 USIM 的订阅为 `uiccApplicationsEnabled=true`。实体卡仍是 `PIN_REQUIRED`，另一槽为 `ABSENT`。
+- 框架 radio 日志在启动后 13.509 秒和 13.627 秒均记录了已选的 3GPP 应用，索引为 0，类型为 USIM，状态为 `APPSTATE_PIN`。
+- 留存窗口未观察到原厂 QCRIL 对该订阅的首次预配决定或 QMI `0x0038` 事务。原厂框架已启用该订阅，首次 GW 绑定来源仍未知。
+- 该轮未提交 PIN。软件恢复后确认 `product: xnuloader`、`result: idle` 且常驻区为空。
+
 ### 9.4 12 月 4 日的实体卡与注册读数
 
 HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds=1`）。
@@ -258,8 +266,25 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 
 窗口结束后在同一 `boot_epoch` 读到 SIM `READY`、5G `REGISTERED`，留存窗口未见退网或 MPSS SSR。最近 CPU 峰值 40.9 °C，单一 SpringBoard shell，GPU 仍在提交。
 
-同次开机通过静默按压唤醒屏幕，留存的状态栏裁剪仅显示 Wi-Fi 和电量。该次未打开设置，界面显示与基带服务状态的对应关系仍待验收。
+同次开机通过静默按压唤醒屏幕，留存的状态栏裁剪仅显示 Wi-Fi 和电量。随后静默打开原版设置，主列表连续显示「飞行模式」「Wi-Fi」「蓝牙」和「电池」，中间无「蜂窝网络」入口。
 
-主动 USB 读取是否为前次复位的必要条件仍待验证。
+打开设置前实时读到 `modem_state=4`（`QMI_READY`），之后读到 `modem_state=5`（`REGISTERED`）和 `cellular_sim_state=2`（`READY`）。留存序号 27 为同一 `READY` 区间 18、NAS 端口 81 的有效主动指示，报告 `reg=1`、5G。留存段未见 MPSS SSR 或 NAS 端点更换。此前退出注册的原始事件缺失，时刻、制式及来源未知。
+
+原版接管及界面显示与基带服务状态的对应关系仍待验收。
 
 原版显示与接管、WMS／VOICE 业务和 WDS／IPA 数据收发按各自判据验收。通话、短信和移动数据实测仍缺少获准的受控对端。静默载荷恢复 Wi-Fi 的结果另见 [P3 连通性记录](2026-12-01-rca-p3-wifi-stability.md#10-p13-静默载荷的-wi-fi-连通性)。
+
+### 9.5 MPSS 服务公告与复位对照
+
+两轮使用同一份启用 MPSS 只读诊断的载荷模板，SHA-256 前缀为 `0c58062c`。
+
+| 环节 | 结果 |
+|---|---|
+| 首轮 UIM 与 NAS | 唯一实体 USIM 所在槽有效且空闲。主、辅 GW 均未分配，NAS 报告 `reg=2`。该轮未提交 PIN 或 WDS 请求。 |
+| 首轮 GLINK 与 QRTR | GLINK 接收帧数由 217 增至 2299。节点 0 的服务 `0x29`、UIM、DMS 和 NAS 各公告一次，其他服务公告计数为 55。 |
+| 首轮 RMTFS | UFS 实读计数为 8192，预读为 32768，零填充为 0。 |
+| 改变原厂起点 | 同机从 B 槽启动原厂 Android，验证一次 PIN 后实体卡为 `LOADED`，WWAN 的 CS 和 PS 均为 `HOME NR`。返回同一 HackiOS 载荷后，首份卡状态显示主 GW 已选中该 USIM。新会话独立提交一次 PIN1，结果为 `accepted`。 |
+| 被动观察窗口 | 90.205 秒内无主动 USB 命令，线缆保持原样。宿主读取枚举时观察到设备枚举变化。返回后为 `boot_a` 的新启动，PON 记 `PS_HOLD HARD_RESET`，PMIC fault 为 `none`。 |
+| 验收范围与恢复 | 复位前的 USIM `READY` 与 NAS 注册均未确认，WDS Start 和 Stop 均未发送。软件回收后确认 `product: xnuloader`、`result: idle` 且常驻区为空。 |
+
+本轮在无主动 USB 命令的时段发生复位。历次复位的触发源仍待定位。
