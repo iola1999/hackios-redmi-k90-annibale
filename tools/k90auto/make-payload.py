@@ -224,6 +224,7 @@ argv = ["python3", "xnuloader/mkpayload.py", "-o", os.path.relpath(payload, root
         "kernel=" + str(kernel.relative_to(root)), "ramdisk=" + str(ramdisk.relative_to(root)),
         "--cmdline", cmdline, "--exact-cmd", cmdline, "--require", "kernel=" + digest(kernel),
         "--require", "ramdisk=" + digest(ramdisk), "--forbid-cmd", "loader_return_after",
+        "--forbid-cmd", "modem_enroll",
         "--forbid-entry", "rdimage", "--forbid-entry", "rdfile", "--forbid-entry", "rdres",
         "--memsize", memsize, "--identity", identity]
 if mac_path:

@@ -159,6 +159,29 @@ class MakePayloadValidationTests(unittest.TestCase):
         self.assertNotEqual(r2.returncode, 0)
         self.assertIn("conflicting memsize", r2.stderr)
 
+    def test_read_only_payload_rejects_enrollment_key(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            evidence = prepare_fake_workspace(root)
+            env = {"K90_EVIDENCE": str(evidence), "MEMSIZE": "300000000", "IDENTITY": "v57"}
+            for index, extra in enumerate(("modem_enroll", "modem_enroll=0", "modem=3 modem_enroll=1")):
+                with self.subTest(extra=extra):
+                    tag = f"enroll-{index}"
+                    result = self.invoke(["12377-test", tag, "out/pack/root.apfs", extra], env, cwd=root)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("forbid-cmd: cmdline carries modem_enroll", result.stderr)
+                    self.assertFalse((evidence / f"kernel-12377-test-{tag}/manifest.json").exists())
+                    self.assertFalse((root / f"hackios-xnu-kernel/out/handoff-12377-test-{tag}.bin").exists())
+            control = self.invoke(
+                ["12377-test", "read-uim", "out/pack/root.apfs", "modem_uim_extended=1"], env, cwd=root,
+            )
+            self.assertEqual(control.returncode, 0, control.stderr)
+            manifest = json.loads((evidence / "kernel-12377-test-read-uim/manifest.json").read_text())
+            entries = parse_xnup_entries((root / manifest["payload"]["path"]).read_bytes())
+            tokens = entries["cmdline"].rstrip(b"\0").decode().split()
+            self.assertIn("modem_uim_extended=1", tokens)
+            self.assertNotIn("modem_enroll", [arg.split("=", 1)[0] for arg in tokens])
+
     def test_end_to_end_env_and_cli_flags_embed_entries_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -63,8 +63,16 @@ def seven_zip():
 
 def load_release():
     manifest = json.loads((RELEASE / "manifest.json").read_text())
-    for rel, want in manifest["files"].items():
-        if rel != "manifest.json" and digest(RELEASE / rel) != want:
+    files = manifest["files"]
+    if "payload/kernel.bin" not in files:
+        raise SystemExit("payload/kernel.bin: SHA-256 missing from manifest.json; unpack the release again")
+    for rel, want in files.items():
+        if rel == "manifest.json":
+            continue
+        path = RELEASE / rel
+        if not path.is_file():
+            raise SystemExit(f"{rel}: missing; unpack the release again")
+        if digest(path) != want:
             raise SystemExit(f"{rel}: SHA-256 differs from manifest.json; unpack the release again")
     recipes = plistlib.loads((RELEASE / "local-files.plist").read_bytes())
     if recipes["format"] != localfiles.FORMAT:

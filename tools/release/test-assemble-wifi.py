@@ -2,6 +2,8 @@
 """Check factory address export and release image verification without a connected phone."""
 import contextlib
 import io
+import json
+import plistlib
 import subprocess
 import tempfile
 import unittest
@@ -49,6 +51,29 @@ class AssembleWifiTest(unittest.TestCase):
             self.assertNotIn(self.serial, str(error.exception))
             self.assertNotIn(self.example, str(error.exception))
             self.assertEqual(self.address.read_text(), "original")
+
+    def test_release_requires_a_matching_kernel_digest(self):
+        kernel = self.work / "payload/kernel.bin"
+        kernel.parent.mkdir()
+        kernel.write_bytes(b"release kernel fixture")
+        manifest = self.work / "manifest.json"
+        (self.work / "local-files.plist").write_bytes(
+            plistlib.dumps({"format": assemble.localfiles.FORMAT, "files": []})
+        )
+        with patch.object(assemble, "RELEASE", self.work):
+            manifest.write_text(json.dumps({"files": {}}))
+            with self.assertRaisesRegex(SystemExit, "payload/kernel.bin.*missing"):
+                assemble.load_release()
+            manifest.write_text(json.dumps({"files": {"payload/kernel.bin": assemble.digest(kernel)}}))
+            absent = self.work / "kernel-held"
+            kernel.rename(absent)
+            with self.assertRaisesRegex(SystemExit, "payload/kernel.bin: missing"):
+                assemble.load_release()
+            absent.rename(kernel)
+            self.assertEqual(assemble.load_release()[1], [])
+            kernel.write_bytes(b"different kernel fixture")
+            with self.assertRaisesRegex(SystemExit, "payload/kernel.bin.*differs"):
+                assemble.load_release()
 
     def test_manifest_and_device_specific_boot(self):
         self.address.write_text(self.example + "\n")

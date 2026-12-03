@@ -29,6 +29,7 @@
 
 - 每一步的用时与上一版对照，明显偏快或偏慢时先读日志再继续。v0.2.0 在本机（30 核）上内核全量构建约 80 秒、Mesa 37 秒、打包 9 秒；`v0.1.4` 的内核用了约 40 分钟，当时告警屏蔽没有生效，日志约 800 MB。
 - 内核：新克隆的 `hackios-xnu-kernel/out/xnu12377-local.bin` 与最后一次真机验证的内核比 SHA-256。不同时先查清差异来源，不能直接发布。v0.2.0 与 `12377-nvram1` 逐字节相同。日常增量构建按 [k90auto 说明](../../tools/k90auto/README.md)每次换新的 `KERNEL_UUID`，发布构建用 `xnu26/build-macos.sh` 的默认值，两者的 LC_UUID 不同；比对前先把真机内核的 LC_UUID 改成默认值，再比 SHA-256。
+- 组装前核对发布清单中的 `payload/kernel.bin` SHA-256。日常诊断和独立发布载荷均拒绝 `modem_enroll` 参数；该检查与清单摘要校验均不能代替上面的内核构建来源核对。
 - loader：`build-all.sh` 用最后一个改动 `xnuloader/` 的提交作为 `BUILD_ID`，与测试机上 `fastboot -s xnuloader getvar build-id` 读到的值对照。
 - loader 版本：`build-all.sh` 把 `RELEASE_VERSION` 作为 `LOADER_VERSION` 传给 `xnuloader/build.sh`，`out/release-build/loader.log` 里的 `build.sh: loader version` 一行应为 `vX.Y.Z`。漏设时得到 12 位提交哈希（有改动时带 `-dirty`），第 5 节的 `build-release.py` 会拒绝打包。
 - 引导镜像：`python3 -I hackios-xnu-kernel/prebuilt/avb/avbtool.py info_image --image hackios-xnu-kernel/out/boot-a-ios.img` 显示 96 MiB 的镜像和指向 vbmeta 的页脚。原因见第 9 节的 AVB 页脚一项。
