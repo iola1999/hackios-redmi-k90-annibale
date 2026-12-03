@@ -50,7 +50,7 @@
 
 ### 3.1 基带与蜂窝网络
 
-12 月 4 日，原厂 Android 验证 PIN 后进入 `HOME NR`。HackiOS 首轮验证 PIN 后短暂注册到 5G，冷却后重启又观察到双 GW 未分配。下一轮先核对主 GW 的绑定条件，再复测 PIN 应答后的 UIM 重查与同会话注册。`task-176` 仍需获准的原厂脱敏时间线判断 GW 绑定来源。[P13 三轮实测](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) · [平台待办](../backlog/platform.md#1-已有实现的验收与连接问题)
+12 月 4 日，原厂 Android 验证 PIN 后进入 `HOME NR`，HackiOS 已在同一 MPSS 会话的连续 `READY` 区间确认 5G 注册。90.01 秒无主动 USB 命令的对照结束后仍读到 5G 已注册。继续核对主动 USB 读取与试验会话复位的关系，并验收更长时间运行和重启后恢复。`task-176` 仍需获准的原厂脱敏时间线判断首次 GW 绑定来源。[P13 真机记录](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) · [平台待办](../backlog/platform.md#1-已有实现的验收与连接问题)
 
 | 环节 | 推进与验收 |
 |---|---|
