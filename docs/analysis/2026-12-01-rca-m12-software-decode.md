@@ -92,6 +92,12 @@ USB 临时开机进入 `btearc1` 后，用同一 H.264 和 HEVC Main10 样本再
 
 用户报告点全屏前已经无法正常播放。应用播放异常和全屏时的图形分配分别验收。[故障日志保留入口](../../tools/k90auto/recover-loader.py#L161-L166)
 
-宿主原生 Metal 对照确认横向逻辑纹理可以导入竖向物理 IOSurface，四角像素用于检查转置方向。现有旋转候选还缺失一次单采样 resolve 的写回：记录 resolve blit 后，旋转存储处理前就清空了目标。隔离候选把释放移到写回排队后。宿主验证覆盖旋转目标的 blit 和写回顺序、同采样旋转目标及普通目标。
+宿主原生 Metal 对照确认横向逻辑纹理可以导入竖向物理 IOSurface，四角像素用于检查转置方向。早期候选记录单采样 resolve blit 后过早释放目标；现行候选在记录旋转写回后释放。撤回该变更会复现写回命令数不足。
 
-静默配对在 K90 的 Adreno 830 上使用同一探针。普通 48×80 IOSurface 在两份载荷上均通过；转置用例在原驱动导入时返回空纹理，候选以 48×80 存储正确导入 80×48 逻辑纹理，完成渲染并读回预期的四角像素。该结果覆盖转置导入和写回。候选的启动快照记录了两个不同的 SpringBoard shell PID，未通过留机巡检。原应用的全屏切换和持续交互尚未复测。
+无 draw 的真实多采样 pass 也需要 resolve。原生 Metal 的 clear-only 与 load-only 对照各核对 247 个像素；旧候选在这类 pass 中直接旋转写回。现行 Metal 编码器在结束时为这类旋转目标记录 resolve，再记录旋转写回。AIR 的 `air_metal_clear.inc` 先定义 resolve 函数，再定义 clear 入口；`air_metal_render_draw.inc` 在 draw 定义前包含它，继续复用同一个 resolve 函数。生产 work 同时持有颜色和 resolve 纹理，资源随命令缓冲完成后释放。
+
+- [旋转宿主回归](../../hackios-xnu-kernel/tools/tests/test-metal-rotation-resolve.py)覆盖 32 组记录与持有条件、无 draw resolve，以及旋转和普通目标的 Load／Clear／DontCare。普通 pass 仍在首个有效 draw 前记录 clear；没有有效 draw 的 clear-only pass 在 `endEncoding` 记录一次。夹具调用生产 clear 与结束方法，以标记模拟通过校验的 draw；未执行完整 draw 参数校验。撤回无 draw resolve 或旋转 load 均导致断言失败。
+- [提交与完成回归](../../hackios-xnu-kernel/tools/tests/test-metal-completion.py)通过 15 个用例、6 个故障变异及 TSan 正反对照。模拟旋转 store 拒绝后，后续工作停止，已提交工作仍等待 fence，命令缓冲以 `Error` 完成。宿主检查覆盖生产代码的顺序及拒绝返回，未测 A830 实际提交拒绝。普通格式 94、BGRA8、纹理视图、IOSurface 别名与 AIR 反射回归通过。
+- 用当前共享源码在隔离目录编译并链接两份 iPhoneOS 26.0 `arm64e` 库。Metal 从两份生产 Objective-C 源码重建，AIR 用现有 Ninja 参数重编 `air_metal.c`，复用已构建的 Mesa 静态依赖后重链接。依赖清单确认引用了共享候选的 clear、draw 与 copy 文件。两库的架构、安装名和临时签名通过检查；Metal 保留 `rwa_texture_rotate` 动态查找，AIR 导出该符号及 `rwa_render_clear`、`rwa_compute_get_reflection`。共享构建树未改动，未组装载荷或装载新库。
+
+此前的静默配对在 K90 的 Adreno 830 上使用同一探针，早于本节两项 resolve 修复。普通 48×80 IOSurface 在两份载荷上均通过；转置用例在原驱动导入时返回空纹理，候选以 48×80 存储正确导入 80×48 逻辑纹理，完成渲染并读回预期的四角像素。该结果覆盖转置导入和写回。候选的启动快照记录了两个不同的 SpringBoard shell PID，未通过留机巡检。原应用的全屏切换和持续交互尚未复测。
