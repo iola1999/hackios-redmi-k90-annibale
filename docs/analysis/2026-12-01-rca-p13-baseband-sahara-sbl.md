@@ -367,6 +367,10 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 | 同区间注册 | 主 USIM 建立 `READY` 区间 18。NAS 端口 78 先应答 `reg=2`，序号 24、25 的主动指示报告 `reg=1`，随后事务 6 的匹配应答确认 `reg=1`、5G。 |
 | 退网与跟进 | 同一 `READY` 区间内，端口 78 的序号 28 主动指示报告 `reg=2`。此后四分钟观察窗口内六次低频读取均为 `modem_state=4`（`QMI_READY`），未见重新注册。WDS 未启动，设备保持在健康的 iOS 桌面。 |
 
+`p13-mpss-mdt-span-device` 的单变量候选在真机按同版 MDT 长度完成 `MEM_SETUP`。PAS 38 的 `modem_dtb` 为 `0x1c000`，PAS 4 的 `modem` 为 `0xe400000`。两项鉴权均返回 `rc=0`、`res1=0`。MPSS 在 700 毫秒进入 `READY`，同次 Wi-Fi 通过链路、`en0` IPv4 和默认路由检查。
+
+同轮 `oem stop` 收到匹配的 SSCTL 应答并确认就绪（`outcome=3`）。PAS 4 关闭仍返回 `-3145800`、`res1=0`，未进入 PAS 38 关闭或撤票。Loader 保留资源（`reason=3`、`device=4`），软件恢复后读到 `xnuloader`、`idle` 及空常驻区。
+
 `p13-drv2-scm-device` 冷启动时，Goodix 未确认供电，UFS 的 CX/MX 投票返回 `0/0`，带宽请求失败。PCIe 首笔 `ldof1` 投票未确认，系统进入桌面时没有 `en0` 或 IPv4 默认路由。同轮 PAS 38 和 PAS 4 鉴权均返回零，MPSS 在 800 毫秒进入 READY 并建立 GLINK。软件复位后 loader 回到 idle。
 
 失败轮启动快照 `s001` 的第 290–291 行确认 DRV2 3.8 有 8 个 TCS，每槽物理容量 `NCPT=16`。第 298 行的 TCS0 空闲，仍保留 UEFI 的触发位和 7 条 DDR 命令。宿主回放复现了旧候选在提交前拒绝该状态。继承槽接手及在途请求保留通过宿主回归和 ARM64 链接。
