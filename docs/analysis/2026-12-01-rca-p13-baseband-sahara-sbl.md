@@ -44,6 +44,8 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 
 `s2q` 中 ADSP 节点 5 先公告 SSCTL（服务 `0x2b`，instance 20），随后 MPSS 节点 0 公告同一服务（instance 18）。旧查找优先选节点 0，但它离线或尚未公告时会返回 ADSP。QMUX 桥的查询现在只返回 MPSS 节点的服务，节点内仍选择最低 instance。宿主回归用生产 QRTR 注册表复现公告与撤销，旧实现会在只有 ADSP 时返回成功。[QRTR 查找源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_qrtr.c)、[宿主回归](../../hackios-xnu-kernel/tools/tests/test-qrtr-node5-publish.py)
 
+modem worker 在 SSR 和正常退出路径中先关闭 GLINK IPCRTR，再撤销 MPSS 的 QRTR 公告并分离传输，随后向 QMUX 发送 `CTL Sync`。宿主回放复现了旧顺序下向已停止端点分配客户端的问题。修订后，撤销期间的 `Get Client ID` 返回 `INVALID_SERVICE_TYPE`，端点重新公告后可分配新的客户端 ID。真机的 SSR、正常退出和原版 QMUX 重连仍待验证。[宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py)
+
 ## 6. APN 与移动数据
 
 - 内核的独立 WDS 路径等待 NAS 注册，随后用 IPv4 标志启动数据会话。请求没有显式指定 APN。WDS 的 Start Network 返回成功和数据会话句柄后，内核才请求当前网络参数。匹配的成功响应须带四字节、非零的 IPv4 地址，内核才发布 `DATA_CONNECTED` 并调用 `annibale_ipa_configure_v4`。这只记录本地 IPv4 配置阶段，实际双向流量仍需单独验证。当前没有取得运行参数或指定 APN 生效的真机记录。[内核 WDS 请求](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc)、[WDS 响应与 IPA 配置](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)、[libqmi WDS 接口](https://freedesktop.org/software/libqmi/libqmi-glib/latest/qmi-wds.html)
@@ -89,7 +91,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 原厂 B 槽只读复核时，`tracefs` 已挂载，`debugfs` 未挂载。GICv3 的 GSI 硬件中断 464 累计 272 次，IPA 硬件中断 687 累计 2 次。端点、通道及事件环的运行态绑定仍待核对。
 - 同轮 `rmnet_ipa0` 的链路状态为 `unknown`，自然累计 RX 8 包、TX 11 包。该轮未运行流量测试，采样后已软件恢复到空闲 loader。
 - 同版原厂 B 槽使用一次性探针对 `rmnet_ipa0` 执行只读查询。`GET_EPID` 返回 1，`GET_EP_PAIR` 返回 consumer pipe 2（AP 发送）和 producer pipe 24（AP 接收）。探针已清理，软件恢复后 A 槽 loader 的 `product` 为 `xnuloader`，`result` 为 `idle`，常驻区为空。
-- 同版原厂 NICM 用这两项查询的返回值填入 DPM OPEN 请求。同次会话的实际绑定、DPM OPEN 就绪及当前接收分支和事件环仍待确认。
+- 同版原厂 NICM 用这两项查询的返回值填入 DPM `0x0020` Open Port。ModemManager 按基带方向填写硬件端口字段，AP 发送 pipe 对应 DPM RX，AP 接收 pipe 对应 DPM TX。真机须在同次会话核对实际端口绑定与匹配的 Open Port 成功应答。接收分支和事件环仍待确认。[ModemManager DPM 实现](https://chromium.googlesource.com/chromiumos/third_party/modemmanager-next/+/c393a917c1095ec07b6da1d9e8460501059544c0/src/mm-port-qmi.c#1755)
 - 原厂 B 槽在启动后 16.31–16.56 秒成功读取 `dmesg`。留存中仅有三条 netmgr RX buffer 配置提示，缺少 pipe、status、帧头、checksum 和聚合参数，实际 RX 格式仍待确认。
 - 原厂 `debugfs/gsi/ev_dump`、`ch_dump` 和 `stats` 均为 `0220` 写专用。其他原厂入口的挂载和读取权限仍待核对。[GSI 文件注册](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/gsi/gsi_dbg.c#L722-L752)
 - 独立 `modem=3`、`bb` 未启用时，内核缓存 WDS 返回的 IPv4 参数并更新 MTU 和链路标志，尚未给 `pdp_ip0` 安装 BSD 地址或路由。`SIOCSIFADDR` 回调只更新接口标志，`ANNIBALE_MODEM_IOC_DATA_CALL` 只控制 WDS 请求。[WDS 参数处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L374) · [接口回调](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L325) · [数据呼叫 ioctl](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
@@ -127,7 +129,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 使用 `modem_uim_config=3` 检查临时 WDS Bind 时，从原厂 B 槽的 `LOADED`、`HOME NR` 状态返回 HackiOS，主、辅 GW 仍未分配，NAS 保持 `reg=2`。该轮未提交 PIN，临时 Bind 及对应的恢复步骤均未触发。设备保持在健康的 iOS 桌面。
 - 后续模式 3 轮在 PIN 验证前完成临时 WDS Bind 和显式回写。主 GW 指向槽 0、应用 0 的唯一 USIM，要求验证 PIN 且报告 `not-busy`。DMS 从 `5` 切到 `0`。
 - WDS 节点 0、端口 99 的事务 1 至 8 均收到匹配的成功应答。目标客户端先读到 `DONT_CARE`，经 `0x00af` Bind 后用 `0x00b0` 读回 `PRIMARY`，显式回写后读回 `DONT_CARE`。独立对照客户端的三次读数均为 `DONT_CARE`。
-- 该轮未提交 PIN 或发送 WDS Start，设备保持在健康的 iOS 桌面。业务轮须在同一 MPSS 会话的 `READY` 区间收到匹配的 NAS `reg=1` 应答，再由同一临时 WDS 客户端执行 Bind 后的 Start 验收。
+- 该轮未提交 PIN 或发送 WDS Start，设备保持在健康的 iOS 桌面。业务轮须先确认实际数据端口就绪，并在同一 MPSS 会话的 `READY` 区间收到匹配的 NAS `reg=1` 应答。同一临时 WDS 客户端须收到订阅绑定及 `0x00a2` Bind Mux Data Port 的匹配成功应答，再发 Start 并核对匹配应答。Bind Mux Data Port 使用实际端点和 MUX ID。[ModemManager WDS 客户端](https://chromium.googlesource.com/chromiumos/third_party/modemmanager-next/+/c393a917c1095ec07b6da1d9e8460501059544c0/src/mm-bearer-qmi.c#2084)
 - 提交版内核 `7a93bda2` 在 DMS 进入 ONLINE 后取得 WDS 注册前应答。节点 0、端口 97 的 `0x00b0` 事务 1 返回 `dont-care`，`0x0049` 事务 2 返回 `present`，错误码均为 0。
 - 同次开机提交一次 PIN，结果为 `accepted`。提交后 11.81 秒的首次读回已无法观测原启动会话，未取得匹配的 NAS 注册应答或 WDS 注册后应答。重新枚举后、软件恢复前，loader 为 `idle`，启动菜单为 `active`。本轮未取得 PON 或 panic 记录，原会话结束的时刻和原因仍未知。设备已软件恢复至空闲 loader。
 - 同一内核的即时采样候选冷启动后，主、辅 GW 均未分配。该轮未提交 PIN，未进入 PIN 后即时采样，设备保持在健康的 iOS 桌面。
@@ -163,6 +165,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 
 - 同版 K90 原厂的请求序号独立于 `CALL ID`。`libqcrilNr.so` 的 `QcrilAudioSAidlService::onSetParameters` 通过 AIDL 回调交付语音会话标识 `vsid`，同时传递 `call_state` 和 `call_type`。原厂 `libar-pal.so` 的 `SessionAlsaVoice` 有设置 VSID、查找 TX/RX 设备及连接会话设备的入口。PAL 分别为 TX 和 RX 生成 VSID 参数。普通听筒通话实际选中的 VSID 和上下行 DSP 图仍待受控现场核对。[原厂 OTA 版本与分区校验](#9-插卡状态nas-解析与后续验收)
 - K90 设备树声明声卡 `sun-mtp-snd-card`。同版 `vendor` 的 `resourcemanager_sun_mtp.xml` 将听筒模式和免提模式的麦克风端点配置为 `CODEC_DMA-LPAIF_RXTX-TX-3`，将听筒与扬声器配置为 `TDM-LPAIF-RX-SECONDARY`。`config_voice` 的候选 VSID `0x11C05000`、`0x11DC5000`、`0x12006000` 和 `0x121C6000` 均映射到 `0xB3000001`。这些值来自静态配置，实际加载的配置与通话图需在原厂运行态核对。[K90 设备树](data/annibale.dts.gz)
+- 同版原厂 `sun_mtp` 的 ACDB 按图键向量查到 3 套普通听筒下行图和 9 套听筒麦克风上行图。下行图分别使用默认处理、RVE 或 Fluence NN NS，上行按麦克风处理和侧音配置区分。`0xB3000001` 是这些图共用的选择值。普通电话实际使用的 VSID、处理配置及 TX/RX 图仍待同一通话读回。[图键查找](https://github.com/LineageOS/android_vendor_qcom_opensource_audioreach-graphservices/blob/62591b81ddb14cb1ddecf2a8e7162f2082456793/acdb/src/acdb_data_proc.c#L2233-L2447)
 - HackiOS 的 AudioReach 播放将主机 PCM 送到扬声器，DMIC0 采集经 RXTX TX3 将 PCM 送回主机。5 秒录音和 1 kHz 声学环回验证了这两段本机音频。独立 VOICE/QMI 的呼叫状态尚未绑定到通话音频会话，下行语音到本机输出和麦克风到上行语音端点都待实现。[AudioReach 播放](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_reach.c#L549) · [本机 PCM 真机验证](../progress/2026-11-24-mic-m8-resolved.md#3-真机录音结果)
 - 原厂运行态对照须在同版 K90 Android 上使用获准的测试 SIM 和受控对端，完成一通普通听筒电话。接通前开始采集，挂断后确认上下行关闭。用同一通话的脱敏记录关联 QCRIL 的 VSID 和呼叫状态、实际加载的音频配置、PAL/AGM 启动的 TX/RX 前端与后端，以及 DSP 图或会话标识。[引导切换 SOP](../plan/device-boot-target-sop.md)
 - `f2122546` 的宿主回放分别确认两处状态误更新。可选 TLV 截断时，旧处理器把通话状态清零。重复 Call Information 时，旧处理器把 `CONVERSATION` 改为 `INCOMING`，文本挂断的目标从 CALL ID 37 变为 13。隔离候选要求 TLV 序列完整且 Call Information 唯一，带完整可选 TLV 的合法指示仍可更新状态。七项基带宿主检查和 ARM64 整核链接通过，真机仍须在同一通话中核对接通及结束指示、VSID、TX/RX 启停和两端实测音频。[VOICE 接收实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_voice.inc)
@@ -463,6 +466,7 @@ GLINK 接收修订版让 QRTR 在同步回调期间直接读取 worker 的重组
 - 当轮启动日志显示主 GW 已选中 USIM，仍需验证 PIN1。12 月 5 日 06:20，同一实载用签名核验通过的只读探针确认目标 USIM，PIN1 剩余 3 次，NAS 为 `reg=2`，`READY=0`，MPSS 会话计数为 0。探针清理后系统继续运行。整合的 `READY` 通知补查仍由宿主和 ARM64 构建覆盖。
 - 真机须在同一 MPSS 会话核对物理槽映射、补发的卡状态查询及其匹配应答，再确认新的 `READY` 区间及匹配的 `0x0024` 应答。普通 UIM 日志省略事务号。查询与应答无法关联时，该段补查时序记为未确认。
 - `0x0024` 分别报告注册状态和 PS Attach。历史 `reg=1` 记录未保留 PS Attach，较早的 `0x004d` `domain=0` 属于搜索时段。`0x004d` 仍为每次开机最多一次。PS 附着须在当前有效 `READY` 区间用匹配的 `0x0024` 应答核对。[Serving System 字段](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-nas.json#738) · [历史注册记录](#94-12-月-4-日的实体卡与注册读数)
+- 独立诊断仅在确认主 GW `READY` 的区间内，从当前 MPSS 的匹配 `0x0024` 应答或有效通知记录 `ps_attach`。宿主回放核对了 `0`（未知）、`1`（已附着）和 `2`（未附着），以及异端点、过期事务和无效字段的处理。真机尚待在同一 `READY` 区间取得匹配应答中的 PS Attach 读数。[宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-nas.py)
 
 ### 9.8 NAS 制式与 CoreTelephony 显示
 
