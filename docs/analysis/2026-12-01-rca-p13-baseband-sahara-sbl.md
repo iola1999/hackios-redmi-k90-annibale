@@ -105,6 +105,8 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - Stop ioctl 返回 0，撤回本地请求。当前没有会话句柄，该次未发送 `0x0021`。设备随后重启，已软件恢复到空闲 loader。Start 被拒绝前缺少的条件仍待核对。
 - 错误 70 的现场留存缺少可选失败原因。被动解析候选只对既有、匹配的 Start 失败应答记录可选 TLV `0x10` 和 `0x11`。字段合法时记录原因码或详细原因类型与值，缺失或格式错误时记录对应分类。宿主检查及 ARM64 构建通过，解析候选尚未上机。[WDS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
 - 宿主回放生产 WDS 接收路径，复现了外层含尾随字节的应答推进 Start 或 Stop 事务。修复在诊断和生产处理之前统一校验帧长，要求实际长度等于 QMI 头部与声明的 TLV 长度之和。10 组相关宿主检查及 ARM64 整核链接通过，真机冷启动的有效 WDS 只读应答见 §9.9。[WDS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
+- 宿主回放复现了两处状态误更新。运行参数应答同时报告成功和非零错误时，旧代码仍能发布 IPv4。Stop 应答含互相冲突的 `Result` 时，旧代码提前丢弃会话句柄。修订后，当前 WDS 端点的匹配应答须包含唯一、完整且自洽的 `Result`。匹配的成功运行参数应答通过 IPv4 解析后才发布地址。当前端点仍持有会话时，无效或缺失的 Stop 应答保留事务和句柄，收到匹配的完整成功应答后才清除句柄。
+- 本次 `Result` 修订通过十组宿主测试及隔离 ARM64 整核链接。现场 WDS Start 错误 70 的具体原因、蜂窝侧 IPv4 发布与实际收发，以及 Stop 真机清理仍待验收。[WDS 接收实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc) · [WDS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
 - 终版候选另用 `modem=0` 通过真机 Wi-Fi 回归。configd 读到 DHCP 配置和已有 DHCP 记录，`en0` 为主 IPv4 接口，链路可用且持有 IPv4 地址，IPv4 默认路由走 `en0`。设备保持在健康的 iOS 桌面。
 - 较早候选只在注册后发出 WDS 只读查询，当轮未满足触发条件。双阶段诊断候选的载荷模板 SHA-256 前缀为 `d928fcb0`。该轮 DMS 从 `5` 切到 `0`，主、辅 GW 未分配，NAS 为 `reg=2`，记录为 `ready=0`。
 - 双阶段候选收到注册前的两条匹配应答，均来自 WDS 节点 0、端口 95。消息 `0x00b0` 的事务 1 成功，错误码为 0。四字节枚举超出当前可解码的 `0..3`，记录为 `unknown`。消息 `0x0049` 的事务 2 成功，错误码为 0，仅记录 `present`，索引未留存。
