@@ -145,6 +145,10 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 现行发送计数只采信当前 WMS 端点对已成功提交的 Raw Send 所回的匹配事务。并发应答可乱序到达，每笔事务在收到成功或失败结果后只结束一次，只有成功增加计数。所选端点撤销、更换或发生 SSR 时清除待处理事务。真实对端交付须单独验收。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 - 宿主回归运行旧处理器时，仅含 ETWS 的 WMS Event Report 增加了短信接收计数。修复后，宿主回归确认仅含 ETWS 的报告、3GPP 广播和畸形帧均不计入。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 - 现行代码要求消息来自当前在线 WMS 端点，且 QMI 帧长度与声明的 TLV 长度吻合。报告带有 transfer 时，只有结构有效的点对点 transfer 才计入。报告省略 transfer 时，须有有效的 MT 短信存储记录，存储类型为 UIM 或 NV。[WMS 接收处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_wms.inc) · [libqmi WMS 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-wms.json)
+- 宿主回放发现，旧代码在 `SET_EVENT_REPORT` 成功发出后即停止注册，基带拒绝或未应答时也会停在该状态。候选只采信当前 WMS 端点、当前事务、期限内的成功应答。遇到临时错误或应答超时可重试，每次选定端点后最多尝试三次。重复公告保留在途事务，更换端点和 SSR 会清除注册状态。宿主覆盖迟到应答以及与 Raw Send 并发。[注册实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_wms.inc) · [宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
+- 只更换 WMS 注册实现的冷启动收到节点 0 当前 WMS 端点对 `SET_EVENT_REPORT` 的匹配应答，`res=0 err=0`。主、辅 GW 均未分配。
+- 首个 SpringBoard 启动 1.914 秒后记录 `Placement` 错误 `10004003`，随后 `backboardd` 与 SpringBoard 重启。健康检查于开机后 14.0 秒停止本轮，软件恢复为空闲 loader。Wi-Fi 活态检查未开始。现有记录无法确定 `Placement` 错误的触发源。
+- 回退至已通过 Wi-Fi 活态检查的 GLINK 基线后，再次记录 `Placement` 错误 `10004003`，出现在首个 SpringBoard 启动后 1.711 秒。该轮主 GW 已选中槽 0 的 USIM，应用为 `PIN_REQUIRED`，辅 GW 未分配，NAS 保持搜索。健康检查于开机后 14.7 秒停止，Wi-Fi 活态检查未开始，软件恢复后 A 槽 loader 空闲且常驻区为空。此前该基线的 Wi-Fi 验收仍有效。
 - 宿主已将 WMS 通知经 QMUX 送至 `AppleBasebandPCIUserClient::read`，并在 IOKit 测试桩观察到带长度参数的异步读完成。夹具只含通知元数据。原版 CommCenter 接管后，仍须用获准的受控对端在真机验收正文到达原版进程及系统「信息」。[PCI 读实现](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)
 - Raw Read 和按 transfer 应答标志发送所需 ACK 都缺获授权的生产消费者。现设备节点也供只读状态消费者使用。待确定授权消费者后，验收单条短信正文读取和所需 ACK。
 - 现有用户态注入代码读取内核状态以供部分 CoreTelephony 和 SystemStatus 调用。它没有接替 CommCenter 的基带启动、呼叫或短信会话。独立 QMI 接口可以验证 MPSS 的能力，原版拨号和短信应用仍依赖 CommCenter 的兼容传输。[蜂窝状态注入](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc)
@@ -279,6 +283,7 @@ K90 使用内核 `7c947233` 对应构建。与已验静默基线使用相同辅�
 - 该轮未提交 PIN。软件恢复后确认 `product: xnuloader`、`result: idle` 且常驻区为空。
 
 - 后续原厂只读复核在启动后 7.90 秒和 14.78 秒读取服务状态与属性。两次读到的 `init.svc.diag_mdlog_bootup`、两个 `persist.logd.diag` 开关及 `persist.vendor.radio.adb_log_on` 均为空，分类为未设置或不可见。
+- 同版 init 配置的两路 radio 服务为 `vendor.qcrild` 和 `vendor.qcrild2`。若当前 shell 可读对应的 `ro.boottime.*`，可将服务首次启动时刻与 radio 留存起点 12.964 秒、框架首条已选应用记录 13.509 秒对照。该属性只提供进程启动时间，触发入口、启用决定和 `0x0038` 应答仍需同次启动日志。属性在现有设备上的可读性尚未验证。
 - `adbd` 为 UID 0，可以读取 `bootup` 的元数据。解析结果为类型 `other`、0 字节，修改时间早于本次开机。当前仅有元数据，DIAG 是否保留该次首次绑定仍待确认。
 - 主机仅执行读取。软件恢复后确认 A 槽 loader 空闲，常驻区为空。
 
@@ -361,6 +366,10 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 | 验收范围与恢复 | 复位前的 USIM `READY` 与 NAS 注册均未确认，WDS Start 和 Stop 均未发送。软件回收后确认 `product: xnuloader`、`result: idle` 且常驻区为空。 |
 
 上述被动观察轮在无主动 USB 命令的时段发生复位。历次复位的触发源仍待定位。
+
+RMTFS 对照来自两轮启动。较早的一轮主 GW 已选，USIM 仍需 PIN。GLINK 接收稳定的一轮读到主 GW 未分配。两轮均打开 `modemst1` 和 `modemst2`，在首份 UIM 卡状态应答前完成三笔单向量读取和三笔 RAM 写入。两轮均记录 UFS 实读 8192 扇区、预读 32768 扇区，零填充、预读缺失和从 RAM 副本读回的计数均为 0。现有记录没有逐笔扇区范围，主 GW 首次选择来源仍未知。
+
+宿主在第二块预读注入 `EIO`。旧代码启用不完整的 RAM 副本，导致 UFS 恢复后仍从副本读到零。候选让当次写入返回失败，后续读取仍使用 UFS。再次提交写入后完整预读，并核对写入扇区和相邻未写扇区的读回结果。该故障由宿主用例复现。[RMTFS 实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_svc.inc) · [宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-loader.py)
 
 后续从原厂实体卡 `LOADED`、CS 和 PS 均为 `HOME NR` 的状态返回同模板载荷。HackiOS 提交一次 PIN，结果为 `accepted`。
 
