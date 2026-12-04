@@ -381,6 +381,14 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 
 同轮 ADSP 在 460 毫秒进入 READY。MPSS 的 PAS 38 和 PAS 4 鉴权均返回零，MPSS 在 700 毫秒进入 READY 并建立 GLINK。Wi-Fi 扫描、`en0` IPv4 和默认路由通过。设备健康运行 100.1 秒，末次 CPU 温度读数为 42.6 °C 和 43.8 °C，留在 iOS。本轮未观察到实际 TCS 超时或竞争，仍待真机验证。
 
+
+GLINK 接收修订版让 QRTR 在同步回调期间直接读取 worker 的重组缓冲。宿主回放通过单次和持续的接收分配故障注入、分片重组、两种 intent 回收及回调内同步回发。[GLINK 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-loader.py)
+
+`p13-drv2-glink-rx` 真机轮在 700 毫秒进入 MPSS `READY`，随后建立 GLINK。同次开机通过 Wi-Fi 扫描、`en0` IPv4 和默认路由检查。99.8 秒观察期内，八次 GLINK 采样的 `rx_nomem` 均为 0，未见 FATAL 或 SSR。
+
+该轮五笔自然 TFTP 请求均命中文件，`OACK` 均发送成功。四笔收到末块 `ACK`，一笔在 `OACK` 后由客户端以结果 `9` 结束。第四笔发送第 2 块返回 `35`，同一块随后重传成功。
+
+同次开机的只读快照显示主 GW 未分配，未建立 SIM `READY` 区间，NAS 仍在搜索（`reg=2`）。设备留在健康的 iOS 桌面。
 ### 9.6 退网查询候选的真机验收范围
 
 - 新增独立参数会使启动命令行超过 861 字节限制。候选沿用 `modem_nas_system_info`，用值 `2` 选择退网查询。标准启动入口生成的命令行为 859 字节，真机实际命令行确认了 `modem_nas_system_info=2`。
