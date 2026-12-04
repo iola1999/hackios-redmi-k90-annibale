@@ -215,7 +215,7 @@ iOS 26.6.2（23G90）中，`IOABPClass::startChannelAsync` 通过 `IONotificatio
 
 23G90 原版 selector 7 复制异步引用，完成后发送零参数结果，再释放 wake port 的发送引用。此前的桥代码在请求内发送，遗漏了这次释放。旧记录无法确定引用泄漏与 16 次通道关闭的关系。
 
-共享工作树已修正 selector 7：尝试发送后释放一次引用，发送失败也释放。完成时机和通道匹配保持原状。[宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-bridge.py)覆盖同步调用、异步发送成功及失败，只验证引用生命周期。K90 上的用户态回调、通知任务创建、selector 3 读请求和真实对端发出的 Sahara Hello 仍待分别验证。
+selector 7 先发送零参数异步完成。发送成功后由桥释放请求的 wake port 发送引用。发送失败时，入口返回实际 `IOReturn`，原请求引用由 IOKit 的 MIG 错误路径回收。旧路径在发送失败时仍返回成功，宿主回放已复现。修订后的基带桥和读生命周期宿主检查、隔离 ARM64 整核链接均通过。K90 仍须确认同次打开两个方向的实际用户态回调、通知任务、selector 3 读请求与真实 SBL Hello。[宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-bridge.py) · [读取生命周期回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-read.py)
 
 macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类型 `149` 与 `150` 都能入队和出队，只有 `150` 执行零参数回调；成功和撤销结果均按原 refcon 交付。该对照未连接设备服务。原真机记录的 32 次内核返回成功仍只覆盖发送端。
 
@@ -443,6 +443,7 @@ GLINK 接收修订版让 QRTR 在同步回调期间直接读取 worker 的重组
 
 - 旧内核会把未知制式映射为 LTE，Signal Info 也能覆盖 Serving System 的制式。修复后，内核仅从通过校验的 Serving System 应答或通知发布制式，分别记录 `Unknown` 和 `None`。信号消息继续独立更新测量值和格数。[NAS 接收路径](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_nas.inc)
 - 旧 CoreTelephony 路径在基带仍搜索时即可返回 NR。候选的 `currentRadioAccessTechnology` 和 `serviceCurrentRadioAccessTechnology` 只在同一内核快照确认 USIM `READY`、已注册且制式已知时提供项目制式值，保留系统原方法的结果和回退。[用户态回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
+- `CTCarrier.allowsVOIP` 描述运营商是否允许在其网络使用 VoIP，用户态修订保留系统原 getter。主 USIM 已选、等待 PIN1、QMI 就绪且 NAS 搜索的宿主回放确认原方法的 `false` 和 `true` 均可读回。宿主回归及隔离 arm64e 库构建和严格签名检查通过。真机尚待只更换该库复核载入和 getter 返回。普通电话仍按 §7 的 QMI、受控对端和双向音频判据验收。[用户态实现](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc) · [宿主回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
 - 10 项宿主检查、91 项 QMI 检查和 ARM64 整核链接均通过。用户态候选为 arm64e，ad hoc 签名通过。以 `c8f0b97` 发布辅助盘为基线，比对除卷根目录外的 738 个条目，只有 `libannibale-app.dylib` 被替换。
 - `189d036` 的真机载入轮只更换辅助盘。同次开机的唯一 `systemstatusd` 进程已映射该库。读回映射路径指向的文件，其 SHA-256 与候选一致，严格签名检查通过。
 - 该载入轮早期读到主、辅 GW 均未分配，NAS 为 `reg=2`。实机 CoreTelephony 方法返回值仍待验证，设备保持在健康的 iOS 桌面。
