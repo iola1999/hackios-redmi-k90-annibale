@@ -107,6 +107,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 宿主回放生产 WDS 接收路径，复现了外层含尾随字节的应答推进 Start 或 Stop 事务。修复在诊断和生产处理之前统一校验帧长，要求实际长度等于 QMI 头部与声明的 TLV 长度之和。10 组相关宿主检查及 ARM64 整核链接通过，真机冷启动的有效 WDS 只读应答见 §9.9。[WDS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
 - 宿主回放复现了两处状态误更新。运行参数应答同时报告成功和非零错误时，旧代码仍能发布 IPv4。Stop 应答含互相冲突的 `Result` 时，旧代码提前丢弃会话句柄。修订后，当前 WDS 端点的匹配应答须包含唯一、完整且自洽的 `Result`。匹配的成功运行参数应答通过 IPv4 解析后才发布地址。当前端点仍持有会话时，无效或缺失的 Stop 应答保留事务和句柄，收到匹配的完整成功应答后才清除句柄。
 - 本次 `Result` 修订通过十组宿主测试及隔离 ARM64 整核链接。现场 WDS Start 错误 70 的具体原因、蜂窝侧 IPv4 发布与实际收发，以及 Stop 真机清理仍待验收。[WDS 接收实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc) · [WDS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
+- 宿主回放中，手动 WDS Start 收到匹配的拒绝应答后，同一端点重复公告曾触发重发。修订后须重新显式请求。宿主覆盖在途重复 Start、Stop、同地址端点重用后的迟到应答和自动模式。与 VOICE 候选合并后，七组基带宿主检查及隔离 ARM64 整核链接通过。真机重发与错误 70 的原因仍待验证。[WDS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
 - 终版候选另用 `modem=0` 通过真机 Wi-Fi 回归。configd 读到 DHCP 配置和已有 DHCP 记录，`en0` 为主 IPv4 接口，链路可用且持有 IPv4 地址，IPv4 默认路由走 `en0`。设备保持在健康的 iOS 桌面。
 - 较早候选只在注册后发出 WDS 只读查询，当轮未满足触发条件。双阶段诊断候选的载荷模板 SHA-256 前缀为 `d928fcb0`。该轮 DMS 从 `5` 切到 `0`，主、辅 GW 未分配，NAS 为 `reg=2`，记录为 `ready=0`。
 - 双阶段候选收到注册前的两条匹配应答，均来自 WDS 节点 0、端口 95。消息 `0x00b0` 的事务 1 成功，错误码为 0。四字节枚举超出当前可解码的 `0..3`，记录为 `unknown`。消息 `0x0049` 的事务 2 成功，错误码为 0，仅记录 `present`，索引未留存。
@@ -154,6 +155,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 首个 SpringBoard 启动 1.914 秒后记录 `Placement` 错误 `10004003`，随后 `backboardd` 与 SpringBoard 重启。健康检查于开机后 14.0 秒停止本轮，软件恢复为空闲 loader。Wi-Fi 活态检查未开始。现有记录无法确定 `Placement` 错误的触发源。
 - 回退至已通过 Wi-Fi 活态检查的 GLINK 基线后，再次记录 `Placement` 错误 `10004003`，出现在首个 SpringBoard 启动后 1.711 秒。该轮主 GW 已选中槽 0 的 USIM，应用为 `PIN_REQUIRED`，辅 GW 未分配，NAS 保持搜索。健康检查于开机后 14.7 秒停止，Wi-Fi 活态检查未开始，软件恢复后 A 槽 loader 空闲且常驻区为空。此前该基线的 Wi-Fi 验收仍有效。
 - 宿主已将 WMS 通知经 QMUX 送至 `AppleBasebandPCIUserClient::read`，并在 IOKit 测试桩观察到带长度参数的异步读完成。夹具只含通知元数据。原版 CommCenter 接管后，仍须用获准的受控对端在真机验收正文到达原版进程及系统「信息」。[PCI 读实现](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)
+- QMUX 的普通异步读在结束时释放唤醒端口引用，入队前返回错误的请求由 MIG 清理。正常完成、取消、关闭、完成发送失败和重入已通过宿主回归及 ARM64 链接。WMS 真机目前只验了独立客户端的注册应答，QMUX 宿主夹具只交付过通知元数据。原版短信先核对原版客户端取得当前 WMS CID、收到匹配的 `SET_EVENT_REPORT` 成功应答，再确认同一通道读到 `0x0001` 通知。正文、按 transfer 标志所需的 ACK 和系统「信息」交付仍待验收。[异步读回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-read.py) · [完成处理](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp#L481)
 - Raw Read 和按 transfer 应答标志发送所需 ACK 都缺获授权的生产消费者。现设备节点也供只读状态消费者使用。待确定授权消费者后，验收单条短信正文读取和所需 ACK。
 - 现有用户态注入代码读取内核状态以供部分 CoreTelephony 和 SystemStatus 调用。它没有接替 CommCenter 的基带启动、呼叫或短信会话。独立 QMI 接口可以验证 MPSS 的能力，原版拨号和短信应用仍依赖 CommCenter 的兼容传输。[蜂窝状态注入](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc)
 
@@ -163,6 +165,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - K90 设备树声明声卡 `sun-mtp-snd-card`。同版 `vendor` 的 `resourcemanager_sun_mtp.xml` 将听筒模式和免提模式的麦克风端点配置为 `CODEC_DMA-LPAIF_RXTX-TX-3`，将听筒与扬声器配置为 `TDM-LPAIF-RX-SECONDARY`。`config_voice` 的候选 VSID `0x11C05000`、`0x11DC5000`、`0x12006000` 和 `0x121C6000` 均映射到 `0xB3000001`。这些值来自静态配置，实际加载的配置与通话图需在原厂运行态核对。[K90 设备树](data/annibale.dts.gz)
 - HackiOS 的 AudioReach 播放将主机 PCM 送到扬声器，DMIC0 采集经 RXTX TX3 将 PCM 送回主机。5 秒录音和 1 kHz 声学环回验证了这两段本机音频。独立 VOICE/QMI 的呼叫状态尚未绑定到通话音频会话，下行语音到本机输出和麦克风到上行语音端点都待实现。[AudioReach 播放](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_reach.c#L549) · [本机 PCM 真机验证](../progress/2026-11-24-mic-m8-resolved.md#3-真机录音结果)
 - 原厂运行态对照须在同版 K90 Android 上使用获准的测试 SIM 和受控对端，完成一通普通听筒电话。接通前开始采集，挂断后确认上下行关闭。用同一通话的脱敏记录关联 QCRIL 的 VSID 和呼叫状态、实际加载的音频配置、PAL/AGM 启动的 TX/RX 前端与后端，以及 DSP 图或会话标识。[引导切换 SOP](../plan/device-boot-target-sop.md)
+- `f2122546` 的宿主回放分别确认两处状态误更新。可选 TLV 截断时，旧处理器把通话状态清零。重复 Call Information 时，旧处理器把 `CONVERSATION` 改为 `INCOMING`，文本挂断的目标从 CALL ID 37 变为 13。隔离候选要求 TLV 序列完整且 Call Information 唯一，带完整可选 TLV 的合法指示仍可更新状态。七项基带宿主检查和 ARM64 整核链接通过，真机仍须在同一通话中核对接通及结束指示、VSID、TX/RX 启停和两端实测音频。[VOICE 接收实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_voice.inc)
 
 ## 8. 验证与剩余事项
 
@@ -387,6 +390,7 @@ RMTFS v2 沿用 `mpss_diag=1`。与对照 `81b50553` 相比，载荷只更换内
 - 截至首份卡状态，分类累计 8 笔请求和 6 个向量，未达到采集上限。两笔打开及六笔读写的 QMI Result 与 QRTR 本地发送均成功。三笔 UFS 读取依次为 1、1、8190 扇区，三笔 RAM 写入各为 8192 扇区。
 - `modemst2` 的两次写入命中同一区间，均与该分区先前的读取部分相交。`modemst1` 的写入与该分区两笔读取部分相交。记录只保留区段类别和区间关系。
 - 新一轮的读顺序为 `modemst1/2/1`，写顺序为 `modemst2/1/2`。两轮历史启动分别得到主 GW 已选和未分配，读写顺序均为 `modemst1/2/2`、`modemst1/2/1`。请求顺序不足以区分这两种 GW 状态。历史日志缺少逐笔区间和发送结果，首次绑定来源仍待确认。
+- 05:30 复核实载 `161f0ae6`，确认仍是同一次开机。按宿主时钟，距启动约 47 分 20 秒，距 04:48 的只读快照约 42 分 17 秒。运行日志保留一个系统 shell 连接、四条 GPU 帧记录和一条 MPSS SMP2P `READY` 记录，未见 SSR、FATAL、GPU 停收或内核 panic。早期 RMTFS 记录和 MPSS 重启计数已超出这份日志的覆盖范围，窗口外的复位情况仍未知。
 
 后续从原厂实体卡 `LOADED`、CS 和 PS 均为 `HOME NR` 的状态返回同模板载荷。HackiOS 提交一次 PIN，结果为 `accepted`。
 
