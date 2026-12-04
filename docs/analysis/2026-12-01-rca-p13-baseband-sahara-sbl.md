@@ -114,6 +114,9 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 指定端点轮同次开机提交一次 PIN，结果为 `accepted`。18 秒内 USB 枚举变化，设备复位，未留存注册后应答。已软件恢复至空闲 loader。默认范围轮结束后设备保持在健康的 iOS 桌面。
 - WDA 格式字段及 DPM 端口状态仍待分别确认。WDS Start 返回错误 70 的原因仍未知。
 - 使用 `modem_uim_config=3` 检查临时 WDS Bind 时，从原厂 B 槽的 `LOADED`、`HOME NR` 状态返回 HackiOS，主、辅 GW 仍未分配，NAS 保持 `reg=2`。该轮未提交 PIN，临时 Bind 及对应的恢复步骤均未触发。设备保持在健康的 iOS 桌面。
+- 后续模式 3 轮在 PIN 验证前完成临时 WDS Bind 和显式回写。主 GW 指向槽 0、应用 0 的唯一 USIM，要求验证 PIN 且报告 `not-busy`。DMS 从 `5` 切到 `0`。
+- WDS 节点 0、端口 99 的事务 1 至 8 均收到匹配的成功应答。目标客户端先读到 `DONT_CARE`，经 `0x00af` Bind 后用 `0x00b0` 读回 `PRIMARY`，显式回写后读回 `DONT_CARE`。独立对照客户端的三次读数均为 `DONT_CARE`。
+- 该轮未提交 PIN 或发送 WDS Start，设备保持在健康的 iOS 桌面。业务轮须在同一 MPSS 会话的 `READY` 区间收到匹配的 NAS `reg=1` 应答，再由同一临时 WDS 客户端执行 Bind 后的 Start 验收。
 
 ## 7. 语音和短信
 
