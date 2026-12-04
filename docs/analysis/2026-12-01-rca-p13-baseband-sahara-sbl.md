@@ -367,6 +367,16 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 | 同区间注册 | 主 USIM 建立 `READY` 区间 18。NAS 端口 78 先应答 `reg=2`，序号 24、25 的主动指示报告 `reg=1`，随后事务 6 的匹配应答确认 `reg=1`、5G。 |
 | 退网与跟进 | 同一 `READY` 区间内，端口 78 的序号 28 主动指示报告 `reg=2`。此后四分钟观察窗口内六次低频读取均为 `modem_state=4`（`QMI_READY`），未见重新注册。WDS 未启动，设备保持在健康的 iOS 桌面。 |
 
+`p13-drv2-scm-device` 冷启动时，Goodix 未确认供电，UFS 的 CX/MX 投票返回 `0/0`，带宽请求失败。PCIe 首笔 `ldof1` 投票未确认，系统进入桌面时没有 `en0` 或 IPv4 默认路由。同轮 PAS 38 和 PAS 4 鉴权均返回零，MPSS 在 800 毫秒进入 READY 并建立 GLINK。软件复位后 loader 回到 idle。
+
+失败轮启动快照 `s001` 的第 290–291 行确认 DRV2 3.8 有 8 个 TCS，每槽物理容量 `NCPT=16`。第 298 行的 TCS0 空闲，仍保留 UEFI 的触发位和 7 条 DDR 命令。宿主回放复现了旧候选在提交前拒绝该状态。继承槽接手及在途请求保留通过宿主回归和 ARM64 链接。
+
+恢复 `p13-scm-irq-observation` 基线后，PCIe 进入 L0，MHI 和 ath12k 启动，Wi-Fi 扫描、`en0` IPv4 和默认路由均通过。设备健康运行 100.3 秒，留在 iOS。
+
+第三轮 `p13-drv2-irq-clear-device` 使用 IRQ 清除修订版，通过正常冷启动。Goodix 确认 1.8 V 供电并就绪。UFS 的 CX/MX 投票均成功，系统从原 UFS 根卷启动。PCIe 确认首笔 `ldof1` 投票并进入 L0，随后 MHI 和 ath12k 就绪。
+
+同轮 ADSP 在 460 毫秒进入 READY。MPSS 的 PAS 38 和 PAS 4 鉴权均返回零，MPSS 在 700 毫秒进入 READY 并建立 GLINK。Wi-Fi 扫描、`en0` IPv4 和默认路由通过。设备健康运行 100.1 秒，末次 CPU 温度读数为 42.6 °C 和 43.8 °C，留在 iOS。本轮未观察到实际 TCS 超时或竞争，仍待真机验证。
+
 ### 9.6 退网查询候选的真机验收范围
 
 - 新增独立参数会使启动命令行超过 861 字节限制。候选沿用 `modem_nas_system_info`，用值 `2` 选择退网查询。标准启动入口生成的命令行为 859 字节，真机实际命令行确认了 `modem_nas_system_info=2`。
