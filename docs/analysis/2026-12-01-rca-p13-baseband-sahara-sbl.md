@@ -354,3 +354,11 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 实体 SIM 冷启动时，首次 UIM `EVENT_REG` 记录为 `res=0 err=0`。主 GW 随后显示已指向所选 USIM，早于当前 DMS 端点匹配的 `mode=0` 应答。同一开机随后记录到同掩码 UIM 重注册的 `res=1 err=26`（`NO_EFFECT`），符合重复注册的表现。之后是物理槽状态和 `0x002f` 卡状态。
 
 普通 UIM 日志省略事务号，槽位记录未区分查询应答与主动通知。真机验收覆盖这次冷启动的事件顺序，首次 GW 绑定来源仍未知。设备保持在健康的 iOS 桌面。
+
+### 9.8 NAS 制式与 CoreTelephony 显示
+
+- 旧内核会把未知制式映射为 LTE，Signal Info 也能覆盖 Serving System 的制式。修复后，内核仅从通过校验的 Serving System 应答或通知发布制式，分别记录 `Unknown` 和 `None`。信号消息继续独立更新测量值和格数。[NAS 接收路径](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_nas.inc)
+- 旧 CoreTelephony 路径在基带仍搜索时即可返回 NR。候选的 `currentRadioAccessTechnology` 和 `serviceCurrentRadioAccessTechnology` 只在同一内核快照确认 USIM `READY`、已注册且制式已知时提供项目制式值，保留系统原方法的结果和回退。[用户态回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
+- 10 项宿主检查、91 项 QMI 检查和 ARM64 整核链接均通过。用户态候选为 arm64e，ad hoc 签名通过。以 `c8f0b97` 发布辅助盘为基线，比对除卷根目录外的 738 个条目，只有 `libannibale-app.dylib` 被替换。该辅助盘仅完成宿主验证。
+- 新内核真机轮的 NAS 保持 `reg=2`，Serving System 先后报告 `None`、LTE、5G。最后的 Serving System 制式与同一开机的实时 5G 读数一致，信号为 0 格。该轮尚未取得已注册状态下的制式读数。
+- 同次开机验证 PIN 后，主 USIM 进入 `READY` 区间 18。NAS 事务 3 的匹配应答和后续指示均为 `reg=2`、5G。序号 24、25 依次记录 NAS 和 UIM 端点失效，序号 26 记录 MPSS SSR。随后设备复位，已软件恢复至空闲 loader。
