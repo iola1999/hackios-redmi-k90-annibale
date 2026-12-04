@@ -60,8 +60,9 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 项目已定义 GSI 寄存器窗口和保留内存，现行代码没有用这两处常量初始化 GSI。Linux 的 SM8750 设备树可核对固件与 GSI 保留区，IPA 的上游驱动说明了 GSI 通道、IPA 双向端点和 QMI 握手的初始化顺序。[SM8750 设备树](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/qcom/sm8750.dtsi)、[Linux IPA 驱动](https://github.com/torvalds/linux/blob/master/drivers/net/ipa/ipa_main.c)
 - 两份留存的 K90 设备树在 `/soc/qcom,ipa@3e00000` 下均声明 AP 侧 `qcom,ee = <0>`，GSI 寄存器窗口基址为 `0x03e04000`，长度为 `0xfc000`。`ipa-irq` 对应 SPI `0x28f`（GIC INTID 687），`gsi-irq` 对应 SPI `0x1b0`（GIC INTID 464）。[Annibale 设备树](data/annibale.fdt) · [原厂分区合并设备树来源与 GIC 编号规则](annibale-hw-map.md)
 - 两树的 IPA AP、WLAN 和 uC 上下文均引用 `apps_smmu`，StreamID 分别为 `0x4a0`、`0x4a1` 和 `0x4a2`。`qcom,mhi-event-ring-id-limits = <9 0xb>` 声明 MHI 事件环范围。[设备树反编译](data/annibale.dts.gz)
-- 原厂 B 槽通过 sysfs 的 `of_node` 确认时钟控制器身份，`driver` 链接显示已绑定 RPMh 时钟驱动。CMD_DB 的 `IP0` 数值仍缺直接读数。
+- 原厂 B 槽通过 sysfs 的 `of_node` 确认时钟控制器身份，`driver` 链接显示已绑定 RPMh 时钟驱动。该轮只读了 sysfs。
 - 同轮按 `of_node` 确认 IPA AP、WLAN 和 uC 子设备。三者的 `iommu` 链接指向同一 SMMU 提供者，`iommu_group` 各属不同组，`type` 均归类为 `dma`。实际 context bank 和 IOVA 映射仍待核对。采样后已软件恢复至空闲 loader。
+- HackiOS 在 `ipa-ip0-combined` 冷启动后读到 CMD_DB 中存在 `IP0`，辅助数据长 8 字节。`ipa-ip0-qualification` 在独立冷启动中确认该条目属于 BCM，量化单位非零，120 MHz 可按该单位量化。两轮均在各自同一次开机内完成读回和健康检查。
 - K90 设备树的 `qcom,ipa-hw-ver = <0x18>` 对应厂商枚举 `IPA_HW_v5_5`。[版本枚举](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/include/uapi/linux/msm_ipa.h#L1060)
 
 原厂 `ipam.ko` 与两份公开驱动表的 IPA 5.5 静态映射一致。[CodeLinaro 映射表](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/ipa/ipa_v3/ipa_utils.c#L5420-L5538) · [OnePlusOSS 映射表](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipa_utils.c#L5420-L5538)
@@ -159,7 +160,9 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - ✅ WMS 接收计数分类及 Raw Send 事务匹配各通过七项基带宿主回归及含 WLAN 的隔离 ARM64 整核链接。真实短信收发、对端交付及正文读取仍待真机验收。[WMS 验证范围](#7-语音和短信)
 - ✅ 基带字符设备的控制权限检查通过七项基带宿主回归及含 WLAN 的隔离 ARM64 整核链接。宿主覆盖状态访问、控制请求的权限检查和成功路径。随后在 K90 上通过 `POLL` ioctl、文本 `poll` 及状态读取的权限验收。[宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py) · [真机验收](#92-字符设备控制权限真机验收)
 - IPA PAS 15 的搬移目标取自 K90 原厂活动设备节点：`ipa_gsi_region` 基址 `0x9b090000`、区域大小 `0xa000`。原厂 MDT 三个可加载段止于 `0x8568`，按 4 KiB 向上取整后，`PAS_MEM_SETUP` 长度为 `0x9000`。[同代厂商加载规则](https://github.com/OnePlusOSS/android_kernel_oneplus_sm8750/blob/oneplus/sm8750_b_16.0.0_oneplus_13/drivers/soc/qcom/mdt_loader.c#L272-L305)
-- 宿主以原厂 MDT 与三段固件内容核对搬移，未写相邻 GPU 区。生产路径尚未启动 IPA PAS 15。启用前还需从正常运行态核对 CMD_DB 的 `IP0`、互连投票与 SMMU 流归属。原版 CommCenter 传输入口、实卡注册、通话、短信和数据收发仍待验收。
+- 宿主以原厂 MDT 与三段固件内容核对搬移，未写相邻 GPU 区。IPA 上电及 PAS 15 尚未在生产路径验证。启用前仍需核对 IPA 互连投票，以及 AP SID 的 SMMU 域归属及 DMA 映射。原版 CommCenter 传输入口、持续注册及重启后恢复、通话、短信和数据收发仍待验收。
+- `goodix-rpmh-cold`、`pcie-rpmh-cold` 和 `rpmh-bcm-cold` 各通过一轮正常启动路径的冷启动回归。终版 `rpmh-bcm-cold` 同次验证了 Goodix 供电及触控就绪，UFS 的 CX/MX 投票、MPSS 的 PAS 和 READY，以及 `IP0` 元数据。Wi-Fi 同轮通过 `en0` 活动链路、IPv4 和经 `en0` 的 IPv4 默认路由检查。
+- 投票失败和调用方竞争由宿主测试覆盖。三轮真机回归均使用正常启动，运行态竞争和抢占仍待实测。Adreno 显式诊断继续经原有直接 TCS1 事务路径。
 
 ## 9. 插卡状态、NAS 解析与后续验收
 
