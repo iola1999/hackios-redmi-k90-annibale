@@ -70,6 +70,8 @@ FAT 读取、MPSS PAS 生命周期和 VOICE 帧长校验的合并候选已通过
 | 原版蜂窝接管 | 12 月 4 日独立配置下设置主列表仍无「蜂窝网络」。旧对照中启用原版服务后入口出现，系统仍报告蜂窝故障。按 23G90 冷启动链路采集同次打开的两个方向回调、各自 `IOReturn` 和等待结果。两方向均完成且成功后，再追踪用户态 `notify` 任务、selector 3 和真实 SBL Hello。继续核对原版 QMUX 客户端创建、节点 0 的 QMI 往返，以及 `getSIMStatus:completion:` 通过 `SubscriberSimInterface` 返回的 SIM 状态。[原版启动路径](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#3-原版-commcenter-选择的接口) · [设置入口对照](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#31-设置中的蜂窝网络入口) · [原版回调判据](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) |
 | 移动数据（IPA，`task-256`） | WDS 在 UIM 失效后重查 `READY` 和 NAS 注册的路径已过宿主与隔离链接，真机恢复待验。原厂已只读核对 GSI 与 IPA 的硬件中断及接口累计计数，收发的端点、通道与事件环仍待关联。HackiOS 已读回 `IP0` 的 BCM 元数据，RPMh 候选通过正常冷启动。IPA 上电前须核对互连投票和 AP SID 的 SMMU 映射。明确 BSD 地址与路由的配置归属。数据路径可用、同会话 `READY` 和 NAS 注册通过且取得移动数据业务授权后，再验收 WDS 会话、运行参数、双向收发及停止清理。SIM 预配、`READY` 和 NAS 验收可独立推进。[IPA 启用前检查](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#8-验证与剩余事项) · [原厂运行态读数与流量判据](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) |
 
+原厂采样后恢复的开机已通过 692 秒的同次运行观察，Wi-Fi 正常，主 GW 仍未分配。同会话 SIM `READY`、NAS 注册与首次选择来源仍待确认。[留机及 SIM 读回](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数)
+
 P13 端到端结案仍覆盖原版蜂窝设置、入网、语音、短信和数据。独立线结果按实际覆盖范围记录。
 
 ### 3.2 视频硬解、红果全屏与设备时钟

@@ -49,6 +49,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 内核的独立 WDS 路径等待 NAS 注册，随后用 IPv4 标志启动数据会话。请求没有显式指定 APN。WDS 的 Start Network 返回成功和数据会话句柄后，内核才请求当前网络参数。匹配的成功响应须带四字节、非零的 IPv4 地址，内核才发布 `DATA_CONNECTED` 并调用 `annibale_ipa_configure_v4`。这只记录本地 IPv4 配置阶段，实际双向流量仍需单独验证。当前没有取得运行参数或指定 APN 生效的真机记录。[内核 WDS 请求](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc)、[WDS 响应与 IPA 配置](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)、[libqmi WDS 接口](https://freedesktop.org/software/libqmi/libqmi-glib/latest/qmi-wds.html)
 - 宿主复现了 UIM 端点撤销或更换，以及当前端点从 `READY` 明确变为无卡后，旧 NAS 注册仍能触发 WDS Start，迟到的运行参数应答也能被采用。
 - 内核 `f7ef97f6` 在上述条件出现后暂停独立 WDS Start 和参数请求。恢复须先收到当前 UIM 端点的匹配 `READY` 应答，再以之后提交并匹配的 MPSS NAS 应答确认注册。转换时撤销旧参数事务。仍由当前在线 WDS 端点持有的真实会话句柄继续用于 Stop。七项基带宿主检查及含 WLAN 的隔离 ARM64 整核链接通过，真机恢复与数据收发仍待验。[请求与重查路径](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc) · [宿主 WDS 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
+- 已发布本地 IPv4 时，宿主通过生产 QRTR 回调复现了 UIM 端点撤销后仍保留旧 IPv4 的问题。候选在端点撤销或当前 UIM 端点返回匹配的无卡应答时，撤销本地 IPv4 和 IPA 配置，轮询随后移除受控路由。两种宿主用例均确认原 WDS 端点仍可提交 Stop，迟到的运行参数应答无法恢复旧配置。真机数据会话及 DMA 停止待验。[WDS 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
 - 宿主复现了 WDS 恢复阶段的另一条时序。当前 MPSS NAS 端点发来的有效指示可以撤销在途恢复查询，旧逻辑留下已查询标志，后续轮询未重查，WDS 持续等待匹配应答。
 - 修复在当前 MPSS 端点以有效指示撤销在途恢复查询时清除已查询标志。下一次既有轮询重发 NAS 查询，迟到的旧应答被丢弃，WDS 仍须收到新事务的匹配应答才能恢复。七项基带宿主检查及含 WLAN 的隔离 ARM64 整核链接通过。该构建用于后续真机恢复验收。[NAS 接收路径](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_nas.inc) · [WDS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
 - WDS 响应按 MPSS 节点、端口、事务号、消息号和结果匹配。等待超过 45 秒时记录一次。查询运行参数超时或收到不可用的 IPv4 参数后，可显式重查。参数不可用时仍保留会话句柄，可直接发出 Stop。启动或停止超时后仍等待原请求的响应或服务重置。Stop Network 成功后清除会话句柄和本地 IP 状态，SSR 清除待完成请求。[WDS 宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)、[SSR 宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py)
@@ -143,6 +144,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 宿主回放还核对了列表数量和长度、实际发送的 ID、并发呼叫时的拒绝，以及端点更换、撤销和 SSR 后清除旧目标。七项基带宿主检查及隔离 ARM64 整核链接通过。端点同址重用后，迟到的 All Call Status 指示缺少可区分的新旧标识。获准受控对端上的接听、挂断仍待真机验证。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 - WMS Raw Send 的发送 TLV 值长度覆盖一字节格式、两字节 PDU 长度和 PDU 本体。旧处理器会将未提交 Raw Send 的成功应答计入发送计数，宿主回归已复现该问题。[设备接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
 - 现行发送计数只采信当前 WMS 端点对已成功提交的 Raw Send 所回的匹配事务。并发应答可乱序到达，每笔事务在收到成功或失败结果后只结束一次，只有成功增加计数。所选端点撤销、更换或发生 SSR 时清除待处理事务。真实对端交付须单独验收。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
+- Raw Send 的匹配应答须在完整 TLV 序列中包含一份自洽的 Result，事务才结束。宿主复现了成功结果带非零错误、重复 Result 和截断附加字段的误完成。修复后，这些应答保留待处理事务，后续合法应答仍可完成。合法成功应答可以带消息 ID，发送计数只增一次。[Raw Send 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 - 宿主回归运行旧处理器时，仅含 ETWS 的 WMS Event Report 增加了短信接收计数。修复后，宿主回归确认仅含 ETWS 的报告、3GPP 广播和畸形帧均不计入。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 - 现行代码要求消息来自当前在线 WMS 端点，且 QMI 帧长度与声明的 TLV 长度吻合。报告带有 transfer 时，只有结构有效的点对点 transfer 才计入。报告省略 transfer 时，须有有效的 MT 短信存储记录，存储类型为 UIM 或 NV。[WMS 接收处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_wms.inc) · [libqmi WMS 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-wms.json)
 - 宿主回放发现，旧代码在 `SET_EVENT_REPORT` 成功发出后即停止注册，基带拒绝或未应答时也会停在该状态。候选只采信当前 WMS 端点、当前事务、期限内的成功应答。遇到临时错误或应答超时可重试，每次选定端点后最多尝试三次。重复公告保留在途事务，更换端点和 SSR 会清除注册状态。宿主覆盖迟到应答以及与 Raw Send 并发。[注册实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_wms.inc) · [宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
@@ -247,6 +249,7 @@ macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类�
 - K90 真机载入轮采用 `7c947233` 对应构建，在 MPSS 关闭的静默条件下运行。读回辅助盘 747 个条目，只有目标库的内容及压缩属性变化，原注入配置一致。
 - 真机上唯一的 `systemstatusd` 进程映射了 `/annibale/lib/libannibale-app.dylib`。从映射指向的路径读回 88,000 字节，SHA-256 为 `d55f6bd226f78ab69deb665d9d4d4159b1b8ef4de3fa489c05c9f13583fa5a1a`，与 `01028a4` 的发布库逐字节一致，ad hoc 签名核验通过。设备保持健康桌面。
 - 后续宿主复现了运营商缓存问题。sysctl 读取失败或先读到旧值时，旧实现忽略有效二进制快照中的空 `operator_name`，继续显示上一运营商。修复后空字段也更新缓存，`CTCarrier.carrierName` 回退到系统原方法。宿主回归和隔离 arm64e 链接通过。[运营商缓存回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
+- 两秒缓存到期后，宿主复现了设备与 sysctl 读取失败时仍显示旧信号格的问题。候选每次刷新只使用本轮读到的值，缺失字段回退到系统原方法。宿主覆盖两秒内复用、有效 sysctl 降级和信号格为零，标准 arm64e 构建通过。显示恢复仍待真机验证。[显示回退回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
 - 用 `SHARE=1` 离线合成 `c8f0b97` 的本地试验发布版本 `v0.0.0`。发布归档与辅助盘读回的 arm64e 库均为 88,000 字节，SHA-256 为 `f542a7bf72c3c51b5a6f9f7da29747df20190a3fe52d8d2d6bc09d60f699677e`。两份读回与隔离构建逐字节一致，ad hoc 签名、`systemstatusd` 作业和注入规则均已核对。
 - 12 月 4 日的 `p13-pin-verify` 中，唯一的 `systemstatusd` 进程映射了 `c8f0b97` 的发布库。设备读回 88,000 字节，与上一条发布库摘要一致。`task-255` 仍须在同一次合格真机轮核对实卡注册与界面服务状态。
 - 前述试验发布包的内核早于 WMS 短信接收计数候选。WMS 候选已有独立宿主和构建结果，真机收发与正文交付仍待验。见 §7。
@@ -349,6 +352,8 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 后续 `p14-placement-timer` 轮观察 99.7 秒，只有一个 SpringBoard，GPU 继续提交。Wi-Fi 扫描成功，同次开机确认 `en0` 活动、取得 IPv4，IPv4 默认路由走 `en0`。只读探针清理后设备保持健康运行。
 
 该轮只读快照确认主 GW 指向所选 USIM，应用状态为 `app_st=2`，基带要求验证 PIN1，剩余 3 次。NAS 仍在搜索（`reg=2`），诊断尚未建立 `READY` 区间。已具备继续核对获授权的原生 PIN 输入路径的卡状态条件，该轮尚未提交 PIN。
+
+原厂采样后恢复的 Placement 载荷在同一次 iOS 开机观察至 692 秒。实载摘要与恢复开机时一致，桌面保持正常，`en0` IPv4 与默认路由仍有效。补读确认 MPSS 会话计数为 0，主 GW 未分配，PIN 状态和剩余次数未知，NAS 仍在搜索（`reg=2`），`ready_interval=0`。较早读到主 GW 已选及 PIN1 剩余 3 次的快照属于另一开机。
 
 原版显示与接管、WMS／VOICE 业务和 WDS／IPA 数据收发按各自判据验收。通话、短信和移动数据实测仍缺少获准的受控对端。静默载荷恢复 Wi-Fi 的结果另见 [P3 连通性记录](2026-12-01-rca-p3-wifi-stability.md#10-p13-静默载荷的-wi-fi-连通性)。
 
