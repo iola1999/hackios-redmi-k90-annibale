@@ -453,6 +453,17 @@ GLINK 接收修订版让 QRTR 在同步回调期间直接读取 worker 的重组
 
 六项宿主回归及 ARM64 整核链接通过。该时序仍待真机验证，冷启动时主、辅 GW 未分配的原因仍未知。
 
+#### 9.7.1 槽映射与 READY 补查
+
+- 宿主回放复现了两种漏查。卡状态应答先于物理槽位应答时，旧路径在确认映射后没有再查卡状态。内核确认主 USIM 为 `READY` 后，收到同槽同应用的状态通知即撤销旧观察，普通独立 trace 和受控手动 WDS 的工作线程都未发起补查。
+- 槽映射晚到且卡状态查询已结束时，工作线程补发一笔 `0x002f`。DMS 已安排的新卡状态查询可用于确认。有效卡状态通知撤销旧观察后，现有轮询重查槽位和卡状态。通知后发出的卡状态查询须收到匹配应答，确认主 USIM 仍为 `READY`、槽位有效且空闲，才建立新区间并重新查询 NAS。[UIM 与 NAS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-nas.py)
+- 七组基带宿主测试和隔离 ARM64 整核链接通过。回放覆盖卡状态先到、在途查询复用、重复通知、端点更换及 SSR。两种补查模式的 PIN 和 WDS 请求计数均未增加。[观察与补查用例](../../hackios-xnu-kernel/tools/tests/annibale-modem-nas-observation.fixture.c)
+- 以 RMTFS v2 实载 `161f0ae6` 为基线，试验载荷 `0a0cd286` 只更换包含槽映射补查和分类日志的内核。冷启动健康留机 91.62 秒，Wi-Fi `en0` 的 IPv4 地址及默认路由均通过。
+- 首条物理槽位记录早于同一 UIM 端口 93 的两笔卡状态应答，事务号分别为 3 和 7。留存未见槽映射晚到或补查标记，第二笔应答的请求来源仍待确认。
+- 当轮启动日志显示主 GW 已选中 USIM，仍需验证 PIN1。12 月 5 日 06:20，同一实载用签名核验通过的只读探针确认目标 USIM，PIN1 剩余 3 次，NAS 为 `reg=2`，`READY=0`，MPSS 会话计数为 0。探针清理后系统继续运行。整合的 `READY` 通知补查仍由宿主和 ARM64 构建覆盖。
+- 真机须在同一 MPSS 会话核对物理槽映射、补发的卡状态查询及其匹配应答，再确认新的 `READY` 区间及匹配的 `0x0024` 应答。普通 UIM 日志省略事务号。查询与应答无法关联时，该段补查时序记为未确认。
+- `0x0024` 分别报告注册状态和 PS Attach。历史 `reg=1` 记录未保留 PS Attach，较早的 `0x004d` `domain=0` 属于搜索时段。`0x004d` 仍为每次开机最多一次。PS 附着须在当前有效 `READY` 区间用匹配的 `0x0024` 应答核对。[Serving System 字段](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-nas.json#738) · [历史注册记录](#94-12-月-4-日的实体卡与注册读数)
+
 ### 9.8 NAS 制式与 CoreTelephony 显示
 
 - 旧内核会把未知制式映射为 LTE，Signal Info 也能覆盖 Serving System 的制式。修复后，内核仅从通过校验的 Serving System 应答或通知发布制式，分别记录 `Unknown` 和 `None`。信号消息继续独立更新测量值和格数。[NAS 接收路径](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_nas.inc)
