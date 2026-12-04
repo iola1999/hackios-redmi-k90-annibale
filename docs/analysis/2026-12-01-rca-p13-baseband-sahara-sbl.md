@@ -58,6 +58,7 @@ modem worker 在 SSR 和正常退出路径中先关闭 GLINK IPCRTR，再撤销 
 - WDS 端点撤销或换到另一个端口后，内核清除旧句柄、待处理请求和本地 IPv4 配置，并撤销 `pdp_ip0` 的链路状态。同一端点重复公告会保留现有配置。新端点须重新 Start，旧会话在远端是否结束仍未知。宿主测试覆盖了迟到的旧应答；未验证跨线程的接口发布顺序。
 - `bb=1` 把 WDS 会话交给 CommCenter 侧，内核轮询分支跳过自己的 WDS 启动。基带桥的 AppleIPAppender 仍对方法返回不支持。`s2q` 和 `b5r46` 均记录 `pdp_ip0` 已附着，所核日志没有运行参数配置行。现行源码中 IPA 的 QMAP 收包入口和发送回调注册没有调用方，数据面还需接入真实 IPA/GSI 传输。[AppleIPAppender](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)、[IPA 源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
 - `pdp_ip0` 按每批接收开始时的 MUX ID 筛选 QMAP 数据帧。宿主回归用合法 IPv4/UDP 包核对发帧、解帧和混合 MUX 批次，测试止于内存中的发送回调和 `ifnet_input` 桩。该路径尚未接入 IPA/GSI 硬件。[QMAP 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-qmap.py)
+- 独立 WDS 收到有效的 IPv4 参数后即调用 IPA 配置，受控路由由工作线程随后按请求安装。基线 `5c82a954` 的宿主回放中，发送回调为空时仍出现 `IFF_RUNNING`、媒体活动和 Link On。隔离候选保留 IPv4 配置设置 `IFF_UP` 的行为。媒体活动和 Link On 要求同时具备 IPv4 参数及发送回调，`IFF_RUNNING` 还要求管理态为 `IFF_UP`。九组宿主检查和 ARM64 整核链接通过。实际回调注册、AP EE、DMA 和双向收发仍待真机核对。[IPA 源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c) · [QMAP 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-qmap.py)
 - `ipa_output` 在发送回调返回后立即释放 QMAP 缓冲，回调返回 `0` 只计为本地发送提交成功。异步 GSI 发送须在返回前复制到传输层持有的缓冲。停机须禁止新提交，等待旧回调退出，并确认 DMA 已完成或停止后再释放资源。RX 输入由传输层持有，须等整批解帧返回后才能复用，协议栈收到独立的 `mbuf`。[IPA 收发源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
 - 等待 TX 回调退出、剥离 RX 状态头和管理 GSI 事件环归属已有隔离候选，验证范围限于宿主检查或整核候选。生产调用和设备上的 DMA 完成仍待确认。
 - 项目已定义 GSI 寄存器窗口和保留内存，现行代码没有用这两处常量初始化 GSI。Linux 的 SM8750 设备树可核对固件与 GSI 保留区，IPA 的上游驱动说明了 GSI 通道、IPA 双向端点和 QMI 握手的初始化顺序。[SM8750 设备树](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/qcom/sm8750.dtsi)、[Linux IPA 驱动](https://github.com/torvalds/linux/blob/master/drivers/net/ipa/ipa_main.c)
@@ -301,6 +302,12 @@ K90 使用内核 `7c947233` 对应构建。与已验静默基线使用相同辅�
 - 同版 init 配置的两路 radio 服务为 `vendor.qcrild` 和 `vendor.qcrild2`。若当前 shell 可读对应的 `ro.boottime.*`，可将服务首次启动时刻与 radio 留存起点 12.964 秒、框架首条已选应用记录 13.509 秒对照。该属性只提供进程启动时间，触发入口、启用决定和 `0x0038` 应答仍需同次启动日志。属性在现有设备上的可读性尚未验证。
 - `adbd` 为 UID 0，可以读取 `bootup` 的元数据。解析结果为类型 `other`、0 字节，修改时间早于本次开机。当前仅有元数据，DIAG 是否保留该次首次绑定仍待确认。
 - 主机仅执行读取。软件恢复后确认 A 槽 loader 空闲，常驻区为空。
+
+- 12 月 5 日另一次原厂 B 槽开机，首次获准 ADB 读取的 radio 留存范围为启动后 6.255511–7.943420 秒，开机完成后复读为 6.255511–14.933231 秒。两份留存的起点均比主 `vendor.qcrild` 首次启动（5.459228 秒）晚 0.796283 秒。
+- 后一份留存在 12.327027 秒首次记到已选 3GPP USIM，索引为 0，应用状态为 `APPSTATE_PIN`。随后才出现两笔 `GET_UICC_APPLICATIONS_ENABLEMENT`。`phone 0` 的请求和应答为 12.338140、12.342325 秒，成功返回 `true`。`phone 1` 的请求和应答为 12.362763、12.365282 秒，应答为错误。
+- 两份留存均未见 RILJ `ENABLE_UICC_APPLICATIONS` 请求，也未见 QMI `0x0038` 请求或应答。主 QCRILD 首次启动到首条 radio 记录之间缺少留存，首次 GW 绑定的触发入口仍未知。
+
+采样后经软件恢复至空闲 A 槽 loader，再用同一已验模板启动 iOS，实载 `0e9158b6`。留机观察 91.88 秒，系统进程和 GPU 检查通过，Wi-Fi `en0` 的 IPv4 地址和默认路由均正常。该次开机的早期日志显示主、辅 GW 均未分配，NAS 为搜索状态（`reg=2`、`ready=0`）。设备继续运行，当前卡状态未另读。
 
 ### 9.4 12 月 4 日的实体卡与注册读数
 
