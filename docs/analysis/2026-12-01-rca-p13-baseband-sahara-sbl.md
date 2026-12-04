@@ -374,9 +374,17 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 
 上述被动观察轮在无主动 USB 命令的时段发生复位。历次复位的触发源仍待定位。
 
-RMTFS 对照来自两轮启动。较早的一轮主 GW 已选，USIM 仍需 PIN。GLINK 接收稳定的一轮读到主 GW 未分配。两轮均打开 `modemst1` 和 `modemst2`，在首份 UIM 卡状态应答前完成三笔单向量读取和三笔 RAM 写入。两轮均记录 UFS 实读 8192 扇区、预读 32768 扇区，零填充、预读缺失和从 RAM 副本读回的计数均为 0。现有记录没有逐笔扇区范围，主 GW 首次选择来源仍未知。
+RMTFS 对照来自两轮启动。较早的一轮主 GW 已选，USIM 仍需 PIN。GLINK 接收稳定的一轮读到主 GW 未分配。两轮均打开 `modemst1` 和 `modemst2`，在首份 UIM 卡状态应答前完成三笔单向量读取和三笔 RAM 写入。两轮均记录 UFS 实读 8192 扇区、预读 32768 扇区，零填充、预读缺失和从 RAM 副本读回的计数均为 0。两轮旧日志均缺少逐笔区间和响应发送结果。
 
-宿主在第二块预读注入 `EIO`。旧代码启用不完整的 RAM 副本，导致 UFS 恢复后仍从副本读到零。候选让当次写入返回失败，后续读取仍使用 UFS。再次提交写入后完整预读，并核对写入扇区和相邻未写扇区的读回结果。该故障由宿主用例复现。[RMTFS 实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_svc.inc) · [宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-loader.py)
+宿主在第二块预读注入 `EIO`。旧代码启用不完整的 RAM 副本，导致 UFS 恢复后仍从副本读到零。候选让当次写入返回失败，后续读取仍使用 UFS。再次提交写入后完整预读，并核对写入扇区和相邻未写扇区的读回结果。该故障由宿主用例复现。[RMTFS 实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_rmtfs.inc) · [宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-loader.py)
+
+RMTFS v2 沿用 `mpss_diag=1`。与对照 `81b50553` 相比，载荷只更换内核，重链时只替换包含分类诊断的 `annibale_modem.o`。宿主回放覆盖匹配成功的 `0x002f` 应答、先到的有效 `0x0032` 通知、错误应答与 SSR。worker 在锁外输出收口时已分类的记录。[UIM 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-uim.py) · [RMTFS 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-loader.py)
+
+- 对照 `81b50553` 的最后一次只读观察距同轮启动约 4009 秒，主 USIM 已选，仍为 `PIN_REQUIRED`，PIN1 剩余 3 次，NAS 搜索。结束这次开机后另启 RMTFS v2。新一轮观察 91.57 秒，桌面、GPU 和 `en0` IPv4 及默认路由检查通过。
+- 新开机首份成功 `0x002f` 已选主 GW USIM，PIN1 未验证，辅 GW 未分配。该卡状态早于 DMS 上线。同次开机用经签名核验的只读探针复核，主 GW 仍指向目标 USIM，PIN1 剩余 3 次，NAS 为 `reg=2`，未建立 SIM `READY` 区间。
+- 截至首份卡状态，分类累计 8 笔请求和 6 个向量，未达到采集上限。两笔打开及六笔读写的 QMI Result 与 QRTR 本地发送均成功。三笔 UFS 读取依次为 1、1、8190 扇区，三笔 RAM 写入各为 8192 扇区。
+- `modemst2` 的两次写入命中同一区间，均与该分区先前的读取部分相交。`modemst1` 的写入与该分区两笔读取部分相交。记录只保留区段类别和区间关系。
+- 新一轮的读顺序为 `modemst1/2/1`，写顺序为 `modemst2/1/2`。两轮历史启动分别得到主 GW 已选和未分配，读写顺序均为 `modemst1/2/2`、`modemst1/2/1`。请求顺序不足以区分这两种 GW 状态。历史日志缺少逐笔区间和发送结果，首次绑定来源仍待确认。
 
 后续从原厂实体卡 `LOADED`、CS 和 PS 均为 `HOME NR` 的状态返回同模板载荷。HackiOS 提交一次 PIN，结果为 `accepted`。
 
