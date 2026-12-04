@@ -55,10 +55,13 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - WDS 端点撤销或换到另一个端口后，内核清除旧句柄、待处理请求和本地 IPv4 配置，并撤销 `pdp_ip0` 的链路状态。同一端点重复公告会保留现有配置。新端点须重新 Start，旧会话在远端是否结束仍未知。宿主测试覆盖了迟到的旧应答；未验证跨线程的接口发布顺序。
 - `bb=1` 把 WDS 会话交给 CommCenter 侧，内核轮询分支跳过自己的 WDS 启动。基带桥的 AppleIPAppender 仍对方法返回不支持。`s2q` 和 `b5r46` 均记录 `pdp_ip0` 已附着，所核日志没有运行参数配置行。现行源码中 IPA 的 QMAP 收包入口和发送回调注册没有调用方，数据面还需接入真实 IPA/GSI 传输。[AppleIPAppender](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)、[IPA 源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
 - `pdp_ip0` 按每批接收开始时的 MUX ID 筛选 QMAP 数据帧。宿主回归用合法 IPv4/UDP 包核对发帧、解帧和混合 MUX 批次，测试止于内存中的发送回调和 `ifnet_input` 桩。该路径尚未接入 IPA/GSI 硬件。[QMAP 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-qmap.py)
-- `ipa_output` 在发送回调返回后立即释放 QMAP 缓冲，回调返回 `0` 只计为本地发送提交成功。异步 GSI 发送须在返回前复制到传输层持有的缓冲。注销只清除回调指针；停机须禁止新提交，等待旧回调退出，并确认 DMA 已完成或停止后再释放资源。RX 输入由传输层持有，须等整批解帧返回后才能复用；协议栈收到独立的 `mbuf`。完成判据和停机权限待确认通道归属。[IPA 收发源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
+- `ipa_output` 在发送回调返回后立即释放 QMAP 缓冲，回调返回 `0` 只计为本地发送提交成功。异步 GSI 发送须在返回前复制到传输层持有的缓冲。停机须禁止新提交，等待旧回调退出，并确认 DMA 已完成或停止后再释放资源。RX 输入由传输层持有，须等整批解帧返回后才能复用，协议栈收到独立的 `mbuf`。[IPA 收发源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
+- 等待 TX 回调退出、剥离 RX 状态头和管理 GSI 事件环归属已有隔离候选，验证范围限于宿主检查或整核候选。生产调用和设备上的 DMA 完成仍待确认。
 - 项目已定义 GSI 寄存器窗口和保留内存，现行代码没有用这两处常量初始化 GSI。Linux 的 SM8750 设备树可核对固件与 GSI 保留区，IPA 的上游驱动说明了 GSI 通道、IPA 双向端点和 QMI 握手的初始化顺序。[SM8750 设备树](https://github.com/torvalds/linux/blob/master/arch/arm64/boot/dts/qcom/sm8750.dtsi)、[Linux IPA 驱动](https://github.com/torvalds/linux/blob/master/drivers/net/ipa/ipa_main.c)
 - 两份留存的 K90 设备树在 `/soc/qcom,ipa@3e00000` 下均声明 AP 侧 `qcom,ee = <0>`，GSI 寄存器窗口基址为 `0x03e04000`，长度为 `0xfc000`。`ipa-irq` 对应 SPI `0x28f`（GIC INTID 687），`gsi-irq` 对应 SPI `0x1b0`（GIC INTID 464）。[Annibale 设备树](data/annibale.fdt) · [原厂分区合并设备树来源与 GIC 编号规则](annibale-hw-map.md)
 - 两树的 IPA AP、WLAN 和 uC 上下文均引用 `apps_smmu`，StreamID 分别为 `0x4a0`、`0x4a1` 和 `0x4a2`。`qcom,mhi-event-ring-id-limits = <9 0xb>` 声明 MHI 事件环范围。[设备树反编译](data/annibale.dts.gz)
+- 原厂 B 槽通过 sysfs 的 `of_node` 确认时钟控制器身份，`driver` 链接显示已绑定 RPMh 时钟驱动。CMD_DB 的 `IP0` 数值仍缺直接读数。
+- 同轮按 `of_node` 确认 IPA AP、WLAN 和 uC 子设备。三者的 `iommu` 链接指向同一 SMMU 提供者，`iommu_group` 各属不同组，`type` 均归类为 `dma`。实际 context bank 和 IOVA 映射仍待核对。采样后已软件恢复至空闲 loader。
 - K90 设备树的 `qcom,ipa-hw-ver = <0x18>` 对应厂商枚举 `IPA_HW_v5_5`。[版本枚举](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/include/uapi/linux/msm_ipa.h#L1060)
 
 原厂 `ipam.ko` 与两份公开驱动表的 IPA 5.5 静态映射一致。[CodeLinaro 映射表](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/ipa/ipa_v3/ipa_utils.c#L5420-L5538) · [OnePlusOSS 映射表](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipa_utils.c#L5420-L5538)
@@ -70,21 +73,22 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 | 聚合接收 | `APPS_WAN_COAL_CONS` | 23 | 4 | 0 |
 
 - `ipa_get_ep_mapping()` 按硬件版本和 client 查端点。`ipa_gsi_setup_transfer_ring()` 从同一张表取 `ch_id`。[通道初始化](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/ipa/ipa_v3/ipa_dp.c#L6974-L6985)
-- 厂商 rmnet 驱动按硬件 GRO 配置选择普通或聚合接收。V2 入口还读取运行时 ingress 类型。[接收路径选择](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.c#L1794-L2089)
+- 厂商 rmnet 驱动按硬件 GRO 配置选择普通或聚合接收。V2 入口还读取运行时 ingress 类型，按其 checksum 配置选择 4 或 8 字节头，并从该配置取聚合限额。[接收路径选择](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.c#L2022-L2090)
 - 聚合端点有效时，普通接收可复用聚合接收的事件环。[事件环复用](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/ipa/ipa_v3/ipa_dp.c#L7081-L7094)
-- 普通 WAN 事件环在运行时申请。调用方省略固定编号时，`gsi_alloc_evt_ring()` 从占用位图取第一个空位。[GSI 事件环分配](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/gsi/gsi.c#L2251-L2265)
+- 普通 WAN 事件环在运行时申请。调用方省略固定编号时，`gsi_alloc_evt_ring()` 从占用位图取第一个空位。新建 AP 所有的事件环可在已核实的 AP EE 容量与可用范围内动态分配。[GSI 事件环分配](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/gsi/gsi.c#L2251-L2265)
 - 从 `OS3.0.303.0.WPKCNXM` OTA 分段提取的 `vendor_dlkm` 为 47,824,896 字节，SHA-256 `b958f4d977b78da9717bbb2efe8003569e062eedeb988ca6a5fe457c9d6cb1b7`，与 OTA 元数据一致。模块 `ipam.ko` 和 `gsim.ko` 位于该分区的 `lib/modules/`。[同版 OTA 来源](#9-插卡状态nas-解析与后续验收)
 - `ipam.ko` 的 `ipa3_get_hw_type_index()` 将硬件值 `0x18` 映射至 `ipa3_ep_mapping` 的第 22 行（从 0 起计）。按 `ipa_clients_strings` 的 ELF 重定位读回三个 WAN client 的索引，再从各表项读取端点、通道和 EE，得到上表结果。
-- 启用前需在 K90 原厂正常运行态，对同一 rmnet 数据通路分别记录收发两向实际启用的 IPA 端点、GSI EE、通道编号及事件环。完成记录须关联到该通道和事件环，并核对中断来源与后续轮询。K90 设备树声明 `qcom,tx-poll`，厂商发送完成回调可由 IRQ 转入 NAPI 轮询。[发送完成回调](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipa_dp.c#L6484-L6510) · [IPA 启用前检查](#8-验证与剩余事项)
+- 启用前须核实当前 AP EE 的容量、保留范围及资源归属，并确认实际生效的 RX 格式。验收须将 DMA 完成记录关联到本次分配的通道和事件环，核对中断来源与后续轮询。K90 设备树声明 `qcom,tx-poll`，厂商发送完成回调可由 IRQ 转入 NAPI 轮询。[发送完成回调](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipa_dp.c#L6484-L6510) · [IPA 启用前检查](#8-验证与剩余事项)
 - 原厂 `debugfs/ipa/stats` 为 `0444`，读取端点有效位和 `tx_compl`、`wan_rx` 汇总计数。`con_clnt_bmap` 可核对接收端点 23 和 24。原厂代码用 32 位移位生成位图，端点 34 有效时也会置位 bit 2，发送端点 2 须另行确认。[IPA 统计回调](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipa_debugfs.c#L1520-L1545)
 - 原厂 `gsi` IPC 日志记录 `gsi_alloc_evt_ring()` 分配的环编号。`debugfs/ipc_logging/gsi/log` 为 `0444`，读取现存记录会推进共享读游标。分配日志只记录分配时的编号，仍需直接关联当前通道及其绑定的环。[GSI 分配日志](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/gsi/gsi.c#L2251-L2269) · [IPC 日志入口](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/kernel/trace/ipc_logging_debug.c#L173-L185)
-- 同版 `gsim.ko` 的普通 IEOB 事件记录中断位和掩码，缺少位图组号及通道号。MSI 事件缺少通道号。[GSI tracepoint](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/gsi/gsi_trace.h#L16-L45)
+- 同版 `gsim.ko` 的 IEOB 处理使用组 0。普通 IEOB 跟踪事件记录中断位和掩码，缺少位图组号及通道号。MSI 跟踪事件缺少通道号。[GSI tracepoint](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/gsi/gsi_trace.h#L16-L45)
 - 同版 `ipam.ko` 的 `ipa:ipa3_napi_rx_poll_num` 记录 client 和每轮处理的聚合包数，`ipa:ipa3_tx_done` 记录发送完成的 client。两者均缺少关联到 GSI 事件环的标识。取用这些事件的事后快照仍需其他记录才能确认完整绑定。[IPA tracepoint](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipa_trace.h#L158-L306)
 - 启用 `pause-on-trace` 时，打开活动 `trace` 会暂停记录。`trace_pipe` 会消费记录，读取已有 `snapshot` 会保留活动流。本轮未读取原厂活动 trace。
 - 原厂 B 槽只读复核时，`tracefs` 已挂载，`debugfs` 未挂载。GICv3 的 GSI 硬件中断 464 累计 272 次，IPA 硬件中断 687 累计 2 次。端点、通道及事件环的运行态绑定仍待核对。
 - 同轮 `rmnet_ipa0` 的链路状态为 `unknown`，自然累计 RX 8 包、TX 11 包。该轮未运行流量测试，采样后已软件恢复到空闲 loader。
 - 同版原厂 B 槽使用一次性探针对 `rmnet_ipa0` 执行只读查询。`GET_EPID` 返回 1，`GET_EP_PAIR` 返回 consumer pipe 2（AP 发送）和 producer pipe 24（AP 接收）。探针已清理，软件恢复后 A 槽 loader 的 `product` 为 `xnuloader`，`result` 为 `idle`，常驻区为空。
 - 同版原厂 NICM 用这两项查询的返回值填入 DPM OPEN 请求。同次会话的实际绑定、DPM OPEN 就绪及当前接收分支和事件环仍待确认。
+- 原厂 B 槽在启动后 16.31–16.56 秒成功读取 `dmesg`。留存中仅有三条 netmgr RX buffer 配置提示，缺少 pipe、status、帧头、checksum 和聚合参数，实际 RX 格式仍待确认。
 - 原厂 `debugfs/gsi/ev_dump`、`ch_dump` 和 `stats` 均为 `0220` 写专用。其他原厂入口的挂载和读取权限仍待核对。[GSI 文件注册](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/gsi/gsi_dbg.c#L722-L752)
 - 独立 `modem=3`、`bb` 未启用时，内核缓存 WDS 返回的 IPv4 参数并更新 MTU 和链路标志，尚未给 `pdp_ip0` 安装 BSD 地址或路由。`SIOCSIFADDR` 回调只更新接口标志，`ANNIBALE_MODEM_IOC_DATA_CALL` 只控制 WDS 请求。[WDS 参数处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L374) · [接口回调](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L325) · [数据呼叫 ioctl](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
 - 用户态蜂窝状态注入读取内核状态，现有 DHCP 示例配置 `en0`。所查生产入口尚无负责安装和撤销 `pdp_ip0` 地址及路由的调用方。[蜂窝状态读取](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc#L35) · [DHCP 示例](../../hackios-xnu-userland/userland/jobs/rc.jobs.net#L5)
@@ -98,6 +102,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 同一标准候选的实体 SIM 轮在主 USIM 的 `READY` 区间 18 内收到当前 NAS 端口 79 的事务 6 匹配应答，`reg=1`。Start ioctl 返回 0，节点 0、端口 96 的 WDS 对事务 1、消息 `0x0020` 返回错误 70（`INVALID_OPERATION`），未取得会话句柄或 IPv4 参数。
 - Stop ioctl 返回 0，撤回本地请求。当前没有会话句柄，该次未发送 `0x0021`。设备随后重启，已软件恢复到空闲 loader。Start 被拒绝前缺少的条件仍待核对。
 - 错误 70 的现场留存缺少可选失败原因。被动解析候选只对既有、匹配的 Start 失败应答记录可选 TLV `0x10` 和 `0x11`。字段合法时记录原因码或详细原因类型与值，缺失或格式错误时记录对应分类。宿主检查及 ARM64 构建通过，解析候选尚未上机。[WDS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
+- 宿主回放生产 WDS 接收路径，复现了外层含尾随字节的应答推进 Start 或 Stop 事务。修复在诊断和生产处理之前统一校验帧长，要求实际长度等于 QMI 头部与声明的 TLV 长度之和。10 组相关宿主检查及 ARM64 整核链接通过，真机冷启动的有效 WDS 只读应答见 §9.9。[WDS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
 - 终版候选另用 `modem=0` 通过真机 Wi-Fi 回归。configd 读到 DHCP 配置和已有 DHCP 记录，`en0` 为主 IPv4 接口，链路可用且持有 IPv4 地址，IPv4 默认路由走 `en0`。设备保持在健康的 iOS 桌面。
 - 较早候选只在注册后发出 WDS 只读查询，当轮未满足触发条件。双阶段诊断候选的载荷模板 SHA-256 前缀为 `d928fcb0`。该轮 DMS 从 `5` 切到 `0`，主、辅 GW 未分配，NAS 为 `reg=2`，记录为 `ready=0`。
 - 双阶段候选收到注册前的两条匹配应答，均来自 WDS 节点 0、端口 95。消息 `0x00b0` 的事务 1 成功，错误码为 0。四字节枚举超出当前可解码的 `0..3`，记录为 `unknown`。消息 `0x0049` 的事务 2 成功，错误码为 0，仅记录 `present`，索引未留存。
@@ -363,6 +368,15 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 
 - 旧内核会把未知制式映射为 LTE，Signal Info 也能覆盖 Serving System 的制式。修复后，内核仅从通过校验的 Serving System 应答或通知发布制式，分别记录 `Unknown` 和 `None`。信号消息继续独立更新测量值和格数。[NAS 接收路径](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_nas.inc)
 - 旧 CoreTelephony 路径在基带仍搜索时即可返回 NR。候选的 `currentRadioAccessTechnology` 和 `serviceCurrentRadioAccessTechnology` 只在同一内核快照确认 USIM `READY`、已注册且制式已知时提供项目制式值，保留系统原方法的结果和回退。[用户态回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
-- 10 项宿主检查、91 项 QMI 检查和 ARM64 整核链接均通过。用户态候选为 arm64e，ad hoc 签名通过。以 `c8f0b97` 发布辅助盘为基线，比对除卷根目录外的 738 个条目，只有 `libannibale-app.dylib` 被替换。该辅助盘仅完成宿主验证。
+- 10 项宿主检查、91 项 QMI 检查和 ARM64 整核链接均通过。用户态候选为 arm64e，ad hoc 签名通过。以 `c8f0b97` 发布辅助盘为基线，比对除卷根目录外的 738 个条目，只有 `libannibale-app.dylib` 被替换。
+- `189d036` 的真机载入轮只更换辅助盘。同次开机的唯一 `systemstatusd` 进程已映射该库。读回映射路径指向的文件，其 SHA-256 与候选一致，严格签名检查通过。
+- 该载入轮早期读到主、辅 GW 均未分配，NAS 为 `reg=2`。实机 CoreTelephony 方法返回值仍待验证，设备保持在健康的 iOS 桌面。
 - 新内核真机轮的 NAS 保持 `reg=2`，Serving System 先后报告 `None`、LTE、5G。最后的 Serving System 制式与同一开机的实时 5G 读数一致，信号为 0 格。该轮尚未取得已注册状态下的制式读数。
 - 同次开机验证 PIN 后，主 USIM 进入 `READY` 区间 18。NAS 事务 3 的匹配应答和后续指示均为 `reg=2`、5G。序号 24、25 依次记录 NAS 和 UIM 端点失效，序号 26 记录 MPSS SSR。随后设备复位，已软件恢复至空闲 loader。
+
+### 9.9 连续 MPSS SSR 的 FATAL 识别
+
+- 宿主回放生产 SSR 路径，复现了连续两次 FATAL 的漏报。MPSS 重启过程已观察到新的 `READY` 且 `FATAL=0`，worker 未采到这段低电平，旧缓存仍保留第一次的 FATAL，后续 FATAL 上升沿无法识别。
+- 修复仅在本次重启确认新的 `READY` 且 FATAL 已清除后，重置 worker 缓存的 FATAL 位。6 组 SSR 宿主检查及 ARM64 整核链接通过。[SSR 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py)
+- 真机冷启动在 700 毫秒观察到 MPSS `READY`。同次启动完成初次 UIM 事件注册和槽位读取，并收到注册前 WDS `0x00b0`、`0x0049` 的匹配应答。主、辅 GW 均未分配。
+- 观察到第二个 SpringBoard shell 后按健康规则软件回收。该轮未出现 SSR，连续 SSR 仍待真机验证。先前 FATAL 的触发源与整机复位原因仍未知。
