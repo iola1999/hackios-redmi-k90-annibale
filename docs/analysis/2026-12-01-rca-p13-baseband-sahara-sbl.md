@@ -83,6 +83,8 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 启用 `pause-on-trace` 时，打开活动 `trace` 会暂停记录。`trace_pipe` 会消费记录，读取已有 `snapshot` 会保留活动流。本轮未读取原厂活动 trace。
 - 原厂 B 槽只读复核时，`tracefs` 已挂载，`debugfs` 未挂载。GICv3 的 GSI 硬件中断 464 累计 272 次，IPA 硬件中断 687 累计 2 次。端点、通道及事件环的运行态绑定仍待核对。
 - 同轮 `rmnet_ipa0` 的链路状态为 `unknown`，自然累计 RX 8 包、TX 11 包。该轮未运行流量测试，采样后已软件恢复到空闲 loader。
+- 同版原厂 B 槽使用一次性探针对 `rmnet_ipa0` 执行只读查询。`GET_EPID` 返回 1，`GET_EP_PAIR` 返回 consumer pipe 2（AP 发送）和 producer pipe 24（AP 接收）。探针已清理，软件恢复后 A 槽 loader 的 `product` 为 `xnuloader`，`result` 为 `idle`，常驻区为空。
+- 同版原厂 NICM 用这两项查询的返回值填入 DPM OPEN 请求。同次会话的实际绑定、DPM OPEN 就绪及当前接收分支和事件环仍待确认。
 - 原厂 `debugfs/gsi/ev_dump`、`ch_dump` 和 `stats` 均为 `0220` 写专用。其他原厂入口的挂载和读取权限仍待核对。[GSI 文件注册](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/gsi/gsi_dbg.c#L722-L752)
 - 独立 `modem=3`、`bb` 未启用时，内核缓存 WDS 返回的 IPv4 参数并更新 MTU 和链路标志，尚未给 `pdp_ip0` 安装 BSD 地址或路由。`SIOCSIFADDR` 回调只更新接口标志，`ANNIBALE_MODEM_IOC_DATA_CALL` 只控制 WDS 请求。[WDS 参数处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L374) · [接口回调](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L325) · [数据呼叫 ioctl](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
 - 用户态蜂窝状态注入读取内核状态，现有 DHCP 示例配置 `en0`。所查生产入口尚无负责安装和撤销 `pdp_ip0` 地址及路由的调用方。[蜂窝状态读取](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc#L35) · [DHCP 示例](../../hackios-xnu-userland/userland/jobs/rc.jobs.net#L5)
@@ -96,6 +98,22 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 同一标准候选的实体 SIM 轮在主 USIM 的 `READY` 区间 18 内收到当前 NAS 端口 79 的事务 6 匹配应答，`reg=1`。Start ioctl 返回 0，节点 0、端口 96 的 WDS 对事务 1、消息 `0x0020` 返回错误 70（`INVALID_OPERATION`），未取得会话句柄或 IPv4 参数。
 - Stop ioctl 返回 0，撤回本地请求。当前没有会话句柄，该次未发送 `0x0021`。设备随后重启，已软件恢复到空闲 loader。Start 被拒绝前缺少的条件仍待核对。
 - 终版候选另用 `modem=0` 通过真机 Wi-Fi 回归。configd 读到 DHCP 配置和已有 DHCP 记录，`en0` 为主 IPv4 接口，链路可用且持有 IPv4 地址，IPv4 默认路由走 `en0`。设备保持在健康的 iOS 桌面。
+- 较早候选只在注册后发出 WDS 只读查询，当轮未满足触发条件。双阶段诊断候选的载荷模板 SHA-256 前缀为 `d928fcb0`。该轮 DMS 从 `5` 切到 `0`，主、辅 GW 未分配，NAS 为 `reg=2`，记录为 `ready=0`。
+- 双阶段候选收到注册前的两条匹配应答，均来自 WDS 节点 0、端口 95。消息 `0x00b0` 的事务 1 成功，错误码为 0。四字节枚举超出当前可解码的 `0..3`，记录为 `unknown`。消息 `0x0049` 的事务 2 成功，错误码为 0，仅记录 `present`，索引未留存。
+- 该轮未达到注册后查询的触发条件，未发送 PIN、WDS Start 或 Bind，设备保持在健康的 iOS 桌面。WDS Start 返回错误 70 的原因仍待确认。
+
+同版原厂 `libdsutils` 查询 `rmnet_ipa0`，得到 Embedded 端点类型 4、接口号 1。
+
+| 请求 | 匹配应答 |
+|---|---|
+| 指定 Embedded 4/1 的 `0x0021` | 节点 0、端口 101 的事务 1 返回错误 48（`INVALID_ARGUMENT`）。链路协议、UL 和 DL 聚合字段均缺失。 |
+| 复测 `0x001f` 查询 `0x0021` 的字段支持 | 节点 0、端口 97 的事务 1 返回错误 71。未取得有效掩码，字段支持情况仍未知。 |
+| 复测不指定端点的 `0x0021` | 同一 WDA 端点的事务 2 返回错误 48，链路协议、UL 和 DL 聚合字段均缺失。 |
+
+- 这两轮 WDS 注册前的 `0x00b0` 均记录 `dont-care`，`0x0049` 均记录 `present`。
+- 指定端点轮同次开机提交一次 PIN，结果为 `accepted`。18 秒内 USB 枚举变化，设备复位，未留存注册后应答。已软件恢复至空闲 loader。默认范围轮结束后设备保持在健康的 iOS 桌面。
+- WDA 格式字段及 DPM 端口状态仍待分别确认。WDS Start 返回错误 70 的原因仍未知。
+- 使用 `modem_uim_config=3` 检查临时 WDS Bind 时，从原厂 B 槽的 `LOADED`、`HOME NR` 状态返回 HackiOS，主、辅 GW 仍未分配，NAS 保持 `reg=2`。该轮未提交 PIN，临时 Bind 及对应的恢复步骤均未触发。设备保持在健康的 iOS 桌面。
 
 ## 7. 语音和短信
 
@@ -318,3 +336,13 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 - 软件回收后确认 `product: xnuloader`、`result: idle` 且常驻区为空。
 
 已通过的同会话 5G 注册见 §9.4 和 §9.5。退网查询仍需在同一 MPSS 会话内先确认 USIM `READY` 和 NAS 已注册，再在该 `READY` 区间捕获自然退网、触发查询及匹配的应答。
+
+### 9.7 DMS 上线后的 UIM 重查
+
+宿主运行生产接收路径时，复现了 DMS 失败应答误触发 UIM 重查。旧路径把失败后的初值 `mode=0` 用作上线判据，提前消耗该会话的重查机会。修复后，独立模式仅在当前 MPSS DMS 端点对待处理 GET 的消息和事务返回匹配的成功 `mode=0` 时，安排 UIM 重查。[宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-nas.py)
+
+宿主也验证了 DMS 或 UIM 端点变化及 MPSS SSR 后重置重查状态。后续匹配的上线应答可再次安排重查，迟到的旧应答被丢弃。SSR 恢复目前由宿主用例覆盖。
+
+实体 SIM 冷启动时，首次 UIM `EVENT_REG` 记录为 `res=0 err=0`。主 GW 随后显示已指向所选 USIM，早于当前 DMS 端点匹配的 `mode=0` 应答。同一开机随后记录到同掩码 UIM 重注册的 `res=1 err=26`（`NO_EFFECT`），符合重复注册的表现。之后是物理槽状态和 `0x002f` 卡状态。
+
+普通 UIM 日志省略事务号，槽位记录未区分查询应答与主动通知。真机验收覆盖这次冷启动的事件顺序，首次 GW 绑定来源仍未知。设备保持在健康的 iOS 桌面。
