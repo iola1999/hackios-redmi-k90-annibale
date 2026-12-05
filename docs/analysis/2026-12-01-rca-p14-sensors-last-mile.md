@@ -120,3 +120,13 @@ A/B 使用同一诊断内核、同一份 ramdisk，在同一 Data 卷读取两�
 内核 `b60e2560` 在启用 `sensors_gyro_diag=1` 后查询 `gyro` 的 SUID，收到有效标识后请求 5 Hz 三轴数据。快照通过 `ANNIBALE_SENSORS_GET_GYRO_V1` 提供 SSC 坐标系的角速度（mrad/s）、样本序号、SSC 状态和 AP 接收时间。服务撤销或更换后须取得新样本才能读出。加速度诊断保留原 ioctl 编号及结构布局。两类流共用原有 APSS 投递设置，休眠功耗和非唤醒投递仍待验证。[驱动实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_sensors_ssc.inc)
 
 真机使用修复后的正式 Data 清单。`gyro` 首轮标识列表为空，后续更新有一个标识，并收到物理配置和带状态的事件。在手机静置时运行 `ssc-motion-snapshot --gyro 12`，读到 12 个不同序号（81–129），状态均为 3，三轴读数在 −1 至 1 mrad/s 之间。同次启动的加速度回归也读到 12 个不同序号（143–179）。这些读数验证了查找、订阅、解析和读取链路，转动时的轴向、比例和 CoreMotion 交付仍待验收。[陀螺仪读数](../../out/p14-gyro-device.buhd6nr0/gyro.txt) · [加速度读数](../../out/p14-gyro-device.buhd6nr0/accel.txt)
+
+## 15. SSC 查询和订阅的发送恢复
+
+ADSP 尚未提供足够的 GLINK 接收空间时，QRTR 发送可返回 `EAGAIN`。旧驱动在调用发送接口前就清除了待办标记。宿主在陀螺仪的 SUID 查询中返回一次 `EAGAIN` 后恢复传输，旧实现始终缺少该次查询；在配置请求中返回一次 `ENOMEM` 也会丢失订阅机会。
+
+驱动按传感器分别记录待发送的查询与配置，只在传输已接受请求或返回永久错误时结束该项。未发布数据包的临时错误留到下一次传感器线程轮询处理。SNS_CLIENT 重新上线时，即使节点和端口相同，也重新开始查询。上一次服务会话的发送结果不得清除本次待办。[发送与恢复实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_sensors_ssc.inc)
+
+宿主回归覆盖缺少接收空间后的单项重试、分配失败后恢复配置、端口复用期间的发送结果和永久错误停止重发。实际 QMI 应答与宿主模拟的本地发送结果分别判读。完整宿主检查 246 项成功，0 项跳过，ARM64 内核链接成功。[失败断言](../../out/p14-ssc-retry.MAzku7uD/old-assert.log) · [定向回归](../../out/p14-ssc-retry.MAzku7uD/after.log) · [完整复跑](../../out/p14-ssc-retry.MAzku7uD/host-full.log)
+
+K90 真机沿用上一轮正式 Data 清单、启动参数和 ramdisk，载荷只替换内核。陀螺仪和加速度计均收到非空 SUID 与流配置，静置读取分别得到 12 个不同序号（155–178 和 205–242）。Wi-Fi 默认路由和 115200 蓝牙交接正常。本轮覆盖正常启动，GLINK 临时发送失败的恢复在宿主验证。[真机记录](../../out/p14-ssc-retry-device._ijo28ep/RESULTS.md)
