@@ -8,7 +8,7 @@
 
 | 编号 | 问题 | 状态 | Teamwork |
 |---|---|---|---|
-| [G2](graphics.md) | framebuffer fetch 与多附件 | 待验收 | `task-97` |
+| [G2](graphics.md) | sRGB 与 2048×1536 双附件跨分块读回通过。格式 94 在线性过滤时仍有像素超差，4× MSAA 逐样本读回待验 | 待验收 | `task-97` |
 | [G3](graphics.md) | Mesa `0018` 修复两类误编译；宿主 16/16，两轮 A830 像素匹配 | 已归档 | `task-104` 已关闭 |
 | [G7](graphics.md) | 已覆盖的 tile 样本有宿主结果。余 13 个 Apple4+ 模块待 Tile RenderPipeline 与实际消费者可用 | 条件待办 | `task-105` |
 | [G18](graphics.md) | 冷开和相机返回再开应用的短时黑闪待验。通知中心盖板场景另在 `b5r59` 通过 | 待验收 | `task-106` |

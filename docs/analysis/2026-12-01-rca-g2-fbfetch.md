@@ -1,10 +1,10 @@
 # G2 framebuffer fetch 根因排查（2026-12-01）
 
-跟进：docs/backlog/graphics.md G2。适用版本：分支 k90-port 当前工作树。分析范围：静态。逐条出处见 `out/rca-2026-12-01/g2/notes.md` G2 节（已确认 10/推测 3/缺口 4）。
+跟进：docs/backlog/graphics.md G2。适用版本：分支 k90-port 当前工作树。静态分析及 A830、Apple GPU 像素对照。逐条出处见 `out/rca-2026-12-01/g2/notes.md` G2 节（已确认 10/推测 3/缺口 4）。
 
 ## 1. 结论（部分覆盖）
 
-已实现双附件 framebuffer fetch，源码可定位 sRGB 描述符位、样本索引和分块地址重设，跨 bin 相干性 bug 已被 0003b 补丁根因修复过一次（CA 标签阴影现场实证）。剩余未测项：MSAA 子项需显式启用采样，memoryless 子项需实现相应分配方式、整数子项是显式拒绝的设计决策——真正值得做的只有 sRGB/94 格式与大画布多 bin 的 ENG-09 双端对照扩展。2026-11-28 的 [批 18 记录](../progress/2026-11-28-batch18-results.md) 给出 b5r55 的 18/18 通过结果。8 位附件允许 1 个码值，RGBA16F 的实测最大误差为 0.0014648。
+已实现双附件 framebuffer fetch，源码可定位 sRGB 描述符位、样本索引和分块地址重设，跨 bin 相干性 bug 已被 0003b 补丁根因修复过一次（CA 标签阴影现场实证）。4× MSAA 需逐样本比较，memoryless 附件尚缺分配路径。sRGB、格式 94 与大画布的实测见 §10。2026-11-28 的 [批 18 记录](../progress/2026-11-28-batch18-results.md) 给出 b5r55 的 18/18 通过结果。8 位附件允许 1 个码值，RGBA16F 的实测最大误差为 0.0014648。
 
 ## 2. 现象与已有记录
 
@@ -16,7 +16,7 @@ userland 的 Mesa 0003b 已调整跨 bin 的 framebuffer fetch 相干性。批 1
 
 ## 4. 推测
 
-sRGB/94 格式与大画布多 bin 对照可能暴露残余问题（推测，待真机扩展）。
+格式 94 的剩余偏差发生在使用硬件线性过滤的材质中。两端过滤权重及最终量化各贡献多少，尚无分项读数。
 
 ## 5. 已排除的原因
 
@@ -24,15 +24,15 @@ memoryless 子项——本移植尚缺对应的分配路径。整数 fbfetch—�
 
 ## 6. 修复方向
 
-扩展 ENG-09 三类 case（sRGB/94 格式、大画布多 bin、同轮 GMEM 与 FD_DBG=NOBIN 双路径）。整数 fbfetch 建议保持拒绝（用户决定小项，已列 needs-user 候选）。
+大画布使用独立进程请求 `FD_MESA_DEBUG=gmem` 和 `FD_MESA_DEBUG=sysmem`，以 pass times 的实际路径和分块数为准。`nobin` 仅关闭硬件 binning。整数 fbfetch 建议保持拒绝（用户决定小项，已列 needs-user 候选）。
 
 ## 7. 缺口与所需条件
 
-缺口 4 条见 notes。真机一轮（同轮开机内两渲染路径，变量单一）。
+格式 94 的线性过滤仍有超差像素。4× MSAA 逐样本读回和 memoryless 分配分别跟踪。
 
 ## 8. 轮次与产物
 
-轮次设计：扩展 ENG-09 双端对照，同轮默认 GMEM 与 NOBIN 各一遍。notes：`out/rca-2026-12-01/g2/notes.md`。
+12 月 1 日的分析记录位于 `out/rca-2026-12-01/g2/notes.md`。
 
 ## 9. b5r55 两个附件的像素复核
 
@@ -44,3 +44,18 @@ memoryless 子项——本移植尚缺对应的分配路径。整数 fbfetch—�
 | glass_fbfetch_c1 | RGBA16F，115 | 170/256 | R 0.0009765625，G 0.00048828125，B 0.00146484375，A 0 |
 
 c1 在两个像素上超过绝对差 0.001，最大值出现在 (x=6, y=13) 的蓝通道。现行比较器对该样例的绝对容差为 0.002。该样例覆盖格式 80 和 115，不能由同批其它格式测试的通过结果推断其 framebuffer fetch 路径也通过。
+
+## 10. 12 月 5 日的附件格式与跨分块像素对照
+
+K90 的 A830 在 2048×1536 双 BGRA8 附件上分别执行就地读取和交换写回。Mesa 日志确认了 GMEM 三个分块和 sysmem 两条路径。每条路径的 8 个场景各合计 50,331,648 个像素，与预期逐字节一致。故意让第二个附件读第一个附件后，8 个场景都检出了失配。[GMEM 实测](../../out/g2-formats.xuvdMGkD/device/multi-gmem.log) · [sysmem 实测](../../out/g2-formats.xuvdMGkD/device/multi-sysmem.log) · [错误附件对照](../../out/g2-formats.xuvdMGkD/device/multi-wrong.log)
+
+ENG-09 使用 Apple GPU 生成参考图。新增的 sRGB 输出在 256 个像素中最大相差 1 个码值，满足现有容差。格式 94 使用每个 RGB 通道最多相差 1 个码值的严格标准。默认、GMEM 和 sysmem 三组都在同一材质上超过该标准。[默认](../../out/g2-formats.xuvdMGkD/device/normal-compare.log) · [GMEM](../../out/g2-formats.xuvdMGkD/device/gmem-compare.log) · [sysmem](../../out/g2-formats.xuvdMGkD/device/sysmem-compare.log)
+
+| 格式 94 采样与混合 | 256 个像素中超差的数量 | 最大 RGB 码值差 |
+| --- | ---: | ---: |
+| 硬件双线性过滤、开启混合 | 13 | 2 |
+| 硬件双线性过滤、关闭混合 | 15 | 2 |
+| 最近邻采样、关闭混合 | 0 | 1 |
+| 四次 texel 读取后在着色器内做双线性插值、关闭混合 | 0 | 1 |
+
+每组都与 Apple GPU 运行相同着色器和混合设置的结果比较。关闭混合后仍有偏差，替换采样方式后通过。原材质仍保留硬件双线性过滤，严格比较为 21/22。[关闭混合](../../out/g2-formats.xuvdMGkD/device/nb-compare.log) · [最近邻](../../out/g2-formats.xuvdMGkD/device/near-compare.log) · [显式插值](../../out/g2-formats.xuvdMGkD/device/manual-compare.log)
