@@ -223,6 +223,18 @@ review1202 与 reviewg27 的 manifest 中，内核、启动载荷、ramdisk 的 
 
 原厂 FIFO 停止处理遇到 cancel/abort 时会丢弃这次接收。若要验证取消操作是否能给出尾字节，应只在启动线程独占接收时先用 RFR 阻止新输入，留出在途字符时间，再记录取消完成、FIFO 的 LAST 标志与有效字节数。此前已有的软件前缀和随后同批到达的完整 H4 帧均须保留。没有 LAST、长度不符、额外数据覆盖或停止超时都应判此次实验失败。运行期还会同时收到 ACL、事件与睡眠指示，现有对照不能证明该办法可无损用于正常接收。[原厂停止流程][geni-source-9] · [FIFO 取消时丢弃数据][geni-source-10]
 
+## 21. 初始化失败后的设备状态
+
+蓝牙驱动每次开机只创建一个启动线程。旧实现遇到线程创建失败时未标记启动结束，控制连接和设备打开各自会等满 40 秒才返回 `ENXIO`。ROM 已经失败时，连接虽然立即返回 `ENXIO`，却还会设置控制通道已连接的标志。修复后两类失败均立即通知调用方，仅在控制器就绪时记录连接成功。宿主通过生产入口并发发起 32 次启动，分别验证线程创建失败、ROM 失败和正常启动。[启动状态回归](../../hackios-xnu-kernel/tools/tests/test-bt-startup-state.py) · [修复前后对照](../../out/p6-recovery.lbebr3_g/RESULTS.md)
+
+在串口模型中，发送单元可能在取消和中止后仍处于活动状态。此时再次发 Reset 会覆盖正在执行的发送命令。现在驱动会检查前次停止结果，活动位清除后才允许下一次发送。首次配置和重试更换过采样设置之前也检查收发两侧是否已停止。这一条件在宿主复现，真机失败记录没有覆盖每次取消后的瞬时状态。[串口回归](../../hackios-xnu-kernel/tools/tests/test-bt-uart-fifo.py)
+
+原厂初始化重试会关闭蓝牙电源、关闭串口，再重新打开。K90 现有记录只覆盖 WLAN 启动前的 BT_EN 脉冲。成功轮在补丁加载前后都能读回相同的 SoC 和 ROM 版本，只是补丁版本不同。失败轮既没有版本应答，也没有 Reset 确认。Wi-Fi 已运行时的独立蓝牙电源操作和控制器状态仍待确定。[原厂代码与现场对照](../../out/p6-recovery.lbebr3_g/RESULTS.md)
+
+115200 和 3 Mbaud 的切速入口也会检查收发单元已停，再写时钟和分频配置。缺少可用预设时在停串口前返回。若已提交时钟更新却未收到确认，驱动保留上次确认的配置值，实际频率仍需测量。控制器已回应而主机切速失败时，写入返回 `EIO`。40 组宿主用例覆盖这两档速率、16／32 倍采样、预设与直接编程时钟，以及停止和更新失败。原实现有 36 组失败，修复后 40 组成功。[切速对照](../../out/p6-baud-stop.3j82290_/RESULTS.md) · [ARM64 构建](../../out/p14-hid-delivery.5af7xo1w/bt-final-build.json)
+
+原厂 packing 函数的宿主对照表明，8 位字符时单独把 RX 改为每字一个字符，TX 四字符和共享的 BYTE_GRAN 均保持原配置。原厂 console 使用相反的非对称配置，蓝牙使用 TX4/RX4 和 SE DMA。此前的单字符试验在 115200 baud 的 ROM 握手即失败，没有验证只在 3 Mbaud 使用该配置时的末字节交付。[配置对照](../../out/p5-offline-pack.3dzeqwuw/test.log)
+
 [geni-source-1]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L4344-L4357
 
 [geni-source-2]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L3875-L3913
