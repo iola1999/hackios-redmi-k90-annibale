@@ -1,6 +1,6 @@
 # P11 mini-CLPC 复刻度根因排查（2026-12-01）
 
-跟进：docs/backlog/platform.md P11。适用版本：分支 k90-port 当前工作树。分析范围：静态。逐条出处见 `out/rca-2026-12-01/p11/notes.md`（已确认 13/推测 3/缺口 4）。
+跟进：docs/backlog/platform.md P11。第 1 至 8 节记录 12 月 1 日的 k90-port 静态核查。后续验证见第 9、10 节。逐条出处见 `out/rca-2026-12-01/p11/notes.md`（已确认 13/推测 3/缺口 4）。
 
 ## 1. 结论（软件接口已核，运行期频率待验证）
 
@@ -39,3 +39,11 @@ backlog 原文与逐项排查见 notes P11 节。现有调速器对交互负载�
 `kernel-12377-sdp1-p22r0/r1/r2` 各自的 `run/s001.log` 都记录了同一物理大核 0x10100 的加法链估计值 1017 MHz。同一启动初始化中，SCMI 的 domain 1 也报告 1017 MHz，domain 0 报告 1996 MHz。这是三次启动阶段两种方法对大核档位的一致读数，未覆盖实际交互。
 
 `chain_mhz` 执行一千万条相依加法并用单调时钟计时，读值来自执行该段代码的核。运行期 `perf_go` 成功调用 PERF_LEVEL_SET 后更新缓存索引 `pd->now` 并打印 `tl: cf`。30 秒的驻留统计按该索引累计时长。调速器的 busy 输入来自每核 idle 时间差，并取同域最大值，这组数据没有线程身份。单靠这些日志无法判定固件是否在交互时进一步限频，也无法确定某一前台线程实际运行在哪个核。[调速器源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_cpufreq.c)
+
+## 10. 固件档位匹配和只读模式的窗口采样
+
+启动时，驱动用 SCMI 返回的 key 查找固件档位表。旧实现遇到不在表内的 key，会沿用索引 0，报告最低频率，并以该档位开始调速。宿主向 domain 1 返回未知 key 99 时复现了该问题。[修复前断言](../../out/p11-scmi-read.zF76WTdj/before.log)
+
+驱动现在要求应答成功、带有档位字段，且能匹配表内的 key。任何一项不满足时，该域不参与调速。另一域读回正常时仍能独立工作。在只读报告模式 `cpufreq=2` 下，每个 30 秒窗口末各查询一次有档位表且含本机 CPU 的域。报告给出固件 key 和表中对应的 kHz。该采样无法给出窗口内的驻留比例或 CPU 实际时钟。[驱动](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_cpufreq.c)
+
+宿主覆盖未知 key、短应答、固件错误、另一域继续调速，以及报告窗口之间固件自行换档。正常调速模式仍只在启动时读取该档位。已完成 ARM64 内核链接，K90 运行期固件读回与实测频率仍待对照。[定向回归](../../out/p11-scmi-read.zF76WTdj/after.log) · [整核构建](../../out/p6-p11-host.bobphur2/build-verification.json)

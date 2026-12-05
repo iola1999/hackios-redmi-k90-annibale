@@ -140,3 +140,22 @@ K90 真机沿用上一轮正式 Data 清单、启动参数和 ramdisk，载荷�
 K90 真机上，接近服务先收到检测模式 1。第 19 份快照首次记录 SSC 报告 0 lux 和远离，二者状态均为 3。第 20 份记录 input26 注册光感服务并派发这两项读数。只读快照也取得两个独立的非零接收时间和接近原始值 0。该轮覆盖开机静置时的首次派发。光照变化、遮挡与移开后的响应，以及系统客户端接收到的具体读数仍待验收。[真机事件顺序](../../out/p14-env-device.ryfzyaf_/chronology.json) · [传感器快照](../../out/p14-env-device.ryfzyaf_/env-snapshot.txt)
 
 宿主回归覆盖通道独立更新、有效零值、SSC 重启、相同读数重新出现、类型匹配和旧内核读取。247 项成功，0 项跳过。ARM64 内核链接成功，启动用 ramdisk 的文件内容仅更新 input26。[宿主结果](../../out/p14-env.E0OsWIRT/host-full.log) · [内核构建](../../out/p14-env.E0OsWIRT/build-verification.json) · [ramdisk 核对](../../out/input26-ramdisk.7i6y2kcy/verified-i6kesjoz/verification.json)
+
+## 17. LSM6DSV 安装方向与静置读数
+
+原厂 ODM 的 `lsm6dsv_0_platform.orient` 与 persist 中同名组一致，依次为 `-x,-y,+z`。两处 `placement` 的 12 个数也一致，前三个为 0.1，其余全为 0。这些值不足以给出可逆的三轴旋转矩阵。[原厂 ODM 配置](../../out/fw-sensors/android-1129/odm-etc-sensors/config/sm8750_lsm6dsv_0.json) · [配置和数值复核](../../out/p14-public-motion.C98avEGp/units-and-orientation.json)
+
+| 数据来源 | 对照方式 | X、Y、Z（m/s²） | 向量模长（m/s²） |
+|---|---|---|---:|
+| 原厂 Android | 两次服务缓存的首末值，原记录精度 0.01 | −0.11、8.20、5.38 | 9.8080 |
+| HackiOS | 陀螺仪验证轮中 12 份加速度样本的均值 | −0.0993、8.1981、5.3908 | 9.8122 |
+
+两个向量相差约 0.09°。仅对 HackiOS 这组结果再次应用 `-x,-y,+z`，与原厂向量的夹角会增至 113.4°。两次开机缺少共同的物理姿态标签。在姿态相同的前提下，这组数据支持 SSC 数值已经给出与原厂一致的 Y、Z 分量。X 接近零，无法据此校验 X 轴的正负和增益。[原厂缓存](../../out/p5-p14-android.pao1bj5m/observations.json) · [HackiOS 三轴记录](../../out/p14-gyro-device.buhd6nr0/accel.txt)
+
+iPhone 竖直且屏幕面向持机人时，设备正 X 向右、正 Y 向顶部、正 Z 朝屏幕外。公开 API 的加速度单位为 g，角速度为 rad/s，正转遵循右手定则。本轮 HackiOS 的静止加速度模长约为 1.0006 g。[Apple 设备坐标图](https://developer.apple.com/documentation/coremotion/cmmotionmanager)
+
+Android 文档给出屏幕朝上平放时约 +9.81 m/s² 的 Z 值。Apple 的历史 `UIAcceleration` 示例在相同放法下约为 −1 g。本机的原生 HID type 13 到 CoreMotion 的转换仍需用带姿态标签的读数验证。[Apple 平放示例](https://developer.apple.com/documentation/uikit/uiacceleration) · [Android 加速度计](https://developer.android.com/develop/sensors-and-location/sensors/sensors_motion)
+
+加速度需将手机的六个面分别朝上，记录每次静止的主轴、符号与模长。陀螺仪这 12 个静止样本各分量介于 −1 至 1 mrad/s，只能核对近零输出。三轴正转方向和角速度尺度需记录已知方向与转角的运动。[陀螺仪样本](../../out/p14-gyro-device.buhd6nr0/gyro.txt)
+
+普通前台测试应用使用公开的 `CMMotionManager` 订阅加速度和陀螺仪，记录可用状态、回调数量、时间和三轴读数。已通过 iPhoneOS SDK 编译和采样统计的宿主检查。当前主机无有效的 iOS 开发签名身份，也未发现可用的 K90 开发设备连接，尚无该应用的真机回调记录。[应用源码](../../out/p14-public-motion.C98avEGp/MotionCheck.m) · [构建与安装条件](../../out/p14-public-motion.C98avEGp/verification.json)

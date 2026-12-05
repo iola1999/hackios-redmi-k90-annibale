@@ -176,11 +176,15 @@ review1202 与 reviewg27 的 manifest 中，内核、启动载荷、ramdisk 的 
 | `CANCEL` 和 `ABORT` 均未清除活动位 | 两次停止尝试后于 1,002 ms 返回失败，`M_ACTIVE` 仍为 1 |
 | 正常发送 | 收到 `CMD_DONE` 和匹配的 `0xfc00` Command Complete，未执行停止 |
 
-四例均通过 ASan 和 UBSan。三个失败用例均未进入 HCI 应答等待。两种停止均失败后 `M_ACTIVE` 仍高只在模型中观察；旧真机未记录停止后的寄存器状态。现有结果未确认原故障的软件契约违反，暂不改驱动。
+四例均通过 ASan 和 UBSan。三个失败用例均未进入 HCI 应答等待。两种停止均失败后 `M_ACTIVE` 仍高只在模型中观察；旧真机未记录停止后的寄存器状态。现有结果未确认原故障的软件契约违反，当时未修改驱动。
 
 `b5r42` 已验收的 BLE 发现不重跑，不启动新诊断轮。仅在获准且不占蜂窝窗口的同类自然失败中，记录 TX 与 CTS 的先后关系、停止后的 `M_ACTIVE` 和 FIFO 状态，以及完整厂商事件。会话拆除与 IBS 唤醒仍按[平台待办 P6](../backlog/platform.md#1-已有实现的验收与连接问题)跟踪。
 
 12 月 5 日的环境传感器回归又遇到一次 115200 baud 启动失败。16 倍采样在发送 ROM 查询前已收到 185 字节，TX 超时时软件缓冲占用 4093 字节。32 倍采样再次超时，缓冲达到 4096 字节。在两次放弃 ROM 查询后的快照中，GENI 状态均为 `0x41000`，TX FIFO 为零，RX FIFO 状态为 `0x9000002f`。上一轮在 16 倍采样即收到版本，随后完成 Reset 和系统交接。两轮载荷有传感器改动，未取得 CTS 边沿与 TX 的先后顺序。本轮失败发生在读取 ROM 版本阶段，尚未开始下载或切高速。[脱敏启动对照](../../out/p14-env-device.ryfzyaf_/p6-handshake-comparison.txt) · [留机状态](../../out/p14-env-device.ryfzyaf_/health-late.json)
+
+宿主复现了 TX 超时恢复中的两个独立问题。TX 取消期间，RX 完成和溢出标志可能已置位，旧代码会一并清除，导致后续 RX 轮询错过完成通知。现在取消只清对应收发方向的中断状态。FIFO 最后一个字仅有 1 至 3 字节有效时，驱动按实际长度检查软件缓冲余量。上述真机失败时还有 47 个字，缓冲余量不足以容纳下一个满字。这两项修复均有宿主回归，尚未确认能恢复该次 ROM 握手。[修复前断言](../../out/p6-rom-uart.PiSlTHrb/before.log) · [定向回归](../../out/p6-rom-uart.PiSlTHrb/host.log)
+
+首次 ROM 命令的发送路径新增三个只读采样点，分别位于发送前、首次遇到 RX 空间不足以及 TX 超时处，记录单调时间、CTS 和 FIFO 状态。发送结束后再输出已记录的采样。数据可用于判断在这些时刻控制器是否允许发送。K90 的失败轮仍缺带这三个时间点的新记录。[串口实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bt_uart.c) · [超时模型四例](../../out/p6-rom-uart.PiSlTHrb/section17/results.txt) · [248 项宿主回归](../../out/p6-p11-host.bobphur2/host-full.log)
 
 ## 18. 12 月 5 日的 3 Mbaud 切换与 NVM 应答
 
