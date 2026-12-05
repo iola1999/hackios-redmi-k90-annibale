@@ -35,3 +35,19 @@ g28v2 的 `kernel-12377-x4f5-g28v2/run/s026.log` 记录 `VCPHEVC.videocodec regi
 ## 8. 轮次与产物
 
 立项决策不需真机；notes：`out/rca-2026-12-01/m10/notes.md`。复核记录：`videotoolbox_iris.c` 位于 inject/、`inject_media.c:781` 的 `VTRegisterVideoEncoderWithInfo` dlsym 存在性检查经主会话核对（该行语境以 notes 为准）。
+
+## 9. 12 月 5 日系统相机和编码对照
+
+K90 系统相机从格式 16 切至 15。在预期录像按钮位置先后点按，间隔约 3 秒。相册目录前后没有新增文件，持久日志也没有取得录像开始回执。当前无法确认相机接受了开始操作或选择了哪个编码器。退出后相机管线断电，系统进程与 GPU 正常。
+
+在独立测试进程中，用 12 帧 160×96 合成画面排查编码和文件写入。每个测试均在 macOS 上取得 12 个有效样本。K90 的结果如下。
+
+| 接口与条件 | K90 结果 |
+|---|---|
+| AVAssetWriter，H.264／HEVC | 在进程的临时目录成功新建、写入和删除普通文件。两个编码都在 `startWriting` 返回 `AVFoundationErrorDomain/-11834`。 |
+| VideoToolbox 默认选择，H.264／HEVC | 会话分别选中 `com.apple.videotoolbox.videoencoder.h264.rtvc` 和 `com.apple.videotoolbox.videoencoder.hevc.rtvc`。创建和准备成功，12 次提交均获接受。两组首个回调错误均为 `-12908`，每组有 12 次回调错误、零输出。排空会话返回 `-12782`。硬件属性查询返回 `-12900`。 |
+| VideoToolbox 显式指定 VCP HEVC | 直接指定工厂与先调用项目现行注册函数再指定工厂，两者创建会话均返回 `-12908`。后者的注册调用返回 0。 |
+
+注册前，独立进程的编码器列表中没有 H.264 或 HEVC 项。注册后列表新增一个匿名 HEVC 工厂。直接使用同一进程枚举出的 ID，创建仍返回 `-12908`。下一步核对 RTVC 服务端的编码器发现与选择。内存回归可用 `video_encode_test avc1` 和 `video_encode_test hvc1` 重跑。[编码测试程序](../../hackios-xnu-userland/userland/src/tests/video_encode_test.m)
+
+相机应用的录像按钮状态、压缩会话及首个可读的 MOV 仍需在同一轮对齐。
