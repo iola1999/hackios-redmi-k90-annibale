@@ -179,3 +179,15 @@ review1202 与 reviewg27 的 manifest 中，内核、启动载荷、ramdisk 的 
 四例均通过 ASan 和 UBSan。三个失败用例均未进入 HCI 应答等待。两种停止均失败后 `M_ACTIVE` 仍高只在模型中观察；旧真机未记录停止后的寄存器状态。现有结果未确认原故障的软件契约违反，暂不改驱动。
 
 `b5r42` 已验收的 BLE 发现不重跑，不启动新诊断轮。仅在获准且不占蜂窝窗口的同类自然失败中，记录 TX 与 CTS 的先后关系、停止后的 `M_ACTIVE` 和 FIFO 状态，以及完整厂商事件。会话拆除与 IBS 唤醒仍按[平台待办 P6](../backlog/platform.md#1-已有实现的验收与连接问题)跟踪。
+
+## 18. 12 月 5 日的 3 Mbaud 切换与 NVM 应答
+
+内核 `8533cb23` 在读取 ROM 版本后发送 `0xfc48`。串口发送结束后切换主机速率，再读取 ROM 版本核对 SoC 和 ROM 身份，随后才开始下载。NVM tag 17 使用当前传输速率。次序参照[小米 WCN7850 初始化](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/annibale-w-oss/drivers/bluetooth/hci_qca.c)。原厂 Android 的已有跟踪只保留了一次 115200 baud 配置。该条记录不能确定原厂进入运行态后的速率。[原厂采集](../../out/p5-p14-android.pao1bj5m/RESULTS.md)
+
+| 真机轮次 | 确认结果 |
+|---|---|
+| 首次切速 | 115200 和 3000000 baud 的 ROM 身份一致。控制器确认 275,208 字节补丁的最后一片，合计 1,133 片。板号查询超过 500 ms，首个 NVM 分片随后收到板号应答。驱动退出，蓝牙传输端返回 `ENXIO`。[记录](../../out/p5-baud-device.82qqobxr/RESULTS.md) |
+| EDL 子命令匹配 | 将板号等待延至 10 秒，并检查应答中的 EDL 子命令。迟到的板号回复被正确区分，NVM 应答仍超时。设备 shell 可响应，运行期间存在 bluetoothd 进程。[记录](../../out/p5-board-device.dqj29tkv/RESULTS.md) |
+| UART 接收诊断 | 超时前，软件缓冲区里有板号应答的前 8 字节，全帧应为 11 字节。首个 NVM 请求后才收到余下 3 字节。随后 NVM 应答又停在 5/8 字节。两次超时时的 TX、RX FIFO 状态均为 0。[诊断读数](../../out/p5-rxdiag-device.npv1sw3_/rxdiag.txt) |
+
+这三轮均未进入持续音频验收。接下来的判据是先收到完整 NVM 和 Reset 应答，再核对控制器交接、实际耳机重连与低音量播放。

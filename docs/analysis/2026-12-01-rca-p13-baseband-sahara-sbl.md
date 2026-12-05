@@ -748,3 +748,34 @@ GLINK 接收修订版让 QRTR 在同步回调期间直接读取 worker 的重组
 - 修复仅在本次重启确认新的 `READY` 且 FATAL 已清除后，重置 worker 缓存的 FATAL 位。6 组 SSR 宿主检查及 ARM64 整核链接通过。[SSR 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py)
 - 真机冷启动在 700 毫秒观察到 MPSS `READY`。同次启动完成初次 UIM 事件注册和槽位读取，并收到注册前 WDS `0x00b0`、`0x0049` 的匹配应答。主、辅 GW 均未分配。
 - 观察到第二个 SpringBoard shell 后按健康规则软件回收。该轮未出现 SSR，连续 SSR 仍待真机验证。先前 FATAL 的触发源与整机复位原因仍未知。
+
+### 9.10 12 月 5 日离线恢复
+
+第二轮真机记录中，Sahara 通道打开 16 次，队列积累 16 帧，收到的字节数为零。工作树中的基带桥允许两个连接共享同一通道。宿主用例跑通了首次打开、另一连接读取 Hello、写入 HelloResponse 和读取 ReadData。最后一个连接关闭后重新打开 Sahara 时，桥会清理上次传输积存的帧，再发送新 Hello。[第二轮真机读数](../../out/cellular-ui-bb1-fix-run-q1qj8dd2/RESULTS.md)
+
+旧报告的 54 项成功、5 项失败来自内核的一批定向测试。在干净的内核提交 `e74ec482` 上单独复跑这 5 项，只有 `test-annibale-bb-read.py` 成功。叠加交接补丁后，这项测试在编译 C++ 测试桩时失败，运行期断言尚未执行。[基线对照](../../out/p13-host-recovery.yDKoZPlP/committed-baseline.log)
+
+| 上轮失败项 | 复核结果 |
+|---|---|
+| `test-annibale-bb-read.py` | 测试桩缺少 `fOpen`，仍引用通道的 `owner`。按共享打开语义更新用例后，还需修正连接取消与读操作交错的情况。 |
+| `test-annibale-cpufreq.py` | 干净提交的测试桩就缺少串口日志状态和函数声明，包括 `disable_serial_output` 和 `loader_log_line`。 |
+| `test-annibale-audio-intents.py` | 干净提交导出的接收函数引用了测试桩未声明的 `adsp_ipcrtr_request_open` 等符号。 |
+| `test-annibale-mic.py`、`test-annibale-mic-transport.py` | 两个测试在干净提交上均因测试桩缺少 `mic_v41` 和 `mic_swr_master_on` 等依赖而编译失败。 |
+
+每个连接在取消或关闭时更新自己的读序号。最后一个打开者关闭时，通道同时更新通道读序号。同步读被唤醒、异步读准备完用户内存后都核对这两个序号。宿主测试分别移除两处序号更新，两个变异版本都在断言处失败。QMI/QRTR 宿主入口补入 MPSS 服务发现计数接口，92 项检查全部成功。
+
+顶层 `tools/run-host-tests.py` 在修改前后运行了相同的 245 项。修复后 220 项成功、14 项跳过、11 项失败。逐项比对结果，`test-annibale-bb-read.py` 和 `tools/qmi-test/run.sh` 从失败变为成功，其他 243 项结果相同。5 项定向检查覆盖共享读、Sahara、SMMU 路由、数据面探针和 QMI。上轮派发真机前只核对了定向成功数，遗漏了 `bb-read`。下轮派发前须核对整套退出码、失败名称和关联日志。[修改前](../../out/p13-host-recovery.yDKoZPlP/before.log) · [最终全套](../../out/p13-host-recovery.yDKoZPlP/final-suite.log) · [定向结果](../../out/p13-host-recovery.yDKoZPlP/final-targets.log)
+
+12 月 5 日重新启动原厂 Android 后，系统报告 `PUK_REQUIRED,ABSENT`，锁屏显示还可尝试 10 次。已授权的 ADB 在锁屏状态下完成了原厂资料采集。该采集流程直接使用 ADB。恢复实卡后，先在同一基带会话中重新确认 USIM 就绪和注册，再按各项授权验收短信、语音和数据。[原厂观测与复位记录](../../out/p13-dpa-observe-q3gwqxe6/RESULTS.md)
+
+事故日志记录了一次 `android_unlock.py` 调用。该版本唤醒和划屏后按固定延时向前台输入密码、发送回车，提交前未核对 SIM 与输入框状态。脚本随后读到 `deviceLocked=1`，因屏幕已唤醒仍以 0 退出。观测轮报告将锁卡归因于设备密码误入 SIM PIN 控件。现存命令记录无法逐次还原三次 PIN 尝试。
+
+解锁工具现检查各卡槽状态、当前用户和设备 PIN 输入框，提交后核实设备已解锁。卡槽处于 PIN、PUK 或未知状态时，脚本在发送凭据前退出。9 组模拟 ADB 回归成功。ADB 按送达时的前台焦点分发输入，控件检查与事件送达之间仍可能切换界面。此版本尚未经真机验证。[解锁工具](../../tools/k90auto/android_unlock.py) · [模拟 ADB 回归](../../tools/k90auto/tests/test-android-unlock.py)
+
+上轮读取 `kern.annibale.dpa_probe` 后设备重启。PMIC 留下 `HARD_RESET`，复位前日志缺少探针读数。旧采集函数先映射 GSI 并直接读取偏移 0，检查 `0xffffffff` 发生在读取返回之后。现有日志无法确定发生复位的指令，也无法判定当时的供电状态。
+
+当前探针使用 PCIe 启动时已读出的 SMR。启用 `dpa_probe=1` 时，驱动缓存该次扫描中匹配 AP SID `0x4a0` 的数量及首个匹配项。读取 sysctl 只报告缓存。未启用返回 `EACCES`，尚无样本返回 `EAGAIN`，采样中出现全 1 的 SMR 返回 `EIO`。宿主运行实际 PCIe 扫描函数，核对启用前后的映射和读取次数，并连续查询两次。GSI/IPA 原始寄存器、SMMU 上下文归属和当前实时路由仍缺实测。原厂日志已确认 `INIT_MODEM_DRIVER` 请求和应答，后续数据面验收需包含这一步。
+
+ARM64 整核链接成功。隔离构建使用当前工作树覆盖层，最终内核 SHA-256 为 `6294b917aed2873d3515a5e678b89096b6d171e54210f60fa55c720ebfaf50f8`。原版 BBUpdater 消费 Hello、后续 QMUX 客户端建立、原生 SIM 状态回调及探针的真机行为待验证。[构建日志](../../out/p13-host-recovery.yDKoZPlP/kernel-final.log)
+
+后续音频、调频、图形、背光和用户态测试夹具修复后，完整宿主套件 232 项成功、14 项跳过、0 项失败。该次运行新增蓝牙下载速率用例。[完整复跑](../../out/platform-recovery.61EgCN7d/host-repaired.log)

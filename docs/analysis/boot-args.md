@@ -2,7 +2,7 @@
 
 本文由 `tools/bootargs.py` 从 `hackios-xnu-kernel` 的 `xnu/files/`、`xnu26/files/` 与 `xnu26/patches/` 生成，不要手工修改。参数的取值与作用见「读取位置」列出的源文件。运行时拼出的参数名和经由其他封装函数读取的参数不在表内。
 
-共 195 个参数。
+共 203 个参数。
 
 | 参数 | 读取位置 |
 |---|---|
@@ -92,6 +92,7 @@
 | `dadabt_fake` | `bsd/dev/annibale/annibale_bt_ios.c` |
 | `dadabt_short` | `bsd/dev/annibale/annibale_bt_ios.c` |
 | `dadabt_vsc` | `bsd/dev/annibale/annibale_bt_ios.c` |
+| `dpa_probe` | `bsd/dev/annibale/annibale_dataplane_probe.c` |
 | `fb_src_tl` | `iokit/Kernel/MiniIOMobileFramebuffer.cpp` |
 | `gpu_cached` | `iokit/Kernel/AnnibaleGPU.cpp` |
 | `gpu_coherent` | `bsd/dev/adreno8/adreno8.c`、`iokit/Kernel/AnnibaleGPU.cpp` |
@@ -104,6 +105,7 @@
 | `haptic_vmax_mv` | `bsd/dev/annibale/annibale_haptic.c` |
 | `hv_haptic` | `bsd/dev/annibale/annibale_haptic.c` |
 | `hv_wdt_pet` | `osfmk/arm64/loader_return.c` |
+| `ipa_data` | `bsd/dev/annibale/annibale_ipa.c` |
 | `iris_hw` | `bsd/dev/annibale/annibale_iris_hw.c` |
 | `loader_return_after` | `osfmk/arm64/loader_return.c` |
 | `lowdma` | `bsd/dev/annibale/annibale_adsp_fastrpc_rpc.inc`、`bsd/dev/annibale/annibale_audio_reach.c`、`bsd/dev/annibale/annibale_ipa.c`、`bsd/dev/annibale/annibale_modem_svc.inc`、`bsd/dev/mhi/mhi_pcie_fw.c`、`bsd/dev/mhi/mhi_pcie_wlfw.c` |
@@ -122,9 +124,14 @@
 | `mic_sweep` | `bsd/dev/annibale/annibale_mic.c` |
 | `mic_v41` | `bsd/dev/annibale/annibale_mic.c` |
 | `modem` | `bsd/dev/annibale/annibale_modem.c` |
+| `modem_nas_system_info` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_nas_trace` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_no_wds` | `bsd/dev/annibale/annibale_modem.c` |
+| `modem_pin_verify` | `bsd/dev/annibale/annibale_modem.c` |
+| `modem_uim_config` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_uim_extended` | `bsd/dev/annibale/annibale_modem.c` |
+| `modem_wds_manual` | `bsd/dev/annibale/annibale_modem.c` |
+| `mpss_diag` | `bsd/dev/annibale/annibale_ipa.c`、`bsd/dev/annibale/annibale_modem.c` |
 | `net_names` | `bsd/dev/annibale/annibale_net.c` |
 | `net_trace` | `bsd/dev/annibale/annibale_net.c` |
 | `net_wireless` | `bsd/dev/annibale/annibale_net.c` |
@@ -158,6 +165,7 @@
 | `return_cpu` | `osfmk/arm64/loader_return.c` |
 | `return_panic` | `osfmk/arm64/loader_return.c` |
 | `rootdev` | `bsd/kern/bsd_init.c`、`iokit/bsddev/IOKitBSDInit.cpp` |
+| `sensors_accel_diag` | `bsd/dev/annibale/annibale_sensors.c` |
 | `sensors_hw_i2c` | `bsd/dev/annibale/annibale_sensors.c` |
 | `sensors_probe` | `bsd/dev/annibale/annibale_sensors.c` |
 | `sensors_rails` | `bsd/dev/annibale/annibale_sensors.c` |

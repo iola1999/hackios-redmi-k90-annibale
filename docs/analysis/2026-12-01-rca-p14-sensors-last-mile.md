@@ -89,3 +89,13 @@ trio3 的 `run/s005.log` 中，backboardd 报告 `discrete prox service … top 
 内核 `8e5f0cbd` 修复了[文件代理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_adsp_apps_std.inc)对 `w` 句柄按文件末尾写入的问题。宿主经生产 RPC 分派交错打开两个 `w` 句柄，各从偏移 0 写入 4 字节。旧实现留下 8 字节，改按句柄位置写入后留下 4 字节。追加模式及 `w` 的短写重试也通过宿主检查。
 
 设备端仍缺 CSV 的打开模式、写入序列及当轮 Data 卷身份。13 份重复内容的生成过程和 SSC 返回空 SUID 的原因尚未确定。
+
+## 12. 12 月 5 日的原厂样本与 HackiOS registry 对照
+
+原厂 Android 锁屏期间，SensorService 的两次快照均记录到 LSM6DSV 加速度和陀螺仪事件。加速度缓存 50 个样本，事件间隔中位数 102.537 ms。陀螺仪缓存 10 个样本，间隔中位数 205.074 ms。两个接近传感器句柄均未被订阅。[原厂读数](../../out/p5-p14-android.pao1bj5m/RESULTS.md)
+
+HackiOS 本次 `/private/var` 挂载在 `/dev/disk1s2`。Data 卷上的 `parsed_file_list.csv` 共 253,877 字节、4,745 行。按原厂文件长度 19,529 字节分割后，13 个块各自与原厂 365 行文件逐字节一致。原厂完整文件的 SHA-256 为 `7995a9925eabcc3d156b9ae87d458569201b782eec736407b0792f91224d66a9`。[Data 卷对照](../../out/p5-board-device.dqj29tkv/persist-csv.json)
+
+SSC 读取配置时，能同时辨认打开序号及组名的 140 条记录，全部与原厂清单循环顺序相符。短测快照已经进入第 5 遍。同期 `ambient_light`、`proximity`、`registry` 和 `accel` 均返回空 SUID。需要在同一输入下观察加载结束后的 SUID，才能判定重复读取对样本交付的影响。[读取顺序](../../out/p14-registry-audit.aQap5pvA/registry-order.json)
+
+内核 `55e49efb` 只接收当前 SNS_CLIENT 端点的事件，接近数据还需匹配本次订阅的 SUID。开启 `sensors_accel_diag=1` 后，特权读取工具可以查看当前服务接受的三轴读数、样本序号及 AP 接收时间。服务离线或替换后，首次新样本到来前返回 `EAGAIN`。宿主已验证错端点、错 SUID、服务切换和权限条件，ARM64 整核链接成功。[读取工具](../../hackios-xnu-kernel/tools/ssc-accel-snapshot.c)
