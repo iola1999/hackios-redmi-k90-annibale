@@ -517,6 +517,20 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 
 Wi-Fi 回归通过（`en0` 活动、取得 IPv4、默认路由经 `en0`），预检三项复验（物理槽 0／逻辑槽 1、UIM config `automatic=0 halt=0` 打印、辅 GW 未分配）。设备留机健康，单一 SpringBoard，GPU 持续提交，电池温度 34 ℃。定因进行中：两类复位分离与候选触发源见 [离线分析](../../out/p13-mpss-reset-rca.CK4NTsDP/ANALYSIS.md)，本轮证据在 [回执目录](../../out/p13-reg-rerun-28abbda2.NBsjIsKs/RESULTS.md)。
 
+USIM 停滞定因进展（候选根因，复测确认中）：三开机自然实验显示 `app_st` 只随 modem/DTB 的 `PAS_MEM_SETUP` 窗口尺寸变化，候选根因为 `a41e9586`（baseband: size PAS setup from relocated MDT segments）把非 GSI reloc 镜像的 PAS 窗口从整段 carveout 收缩到 ELF image span，固件运行期尾部内存不再被覆盖。映射顺序补丁与 RMTFS `b31ddd52` 已按证据排除。[USIM 定因离线分析](../../out/p13-usim-fix.UuNzbuoe/ANALYSIS.md)
+
+| 开机 | 内核源提交 | PAS_MEM_SETUP(modem) | 映射补丁 | app_st |
+|---|---|---|---|---|
+| 基线 nas-system-info | `7c947233` | `0xf600000` 整段 | 无 | 2 |
+| 恢复轮 | `4a049b8b` | `0xf600000` 整段 | 有 | 2 |
+| 复跑轮 reg-rerun | `28abbda2` | `0xe400000` 收缩 | 无 | 1 |
+
+- 实测窗口（s005／s004 日志）：modem PAS4 基线 `sz=0xf600000 span=0xe400000`→复跑 `sz=0xe400000`；modem_dtb PAS38 基线 `sz=0x80000 span=0x1c000`→复跑 `sz=0x1c000`。收缩后加载镜像之外的固件运行期内存（modem 尾部 `0x1200000`、DTB 尾部 `0x64000`）不再被 `PAS_MEM_SETUP` 覆盖。
+- 映射顺序排除：`refresh_card_after_mapping` 触发要求 `primary_gw==ASSIGNED`，复跑轮 `primary_gw=UNASSIGNED` 条件为假，且补发的是只读 `GET_CARD_STATUS`，无法推进调制解调器侧 `app_st`；恢复轮 `4a049b8b` 实为整段 PAS 且 cmdline 不同，三变量混合不能证明映射补丁修复。
+- RMTFS 排除：`b31ddd52` 的部分加载拒绝未阻断 EFS，复跑轮 RMTFS OPEN/ALLOC_BUFF/RD(ufs)/WR(ram) 全 OK。
+- 修复候选：非 GSI reloc 恢复整段 carveout 窗口（`setup_size=region_size`），GSI 保持 image span，尾部清零边界不变。宿主 10/10 成功、隔离 ARM64 整核链接 0 error，内核 `9f8ab739…`→`80c52c5d2dac2bdd51750c7a3f8ec7064667c8a4be60a66b3af0c71ec1a23395`（21356248 字节）。
+- ⚠️ `PAS_MEM_SETUP` 的 TZ 语义（清零或 VMID 赋值）静态未完全确证，因果待单变量复测轮确认：仅换内核 `80c52c5d`、cmdline 与基线 nas-system-info 逐字节一致，`app_st` 达 2 则确认 PAS 收缩为根因，仍 1 则排除 PAS 回到 `77f2b0f7..28abbda2` 谱系二分。[修复与验证记录](../../out/p13-usim-fix.UuNzbuoe/ANALYSIS.md)
+
 原版显示与接管、WMS／VOICE 业务和 WDS／IPA 数据收发按各自判据验收。通话、短信和移动数据实测仍缺少获准的受控对端。静默载荷恢复 Wi-Fi 的结果另见 [P3 连通性记录](2026-12-01-rca-p3-wifi-stability.md#10-p13-静默载荷的-wi-fi-连通性)。
 
 ### 9.5 MPSS 服务公告与复位对照
