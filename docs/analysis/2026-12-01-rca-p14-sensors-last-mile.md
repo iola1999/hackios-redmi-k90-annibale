@@ -99,3 +99,16 @@ HackiOS 本次 `/private/var` 挂载在 `/dev/disk1s2`。Data 卷上的 `parsed_
 SSC 读取配置时，能同时辨认打开序号及组名的 140 条记录，全部与原厂清单循环顺序相符。短测快照已经进入第 5 遍。同期 `ambient_light`、`proximity`、`registry` 和 `accel` 均返回空 SUID。需要在同一输入下观察加载结束后的 SUID，才能判定重复读取对样本交付的影响。[读取顺序](../../out/p14-registry-audit.aQap5pvA/registry-order.json)
 
 内核 `55e49efb` 只接收当前 SNS_CLIENT 端点的事件，接近数据还需匹配本次订阅的 SUID。开启 `sensors_accel_diag=1` 后，特权读取工具可以查看当前服务接受的三轴读数、样本序号及 AP 接收时间。服务离线或替换后，首次新样本到来前返回 `EAGAIN`。宿主已验证错端点、错 SUID、服务切换和权限条件，ARM64 整核链接成功。[读取工具](../../hackios-xnu-kernel/tools/ssc-accel-snapshot.c)
+
+## 13. 重复清单的隔离对照与正常启动复验
+
+A/B 使用同一诊断内核、同一份 ramdisk，在同一 Data 卷读取两份隔离样本。两个启动参数只差文件选择。驱动在打开时分别报告加载 253,877 和 19,529 字节；两个有效对照均从成功打开样本开始计入。早先放在临时目录的一组在重启后没有打开文件，未纳入对照。[对照摘要](../../out/p14-ab-persistent.d8lmqnpk/arms.json)
+
+| 启动输入 | 45 秒窗口 | 140 秒窗口 | 300 秒窗口 |
+|---|---:|---:|---:|
+| A：13 份重复清单 | 0/12 | 0/12 | 0/12 |
+| B：单份原厂清单 | 12/12 | 12/12 | 12/12 |
+
+单元格按不同序号的三轴样本数计。B 还收到了 `registry`、`accel`、`ambient_light` 和 `proximity` 的非空 SUID。重复清单导致本机在所测五分钟内拿不到加速度样本。[A 组末次读取](../../out/p14-persistent-1.zfypsqwb/sample-300.txt) · [B 组末次读取](../../out/p14-persistent-2.7212rolf/sample-300.txt)
+
+在 B 组运行期间核对正式文件仍由 13 个原厂块组成，再以同卷原子交换恢复为单份。原文件保存在同目录 `parsed_file_list.csv.p14-restore-1205`，保留原 inode、权限与内容。随后使用原始诊断内核重新启动，按正式路径读到 19,529 字节，取得 12 个不同序号的样本。ALS 和接近都收到状态为 3 的事件，静置读数分别为 0 lux 和远离。姿态映射、光照和遮挡变化、原生应用消费仍待验证。[正式路径读数](../../out/p14-repaired-device.v5hczgf6/samples.txt) · [服务状态](../../out/p14-repaired-device.v5hczgf6/summary-signals.json)

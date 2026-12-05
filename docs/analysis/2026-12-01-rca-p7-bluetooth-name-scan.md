@@ -41,3 +41,7 @@ codesign -f -s - out/name-check/name-status
 23G90 的 `bluetoothd` 从 MobileGestalt 读取 `UserAssignedDeviceName`。批 29 记录过 `bluetoothd` 运行。本轮尚未采到 HCI `0x0c13` 写本机名和 `0x0c14` 读本机名的配对记录。等系统改名可用后，再核对控制器名称与设置是否一致。
 
 蓝牙设置和 CoreBluetooth 命令行工具使用不同的扫描入口。同场、同外设的可见性对照仍待完成。[扫描入口及过滤条件](2026-11-12-upstream-review.md#26-蓝牙名称与扫描条件)
+
+## 5. 12 月 5 日的本机保存端点
+
+P14 原始 Data 基线启动后，设备 shell 可响应。完整的 `/var/run` 目录清单里没有 `lockdown.sock`，进程清单里也没有 `lockdownd`。设置保存名称仍缺少本机服务端点。该轮只读取目录和进程，广播名持久化和两类扫描入口仍待实测。[同次开机记录](../../out/p14-original-device.w10irquv/RESULTS.md)

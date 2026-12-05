@@ -7,7 +7,7 @@
 | 编号 | 事项 | 状态 | 下一步与验收条件 | 来源 |
 |---|---|---|---|---|
 | ENG-01 | 正式 Release 的干净克隆验证 | `v0.2.4` 至 `v0.2.6` 均已完成对应发布流程。`v0.2.6` 新克隆构建、macOS 合成及刷入后开机通过，该发布轮按要求未做功能复测 | 下次按实际候选版本核对四仓输入、构建和发布产物，记录该版真机验证范围 | [开发指南](../development.md#10-生成-release) · [发布清单](../plan/release-checklist.md#9-历次发版遇到的问题) · [v0.2.6 真机与构建记录](../progress/2026-11-30-release-v0.2.6.md) |
-| ENG-02 | adreno8 与 ir3 的外部输入对照测试 | 批 16（`#596`/`#603`）实测本地已就绪的 1 项 `test-ir3-output-contracts.py`（传入 `IR3_MESA_ARCHIVE=xnu-deps/build/mesa/mesa-26.2.5.tar.xz` 与 Homebrew `bison 3.8.2`）：`PASS 54.6s`（`0018` 修复将基线 3 项失败 `alias relative`、`fsat_ixor_one_use`、`fsat_iadd_one_use` 降为 `failures=0`）。其余 13 项 `test-adreno8-*.py` 核实全部依赖外部未下载源或设备模块（`OnePlusOSS graphics-kernel`、`vendor_dlkm` `msm_kgsl.ko`、`drivers/clk/qcom`、`MiCode annibale-w-oss`、Linux `drm/msm/adreno`） | 仅在获取上述 5 类外部对照输入后按脚本 SHA-256 设置环境变量运行 `python3 tools/run-host-tests.py adreno8` | [合入前检查](../plan/debugging-and-collaboration.md#10-合入前检查)、[主机测试入口](../../tools/run-host-tests.py)、[12 月复核](../analysis/2026-12-01-rca-eng02-adreno8-external-inputs.md) |
+| ENG-02 | adreno8 与 ir3 的外部输入对照测试 | 12 月 5 日核对 22 个 Adreno 输入，13 项驱动对照全部成功；Mesa 26.2.5 的 IR3 对照单独复跑成功。 | 本版本宿主对照已完成。 | [输入与验证范围](../analysis/2026-12-01-rca-eng02-adreno8-external-inputs.md#6-12-月-5-日复跑) |
 | ENG-21 | Wi-Fi 下的 SSH 调试 | 11-23 `tgl40` 验证运行期落盘（`oem push` + `annsh pull` 写入 `/var/jb`，sshd、zsh、sftp 均实测可用）；持久化需装进 UFS 系统镜像再刷机一次或每次开机脚本化落盘 | 按需补齐 `zsh/zle` 模块并决定是否编入后续系统盘或 `rc.jobs` 脚本；SSH 仍依赖 iOS 网络栈，不作恢复通道 | [SSH 真机验证记录](../progress/2026-11-23-ssh-over-wifi.md)、[USB 与调试方式核查 §4](../analysis/2026-11-12-usb-debugging.md#4-现有调试方式的可用范围)、[12 月复核](../analysis/2026-12-01-rca-eng21-ssh-wifi.md) |
 
 ## 2. Mesa、AIR 与代码维护

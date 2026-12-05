@@ -191,3 +191,11 @@ review1202 与 reviewg27 的 manifest 中，内核、启动载荷、ramdisk 的 
 | UART 接收诊断 | 超时前，软件缓冲区里有板号应答的前 8 字节，全帧应为 11 字节。首个 NVM 请求后才收到余下 3 字节。随后 NVM 应答又停在 5/8 字节。两次超时时的 TX、RX FIFO 状态均为 0。[诊断读数](../../out/p5-rxdiag-device.npv1sw3_/rxdiag.txt) |
 
 这三轮均未进入持续音频验收。接下来的判据是先收到完整 NVM 和 Reset 应答，再核对控制器交接、实际耳机重连与低音量播放。
+
+## 19. 运行速率和低速恢复对照
+
+一字节 RX packing 候选在宿主能独立交付 11 字节应答，但真机在最初 115200 baud 即发生 TX 超时，软件接收缓冲达到 4,096 字节。此候选未入库。恢复四字节 packing 后，独立打开 M/S 两组 RX FIFO 状态源，实机仍停在相同的板号与 NVM 应答位置。[单字节候选](../../out/p5-rxfix-device.i538m5xt/RESULTS.md) · [状态源对照](../../out/p5-rx-sources-device.a55p343p/RESULTS.md)
+
+另一轮先在 115200 下完成整个补丁、40 个 NVM 分片与 Reset，再切至 3 Mbaud。HCI `Read Page Scan Activity` 返回的 11 字节应答只独立交付 9 字节，2 秒等待结束后仍缺末 2 字节。故障在固件复位后依然存在。此次实验未完成高速交接。[固件后切速记录](../../out/p5-runtime-device.67jjl4i5/bt-trace.txt)
+
+正常 115200 载荷在真机完成板号、补丁、NVM、Reset 和系统服务交接。查询记录为 `bt_ready=1`、`bt_piece=40`、接收 FIFO 溢出 0。高速音频、耳机重连和 HFP 均保留独立验收。[低速运行读数](../../out/p14-repaired-device.v5hczgf6/bt-status.json)

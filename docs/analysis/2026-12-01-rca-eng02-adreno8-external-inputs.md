@@ -2,7 +2,7 @@
 
 跟进：docs/backlog/engineering.md ENG-02。适用版本：分支 k90-port 当前工作树。分析范围：静态（评估项）。
 
-## 1. 结论（外部输入影响部分测试）
+## 1. 对照测试范围
 
 批 16 的 test-ir3-output-contracts.py 使用指定的 Mesa 归档通过。该批核对的 13 项外部输入测试需要厂商源码或设备模块。这个数量只适用于当时选定的子集。
 
@@ -22,14 +22,10 @@
 
 批 16 的 failures=0 属于该次 IR3 对照；其他驱动路径的覆盖按各脚本分别统计。
 
-## 6. 修复方向
+## 6. 12 月 5 日复跑
 
-仅在获取 5 类外部对照输入后按脚本 SHA-256 设置环境变量运行 `python3 tools/run-host-tests.py adreno8`（条件触发）。
+补齐固定版本的外部输入后，13 项 Adreno 对照测试全部成功。首次复跑有两项测试在编译夹具时失败。内核 `94934c87` 修复了 aperture 测试遗漏的 LPAC 流及匹配槽定义，以及 clock 测试遗漏的运行状态。4 KiB 和 16 KiB 页大小均通过，9 个移除保护条件的变异版本均被检出。[逐项结果](../../out/eng02-adreno.O9c7Javf/host-final.log) · [输入清单](../../out/eng02-adreno.O9c7Javf/sources.json)
 
-## 7. 缺口与所需条件
+输入含 21 份固定版本的公开源码文件和本机原厂 `vendor_dlkm` 分区中的 `msm_kgsl.ko`。模块 SHA-256 为 `14aea73aa60814273a51f8e145e3b491471600466ddf6f42b7c45e1716b2bfd7`。IR3 对照另以本地 Mesa 26.2.5 源码归档复跑成功。[IR3 结果](../../out/platform-recovery.61EgCN7d/ir3-contracts.log)
 
-5 类外部输入的获取授权与下载（用户/外部边界）。
-
-## 8. 轮次与产物
-
-纯静态评估，无轮次。
+在同时具备上述输入、Mesa 构建依赖和 WPA 对照依赖的宿主环境中，仓库统一入口最终运行 246 项，全部成功，跳过 0 项。[全量日志](../../out/platform-recovery.61EgCN7d/host-verified.log)
