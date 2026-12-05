@@ -83,9 +83,9 @@
 | [P10](platform.md) | 原生温控服务与传感器 | 待验收 | `task-173` |
 | [P11](platform.md) | CLPC 与动态调频 | 待验收 | `task-174` |
 | [P12](platform.md) | 固件温度保护与 ACD | 待验收 | `task-175` |
-| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | 基带、电话、短信与移动数据 | 当前 iOS 开机的签名快照确认主 GW 已选中目标 USIM，仍需验证 PIN1。[当前开机读数](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) 原厂首次 GW 绑定来源仍待确认。更长时间运行、重启后恢复和蜂窝业务仍待验。 | `task-176` |
+| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | 基带、电话、短信与移动数据 | 12 月 5 日注册复跑轮（28abbda2 单变量载荷 `6bb4e432…`，基线内核源提交 `7c947233`）USIM 应用 ~468 秒停 `DETECTED`，主/辅 GW 未预配，PIN1 未请求；POLL 后 `uim_ticks` 推进但 `app_st` 仍 1，判为调制解调器侧停滞。无 SSR，Wi-Fi 回归通过，凭据提交 0 次，设备留机健康。定因进行中。[复跑记录](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) · [离线分析](../../out/p13-mpss-reset-rca.CK4NTsDP/ANALYSIS.md) 原厂首次 GW 绑定来源仍待确认；更长时间运行、重启后恢复和蜂窝业务仍待验。 | `task-176` |
 | [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成) | 独立基带的 SystemStatus 服务显示 | 已验证 `01028a4` 和 `c8f0b97` 发布库的真机载入。既往独立基带开机的状态栏裁剪仅见 Wi-Fi 和电量，设置主列表无「蜂窝网络」。界面状态与实卡注册仍待同轮核对，原版接管及业务仍待验收。[同开机观察](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | `task-255` |
-| [P13 WDS 子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) | 移动数据会话与实际双向收发 | WDS 在 UIM 失效后须重新确认 `READY` 和 NAS 注册。有效 NAS 指示撤销在途恢复查询后，既有轮询会重发并等待新的匹配应答。宿主及隔离链接通过。生产 IPA/GSI 收发尚未接入，待确定通道、中断和 BSD 地址与路由的归属。数据路径可用、同会话确认 USIM `READY` 和 NAS 注册并取得移动数据业务授权后，再验收参数、双向流量与 Stop 清理 | `task-256` |
+| [P13 WDS 子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) | 移动数据会话与实际双向收发 | WDS 在 UIM 失效后须重新确认 `READY` 和 NAS 注册。有效 NAS 指示撤销在途恢复查询后，既有轮询会重发并等待新的匹配应答。宿主及隔离链接通过。IPA/GSI 接收候选已建完 bringup 序列、事件环 RP 寄存器路径、RX poll 与 QMAP v5 接 `pdp_ip0`、DPM Open Port 客户端，宿主 20/20 与隔离链接通过（内核 `b875c77f…`）；设备门控停在 `IPA_STOP_SMMU_SID`（`smmu_sid_owned=false`、`gsi_ee_confirmed=false`），端点/filter/routing 与 modem IPA-QMI 握手、发送 TRE 未做。[候选记录](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) 数据路径可用、同会话确认 USIM `READY` 和 NAS 注册并取得移动数据业务授权后，再验收参数、双向流量与 Stop 清理 | `task-256` |
 | [P14](platform.md) | ADSP 文件位置及短写修复已通过宿主。仍待确认实际 Data 卷、CSV 写入顺序、重复内容与空 SUID 的关系及 iOS 消费者 | 待验收 | `task-177` |
 | [P16](platform.md) | 原场景 Iris VPU 停机已通过，仍待 GPU 正常释放、再启动及故障复位 | 待验收 | `task-178` |
 | [P17](platform.md) | AirDrop 与投屏实际传输 | 待验收 | `task-179` |
@@ -192,7 +192,7 @@
 
 | 近期任务 | 已核对的结论及后续范围 |
 |---|---|
-| 226 | [P13 接管](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)已有内核投递与宿主生命周期记录，K90 Apple 用户态回调及 Sahara Hello 尚待验证。 |
+| 226 | [P13 接管](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)已有内核投递与宿主生命周期记录；Sahara 设备端已实现并通过宿主与整核链接（内核 SHA `78f5a6b7…`）。下一步 bb=1 modem=3 单变量轮，按[验证清单](../../out/cellular-ui-review.RnLLd9/impl-verify/VERIFICATION.md) §4 核对 Sahara 收发、engage 自动运行、约 44 客户端创建与节点 0 往返、getSIMStatus 注册表填充，K90 Apple 用户态回调同轮核对。 |
 | 227 | [S8](../analysis/2026-12-01-rca-s8-native-usb.md)已知首次喂狗成功，驻留查询仅覆盖当前 Fastboot 实例。独立复位须证明新实例、复位来源和有界耗时。 |
 | 228 | [G22、G25](graphics.md#3-已解决归档)与[U7、U14](../progress/2026-11-21-user-test-issues.md#64-验证)按原故障归档。U14 超过旧等待限的四次对照使用缩小后的释放表。 |
 | 229、231、234、235、237 | [G27](../analysis/2026-12-01-rca-g27-app-library-paging.md)已合入行绘制定时。四线程未缩短资源库三拍，融合缩放在宿主更慢。保留有明确变更的候选对照。 |

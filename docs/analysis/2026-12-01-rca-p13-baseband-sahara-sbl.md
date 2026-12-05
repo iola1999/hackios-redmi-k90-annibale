@@ -4,7 +4,7 @@
 
 ## 1. 结论
 
-K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当前原版 CommCenter 在 V57 蜂窝配置下选择 MAV25 的 PCIe 启动流程。第二阶段的 Sahara Hello 应由进入 SBL 执行环境的 MAV25 端点发出。现有基带桥没有接到这个端点，打开 sahara 后收不到设备帧。[批 14 实测](../progress/2026-11-27-batch14-results.md#6-b5r46flipwd25-mpss-node-0-与双槽-uim-验收p13)、[原厂 PCI 用户态接口](2026-11-30-ro-baseband-pci-kernel.md)
+K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当前原版 CommCenter 在 V57 蜂窝配置下选择 MAV25 的 PCIe 启动流程。第二阶段的 Sahara Hello 应由进入 SBL 执行环境的 MAV25 端点发出。K90 基带桥已实现 Sahara 设备端并通过宿主与整核链接，BBUpdater 是否完成第二阶段待 bb=1 modem=3 轮验证。[批 14 实测](../progress/2026-11-27-batch14-results.md#6-b5r46flipwd25-mpss-node-0-与双槽-uim-验收p13)、[原厂 PCI 用户态接口](2026-11-30-ro-baseband-pci-kernel.md)、[实现与验证记录](../../out/cellular-ui-review.RnLLd9/impl-verify/VERIFICATION.md)
 
 12 月 4 日，独立基带真机通过实体 USIM 的 PIN 验证及卡状态重查。候选 `p13-nas-system-info` 在同一 MPSS 会话的连续 `READY` 区间内收到 5G 已注册通知。后续 MPSS 诊断在无主动 USB 命令的窗口内记录到复位，触发源仍未知。更长时间运行和重启后恢复仍待验收。[同会话注册记录](#94-12-月-4-日的实体卡与注册读数) · [MPSS 与复位对照](#95-mpss-服务公告与复位对照)
 
@@ -20,6 +20,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 恢复轮的实载摘要以 `81b50553` 开头。与该载荷匹配的本地发布辅助盘中，`--rest` 生成的 launchd 缓存与两份作业 plist 一致，保留蜂窝版与非蜂窝版相反的 `baseband` 设备树条件。该轮启动参数省略 `bb`，按作业条件选择非蜂窝版。同次开机确认了独立侧的主 USIM 状态，原版 SIM 状态回调和接管入口仍未观察到。[恢复轮设置复核](#31-设置中的蜂窝网络入口) · [作业缓存来源](../../hackios-xnu-userland/userland/mkjobs.py)
 - MobileGestalt 报告 `HasBaseband` 后，原版 `libTelephonyUtil` 按机型表解析 V57，得到射频枚举 18、厂商 1。23G90 的 `BasebandTransport::create` 为该厂商选择 `BasebandTransportMAV`，V57 的冷启动经 `BootControllerLegacy` 调用 BBUpdater。ABM 和 BBUpdater 均导入 `TelephonyBasebandPCITransportCreate`。[V57 射频枚举](2026-11-30-ro-bbupdater-outer-loop.md#31-电台枚举的来源2026-12-02-补-e) · [基带管理接口](2026-11-29-baseband-commcenter.md)
 - 原版冷启动先通过 `pbl` 读 BHI 寄存器并提交镜像。实际 MAV25 进入 SBL（`execenv=1`）后，原版 MHI provider 才在通道 2 和 3 发布 `sahara`。`BBUpdater` 打开通道后先读，最多等待 40,000 ms。收到设备端 Hello 后才开始第二阶段。[MHI 通道建立](2026-11-30-ro-baseband-pci-kernel.md#5-sahara-通道建立已确认) · [BBUpdater 接收调用](2026-11-30-ro-baseband-sahara.md)
+- K90 基带桥已实现 Sahara 设备端：通道打开即复位状态机并排队 Hello，主机首次投递读取得 Hello；`bb_host_write()` 的 BBB_SAHARA 分支按命令推进，设备帧经 `bb_push()` 进通道读队列。最小路径为单段 4096 字节（ReadData id21），未知命令失败闭合。宿主检查（C11／C++17，ASan/UBSan）与隔离 ARM64 整核链接通过，内核 SHA256 `78f5a6b7…`，较链接基线增量 16584 字节。单段 End 是否被 BBUpdater 接受、sahara 提前发布是否导致提前打开为两个真机未证项，回退设计按实际镜像长度分段请求。[Sahara 设备端头](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bb_sahara.h) · [实现与验证记录](../../out/cellular-ui-review.RnLLd9/impl-verify/VERIFICATION.md)
 
 ### 3.1 设置中的蜂窝网络入口
 
@@ -202,6 +203,8 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - 宿主复现了注册窗口短于轮询间隔时丢失 WDS 注册后查询。诊断发送现于收到匹配的 NAS `reg=1` 应答后立即执行。[WDS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
 - 真机在 `READY` 区间 18 收到 NAS 端口 81 的事务 6 匹配应答，报告 5G、`reg=1`。紧接着发出 WDS 节点 0、端口 98 的 `0x00b0` 事务 3 和 `0x0049` 事务 4，两笔匹配应答均成功，分别为 `dont-care` 和 `present`，与本轮注册前的分类一致。
 - 设备保持在健康的 iOS 桌面，采集窗口内未见 SSR 或 FATAL。前一轮早期 FATAL 的触发源仍未知，SSR 阶段候选的 FATAL 后恢复仍待真机验收。WDS Start 和数据收发仍按本节验收条件执行。
+- IPA/GSI 接收传输候选由 `ipa_data=1` 显式门控：`ipa_data_bringup()` 按 PREFLIGHT→ICC→SMMU→PAS→GSI→DPM→READY 推进，失败停在已知阶段并记录原因。GSI 层完成 EE0 寄存器传输、事件环与 TX/RX 通道分配及通道 START；接收层向 RX 传输环投递 DMA 缓冲，轮询事件环 GPI 完成事件，RP 从 `EV_CH_k_CNTXT_4/5` 寄存器读取，按 IPA 5.5 状态头 + QMAP v5 解析后送入 `pdp_ip0`。DPM 层实现 QMI 服务 `0x2f` Open Port 客户端，按 txn 匹配应答；新增 `kern.annibale.cellular_rx_poll` sysctl，写 1 跑一轮接收 poll，写 0 停止接收并丢弃残留分片。[候选交接](../../out/p13-ipa-gsi-transport.al3hLxyA/RESULTS.md)
+- 该候选当前设备门控停在 `IPA_STOP_SMMU_SID`（`smmu_sid_owned=false`、`gsi_ee_confirmed=false`），缺口确认前不提交电源。IPA 端点/filter/routing 与 modem IPA-QMI 握手、发送 TRE 提交未做；AP SID 0x4a0 的 SMMU 映射依赖 apps_smmu 路由串行化候选。宿主回归 20/20 与隔离 ARM64 链接通过（内核 `b875c77f…`，21374320 字节）。[验证记录](../../out/p13-ipa-gsi-transport.al3hLxyA/RESULTS.md)
 
 ## 7. 语音和短信
 
@@ -257,6 +260,7 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - 投票失败和调用方竞争由宿主测试覆盖。三轮真机回归均使用正常启动，运行态竞争和抢占仍待实测。Adreno 显式诊断继续经原有直接 TCS1 事务路径。
 - APPS SMMU 路由串行候选通过九组宿主检查和 ARM64 整核链接，真机复测暂缓。
 - 源码审查发现两处 IPA 启用前需验证的回收条件。停核超时后 loader 仍进入无锁回收，未停 CPU 可能继续访问 SMMU。相机先记录选中的 context bank，再配置并核对 CBAR，loader 可能在权限确认前访问该 bank。IPA 的回收须确认其他 CPU 已停止相关访问，并核对 context bank 的配置状态和归属。[停核处理](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/psci_smp.c) · [loader 回收](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/loader_return.c) · [相机 SMMU 配置](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_camera_smmu.inc)
+- Sahara 设备端状态机通过宿主检查与隔离 ARM64 整核链接：完整 Hello→ReadData(id21)→分段 payload→End→Done→DoneResponse(Complete) 链路、Maverick／CommandMode 负对照、短帧与状态错序边界均失败闭合；内核 SHA256 `78f5a6b7…`，无新增未定义外部符号。bb=1 modem=3 单变量载荷已按批 29 s2q 基线准备，真机按验证清单核对。[验证记录](../../out/cellular-ui-review.RnLLd9/impl-verify/VERIFICATION.md) · [载荷核验](../../out/cellular-ui-bb1-sahara.gzg66lfo/REVIEW.md)
 
 ## 9. 插卡状态、NAS 解析与后续验收
 
@@ -283,7 +287,7 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - 独立模式的 SystemStatus 服务显示不再把 QMI 服务上线当作有服务。它复用两秒刷新窗口内的只读快照；取不到有效快照，或快照报告归属无法确认的 `OFF`，则调用系统原方法。宿主回归覆盖缓存过期后收到网络拒绝或 SSR 后状态的情况。该显示只用于界面，不用于验收同会话注册。[用户态回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
 - 基带桥限制当前打开者提交读请求，关闭或中止时同锁取消旧读。已取出帧的回调继续完成，队列中残留的帧仍可交给新打开者。与原版 close、abort 和 flush 的对照待做。宿主回归通过，尚未在真机验证 BBUpdater 或 CommCenter 接管。[读取生命周期回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-read.py)
 - C4 开启轮和 C4 关闭的 P14 诊断轮均提前返回启动菜单，末次快照都记录 MPSS `dlw_open failed`。P14 轮的第九次 PAS_SHUTDOWN 成功，第二次 DTB 和 modem PAS 成功，之后未见新的 FATAL 上升沿、READY 或 GLINK 重新接入。两轮都缺本次复位原因。先在已验证的静默基线观察自然事件，再决定是否需要单独关闭 modem 做对照。
-- 原版接管的阶段判据：先在 `sahara` 的 selector 3 路径看到真实端点交付 Hello，再确认主机响应、BBUpdater 结束、QMUX 客户端创建和节点 0 QMI 往返。旧记录里的 0 B 无法验收该链路。静默 A/B 仅切换 `bb=1` 后，候选观察到 16 次成功打开后关闭，探针未收到 selector 3；受理、拒绝、完成及通知均未覆盖。两臂 MPSS 和 GLINK 均上线，未观测到 `execenv=1` 或 BBUpdater 启动。
+- 原版接管的阶段判据：先在 `sahara` 的 selector 3 路径看到真实端点交付 Hello，再确认主机响应、BBUpdater 结束、QMUX 客户端创建和节点 0 QMI 往返。旧记录里的 0 B 无法验收该链路。静默 A/B 仅切换 `bb=1` 后，候选观察到 16 次成功打开后关闭，探针未收到 selector 3；受理、拒绝、完成及通知均未覆盖。两臂 MPSS 和 GLINK 均上线，未观测到 `execenv=1` 或 BBUpdater 启动。基带桥设备端实现后，Hello 由桥在通道打开时投递，链路改按 bb=1 modem=3 轮验证清单核对。
 
 23G90 的 `libPCITransport` 在打开通道后还需初始化两个方向，处理 selector 7 的异步完成，并创建通知任务。初始化失败会关闭已打开的通道，首读不会到达。第二次静默 A/B 在候选中记录到 16 次打开。每次都有方向 0 和 1 的 selector 7 到达，异步通知共 32 次，内核投递均返回 `0x0`。16 次均经 selector 1 显式关闭，未见 `clientClose` 或 selector 3。候选观察 120.41 秒；对照观察 120.58 秒，无 Sahara 事件。两组只记录到 `execenv=0`，候选也未见 BBUpdater 启动或 `Waiting for Hello`。下一步需核对用户态是否处理回调、通知任务是否创建以及传输构造的返回值。
 
@@ -296,6 +300,8 @@ iOS 26.6.2（23G90）中，`IOABPClass::startChannelAsync` 通过 `IONotificatio
 selector 7 先发送零参数异步完成。发送成功后由桥释放请求的 wake port 发送引用。发送失败时，入口返回实际 `IOReturn`，原请求引用由 IOKit 的 MIG 错误路径回收。旧路径在发送失败时仍返回成功，宿主回放已复现。修订后的基带桥和读生命周期宿主检查、隔离 ARM64 整核链接均通过。K90 仍须确认同次打开两个方向的实际用户态回调、通知任务、selector 3 读请求与真实 SBL Hello。[宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-bridge.py) · [读取生命周期回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-read.py)
 
 macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类型 `149` 与 `150` 都能入队和出队，只有 `150` 执行零参数回调；成功和撤销结果均按原 refcon 交付。该对照未连接设备服务。原真机记录的 32 次内核返回成功仍只覆盖发送端。
+
+基带桥的 Sahara 设备端已实现并通过宿主与整核链接，通道打开即向主机投递 Hello。bb=1 modem=3 单变量载荷沿用批 29 s2q 的 cmdline 与其余输入，仅换内核为 `78f5a6b7…`。真机按验证清单核对 Sahara 收发与过 Hello 等待、engage 是否自动运行、约 44 客户端创建与节点 0 往返、getSIMStatus 注册表填充；单段 End 接受性与 sahara 提前发布两项未证。[验证清单 §4](../../out/cellular-ui-review.RnLLd9/impl-verify/VERIFICATION.md) · [载荷核验](../../out/cellular-ui-bb1-sahara.gzg66lfo/REVIEW.md)
 
 1. 使用经授权的测试 SIM 和受控对端。在同一 MPSS 会话内先核对有效、空闲卡槽到 GW 预配应用的映射，再确认所选应用 `READY`。无人值守验证 PIN 须有现行授权，由基带的当前状态确认目标为主 GW USIM、明确要求验证且剩余次数充足，单轮提交一次。状态未知、验证失败或超时即停止该步骤。记录只保留状态和错误分类。
    - 有效且空闲但持续未分配时，先对照同型号原厂系统的预配事件顺序。旧 QCRIL 的非 DSDA2 路径由上层请求触发，经 [NAS 映射订阅](https://github.com/AnClark/android_vendor_qcom_proprietary-1/blob/c6dd6f2a54c5e8c078271e0a221c4b622d2079bb/qcril/qcril_qmi/qcril_qmi_nas.c#L26378) 后交 [UIM 选择 GW 会话](https://github.com/AnClark/android_vendor_qcom_proprietary-1/blob/c6dd6f2a54c5e8c078271e0a221c4b622d2079bb/qcril/common/uim/qcril_uim_card.c#L373)。`DETECTED` 通知允许选择，并无自动激活动作。
@@ -504,6 +510,12 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 该次恢复开机的主、辅 GW 均未分配，槽 0 的 USIM 为 `DETECTED`，PIN 状态未知。NAS 仍在搜索（`reg=2`），`ready_interval=0`。
 
 原厂采样后恢复的 Placement 载荷在同一次 iOS 开机观察至 692 秒。实载摘要与恢复开机时一致，桌面保持正常，`en0` IPv4 与默认路由仍有效。补读确认 MPSS 会话计数为 0，主 GW 未分配，PIN 状态和剩余次数未知，NAS 仍在搜索（`reg=2`），`ready_interval=0`。较早读到主 GW 已选及 PIN1 剩余 3 次的快照属于另一开机。
+
+12 月 5 日注册复跑轮 `p13-reg-rerun-28abbda2` 使用单变量载荷（SHA-256 `6bb4e432…`，43717352 字节），仅内核换为 `28abbda2`（`9f8ab739…`），cmdline、辅助盘与启动卷与基线 `p13-nas-system-info` 轮逐字节一致，基线内核源提交 `7c947233`。MPSS 700 ms READY，`mpss_session=0`，观察期内无 SSR 或复位。[轮回执](../../out/p13-reg-rerun-28abbda2.NBsjIsKs/RESULTS.md)
+
+本次开机 USIM 应用自 ~45 秒初始卡状态至 ~468 秒强制重查始终停在 `DETECTED`（`app_st=1`），主、辅 GW 均未预配，PIN1 从未被请求，凭据提交 0 次。POLL ioctl（`poll_rc=0`）后 `uim_ticks` 推进到 11228716046，有新卡状态应答，但调制解调器侧仍报 `app_st=1`、GW 未分配：停滞在调制解调器侧 USIM 应用初始化／GW 预配，非驱动缓存陈旧。UIM 端点存活（`uim_card=1 uim_err=0`），未撤销。NAS 在 POLL 前搜索（`reg=2`），POLL 重置缓存后实时 `modem_state=4` 未注册。基线轮旧内核 228 秒内达 `app_st=2`、GW 已分配、PIN1 剩余 3 次，本轮 ~468 秒仍 DETECTED 明显异常。[轮回执](../../out/p13-reg-rerun-28abbda2.NBsjIsKs/RESULTS.md)
+
+Wi-Fi 回归通过（`en0` 活动、取得 IPv4、默认路由经 `en0`），预检三项复验（物理槽 0／逻辑槽 1、UIM config `automatic=0 halt=0` 打印、辅 GW 未分配）。设备留机健康，单一 SpringBoard，GPU 持续提交，电池温度 34 ℃。定因进行中：两类复位分离与候选触发源见 [离线分析](../../out/p13-mpss-reset-rca.CK4NTsDP/ANALYSIS.md)，本轮证据在 [回执目录](../../out/p13-reg-rerun-28abbda2.NBsjIsKs/RESULTS.md)。
 
 原版显示与接管、WMS／VOICE 业务和 WDS／IPA 数据收发按各自判据验收。通话、短信和移动数据实测仍缺少获准的受控对端。静默载荷恢复 Wi-Fi 的结果另见 [P3 连通性记录](2026-12-01-rca-p3-wifi-stability.md#10-p13-静默载荷的-wi-fi-连通性)。
 
