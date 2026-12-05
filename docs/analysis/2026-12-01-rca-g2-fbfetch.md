@@ -4,7 +4,7 @@
 
 ## 1. 结论（部分覆盖）
 
-已实现双附件 framebuffer fetch，源码可定位 sRGB 描述符位、样本索引和分块地址重设，跨 bin 相干性 bug 已被 0003b 补丁根因修复过一次（CA 标签阴影现场实证）。4× MSAA 需逐样本比较，memoryless 附件尚缺分配路径。sRGB、格式 94 与大画布的实测见 §10。2026-11-28 的 [批 18 记录](../progress/2026-11-28-batch18-results.md) 给出 b5r55 的 18/18 通过结果。8 位附件允许 1 个码值，RGBA16F 的实测最大误差为 0.0014648。
+已实现双附件 framebuffer fetch，源码可定位 sRGB 描述符位、样本索引和分块地址重设，跨 bin 相干性 bug 已被 0003b 补丁根因修复过一次（CA 标签阴影现场实证）。4× MSAA 逐样本比较见 §11，memoryless 附件尚缺分配路径。sRGB、格式 94 与大画布的实测见 §10。2026-11-28 的 [批 18 记录](../progress/2026-11-28-batch18-results.md) 给出 b5r55 的 18/18 通过结果。8 位附件允许 1 个码值，RGBA16F 的实测最大误差为 0.0014648。
 
 ## 2. 现象与已有记录
 
@@ -28,7 +28,7 @@ memoryless 子项——本移植尚缺对应的分配路径。整数 fbfetch—�
 
 ## 7. 缺口与所需条件
 
-格式 94 的线性过滤仍有超差像素。4× MSAA 逐样本读回和 memoryless 分配分别跟踪。
+格式 94 的线性过滤仍有超差像素。4× MSAA 已验收双 BGRA8 附件，memoryless 分配仍待核对实际消费者。
 
 ## 8. 轮次与产物
 
@@ -59,3 +59,9 @@ ENG-09 使用 Apple GPU 生成参考图。新增的 sRGB 输出在 256 个像素
 | 四次 texel 读取后在着色器内做双线性插值、关闭混合 | 0 | 1 |
 
 每组都与 Apple GPU 运行相同着色器和混合设置的结果比较。关闭混合后仍有偏差，替换采样方式后通过。原材质仍保留硬件双线性过滤，严格比较为 21/22。[关闭混合](../../out/g2-formats.xuvdMGkD/device/nb-compare.log) · [最近邻](../../out/g2-formats.xuvdMGkD/device/near-compare.log) · [显式插值](../../out/g2-formats.xuvdMGkD/device/manual-compare.log)
+
+## 11. 4× MSAA 双附件的逐样本读回
+
+Apple GPU 和 K90 使用相同的着色器，在两个 BGRA8 附件中为四个样本索引写入可区分的值，交换附件后逐样本读取。K90 仅对探针进程开启 `ANNIBALE_MSAA=1`。两端正常组的 512 个通道值均符合预期，跳过交换后两端均检出 512 个失配。该用例覆盖多样本附件的读取和写回，日用应用仍使用当前设备能力设置。[探针用法](../../hackios-xnu-userland/tools/air/fbfetch-mrt.md) · [K90 正常组](../../out/g2-formats.xuvdMGkD/device/msaa-final/normal.log) · [K90 反例](../../out/g2-formats.xuvdMGkD/device/msaa-final/wrong.log)
+
+另用 2×2 图案分离线性采样的两个轴和交叉项，读回 16×16 个 RGBA16F 像素。与 Apple GPU 相比，A830 的 R、G、B 分别有 138、142、180 个值不同，最大绝对差依次为 0.00048828、0.00051880、0.00036621。Alpha 全部相同。该实验测得采样到半精度写回的差异，原材质的 13 个超差像素仍按 §10 的标准跟踪。[Apple GPU 读回](../../out/g2-formats.xuvdMGkD/weights/native-pixels/glass_bgr10a2_c1.bin) · [K90 读回](../../out/g2-formats.xuvdMGkD/device/weights/glass_bgr10a2_c1.bin)
