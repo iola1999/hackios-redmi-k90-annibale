@@ -12,9 +12,9 @@
 | [G3](graphics.md) | Mesa `0018` 修复两类误编译；宿主 16/16，两轮 A830 像素匹配 | 已归档 | `task-104` 已关闭 |
 | [G7](graphics.md) | 已覆盖的 tile 样本有宿主结果。余 13 个 Apple4+ 模块待 Tile RenderPipeline 与实际消费者可用 | 条件待办 | `task-105` |
 | [G18](graphics.md) | 后摄预览恢复，返回后打开设置的 104 个连续交换帧中未见横带。冷开及相机返回后的实屏瞬态待验。通知中心盖板场景另在 `b5r59` 通过 | 待验收 | `task-106` |
-| [G28](graphics.md) | 保留拍照后长间隔和照片分析。黑照、锐化与派发上限已有验收 | 待验收 | `task-107` |
-| [G31](graphics.md) | Safari 标签概览 `96×96` 间歇性 Alpha 格栅伪影 | 待验收 | `task-108` |
-| [G33](graphics.md) | `8b7953f6` 的等待后回收已过宿主。`s2d` 的 40 MiB 分配失败和同负载重试仍待验 | 待验收 | `task-109` |
+| [G28](graphics.md) | 已复现拍照后 73～76 ms 显示间隔，三段间隔均未与已配对的相机 GPU 执行重叠。预览交付与照片分析待查 | 待验收 | `task-107` |
+| [G31](graphics.md) | Safari 八标签概览实测 10 张 BGRA 全图 Alpha 为 255。历史格栅仍缺同帧绘制与实屏对照 | 待验收 | `task-108` |
+| [G33](graphics.md) | `8b7953f6` 的等待后回收已过宿主。普通负载下 40 MiB GPU 写入回读通过。`s2d` 高占用场景仍待验 | 待验收 | `task-109` |
 | [G34](graphics.md) | 已定位 selector 17／18 的通知契约，隔离候选通过宿主。资源上限、分配失败和 23G90 回调仍待核对 | 隔离候选 | `task-110` |
 | [S7](graphics.md) | DPU 硬件缩放与 vsync | 待验收 | `task-113` |
 | [G10](graphics.md) | 大 attachment 与实际绘制面积 | 待验收 | `task-114` |

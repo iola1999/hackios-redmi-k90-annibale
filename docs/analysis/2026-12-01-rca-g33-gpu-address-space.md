@@ -103,3 +103,9 @@ s2d 用户确认 Safari 新建标签页整屏闪烁、长按菜单收起黑块�
 - [回收代码](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleGPUMemory.inc)在等待失败后再检查一次各客户端并重试分配，不再开启一轮等待。`gpuWait()` 也可能因设备停止或所选队列不可用而失败。设备全局停止后返回 `NotReady`，不回收或新建映射。单队列不可用时仍可检查其他客户端；未确认完成的缓冲维持原有持有规则。
 - [生命周期夹具](../../hackios-xnu-kernel/tools/tests/test-annibale-gpu-lifetime.py)覆盖等待期间出现可回收空间、全局停止后拒绝新分配，以及回收扫描耗尽预算后不再等待。预算限制的是 fence 等待；已开始的回收扫描和当轮分配重试仍会结束。宿主夹具模拟 fence 完成及地址容量，连续区间另由 [BO 夹具](../../hackios-xnu-kernel/tools/tests/test-adreno8-bo.py)检查。
 - s2d 没有保留最终重试时的连续区间和 fence 状态，无法把历史失败归因到这处漏重试。下一次失败需在同一重试记录最长连续区间、请求加防护页的长度、拒绝分类与待回收 fence 状态。最终重试的最长连续区间仍不足时，保留 `NO_RANGE`，不改放置策略。
+
+## 12. 最终回收结果与常规 40 MiB 分配
+
+旧日志对同一秒内的首次地址不足和回收后的再次失败共用限流计数。首次拒绝已写日志时，最终重试的最长连续区间可能缺失。驱动现在独立限制两种日志频率。最终返回 `NO_RANGE` 时仍持有客户端锁，记录本次所需的完整连续区间（含 4 KiB 防护页）、最长空闲段和最后一次扫描遇到的待完成 fence。宿主在 4 KiB 和 16 KiB 系统页配置下均检查了基于 4 KiB GPU 页的长度。[BO 检查](../../hackios-xnu-kernel/tools/tests/test-adreno8-bo.py) · [回收检查](../../hackios-xnu-kernel/tools/tests/test-annibale-gpu-lifetime.py)
+
+在普通负载的 K90 上，一个 Metal 客户端分配 40 MiB，GPU 从距缓冲末端 4 KiB 处写入 64 个整数，CPU 回读全部正确。该客户端释放缓冲后，第二个独立客户端完成 8 个渲染场景，3,072 个像素均符合预期。该轮分配成功，未获得原高占用场景下的最终拒绝记录。[缓冲写入与回读](../../out/g33-final-reclaim.zzTkGt9A/device/forty.log) · [后续客户端](../../out/g33-final-reclaim.zzTkGt9A/device/other-client.log)

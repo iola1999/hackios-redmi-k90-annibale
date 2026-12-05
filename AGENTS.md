@@ -83,7 +83,7 @@ Refs: P8
 - **运行态稳定性巡检。** 留机前和留机期间检查三项：系统进程是否反复重启（日志里 `System shell connected` 之后紧跟 `No system apps remain. Waiting for one to spawn`，或 `ps` 里 SpringBoard、cameracaptured 的 pid 不断变化）；GPU 是否已停转（`submissions closed`、`AnnibaleGPU client refused`，停转后所有新 GPU 客户端都被拒绝）；整屏是否亮暗交替。`cycle.py` 留机前会检查前两项，发现即收尾退回 loader；手动留机或 `--hold` 轮次结束时先读 `render-report.txt` 的 restart 与 gpu 两段。
 - **整屏闪烁紧急停。** 整屏亮暗交替闪烁按紧急状态处理：用一次 `oem screenshot` 和 `oem log` 取证，随即经 `recover-loader.py` 退回 loader 停闪，不让它持续。2026-11-18 `cam3-trace2` 轮在定位授权弹窗期间 GPU 停转，SpringBoard 随后反复崩溃重启，轮次结束仍留在 iOS，整屏闪烁持续到软件恢复，据此确立。
 - **高耗能状态限时保持。** 相机传感器开启、屏幕高亮度、GPU 高档满载只在测试动作期间保持：单项完成即退出相机或对应应用，亮度回到常规档位；连续诊断轮之间让设备回到桌面待机，不在传感器开启或高亮度下长时间停留。
-- **出声与振动先征得用户同意。** 扬声器播放（`sound_test tone`、`system`、`file`、Safari 或播放器测试）和振动测试会惊扰设备旁边的人，执行前先问用户并说明时长与音量；获准后从低电平开始（`sound_test level 0.05` 之类），能用 `/dev/annibale-audio` 采样或日志判读的验证不出声。2026-11-29 一次未经告知的 2 秒半幅测试音吓到用户，据此确立。
+- **真机测试的声音与振动。** 按正常流程使用手机时，相机快门、系统通知等日常提示音可以照常发出，无需单独询问。主动播放可能扰人的测试音、音乐或合成音效（例如 `sound_test tone`）以及专门的振动测试，执行前向用户说明时长、音量或振动强度并取得同意。测试音从低电平开始，例如 `sound_test level 0.05`。能用 `/dev/annibale-audio` 采样或日志判读的音频检查优先采用静默方式。
 - **A 槽重试预算与 GPT GUID 相位。** `xnuloader` 启动时会自动维护自身槽位的重试计数与 `_a`／`_b` 分区 `PartitionTypeGUID` 相位；主机侧启动测试轮前仍需检查 `slot-retry-count:a`（低于 3 先 `set_active a`），切槽时确保 LUN 4 与 LUN 0 的活动槽位持有各自的 `PartitionTypeGUID`（非活动槽位为 `77036cd4-...`），防止触发高通 LK `ValidateSlotGuids` 校验失败。
 - **连续诊断轮设上限。** 一个批次最多 3 轮，之后停下复盘：读完这一批的读数，改测法或换变量，再启动下一批，不等用户回复。上一批没拿到结论就先改测法，不靠加轮次堆读数。只有设备进入需要人按键的状态，或下一步需要用户授权时，才停下等指令。
 - **一轮一个变量，探针合并。** 相关的观测点装进同一份库、同一轮取完；不允许一轮只回答一处小问题，也不允许同一轮换两个变量。
