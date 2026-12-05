@@ -199,3 +199,43 @@ review1202 与 reviewg27 的 manifest 中，内核、启动载荷、ramdisk 的 
 另一轮先在 115200 下完成整个补丁、40 个 NVM 分片与 Reset，再切至 3 Mbaud。HCI `Read Page Scan Activity` 返回的 11 字节应答只独立交付 9 字节，2 秒等待结束后仍缺末 2 字节。故障在固件复位后依然存在。此次实验未完成高速交接。[固件后切速记录](../../out/p5-runtime-device.67jjl4i5/bt-trace.txt)
 
 正常 115200 载荷在真机完成板号、补丁、NVM、Reset 和系统服务交接。查询记录为 `bt_ready=1`、`bt_piece=40`、接收 FIFO 溢出 0。高速音频、耳机重连和 HFP 均保留独立验收。[低速运行读数](../../out/p14-repaired-device.v5hczgf6/bt-status.json)
+
+
+## 20. 原厂 SE DMA 接收与缓冲映射
+
+原厂 Android 蓝牙开启时，QTI HAL 持有 `/dev/ttyHS0`。其设备属性 `xfer_mode` 返回七个字节 `SE_DMA\n`（末字节为换行）。`msm_geni_serial` 的这个属性直接读取驱动当前的传输模式。该轮没有采集实时线速。[原厂运行态结果](../../out/p5-stock-xfer.hqf5ya_t/RESULTS.md) · [设备属性实现][geni-source-1]
+
+- **缓冲归属。** SE14 的父设备为 QUPv3 wrapper 2。驱动用这个父设备分配 2048 字节 coherent RX 缓冲，并保存分配器返回的 DMA 地址。完成中断读取 `SE_DMA_RX_LEN_IN`，按实际字节数向 TTY 提交，随后重新提交接收缓冲。[设备选择与分配][geni-source-2] · [coherent 分配器][geni-source-3] · [完成长度][geni-source-4]
+- **地址范围。** 本机设备树的 `qupv3_2` 声明 `iommus=<0x7c 0x423 0>`、`qcom,iommu-dma="fastmap"`、`dma-coherent`。其中 `0x7c` 指向 apps SMMU，SID 为 `0x423`，设备树指定的 IOVA 区间是 `[0x40000000, 0x50000000)`。OF 平台设备以 32 位 coherent DMA mask 初始化，再按总线范围收紧。此处的 32 位取自源码，本轮未从设备读回最终 mask。具体上下文 bank、已用 IOVA 和页表所有者也待确认。[设备树](data/annibale.dts.gz) · [OF 平台默认掩码][geni-source-5] · [总线限制][geni-source-6]
+- **时钟和帧尾。** 本板 BSP 的 UART 在 SE DMA 路径使用四字节 packing，stale 取 160 位时间。GCC 的 SE6 时钟表列有 48 MHz、300 MHz 父时钟、M/N=4/25。此前 HackiOS 切速轮用的正是这一项。原厂恢复 RX 时还设置 `RFR_OPEN` 和跳过帧错误、break 字符的标志。固件后切速时，切速完成事件先交付 4 字节；页扫描请求发出后补齐该事件，随后交付 9 字节页扫描应答。两个事件合计 16 字节，页扫描应答仍缺 2 字节。已有读数尚未确定尾字节停在 GENI 的哪个内部阶段。[BSP 启动 RX][geni-source-7] · [原厂时钟表][geni-source-8]
+- **HackiOS 接入条件。** 共享 apps SMMU 接口目前提供路由互斥锁。现有 IPA 实现按自己的 SID 安装 bypass 路由。SE14 还需要一个归属 QUP wrapper 2 的受限分配器，用它预留 IOVA、仅映射接收缓冲页，并在 DMA 停止且转换失效完成后回收。IOVA 和物理地址的关系必须由该映射给出。[apps SMMU 接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_apps_smmu_private.h) · [当前 IPA 映射方式](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa_smmu.inc)
+- **TX 和 RX 的模式选择。** `geni_se_select_mode` 向 `SE_GENI_DMA_MODE_EN` 写入整台串行引擎的模式。原厂驱动以同一模式选择 TX 入口，IRQ 也用这个模式分别调用成对的 TX/RX 处理函数。下一步需核对硬件是否能同时使用 FIFO TX 和 DMA RX；原厂已实现的双向 SE DMA 则需要两个方向各自的受限缓冲和停止处理。[模式选择][geni-source-11] · [TX 入口][geni-source-12] · [中断分派][geni-source-13]
+- **宿主覆盖。** 独立模型使用一个 2048 字节缓冲，按完成长度交付 11／8 字节应答，遍历 0 至 2048 的所有长度、部分读取、越界长度、I/O 错误和停止时仍有数据的情况。消费完之前不能重用，停止超时不能释放。ASan/UBSan 检查成功，尚未接入真实 DMA 或验证蓝牙音频吞吐。[模型](../../out/platform-recovery.61EgCN7d/uart-se-dma-rx.h) · [宿主结果](../../out/platform-recovery.61EgCN7d/uart-se-dma-rx-test.log)
+
+原厂 FIFO 停止处理遇到 cancel/abort 时会丢弃这次接收。若要验证取消操作是否能给出尾字节，应只在启动线程独占接收时先用 RFR 阻止新输入，留出在途字符时间，再记录取消完成、FIFO 的 LAST 标志与有效字节数。此前已有的软件前缀和随后同批到达的完整 H4 帧均须保留。没有 LAST、长度不符、额外数据覆盖或停止超时都应判此次实验失败。运行期还会同时收到 ACL、事件与睡眠指示，现有对照不能证明该办法可无损用于正常接收。[原厂停止流程][geni-source-9] · [FIFO 取消时丢弃数据][geni-source-10]
+
+[geni-source-1]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L4344-L4357
+
+[geni-source-2]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L3875-L3913
+
+[geni-source-3]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/include/linux/qcom-geni-se-common.h#L324-L349
+
+[geni-source-4]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L3152-L3190
+
+[geni-source-5]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/of/platform.c#L205-L220
+
+[geni-source-6]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/of/device.c#L149-L178
+
+[geni-source-7]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L2600-L2657
+
+[geni-source-8]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/clk/qcom/gcc-sun.c#L1300-L1313
+
+[geni-source-9]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L2749-L2808
+
+[geni-source-10]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L3349-L3366
+
+[geni-source-11]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/soc/qcom/qcom-geni-se.c#L300-L320
+
+[geni-source-12]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L2423-L2460
+
+[geni-source-13]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L3553-L3578

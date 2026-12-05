@@ -112,3 +112,5 @@ A/B 使用同一诊断内核、同一份 ramdisk，在同一 Data 卷读取两�
 单元格按不同序号的三轴样本数计。B 还收到了 `registry`、`accel`、`ambient_light` 和 `proximity` 的非空 SUID。重复清单导致本机在所测五分钟内拿不到加速度样本。[A 组末次读取](../../out/p14-persistent-1.zfypsqwb/sample-300.txt) · [B 组末次读取](../../out/p14-persistent-2.7212rolf/sample-300.txt)
 
 在 B 组运行期间核对正式文件仍由 13 个原厂块组成，再以同卷原子交换恢复为单份。原文件保存在同目录 `parsed_file_list.csv.p14-restore-1205`，保留原 inode、权限与内容。随后使用原始诊断内核重新启动，按正式路径读到 19,529 字节，取得 12 个不同序号的样本。ALS 和接近都收到状态为 3 的事件，静置读数分别为 0 lux 和远离。姿态映射、光照和遮挡变化、原生应用消费仍待验证。[正式路径读数](../../out/p14-repaired-device.v5hczgf6/samples.txt) · [服务状态](../../out/p14-repaired-device.v5hczgf6/summary-signals.json)
+
+在修复后的普通启动中，另用只读客户端尝试枚举加速度服务。该进程读取两个 mobile 用户偏好域均未观察到 `IMULocationID`，服务列表返回不可用，监听事件前就以状态 3 退出。此结果尚不能判定原版 CoreMotion 的服务匹配或 type 13 事件交付。12 个真实样本来自同一未知姿态，轴向与符号仍需要已标记姿态的对照。[客户端读数](../../out/p14-motion-device.xwtcw4xg/motion.log)
