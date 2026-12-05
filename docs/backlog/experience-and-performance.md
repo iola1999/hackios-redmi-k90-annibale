@@ -61,7 +61,7 @@
 | [M8](multimedia.md) | 默认麦克风（DMIC0）真机录音保存和环回通过 | 已归档 | `task-163` 已关闭 |
 | [M13](multimedia.md) | 同一命令缓冲中不同 usage 的两个 wrapper 通过 A830 写后读、保护区和漏写对照 | 已验收 | `task-190` |
 | [M9](multimedia.md) | 现行 loader 保留 UEFI 供 `oem stop`；旧启动契约已核，实际 USB 恢复、GPU 隔离及 Iris 运行期问题分别跟踪 | 已归档 | `task-191` 已关闭 |
-| [M5](multimedia.md) | 视频纹理生命周期及尺寸检查已实现；仅余奇数尺寸和满槽条件的专项真机验收 | 待验收 | `task-192` |
+| [M5](multimedia.md) | 奇数尺寸 NV12/P010 在 A830 与 Mac 均通过，写入表满时的真机行为待验 | 待验收 | `task-192` |
 | [M14](multimedia.md) | 点按对焦框和 `FocusNow` 已修复；b5r4 三次操作通过 | 已归档 | `task-193` 已关闭 |
 | [M15](multimedia.md) | `format 5` 崩溃修复已过宿主；仅余锁屏右滑进入原拍摄格式的真机验收 | 待验收 | `task-195` |
 | [M1](multimedia.md) | Iris 硬解出帧已验；运行换尺寸后拒绝、停止和新会话恢复有合成样本结果 | 阶段已归档 | `task-96` 仅留未验的原应用及会话场景 |

@@ -730,6 +730,8 @@ A830 的五个用例全部完成，状态均为 4，2,184 个分量零错误，�
 
 12 月 5 日在 A830 和原生 Mac 上复核用户态 `033e7bd`。先创建只读 RG16 纹理，再从同一 IOSurface 创建可写纹理，确认两个对象不同。在同一命令缓冲中先写 39 个像素，再从只读纹理读回全部 85 个像素。两种行距／偏移（128／64、256／128 字节）的读回、底层像素和保护区均无差异。跳过写入时，两种布局均检出 39 个读回像素和 39 个底层像素不符，保护区仍完整。[Metal 用例](../../hackios-xnu-userland/tools/air/iosurface-alias.m) · [测试着色器](../../hackios-xnu-userland/tools/air/iosurface-alias.metal)
 
+M5 的奇数尺寸回归另用 `video_combined_test --odd-planes` 在 A830 与原生 Mac 上分别验证 NV12 和 P010。亮度平面 65×9、行距 192 字节，色度平面 33×5、行距 256 字节，起始偏移分别为 128 和 4,096 字节。每种格式共检查 750 个像素，含最右列和最下行。GPU 读回、底层存储与保护区均无差异，八次 Metal 命令均成功。这组负载没有填满 IOSurface 写入表。[用例](../../hackios-xnu-userland/userland/src/tests/video_odd_planes.inc)
+
 ## 37. Iris STAGE 与 SMMU 权限故障
 
 cd19 以 cd18 为基线，只增加原厂当前 320×192 progressive AVC 样本对应的 `STAGE=1` 属性。PIPE、COMV 8、初始输出 minimum 4 与等待时长保持一致；首个 collect timeout 合并读取三条 HFI 队列头及已有 SMMU context bank 的 FSR。固定 STAGE 值仅用于该样本的诊断。

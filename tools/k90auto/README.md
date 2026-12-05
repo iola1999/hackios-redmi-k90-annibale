@@ -115,6 +115,7 @@ python3 tools/k90auto/push-tree.py - 本机目录 /private/var/annibale/baseband
 - 帧间隔只统计帧数不少于 20 且帧率不低于 10 帧/秒的窗口。`summary.py` 只将 `s[0-9]*.log` 视作日志快照，按重叠部分对接，同一窗口只算一次。loader 的日志区是 263,349 字节的头加 1,048,576 字节的环，环满之后开头的内容被覆盖；容量与快照频率见[运行协议](../../docs/plan/k90auto-run-protocol.md)的日志环一节。
 - `gestures.py` 按手势统计主动画的帧间隔（控制中心下拉取首帧起 1.8 s，翻页取 600 ms），输出 p50／p95／最长间隔、超过 18 ms 的比例、帧率和触摸到首帧的时间。需要 `touch_lat=1`，加 `glslow=3000` 时还给出窗口服务器每帧绘制时间。
 - `frame-split.py` 把每个动画帧拆成 backboardd 交帧（P）、GPU（G）、等节拍（bw）、拷进面板（C）四段，给出长帧归因和每段动画的帧率；需要 `touch_lat=1`。新日志另有 `panel_obs`，表示拷屏完成到观测 `CTL_FLUSH` 清零的上界。带 `tl: l` 时用 `INTF_FRAME_COUNT` 的差值计算显示间隔和长帧分组，`at` 只表示观测时刻；没有 `tl: l` 的旧日志沿用 `shown` 为拷屏开始的 copy 口径，P/G/bw/C 等原有数值不变，不将该口径视为实测面板时刻。
+- `/annibale/bin/video_combined_test --odd-planes` 在 K90 上分别读写奇数尺寸 NV12 和 P010 的两个平面，无需着色器文件。原生 Mac 对照加 `--native`。
 - `python3 tools/k90auto/check-format-scanout.py SCREENS` 检查格式切换用例的七张独立原图和行距，并逐字节比较同格式重复与切回 BGRA 的画面。[七步顺序与适用几何](../../docs/analysis/2026-12-01-rca-s7-dpu-scale-vsync.md#9-同一份像素的格式切换)
 - `hitch.py` 按同一触点的坐标变化筛选两端都在按住期间的显示间隔，折返和 90 ms 以上的间隔照常统计。间隔由 `tl: l` 中的 `INTF_FRAME_COUNT` 差值和面板刷新率换算。用 `--hz` 指定实测对应的面板刷新率，默认 120 Hz。输出单拍占比、p50／p95／p99／最长间隔、25／50／90 ms 以上的次数，以及触摸到首个新 swap 被锁存的观测延迟。`--labels 6:page-fast,6:page-slow` 按按下顺序命名，`--all` 另计手指不动的间隔。需启用 `touch_lat=1`。
 - 对至少 100 ms 的锁存间隔，`hitch.py` 将前帧复制完成至下一帧 SwapBegin 的时间限制在该锁存窗口内，报告匹配数和中位数。
