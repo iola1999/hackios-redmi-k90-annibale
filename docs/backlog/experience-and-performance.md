@@ -15,7 +15,7 @@
 | [G28](graphics.md) | 已复现拍照后 73～76 ms 显示间隔，三段间隔均未与已配对的相机 GPU 执行重叠。预览交付与照片分析待查 | 待验收 | `task-107` |
 | [G31](graphics.md) | Safari 八标签概览实测 10 张 BGRA 全图 Alpha 为 255。历史格栅仍缺同帧绘制与实屏对照 | 待验收 | `task-108` |
 | [G33](graphics.md) | `8b7953f6` 的等待后回收已过宿主。普通负载下 40 MiB GPU 写入回读通过。`s2d` 高占用场景仍待验 | 待验收 | `task-109` |
-| [G34](graphics.md) | 已定位 selector 17／18 的通知契约，隔离候选通过宿主。资源上限、分配失败和 23G90 回调仍待核对 | 隔离候选 | `task-110` |
+| [G34](graphics.md) | 23G90 已通过归零、父子计数与注销回归。小组件已采进程和全局读数，RenderBox 池内回收时间待测 | 待验收 | `task-110` |
 | [S7](graphics.md) | DPU 硬件缩放与 vsync | 待验收 | `task-113` |
 | [G10](graphics.md) | 大 attachment 与实际绘制面积 | 待验收 | `task-114` |
 | [G11](graphics.md) | GPU 挂起判据（真机自然挂起观察） | 待验收 | `task-115` |

@@ -61,6 +61,8 @@ RenderBox 的直接上层包括 SwiftUI、SwiftUICore、UIKitCore、WidgetRender
 
 ## 7. 本项目现状
 
+以下记录 11 月 30 日的实现。12 月 5 日补齐了通知与父子使用计数，见 [G34 真机回归](2026-12-01-rca-g34-iosurface-selector17.md#8-系统框架和小组件实测)。
+
 `MiniIOSurface.cpp` 38～72 行的 selector 枚举没有 17 与 18，相邻项直接是 `kSurfaceMethodLog = 19`。`MiniIOSurfaceUserClient.inc` 的 `externalMethod` switch 没有这两个 case，默认记录 `selector %u not implemented` 并返回 `kIOReturnUnsupported`。
 
 现有 use count 实现在 `MiniIOSurfaceUserClient.inc` 457～480 行：按 client ref 更新 `ref->use[category]` 与 `s->useCount[category]`，再把两个类别打包进 `s->shared()->useCount`，没有任何 notifier 挂钩。

@@ -1,10 +1,10 @@
 # G34 MiniIOSurface 未实现 selector 17 根因排查（2026-12-01）
 
-适用版本：内核 12377-sdp1 系，iOS 26.6.2（23G90）。本题静态证据链已逐项证实，不需真机定因。详细逐函数反编译记录见 `out/rca-2026-12-01/g34/notes.md`，本文只留结论与指针。
+适用于 iOS 26.6.2（23G90）。第 2 至 5 节记载 12 月 1 日的原版接口分析，第 6 至 9 节记录 12 月 5 日的修复和实测。
 
 ## 1. 结论（已定因）
 
-MiniIOSurface 未实现 selector 17/18（IOSurfaceNotifierCreate/Release 的内核侧）是未实现功能，内核契约与客户端影响链已完整还原。已确认 RenderBox 在通知缺席时走定时回收分支。目前缺少回收延迟和实际内存开销的对照；另一个消费者 ARKitCore 受运行条件限制，尚未上机。
+MiniIOSurface 已实现通知登记与注销。K90 上原版 IOSurface.framework 在使用计数归零时收到回调，父子 surface 各收到一次，注销后再次使用父 surface 未收到回调。RenderBox 在小组件页的池内回收延迟仍待实测。
 
 ## 2. 现象与已有记录
 
@@ -20,13 +20,13 @@ MiniIOSurface 未实现 selector 17/18（IOSurfaceNotifierCreate/Release 的内�
 - payload 恰好 2 个 u64 = `[0, surface_id]`，第一个恒 0（唯一调用点硬编码），b3-6 文档的悬案关闭。
 - 用户态边沿语义：increment 只在 0→1、decrement 只在 1→0 时 trap 进内核（IOConnectTrap 0/1），MiniIOSurface 继承同一边沿语义，实现时触发点放 `useCountCommon` 递减后两类别合计为零处。
 
-项目现状：
+12 月 1 日的内核实现：
 
 - 枚举从 `kSurfaceMethodInit = 13` 直接跳 `kSurfaceMethodLog = 19`（`MiniIOSurface.cpp` 45～52 行），`externalMethod` 无 case 17/18，默认分支返回 kIOReturnUnsupported。
 
 客户端影响链：
 
-- RenderBox SurfacePool：构造时 notifier 为 NULL 则不设 dispatch queue，池正常工作；回收例程本就是时间驱动，且苹果在 `RenderBox.flat 0x196b74338` 显式写了 notifier 缺失时的降级（新建不满 1 秒的条目收集唤醒收紧到 0.1 秒）。影响：surface 存活更久、内存占用偏高、少量额外唤醒；池有约 64 MiB 字节上限兜底。
+- RenderBox SurfacePool：构造时 notifier 为 NULL 则不设 dispatch queue，池正常工作；回收例程本就是时间驱动，且苹果在 `RenderBox.flat 0x196b74338` 显式写了 notifier 缺失时的降级（新建不满 1 秒的条目收集唤醒收紧到 0.1 秒）。该分支改变下次收集的时刻，实际驻留时长及内存变化需在池内测量。该例程还检查约 64 MiB 的字节阈值。
 - ARKitCore：`ARBufferPopulationMonitor` 对 `IOSurfaceNotifierCreate` 返回值不做 NULL 检查（`0x1c53cb704`），传 NULL 必崩；受 ARKitUserDefaults 门控且本设备无 AR 场景，风险 latent。
 - 共享缓存内直接导入 `_IOSurfaceNotifierCreate` 的只有 RenderBox 与 ARKitCore；RenderBox 直接上层 16 个镜像（SwiftUI、UIKitCore、WidgetRenderer 等）。
 
@@ -39,32 +39,29 @@ MiniIOSurface 未实现 selector 17/18（IOSurfaceNotifierCreate/Release 的内�
 - b3-6 头号嫌疑 `sub_FFFFFE0009EC85D4` 经反编译排除（surface 分配路径）。
 - 天气小组件 `noWeatherData` 与本题无因果（批 29 已归因 FairPlay -42184 外部边界结案）。
 
-## 6. 修复方向
+## 6. 使用计数与通知
 
-实现要点（供后续批次，非本题范围）：
+selector 17 保存当前连接的回调端口、函数与 refcon，selector 18 按连接和 refcon 注销。客户端引用在一个类别的首次使用和最后一次释放时更新总计数。子 surface 持有父对象，同时更新父级计数。两个类别都归零时，内核向仍持有该 surface 有效引用的登记发送两个标量 `[0, surface_id]`。
 
-- selector 17 登记、18 移除；异步输出必须恰好 2 个标量（IOKit 按个数切回调原型，3 个取不到 surface ID），不能照搬 MiniIOSurfaceSharedEvent 的 3 参数用法。
-- 投递前按登记 client 是否仍持有该 surface 引用过滤。
-- 验收不需专用轮次：除错误日志外，需观测持有引用客户端在使用计数归零时收到一次通知，并验证释放登记后不再投递。
+每个登记在注册时分配一个节点。连接关闭时先移除自己的登记，再释放引用。每个归零的 surface 只占用对象内的一个链表指针，由表中一个槽位持有到投递完毕。表内最多有 16,383 个 surface，生成通知期间无需按收件人数分配临时节点。发送期间暂缓修改登记、使用计数和客户端引用，Mach 消息在 surface 锁外发送。接收队列已满时使用 IOKit 可丢弃发送。实现与宿主测试见 [MiniIOSurfaceNotifier.inc](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniIOSurfaceNotifier.inc) 和 [连接关闭回归](../../hackios-xnu-kernel/tools/tests/iosurface-notifier.cpp)。
 
 ## 7. 缺口与所需条件
 
-### 关闭批次的合入条件（task-53 静态复核）
+RenderBox 的待验指标是同一个池内 surface 从空闲到回收的时间，以及同负载的池内存高水位。系统 surface 总数和 WidgetRenderer 的进程 RSS 均包含其他分配。ARKitCore 的 buffer monitor 还需要能运行该组件的场景。
 
-- 关闭连接会在一次 `gSurfaceLock` 持有期间移除全部引用，并为每次归零时符合条件的每个登记分配一个临时投递对象。批次节点数是各归零 surface 的合格登记数之和。旧宿主用例的 256 个登记、两份 surface 对应 512 个节点；这个数是单个用例的峰值。
-- [MiniIOSurface 的全局表](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniIOSurface.cpp#L91)有 16,384 个槽，槽 0 保留。待发送项持有 surface，因此可用槽数只约束同批涉及的不同 surface 数。每连接的[引用数组](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniIOSurface.cpp#L1114)按需扩容；旧候选只检查同连接的重复 refcon，未设逐连接或全局登记配额。现有配额无法推出关闭批次的临时对象数或内存上限。
-- task-53 将登记节点移到锁外分配；关闭期间的投递节点仍在锁内分配。XNU 12377.121.6 的 `IOMallocTypeImpl` 使用 `Z_WAITOK | Z_ZERO`，常规小对象路径还加 `Z_NOFAIL`，所以不能把返回空指针当作生产内存压力下的处理保证。若分配返回空，候选停止收集当前归零事件的剩余登记，已记录项保留，关闭仍继续处理后续引用。该分支不会回滚计数或重试遗漏的通知。Mach 队列满时的可丢弃发送只约束发送阶段，发生在这批节点分配之后。
+## 8. 系统框架和小组件实测
 
-暂缓合入。现有 23G90 复核未确定原版的登记配额、关闭时临时资源上限，以及内存不足时是否允许漏发。候选需要给出可验证的批次资源上限和分配失败行为，同时保留归零瞬间的收件范围、surface 引用持有和注销顺序。按 surface 提前解锁发送会允许其他连接在后续归零前改变 use count 或登记范围，不能直接采用。
+12 月 5 日，改前 K90 的系统框架在登记时返回空对象，日志为 `IOSurfaceClientSetSurfaceNotify failed e00002c7`。改后在同一部设备上两项测试均成功。单 surface 嵌套使用期间未收到提前通知，最终归零收到一次，注销后的再次归零未收到通知。子 surface 使用期间，父子两者均报告在用，归零后各收到一次。相同的父子用例在原生 macOS 通过。[系统接口用例](../../hackios-xnu-kernel/tools/tests/iosurface-notifier-native.m)
 
-真实 23G90 用户态的回调与关闭行为尚未验收。RenderBox 仍需以相同负载对比空闲 surface 的保留时间和内存高水位。
+两次在主屏右滑打开小组件页，再返回主屏。各轮的 WidgetRenderer_Default 进程从头到尾保持同一 PID。按手势后 0、3、7 秒采样，回到桌面后另采 15、30 秒。RSS 使用十进制 MB，系统 surface 内存按内核返回的 MiB 记。
 
-## 8. 轮次与产物
+| 采样点 | 改前 WidgetRenderer RSS | 改后 WidgetRenderer RSS | 改前系统 surface 数量／内存 | 改后系统 surface 数量／内存 |
+|---|---:|---:|---:|---:|
+| 主屏 7 秒 | 123.2 MB | 77.2 MB | 30／113 MiB | 30／69 MiB |
+| 小组件页 3 秒 | 162.0 MB | 152.4 MB | 36／127 MiB | 35／84 MiB |
+| 返回 30 秒 | 156.1 MB | 152.0 MB | 33／115 MiB | 25／66 MiB |
 
-本轮纯静态反编译；详细逐函数反编译记录见 `out/rca-2026-12-01/g34/notes.md`，真机证据为 s2b 轮 `run/cmd-1.log` 两行原文。复核记录：
-
-- s2b 轮 `run/cmd-1.log` 两行原文逐字核对（含 24 字节 structIn 形状与 e00002c7），一致。
-- `MiniIOSurface.cpp` 45～52 行枚举跳号（13→19 无 17/18）逐字核对，一致。
+两轮的开机时长、初始工作集不同，采样间隔内的峰值未知。这组读数保留为场景回归，尚不能量化通知带来的内存节省。
 
 ## 9. 同一快照中的客户端返回值
 
