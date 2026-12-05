@@ -59,7 +59,7 @@
 | [M12](multimedia.md) | 软件解码覆盖与线程开销 | 待验收 | `task-160` |
 | [M4（Safari 音视频播放）](multimedia.md) | Safari 网页彩色视频和 PCM 音频在 b5r86 通过 | 已归档 | `task-161` 已关闭 |
 | [M8](multimedia.md) | 默认麦克风（DMIC0）真机录音保存和环回通过 | 已归档 | `task-163` 已关闭 |
-| [M13](multimedia.md) | 别名同步已实现并通过宿主测试；仅余同一命令缓冲中两个 wrapper 的真机写后读 | 待验收 | `task-190` |
+| [M13](multimedia.md) | 同一命令缓冲中不同 usage 的两个 wrapper 通过 A830 写后读、保护区和漏写对照 | 已验收 | `task-190` |
 | [M9](multimedia.md) | 现行 loader 保留 UEFI 供 `oem stop`；旧启动契约已核，实际 USB 恢复、GPU 隔离及 Iris 运行期问题分别跟踪 | 已归档 | `task-191` 已关闭 |
 | [M5](multimedia.md) | 视频纹理生命周期及尺寸检查已实现；仅余奇数尺寸和满槽条件的专项真机验收 | 待验收 | `task-192` |
 | [M14](multimedia.md) | 点按对焦框和 `FocusNow` 已修复；b5r4 三次操作通过 | 已归档 | `task-193` 已关闭 |

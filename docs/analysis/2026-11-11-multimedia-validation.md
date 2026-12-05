@@ -724,9 +724,11 @@ A830 的五个用例全部完成，状态均为 4，2,184 个分量零错误，�
 - 两个相机进程均继续创建 `ci_affine_crop`、`ci_affine_swizzle_rgb1` 与后续 Min／MaxFilter。该单变量候选固定使用 CI-label 输入，随后仍由已有格式 25 拒绝触发 `MPSImageAreaMin` 的空 source 断言；R16 修正尚未与本候选组合上机。
 - 本轮 25 条命令按预期返回，另完成两张桌面截图。运行 Metal／AIR UUID 匹配，最高 CPU 采样温度为 74.0°C，收尾确认新版 loader 空闲、常驻区为空和真实 LK 重试 7。
 
-不同 usage 的 wrapper 可能创建独立 copy 资源；同一 command-buffer 内先写入一个、再读取另一个会得到旧值，宿主已复现这一既有缺口。本轮只读相机输入与跨已完成命令的读写通过，通用别名读写仍待修复。
+不同 usage 的 wrapper 可能创建独立 copy 资源；同一 command-buffer 内先写入一个、再读取另一个会得到旧值，宿主已复现这一既有缺口。本轮只读相机输入与跨已完成命令的读写通过。12 月 5 日完成同一命令缓冲内的真机复验。
 
 完整桌面与原尺寸组件局部已实际查看，应用／Dock 图标及标签可见，两组件均为上下浅白、中间壁纸，内容仍缺失。原始结果在本地 `kernel-12377-codex-1112-cd14-wrapped-surface/run/`，功能、身份与相机阶段分别见 `functional-review.json`、`runtime-identities.json` 和 `camera-key-events.json`。
+
+12 月 5 日在 A830 和原生 Mac 上复核用户态 `033e7bd`。先创建只读 RG16 纹理，再从同一 IOSurface 创建可写纹理，确认两个对象不同。在同一命令缓冲中先写 39 个像素，再从只读纹理读回全部 85 个像素。两种行距／偏移（128／64、256／128 字节）的读回、底层像素和保护区均无差异。跳过写入时，两种布局均检出 39 个读回像素和 39 个底层像素不符，保护区仍完整。[Metal 用例](../../hackios-xnu-userland/tools/air/iosurface-alias.m) · [测试着色器](../../hackios-xnu-userland/tools/air/iosurface-alias.metal)
 
 ## 37. Iris STAGE 与 SMMU 权限故障
 
@@ -932,7 +934,7 @@ direct 探针去掉第 45 节的锁查询，取得完整 `open-end`。原生打�
 
 该轮共执行 28 步，包含上述七个探针、原有相关回归、两张桌面截图及一条 HAL metadata 读取；原生与 rsh 退出码均符合预期，G2 数据错误对照返回 1。完整桌面与原尺寸截图显示图标可见；天气仍为整块浅白，日历仍为上下浅白、中间显示壁纸，小组件内容缺失。
 
-`cameracaptured` 继续构建多条 CI 管线。日志仍记录 affineGPUMetal、EdgeDrawingLineDetector、软件闪光、Warp、CMIPost 与 ColourConstancy 的部分预热失败，真实传感器流与图像 DMA 尚未验收。同一 command buffer 内不同 usage copy wrapper 的写后读旧值限制保持第 36 节范围。
+`cameracaptured` 继续构建多条 CI 管线。日志仍记录 affineGPUMetal、EdgeDrawingLineDetector、软件闪光、Warp、CMIPost 与 ColourConstancy 的部分预热失败，真实传感器流与图像 DMA 尚未验收。当轮仍缺同一命令缓冲的回归，后续结果见第 36 节。
 
 本轮最高 CPU 采样温度为 74.4°C，采样器记录两个覆盖缺口。独立恢复记录确认 loader 空闲、常驻区为空和真实 LK 重试 7。原始结果位于本地 `kernel-12377-codex-1112-cd14-camera-combined/`，逐项数值、日志位置与画面检查见其 `run/combined-root-review.json`；组合包输入与 APFS 核对位于 `codex-1112-camera-combined-root/`。
 
