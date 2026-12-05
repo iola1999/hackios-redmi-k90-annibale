@@ -17,8 +17,9 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 ## 3. 原版 CommCenter 选择的接口
 
 - 直接读取两份 23G90 作业 plist，确认两者使用同一 CommCenter 程序和 `_wireless` 用户。蜂窝版通过 `_LimitLoadToDeviceTree=baseband` 选中，非蜂窝版使用 `_LimitLoadFromDeviceTree=baseband`。项目的 `bb=1` 诊断配置在启动首个用户进程前发布节点和所需服务。[作业打包源码](../../hackios-xnu-userland/userland/mkjobs.py)、[基带服务发布](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)
-- MobileGestalt 报告 `HasBaseband` 后，原版 `libTelephonyUtil` 按机型表解析 V57，得到射频枚举 18、厂商 1。23G90 的 `BasebandTransport::create` 为该厂商选择 `BasebandTransportMAV`。ABM 和 BBUpdater 均导入 `TelephonyBasebandPCITransportCreate`。已核对的调用路径未发现可连接 K90 QRTR 的平台通用入口。[V57 射频枚举](2026-11-30-ro-bbupdater-outer-loop.md#31-电台枚举的来源2026-12-02-补-e)、[基带管理接口](2026-11-29-baseband-commcenter.md)
-- 原厂在初始阶段通过 `pbl` 读 BHI 寄存器并提交镜像。设备进入 SBL 后，原厂 MHI provider 才发布 `sahara` 通道。`BBUpdater` 打开通道后先读，最多等待 40,000 ms。设备端的 Hello 是开始第二阶段的条件。[MHI 通道建立](2026-11-30-ro-baseband-pci-kernel.md#5-sahara-通道建立已确认)、[BBUpdater 接收调用](2026-11-30-ro-baseband-sahara.md)
+- 恢复轮的实载摘要以 `81b50553` 开头。与该载荷匹配的本地发布辅助盘中，`--rest` 生成的 launchd 缓存与两份作业 plist 一致，保留蜂窝版与非蜂窝版相反的 `baseband` 设备树条件。该轮启动参数省略 `bb`，按作业条件选择非蜂窝版。同次开机确认了独立侧的主 USIM 状态，原版 SIM 状态回调和接管入口仍未观察到。[恢复轮设置复核](#31-设置中的蜂窝网络入口) · [作业缓存来源](../../hackios-xnu-userland/userland/mkjobs.py)
+- MobileGestalt 报告 `HasBaseband` 后，原版 `libTelephonyUtil` 按机型表解析 V57，得到射频枚举 18、厂商 1。23G90 的 `BasebandTransport::create` 为该厂商选择 `BasebandTransportMAV`，V57 的冷启动经 `BootControllerLegacy` 调用 BBUpdater。ABM 和 BBUpdater 均导入 `TelephonyBasebandPCITransportCreate`。[V57 射频枚举](2026-11-30-ro-bbupdater-outer-loop.md#31-电台枚举的来源2026-12-02-补-e) · [基带管理接口](2026-11-29-baseband-commcenter.md)
+- 原版冷启动先通过 `pbl` 读 BHI 寄存器并提交镜像。实际 MAV25 进入 SBL（`execenv=1`）后，原版 MHI provider 才在通道 2 和 3 发布 `sahara`。`BBUpdater` 打开通道后先读，最多等待 40,000 ms。收到设备端 Hello 后才开始第二阶段。[MHI 通道建立](2026-11-30-ro-baseband-pci-kernel.md#5-sahara-通道建立已确认) · [BBUpdater 接收调用](2026-11-30-ro-baseband-sahara.md)
 
 ### 3.1 设置中的蜂窝网络入口
 
@@ -26,8 +27,15 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 23G90 的原版 Preferences 在 `0x10006f2c8` 查询 MobileGestalt 的 `cellular-data` 能力。`libMobileGestalt` 在 `0x1b22c79b4` 将该查询转给 `HasBaseband`，后者在 `0x1b22b2ffc` 按设备树节点名 `baseband` 查找。`bb=1` 在 launchd 启动前发布该节点，launchd 随即选择蜂窝版 CommCenter。[MobileGestalt 设备树判据](2026-11-29-baseband-commcenter.md#26-设备树-baseband-节点)、[基带服务发布](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)
 - `s2q` 使用 `modem=3 bb=1`。内核日志确认 22 个 IOKit 服务和 `/baseband` 节点均已发布，`run/png/shot-00466.png` 同屏显示「蜂窝网络」入口和「蜂窝网络问题」通知。日常 SIM 与入网诊断继续使用 `modem=3`，由独立 QMI 路径读取状态。[批 29 记录](../progress/2026-11-29-batch29-results.md#126-基带)
 - 12 月 4 日复用独立配置的同一次开机进入原版设置，主列表仍无「蜂窝网络」入口。同轮 NAS 后续收到 5G 注册通知。原版接管仍待验收。[同开机设置与 NAS 记录](#94-12-月-4-日的实体卡与注册读数)
+- 12 月 5 日，恢复轮实载 `81b50553…` 的同一次开机已只读确认主 GW 选中目标 USIM，PIN1 剩余 3 次。目视确认原版「设置」标题和首页。可见的连接分组依次为飞行模式、Wi-Fi、蓝牙，下一项为电池，连接分组内未见「蜂窝网络」。观察期间未出现 SIM PIN 提示，未输入凭据，随后目视确认已返回桌面。原生 PIN 输入路径仍待确认。[恢复轮卡状态](#97-dms-上线后的-uim-重查)
+- 原版 PIN 界面首项待验是同一次开机中，23G90 的 `getSIMStatus:completion:` 经 `SubscriberSimInterface` 为已确认的实体 USIM 返回 `PINLocked`。这一步只读，无需输入 PIN。K90 独立模式的 USIM 与 NAS 快照来自特权观察接口。[字符设备读回](#92-字符设备控制权限真机验收)
 
-复核设置入口时沿用同一内核、启动卷和辅助盘。用 `cycle.py cellular-settings-diag` 单轮追加 `--boot-args 'modem=3 bb=1'`，核对 `boot_cmdline` 中的 `bb=1` 和 `device tree node /baseband made` 日志，再查看设置首页截图。后续轮次使用 `modem=3` 恢复独立 QMI 配置。[诊断轮参数](../../tools/k90auto/README.md#8-渲染问题的无人值守检查)
+- 23G90 的 Settings 菜单先按 `cellular-data` 能力决定是否列出「蜂窝网络」。正常的 SIM PIN 路径从这项进入，双卡时先选择订阅。`SettingsCellular` 引用 `SIMPasscodeTelephonySettings`，后者只纳入未被 `isSimHidden` 隐藏、且 `shouldAllowSimLockFor:` 允许的原版订阅上下文。能力缺失时，这条 Settings 菜单路径在首页即中断。[Apple 的 SIM 卡 PIN 码入口](https://support.apple.com/zh-cn/118228)
+- SIM PIN 页的 `TPSSIMPasscodeListController` 显示时读取 `TPSSubscriberTelephonyController` 的 SIM 状态。该控制器初始化时经 `CoreTelephonyClient.getSIMStatus:error:` 查询对应订阅。页面原状态为空时，收到 `kCTSIMSupportSIMStatusPINLocked` 才调用 `presentSIMPasscodeAlert`，由 `CoreTelephonyClient.promptForSIMUnlock:completion:` 向 CommCenter 发起单独的显示请求。CommCenter 的处理器按订阅查找 `SubscriberUserAlertManagerInterface`，找不到时返回错误。
+- 系统远程提醒的 `TSSIMUnlockViewController` 属于 `SIMSetupUIService`。激活时先请求原版订阅列表，逐个跳过隐藏的订阅，再经 `getSIMStatus:error:` 读取可见订阅。服务按返回状态选择显示动作，目标订阅为 `PINLocked` 才进入该订阅的 PIN 输入界面。状态查询本身只返回 SIM 状态。
+- 07:34 的只读快照已确认独立 QMI 路径上的目标 USIM 需要 PIN1。原版菜单入口之后，首个待确认的是 CommCenter 能提供同一实体卡的可见订阅上下文，并经 `SubscriberSimInterface` 返回 `PINLocked`。此前的 `selector 7` 发送修复仍按传输判据验收。[07:34 留机快照](#6-apn-与移动数据)
+
+旧 `cellular-settings-diag` 步骤核对实际启动参数中的 `bb=1`、`device tree node /baseband made` 日志和设置首页截图。验收范围限于「蜂窝网络」入口。[诊断轮参数](../../tools/k90auto/README.md#8-渲染问题的无人值守检查)
 
 ## 4. 批 29 中两个启动过程的读数
 
@@ -46,6 +54,16 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 
 modem worker 在 SSR 和正常退出路径中先关闭 GLINK IPCRTR，再撤销 MPSS 的 QRTR 公告并分离传输，随后向 QMUX 发送 `CTL Sync`。宿主回放复现了旧顺序下向已停止端点分配客户端的问题。修订后，撤销期间的 `Get Client ID` 返回 `INVALID_SERVICE_TYPE`，端点重新公告后可分配新的客户端 ID。真机的 SSR、正常退出和原版 QMUX 重连仍待验证。[宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py)
 
+K90 的 SMEM GLINK 为已运行的 MPSS 提供 `IPCRTR` 通道。原版须先成功创建 QMUX 客户端，由桥建立该客户端到 MPSS 节点 0 的映射，后续 QMI 消息才能转发。原版启动后的客户端建立及往返仍待真机验收。[MPSS GLINK](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c) · [QMUX 桥实现](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp)
+
+23G90 原版的 `RouterIPCController::recover()` 要求控制器已持有 `RouterDelegate` 且处于 `kOffline`。恢复成功后，控制器进入 `kDisengaged`，随后由 `engage_sync()` 建立传输。
+
+在当前正常启动路径中，尚未找到把已运行的 MPSS 会话交给原版 MAV 路由器的入口。
+
+宿主回放生产 QRTR 和 QMUX 代码时，只有 MPSS 节点 0 公告 UIM（`0x0b`），桥才为 `Get Client ID` 分配客户端。无公告或仅有 ADSP 公告时返回 `INVALID_SERVICE_TYPE`。桥将 `GET_CARD_STATUS` 请求原样送至该端点，并原样回传匹配应答。已有 `bb=1` 真机留存仍未观察到原版启动建立 QMUX 客户端。CTL `0x0021` 在回放中返回成功，缺少服务版本列表。原版启动留存未见该请求，使用情况待确认。[QMUX 实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bb_qmux.h) · [CTL 消息定义](https://raw.githubusercontent.com/linux-mobile-broadband/libqmi/main/data/qmi-service-ctl.json)
+
+宿主复现了普通诊断 `kern.annibale.modem_loc_status` 在 UIM 端点撤销或更换、以及 MPSS SSR 后仍显示旧卡状态。修订在这些失效路径恢复 `uim_card=255 uim_err=255`，之后的有效应答重新发布当前状态。同端点重复公告保留当前读数，签名探针读取的观察缓存独立。真机尚待核对端点失效后的诊断读回。[NAS 与 UIM 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-nas.py) · [签名观察接口](#92-字符设备控制权限真机验收)
+
 ## 6. APN 与移动数据
 
 - 内核的独立 WDS 路径等待 NAS 注册，随后用 IPv4 标志启动数据会话。请求没有显式指定 APN。WDS 的 Start Network 返回成功和数据会话句柄后，内核才请求当前网络参数。匹配的成功响应须带四字节、非零的 IPv4 地址，内核才发布 `DATA_CONNECTED` 并调用 `annibale_ipa_configure_v4`。这只记录本地 IPv4 配置阶段，实际双向流量仍需单独验证。当前没有取得运行参数或指定 APN 生效的真机记录。[内核 WDS 请求](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc)、[WDS 响应与 IPA 配置](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)、[libqmi WDS 接口](https://freedesktop.org/software/libqmi/libqmi-glib/latest/qmi-wds.html)
@@ -57,6 +75,7 @@ modem worker 在 SSR 和正常退出路径中先关闭 GLINK IPCRTR，再撤销 
 - WDS 响应按 MPSS 节点、端口、事务号、消息号和结果匹配。等待超过 45 秒时记录一次。查询运行参数超时或收到不可用的 IPv4 参数后，可显式重查。参数不可用时仍保留会话句柄，可直接发出 Stop。启动或停止超时后仍等待原请求的响应或服务重置。Stop Network 成功后清除会话句柄和本地 IP 状态，SSR 清除待完成请求。[WDS 宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)、[SSR 宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py)
 - WDS 端点撤销或换到另一个端口后，内核清除旧句柄、待处理请求和本地 IPv4 配置，并撤销 `pdp_ip0` 的链路状态。同一端点重复公告会保留现有配置。新端点须重新 Start，旧会话在远端是否结束仍未知。宿主测试覆盖了迟到的旧应答；未验证跨线程的接口发布顺序。
 - `bb=1` 把 WDS 会话交给 CommCenter 侧，内核轮询分支跳过自己的 WDS 启动。基带桥的 AppleIPAppender 仍对方法返回不支持。`s2q` 和 `b5r46` 均记录 `pdp_ip0` 已附着，所核日志没有运行参数配置行。现行源码中 IPA 的 QMAP 收包入口和发送回调注册没有调用方，数据面还需接入真实 IPA/GSI 传输。[AppleIPAppender](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc)、[IPA 源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
+- 23G90 的 `CommCenter` 链接 `ApplePDPHelper`，`libPCITransport` 的 PDP 监听器匹配 `AppleBasebandPCIPDPManagerBase`。`ApplePDPHelperInterface::ipcInterfaceConfig` 在进程内维护接口描述。项目的 Apple PDP 入口尚无传输配置实现，独立 WDS 只发送 IPv4 请求并保存匹配的会话句柄。实际 IPA 发送实现仍需在同一会话关联 IP 地址族、WDS 句柄、MUX 和帧格式。核对范围为 23G90 原版二进制和项目源码。[PDP 管理器](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc) · [WDS 请求](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc)
 - `pdp_ip0` 按每批接收开始时的 MUX ID 筛选 QMAP 数据帧。宿主回归用合法 IPv4/UDP 包核对发帧、解帧和混合 MUX 批次，测试止于内存中的发送回调和 `ifnet_input` 桩。该路径尚未接入 IPA/GSI 硬件。[QMAP 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-qmap.py)
 - 独立 WDS 收到有效的 IPv4 参数后即调用 IPA 配置，受控路由由工作线程随后按请求安装。基线 `5c82a954` 的宿主回放中，发送回调为空时仍出现 `IFF_RUNNING`、媒体活动和 Link On。隔离候选保留 IPv4 配置设置 `IFF_UP` 的行为。媒体活动和 Link On 要求同时具备 IPv4 参数及发送回调，`IFF_RUNNING` 还要求管理态为 `IFF_UP`。九组宿主检查和 ARM64 整核链接通过。实际回调注册、AP EE、DMA 和双向收发仍待真机核对。[IPA 源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c) · [QMAP 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-qmap.py)
 - `ipa_output` 在发送回调返回后立即释放 QMAP 缓冲，回调返回 `0` 只计为本地发送提交成功。异步 GSI 发送须在返回前复制到传输层持有的缓冲。停机须禁止新提交，等待旧回调退出，并确认 DMA 已完成或停止后再释放资源。RX 输入由传输层持有，须等整批解帧返回后才能复用，协议栈收到独立的 `mbuf`。[IPA 收发源码](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
@@ -65,9 +84,40 @@ modem worker 在 SSR 和正常退出路径中先关闭 GLINK IPCRTR，再撤销 
 - 两份留存的 K90 设备树在 `/soc/qcom,ipa@3e00000` 下均声明 AP 侧 `qcom,ee = <0>`，GSI 寄存器窗口基址为 `0x03e04000`，长度为 `0xfc000`。`ipa-irq` 对应 SPI `0x28f`（GIC INTID 687），`gsi-irq` 对应 SPI `0x1b0`（GIC INTID 464）。[Annibale 设备树](data/annibale.fdt) · [原厂分区合并设备树来源与 GIC 编号规则](annibale-hw-map.md)
 - 两树的 IPA AP、WLAN 和 uC 上下文均引用 `apps_smmu`，StreamID 分别为 `0x4a0`、`0x4a1` 和 `0x4a2`。`qcom,mhi-event-ring-id-limits = <9 0xb>` 声明 MHI 事件环范围。[设备树反编译](data/annibale.dts.gz)
 - 原厂 B 槽通过 sysfs 的 `of_node` 确认时钟控制器身份，`driver` 链接显示已绑定 RPMh 时钟驱动。该轮只读了 sysfs。
-- 同轮按 `of_node` 确认 IPA AP、WLAN 和 uC 子设备。三者的 `iommu` 链接指向同一 SMMU 提供者，`iommu_group` 各属不同组，`type` 均归类为 `dma`。实际 context bank 和 IOVA 映射仍待核对。采样后已软件恢复至空闲 loader。
+- 同轮按 `of_node` 确认 IPA AP、WLAN 和 uC 子设备。三者的 `iommu` 链接均指向设备树中的 `/soc/apps-smmu@15000000`，各属不同 IOMMU 组。`type` 读取默认域类型，三组均为 `dma`。活动 context bank 和 IOVA 映射仍待核对。采样后已软件恢复至空闲 loader。[IOMMU 提供者链接](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/iommu/iommu-sysfs.c#L93-L112)
+- HackiOS 的 `ipa-ap-smr` 轮沿用正常 PCIe 启动时的 SMR 读取。该轮 AP 可见的 127 个 SMR 均可读，SID 为 15 位，未发现 SID `0x4a0` 的精确或掩码匹配。读数限于本次 PCIe 启动时的 AP 可见范围，IPA AP 域归属和 DMA 映射仍待验收。
+- 在 A 槽空闲 loader 的一次内存图读回中，低端 Type 7（`EfiConventionalMemory`）描述符内有 11 处候选，避开了已核对的 47 个板级保留区、`lowdma` 和 loader 载荷保留区。其中至少一处可提供按 16 KiB 对齐的 64 KiB 槽。现有内存图输出只列至少 1 MiB 的描述符，动态保留区仍待核实。[内存图输出](../../hackios-xnu-kernel/xnuloader/loader_05_layout_run_kernel.inc#L63) · [EFI 类型](../../hackios-xnu-kernel/xnuloader/efi.h)
+- 现有 `lowdma` 供 PCIe WLAN、AudioReach、FastRPC 和基带路径使用。此前实测的 `lowdma` 位置与 loader 默认配置不同，并与这次输出中的 Type 7 区域重叠。IPA 的 64 KiB 候选已排除这两个窗口。[loader 分配规则](../../hackios-xnu-kernel/xnuloader/loader_05_layout_run_kernel.inc) · [PAS 元数据缓冲](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
 - HackiOS 在 `ipa-ip0-combined` 冷启动后读到 CMD_DB 中存在 `IP0`，辅助数据长 8 字节。`ipa-ip0-qualification` 在独立冷启动中确认该条目属于 BCM，量化单位非零，120 MHz 可按该单位量化。两轮均在各自同一次开机内完成读回和健康检查。
 - K90 设备树的 `qcom,ipa-hw-ver = <0x18>` 对应厂商枚举 `IPA_HW_v5_5`。[版本枚举](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/include/uapi/linux/msm_ipa.h#L1060)
+
+`ipa-bcm-vcd` 轮在 HackiOS 只读核对了七个 IPA 互连 BCM 的 CMD_DB 辅助数据。该诊断未提交新的 IPA 互连投票，投票生效与数据收发仍待验收。
+
+| BCM | `unit` | `width` | `vcd` |
+| --- | --- | --- | --- |
+| `SN3`、`SN0` | 530000 | 16 | 3 |
+| `SH0`、`SH1` | 4800000 | 64 | 1 |
+| `MC0` | 4800000 | 16 | 0 |
+| `ACV` | 1 | 0 | 13 |
+| `CN0` | 140000 | 4 | 5 |
+
+`ACV` 的 `width=0` 投票按原厂 `PERF_MODE` 掩码生成。七个 BCM 的 VCD 分组和组尾 `COMMIT` 的验证限于宿主。
+
+隔离的 SVS2 活动态候选依据现行 UFS 已有的 BCM 映射，要求 `MC0`、`SH0`、`SH1`、`SN0`、`CN0` 在提交前已有本地受管请求。`MC0` 增加峰值带宽，`SN0` 和 `SH0` 按数值票保活，`SH1` 和 `CN0` 使用掩码票。`SN3` 和 `ACV` 的 IPA 增量为零，只在已有本地请求时随批提交聚合票。[现行 UFS 映射](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ufshc_power.inc#L55) · [原厂 BCM 类型](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/interconnect/qcom/sun.c#L2567-L2730)
+
+宿主回放覆盖一次触发提交五项或七项、每个 VCD 只在末命令设置 `COMMIT` 和等待位，以及撤销 IPA 后保留 UFS、MPSS 和相机请求。触发前失败保留原请求，触发后超时保留已提交的请求意图，等待后续完成。该候选只覆盖活动态。原厂在 WAKE 与 SLEEP 聚合值不同时分别提交两组请求，现行公共执行器没有这两组的保存和恢复流程。[原厂分组规则](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/interconnect/qcom/bcm-voter.c#L161-L200) · [电源状态切换](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/interconnect/qcom/bcm-voter.c#L367-L405)
+
+`IP0` 由 APPS DRV2 的 RPMh 时钟驱动单独提交。K90 原厂设备树的 IPA `core_clk` 和 `aggre2_noc` 引用同一个 `RPMH_IPA_CLK`，后者在配置 QoS 时持有临时时钟引用。厂商另为 PCIe CRM HW0 定义同名 BCM。[K90 设备树](data/annibale.dts.gz) · [NoC QoS 引用](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/interconnect/qcom/icc-rpmh.c#L278-L353) · [PCIe CRM BCM](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/interconnect/qcom/sun.c#L2899-L2905)
+
+Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位引用 `IP0`。失败冷启动的 TCS0 保留七条命令，与内核的遗留 DDR 命令表逐条对应。正常冷启动采样时 TCS0 为空。留存缺少同次开机的命令地址匹配，未确认实际生效的 `IP0` 请求及其归属。[UEFI 构建来源](annibale-uefi-build.md) · [DRV2 冷启动读回](#95-mpss-服务公告与复位对照)
+
+现行 HackiOS 的 `IP0` 调用限于读取 CMD_DB，原厂 sysfs 读回确认驱动已绑定。首次提交前仍须核对 `IP0` 的 CMD_DB 地址与启动遗留的 DRV2 请求，并确认已有活动请求的归属。供电验收须确认新请求完成，并在持有有效 IPA 时钟和互连引用时验证 AP EE 的 GSI 状态。[启动遗留 DRV2 请求识别](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_rpmh.c#L247) · [原厂时钟提交](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/clk/qcom/clk-rpmh.c#L288-L369)
+
+`ipa-bcm-vcd` 轮记录到 MPSS 在 700 毫秒进入 `READY`，PCIe 链路已建立，MHI 和 ath12k 已启动。出现第二个 SpringBoard 后，健康检查于 14.6 秒停止本轮，停止前未观察到 Wi-Fi 扫描完成。软件恢复后读到 `product=xnuloader`、`result=idle`、`ramdisk-state=idle 0 0 0`。
+
+诊断轮和撤回七次 BCM 只读查询的原验收载荷均记录到 `Placement` 接收超时，随后 `backboardd` 中止。原验收载荷对照在 13.9 秒停止，已软件恢复至空闲 loader。两轮均中断了蜂窝验收的留机观察。
+
+第三轮 `p14-placement-trace` 在同次开机留机观察 99.5 秒，只有一个 SpringBoard，未复现超时或中止。`Placement` 复制回调耗时约 6 微秒，`backboardd` 在服务发布任务入队后 32.066 毫秒认可接近服务。Wi-Fi 扫描完成，`en0` 为 active、有 IPv4 地址，IPv4 默认路由走 `en0`。前两轮超时的原因仍待确认。
 
 原厂 `ipam.ko` 与两份公开驱动表的 IPA 5.5 静态映射一致。[CodeLinaro 映射表](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/ipa/ipa_v3/ipa_utils.c#L5420-L5538) · [OnePlusOSS 映射表](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipa_utils.c#L5420-L5538)
 
@@ -91,10 +141,23 @@ modem worker 在 SSR 和正常退出路径中先关闭 GLINK IPCRTR，再撤销 
 - 启用 `pause-on-trace` 时，打开活动 `trace` 会暂停记录。`trace_pipe` 会消费记录，读取已有 `snapshot` 会保留活动流。本轮未读取原厂活动 trace。
 - 原厂 B 槽只读复核时，`tracefs` 已挂载，`debugfs` 未挂载。GICv3 的 GSI 硬件中断 464 累计 272 次，IPA 硬件中断 687 累计 2 次。端点、通道及事件环的运行态绑定仍待核对。
 - 同轮 `rmnet_ipa0` 的链路状态为 `unknown`，自然累计 RX 8 包、TX 11 包。该轮未运行流量测试，采样后已软件恢复到空闲 loader。
-- 同版原厂 B 槽使用一次性探针对 `rmnet_ipa0` 执行只读查询。`GET_EPID` 返回 1，`GET_EP_PAIR` 返回 consumer pipe 2（AP 发送）和 producer pipe 24（AP 接收）。探针已清理，软件恢复后 A 槽 loader 的 `product` 为 `xnuloader`，`result` 为 `idle`，常驻区为空。
+- 原厂在 IPA 初始化完成后注册 `rmnet_ipa0`。[接口注册](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.c#L3530-L3555)
+- 同版原厂 B 槽通过按类型过滤的 `RTM_GETLINK` 读到七个绑定至 `rmnet_ipa0` 的 RMNET 接口，MUX 为 `1`、`2`、`3` 和 `18–21`。七条记录的父接口共享本机格式位图 `0xbc000071`，均带默认上行聚合参数属性。此次只保留属性存在性，未采参数值。[RMNET 格式读取](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/datarmnet/core/rmnet_config.c#L503-L539)
+- 位图启用了本机接收去聚合和 QMAP v5 coalesce，并设置了收发 v5 校验和、接收 DL marker v2、发送优先级与软件聚合位。位 26 和 27 分别对应省电通知和省电处理。同版模块的格式分支与厂商定义一致。此次未采集实际帧，MUX 的业务用途与 DPM Open 结果仍待核对。[厂商格式位](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/datarmnet/core/rmnet_private.h#L24-L41)
+- 普通 MAP v5 校验和帧在基础头后带一个 4 字节扩展头。`pkt_len` 包含尾部填充，排除基础头和扩展头。HackiOS 接收修订保留基础帧，支持连续缓冲中仅带一个校验和扩展头的普通帧。未知类型、后续头或截断使解析停在当前帧。校验和由 BSD 验证。[原厂普通接收处理](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/datarmnet/core/rmnet_map_data.c#L1204-L1253)
+- 宿主以完整的普通 v5 单包在 `3f5a8fd7` 复现未交付。该修订与 UIM 诊断修订合并后，通过九组宿主检查和 ARM64 整核链接。接收 coalesce 仍待接入。实际 IPA 接收 pipe 须与头长、校验和 offload、status、聚合参数及事件环关联，双向收发仍待真机验证。[QMAP 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-qmap.py)
+- 同版 QMAP v5 普通单包发送的 `pkt_len` 只计 IP 数据，排除两段 4 字节头，末尾无填充。对已完成软件校验和的包，`csum_valid_required=0` 表示无需硬件计算，IP 包内的校验和原样保留。宿主用合成包核对了两种封装的长度和校验和。HackiOS 发送仍使用基础头，需由实际 IPA 发送实现确认同一会话的 TX 格式和 MUX 后才能选择 v5。[原厂封装与校验和](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/datarmnet/core/rmnet_map_data.c#L298-L568)
+- 原厂 RMNET 采样后，软件恢复至空闲 A 槽 loader，确认常驻区为空，再用原模板启动 iOS。实载 `40e8eefb` 观察 91.86 秒，系统进程和 GPU 检查通过，基带为 `QMI_READY`，Wi-Fi `en0` 的 IPv4 地址和默认路由均正常。
+- 07:34，原厂 RMNET 采样后的同一次 iOS 开机已运行 228.13 秒。签名探针只读一次缓存，主 GW 已选中目标 USIM，需验证 PIN1，剩余 3 次。NAS 最新通知为搜索（`reg=2`），`ready_interval=0`，MPSS 会话计数为 0。本轮 PIN 验证 0 次，探针清理后设备继续运行。
+- RX 累计值确认该接口此前进入过接收回调，TX 在 IPA 接受提交后计数。[收发计数](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.c#L1533-L1673)
+- 同版原厂 B 槽使用一次性探针对 `rmnet_ipa0` 执行只读查询。`GET_EPID` 返回 1。`GET_EP_PAIR` 查询普通 WAN 的驱动映射表，返回 consumer pipe 2（AP 发送）和 producer pipe 24（AP 接收）。探针已清理，软件恢复后 A 槽 loader 的 `product` 为 `xnuloader`，`result` 为 `idle`，常驻区为空。[GET_EP_PAIR 实现](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/rmnet_ipa.c#L2781-L2799)
 - 同版原厂 NICM 用这两项查询的返回值填入 DPM `0x0020` Open Port。ModemManager 按基带方向填写硬件端口字段，AP 发送 pipe 对应 DPM RX，AP 接收 pipe 对应 DPM TX。真机须在同次会话核对实际端口绑定与匹配的 Open Port 成功应答。接收分支和事件环仍待确认。[ModemManager DPM 实现](https://chromium.googlesource.com/chromiumos/third_party/modemmanager-next/+/c393a917c1095ec07b6da1d9e8460501059544c0/src/mm-port-qmi.c#1755)
+- 三次 HackiOS 开机均收到 MPSS 节点 0 的 DPM（`0x2f`）公告，版本 1、实例 0。指定端点的 WDA 查询轮、默认范围查询轮和 WDS Start 被拒轮的 DPM 端口分别为 90、92 和 88。端口须按当前开机的公告选择。现有原厂留存缺少同次会话的 Open Port 请求及匹配成功应答，端口关闭后的归属也待核对。[QRTR 公告接收](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_qrtr.c)
 - 原厂 B 槽在启动后 16.31–16.56 秒成功读取 `dmesg`。留存中仅有三条 netmgr RX buffer 配置提示，缺少 pipe、status、帧头、checksum 和聚合参数，实际 RX 格式仍待确认。
+- 同版原厂模块的静态检查确认 IPA 状态头为 32 字节，并确认有聚合接收分支。现场仍须将实际生效的 RX 配置和事件环与 `rmnet_ipa0` 的接收 pipe 24 关联。
 - 原厂 `debugfs/gsi/ev_dump`、`ch_dump` 和 `stats` 均为 `0220` 写专用。其他原厂入口的挂载和读取权限仍待核对。[GSI 文件注册](https://github.com/CodeLinaro-mirror/la_platform_vendor_opensource_dataipa/blob/LA.VENDOR.15.4.0.r1-15000-pakala.0/drivers/platform/msm/gsi/gsi_dbg.c#L722-L752)
+- 厂商 `gsi_register_device()` 在硬件 `enabled` 为假时仍可完成注册。[GSI 注册](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/gsi/gsi.c#L1738-L1764)
+- 已验证的只读入口仍缺当前 AP EE 启用状态及通道与事件环的关联。`gsi_status_enabled()` 直接读取硬件。验收仍需把同次启动的 AP EE、实际通道和对应事件环关联到完成通知。[GSI 状态读取](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/gsi/gsi.c#L3200-L3213)
 - 独立 `modem=3`、`bb` 未启用时，内核缓存 WDS 返回的 IPv4 参数并更新 MTU 和链路标志，尚未给 `pdp_ip0` 安装 BSD 地址或路由。`SIOCSIFADDR` 回调只更新接口标志，`ANNIBALE_MODEM_IOC_DATA_CALL` 只控制 WDS 请求。[WDS 参数处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L374) · [接口回调](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L325) · [数据呼叫 ioctl](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
 - 用户态蜂窝状态注入读取内核状态，现有 DHCP 示例配置 `en0`。所查生产入口尚无负责安装和撤销 `pdp_ip0` 地址及路由的调用方。[蜂窝状态读取](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc#L35) · [DHCP 示例](../../hackios-xnu-userland/userland/jobs/rc.jobs.net#L5)
 - 受控 IPv4 生命周期终版候选已通过宿主检查。接口作用域路由只覆盖指定目的地址的 `/32`，归属以实际安装的 `pdp_ip0` 地址对象为准，源地址选择优先使用常规 IPv4 地址。测试路由限独立模式下获专门授权的控制面使用，默认路由及全局 DNS 仍由常规网络配置管理。
@@ -169,7 +232,9 @@ modem worker 在 SSR 和正常退出路径中先关闭 GLINK IPCRTR，再撤销 
 - K90 设备树声明声卡 `sun-mtp-snd-card`。同版 `vendor` 的 `resourcemanager_sun_mtp.xml` 将听筒模式和免提模式的麦克风端点配置为 `CODEC_DMA-LPAIF_RXTX-TX-3`，将听筒与扬声器配置为 `TDM-LPAIF-RX-SECONDARY`。`config_voice` 的候选 VSID `0x11C05000`、`0x11DC5000`、`0x12006000` 和 `0x121C6000` 均映射到 `0xB3000001`。这些值来自静态配置，实际加载的配置与通话图需在原厂运行态核对。[K90 设备树](data/annibale.dts.gz)
 - 同版原厂 `sun_mtp` 的 ACDB 按图键向量查到 3 套普通听筒下行图和 9 套听筒麦克风上行图。下行图分别使用默认处理、RVE 或 Fluence NN NS，上行按麦克风处理和侧音配置区分。`0xB3000001` 是这些图共用的选择值。普通电话实际使用的 VSID、处理配置及 TX/RX 图仍待同一通话读回。[图键查找](https://github.com/LineageOS/android_vendor_qcom_opensource_audioreach-graphservices/blob/62591b81ddb14cb1ddecf2a8e7162f2082456793/acdb/src/acdb_data_proc.c#L2233-L2447)
 - HackiOS 的 AudioReach 播放将主机 PCM 送到扬声器，DMIC0 采集经 RXTX TX3 将 PCM 送回主机。5 秒录音和 1 kHz 声学环回验证了这两段本机音频。独立 VOICE/QMI 的呼叫状态尚未绑定到通话音频会话，下行语音到本机输出和麦克风到上行语音端点都待实现。[AudioReach 播放](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_reach.c#L549) · [本机 PCM 真机验证](../progress/2026-11-24-mic-m8-resolved.md#3-真机录音结果)
+- 普通 PCM 播放的 AudioReach 回收候选通过配置或启动失败后的图回收回放、五项宿主检查和隔离 ARM64 整核链接。该候选尚未上机。普通听筒通话仍须用获准的受控对端核对 PAL 的 TX、RX 会话各自实际使用的 VSID 和 DSP 图。[普通播放路由回归](../../hackios-xnu-kernel/tools/tests/test-audioreach-routing.py)
 - 原厂运行态对照须在同版 K90 Android 上使用获准的测试 SIM 和受控对端，完成一通普通听筒电话。接通前开始采集，挂断后确认上下行关闭。用同一通话的脱敏记录关联 QCRIL 的 VSID 和呼叫状态、实际加载的音频配置、PAL/AGM 启动的 TX/RX 前端与后端，以及 DSP 图或会话标识。[引导切换 SOP](../plan/device-boot-target-sop.md)
+- 同版原厂普通通话缺少已确认的只读入口来核对实际 VSID 和双向 DSP 图。`ipc_agm_dump` 和 `agm_dump` 都只返回成功。QCRIL 的 VSID 状态日志来自 `queryParametersResponse`，受日志后端选择限制。PAL 的 VSID 和 AGM 的图别名只在相应调试日志开启时输出。[原厂 OTA 版本与分区校验](#9-插卡状态nas-解析与后续验收)
 - `f2122546` 的宿主回放分别确认两处状态误更新。可选 TLV 截断时，旧处理器把通话状态清零。重复 Call Information 时，旧处理器把 `CONVERSATION` 改为 `INCOMING`，文本挂断的目标从 CALL ID 37 变为 13。隔离候选要求 TLV 序列完整且 Call Information 唯一，带完整可选 TLV 的合法指示仍可更新状态。七项基带宿主检查和 ARM64 整核链接通过，真机仍须在同一通话中核对接通及结束指示、VSID、TX/RX 启停和两端实测音频。[VOICE 接收实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_voice.inc)
 
 ## 8. 验证与剩余事项
@@ -181,9 +246,11 @@ modem worker 在 SSR 和正常退出路径中先关闭 GLINK IPCRTR，再撤销 
 - ✅ WMS 接收计数分类及 Raw Send 事务匹配各通过七项基带宿主回归及含 WLAN 的隔离 ARM64 整核链接。真实短信收发、对端交付及正文读取仍待真机验收。[WMS 验证范围](#7-语音和短信)
 - ✅ 基带字符设备的控制权限检查通过七项基带宿主回归及含 WLAN 的隔离 ARM64 整核链接。宿主覆盖状态访问、控制请求的权限检查和成功路径。随后在 K90 上通过 `POLL` ioctl、文本 `poll` 及状态读取的权限验收。[宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py) · [真机验收](#92-字符设备控制权限真机验收)
 - IPA PAS 15 的搬移目标取自 K90 原厂活动设备节点：`ipa_gsi_region` 基址 `0x9b090000`、区域大小 `0xa000`。原厂 MDT 三个可加载段止于 `0x8568`，按 4 KiB 向上取整后，`PAS_MEM_SETUP` 长度为 `0x9000`。[同代厂商加载规则](https://github.com/OnePlusOSS/android_kernel_oneplus_sm8750/blob/oneplus/sm8750_b_16.0.0_oneplus_13/drivers/soc/qcom/mdt_loader.c#L272-L305)
+- 宿主 EDK2 测试通过 EFI 分配取得低于 4 GiB、按 16 KiB 对齐的 64 KiB 槽。该槽在释放前保持独占。K90 真机目前已读回内存图，实际 EFI 分配及独占归属仍待验证。温返回时须核对确认停机后的释放，以及停机结果不明时的资源保留。[loader 回收条件](../../hackios-xnu-kernel/xnuloader/loader_05_layout_run_kernel.inc#L301)
 - 宿主以原厂 MDT 与三段固件内容核对搬移，未写相邻 GPU 区。IPA 上电及 PAS 15 尚未在生产路径验证。启用前仍需核对 IPA 互连投票，以及 AP SID 的 SMMU 域归属及 DMA 映射。原版 CommCenter 传输入口、持续注册及重启后恢复、通话、短信和数据收发仍待验收。
 - 固件 FAT 探测长度与实际读取长度不同时，缓冲按分配容量释放。宿主覆盖读取超出容量而失败，以及读取较小文件成功后释放两种情况。[FAT 与固件搬移回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-map.py)
-- MPSS 的 `INIT_IMAGE`、`MEM_SETUP`、`AUTH_AND_RESET` 和 `SHUTDOWN` 共用结果确认和资源归属检查。明确拒绝 INIT 后才可尝试已配置的备用 PAS。鉴权成功后由活动 PAS 状态记录归属。停机或 SSR 遇到未确认结果时保留资源，loader 返还检查不能放行复用。宿主故障注入覆盖初始化、内存准备、鉴权及关闭，正常重启和 SSR 回收仍待真机复核。[PAS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-loader.py) · [SSR 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py)
+- MPSS 的 `INIT_IMAGE`、`MEM_SETUP`、`AUTH_AND_RESET` 和 `SHUTDOWN` 共用结果确认和资源归属检查。明确拒绝 INIT 后才可尝试已配置的备用 PAS。鉴权成功后由活动 PAS 状态记录归属。宿主故障注入覆盖初始化、内存准备、鉴权及关闭。组合候选真机冷启动通过，清洁温返回和成功 SSR 恢复仍待验收。[PAS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-loader.py) · [温返回与 SSR 实测](#95-mpss-服务公告与复位对照)
+- 可重定位 MDT 的 `MEM_SETUP` 长度按绝对段末地址向上对齐到 4 KiB，再减去最低段地址。宿主用同版两份原厂 MDT 核对传给 PAS 的长度，并验证超出预留区时在 `INIT_IMAGE` 前退出。最低段地址未对齐时，拷贝、尾部填零及诊断读取均在 `MEM_SETUP` 范围内。非重定位镜像和 IPA PAS 15 的长度回归也通过。[FAT 与固件搬移回归](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-map.py) · [同版原厂加载器](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/soc/qcom/mdt_loader.c#L235-L268)
 - 本轮首次用现行 SCM 封装判为已结束的 `rc=-4` 和 `rc=0`、`res1=0x1`，分别回放 PAS 4 和 PAS 38 的明确失败。旧代码在 PAS 4 明确失败后仍调用 PAS 38，SSR 还会撤票并解除 MPSS 持有的 SMEM 锁。修复后，停机和 SSR 先确认 PAS 4 关闭，再关闭仍有归属的 PAS 38，两项均关闭后才继续回收。明确失败保留尚有归属的资源及原有重试入口。WAITQ 未收尾仍按 `HELD` 规则拦截下一笔 SCM。十项宿主检查及 ARM64 整核链接通过，真机 SSR 和温返回仍待验收。[停机与 SSR 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py)
 - FAT 读取修复、MPSS PAS 生命周期修复和 VOICE 帧长校验使用同一候选。七项 IPA 与基带宿主测试及 ARM64 整核链接通过。VOICE 的真实通话验收见 §7。[语音验收范围](#7-语音和短信)
 - `goodix-rpmh-cold`、`pcie-rpmh-cold` 和 `rpmh-bcm-cold` 各通过一轮正常启动路径的冷启动回归。终版 `rpmh-bcm-cold` 同次验证了 Goodix 供电及触控就绪，UFS 的 CX/MX 投票、MPSS 的 PAS 和 READY，以及 `IP0` 元数据。Wi-Fi 同轮通过 `en0` 活动链路、IPv4 和经 `en0` 的 IPv4 默认路由检查。
@@ -232,12 +299,12 @@ macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类�
 
 1. 使用经授权的测试 SIM 和受控对端。在同一 MPSS 会话内先核对有效、空闲卡槽到 GW 预配应用的映射，再确认所选应用 `READY`。无人值守验证 PIN 须有现行授权，由基带的当前状态确认目标为主 GW USIM、明确要求验证且剩余次数充足，单轮提交一次。状态未知、验证失败或超时即停止该步骤。记录只保留状态和错误分类。
    - 有效且空闲但持续未分配时，先对照同型号原厂系统的预配事件顺序。旧 QCRIL 的非 DSDA2 路径由上层请求触发，经 [NAS 映射订阅](https://github.com/AnClark/android_vendor_qcom_proprietary-1/blob/c6dd6f2a54c5e8c078271e0a221c4b622d2079bb/qcril/qcril_qmi/qcril_qmi_nas.c#L26378) 后交 [UIM 选择 GW 会话](https://github.com/AnClark/android_vendor_qcom_proprietary-1/blob/c6dd6f2a54c5e8c078271e0a221c4b622d2079bb/qcril/common/uim/qcril_uim_card.c#L373)。`DETECTED` 通知允许选择，并无自动激活动作。
-   - Android 15 仍有 [Radio HAL 订阅入口](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/tags/android-15.0.0_r1/src/java/com/android/internal/telephony/RadioSimProxy.java#671)。同版 K90 原厂 `vendor` 另有内部预配路径：`prov_check_sim_provisioning` 等待 Flex Mapping 完成，随后可排队内部预配事件，由处理器核对当前订阅、应用和请求模式，再交 UIM。UIM 检查槽与应用索引、操作、模式和应用类型后才发送请求。原厂通用启动优化分支与此分开。
+   - Android 15 的 Radio HAL 声明了 `setUiccSubscription`。同版 K90 原厂 `vendor` 的内部预配路径可在 `prov_check_sim_provisioning` 等待 Flex Mapping 完成后排队。处理器核对当前订阅、应用和请求模式，再交 UIM 检查槽与应用索引、操作、模式及应用类型。原厂通用启动优化走独立路径。[Android 15 Radio HAL](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/tags/android-15.0.0_r1/src/java/com/android/internal/telephony/RadioSimProxy.java#671) · [原厂触发入口的判据](#93-原厂预配记录的采集条件)
    - Flex Mapping 缓存初始为零，成功或失败结束后也清零。零只能说明当前没有映射操作；不能确认预配所需的映射已生效。原厂切换接口的映射数组由上层提供，`0x0063` 只读当前物理槽映射。已确认测试卡与当前物理槽匹配，但没有原厂为该卡选择主 GW 的记录。
    - 订阅启用偏好来自原厂 `qcrilNr.db` 的 `qcril_manual_prov_table.USER_PREF`，按卡匹配。查无偏好时，原厂新卡分支才写入默认启用。选应用时优先第一个 USIM，没有 USIM 才选第一个 SIM。现有 UIM 报告可确认卡槽拓扑和应用索引，但不携带启用偏好。移植侧需从可信电话控制面取得与当前卡槽会话绑定的启用决定，再进入预配。现有 `/dev/annibale-modem` 节点权限为 `0666`，不能直接承载这份授权。宿主已验证一次性授权、状态变化撤销及拒绝后不重试；尚未接入实际发送。日常诊断和正式独立载荷组装入口均拒绝 `modem_enroll` 参数，包括值为 `0` 的写法；日常诊断仍可用只读扩展状态。参数检查之外，发布前需独立核对内核构建来源及摘要。
    - `/dev/annibale-modem` 保持 `0666`，状态 `read()`、`GET_STATUS` 和状态 sysctl 继续供 SystemStatus 等只读消费者使用。`POLL`、`DATA_CALL`、`VOICE_CMD`、`SMS_SEND` ioctl 和非空文本写入均调用 `suser(kauth_cred_get(), NULL)`，要求当前线程的有效 UID 为 0。未授权的 ioctl 在获取 `modem_lock` 前返回，未授权的文本写入在 `uiomove` 前返回，两条路径均在状态变更和提交请求前完成检查。[设备节点实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
    - 上述检查覆盖现有控制操作。SIM 预配及短信 Raw Read／ACK 的专用生产消费者和授权来源仍待确认。
-   - 原厂预配归因（`task-176`）需要能覆盖启动早段的采集来源。按获准范围留存同机同卡的脱敏时间线，从首次 UIM 预配决定之前开始，覆盖首次 GW 绑定及所选应用达到 `READY`，保留订阅启用决定、所选 GW 角色及 AP 预配请求的结果分类。[原厂记录的采集条件](#93-原厂预配记录的采集条件)
+   - 原厂预配归因（`task-176`）需要能覆盖启动早段的采集来源。按获准范围留存同机同卡的脱敏时间线，从首次 UIM 预配决定之前开始，覆盖首次 GW 绑定及所选应用达到 `READY`。保留进入共用处理器前的触发入口、订阅启用决定、所选 GW 角色及 AP 预配请求的结果分类。[原厂记录的采集条件](#93-原厂预配记录的采集条件)
    - 原厂时间线中，AP 发起的预配请求及其结果先于首次绑定，可用于核对 AP 发起路径。若完整记录显示在任何 AP 预配请求前，modem 已报告恢复的 GW 绑定，则记为已恢复绑定；只有绑定状态时，最多确认绑定已存在，恢复来源仍未知。若没有可见的 AP 动作，但启动早段或事务记录缺失，来源也记为未知。
    - 原厂时间线用于判断 GW 绑定来源及预配策略。HackiOS 注册另在目标 MPSS 会话内验收，只采信所选 GW 应用持续有效的同一 `READY` 区间内，向当前 NAS 端点成功提交的查询及其匹配应答，或该区间内收到的当前端点有效主动指示。`READY` 前提交的查询即使随后收到应答，诊断也不采信。`READY` 失效后，从重新确认 `READY` 起计，诊断不采信前一区间的事务或缓存。
    - 同会话 NAS 验收（`task-176`）可在独立模式用 `modem_nas_trace=1` 记录既有事件。默认关闭。`modem_uim_extended=1` 用于 UIM 扩展读取，`modem_no_wds=1` 用于抑制独立 WDS 请求。被动观测使用独立启动参数。[启动参数目录](boot-args.md)
@@ -262,7 +329,7 @@ macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类�
 - 后续宿主复现了运营商缓存问题。sysctl 读取失败或先读到旧值时，旧实现忽略有效二进制快照中的空 `operator_name`，继续显示上一运营商。修复后空字段也更新缓存，`CTCarrier.carrierName` 回退到系统原方法。宿主回归和隔离 arm64e 链接通过。[运营商缓存回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
 - 两秒缓存到期后，宿主复现了设备与 sysctl 读取失败时仍显示旧信号格的问题。候选每次刷新只使用本轮读到的值，缺失字段回退到系统原方法。宿主覆盖两秒内复用、有效 sysctl 降级和信号格为零，标准 arm64e 构建通过。显示恢复仍待真机验证。[显示回退回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
 - 真机使用 `aee5369` 辅助盘留机 99.7 秒。唯一 `systemstatusd` 进程映射候选库，读回摘要一致，严格签名检查通过。同次 Wi-Fi 扫描、`en0` IPv4 和默认路由均通过。主 GW 已选、USIM 为 `PIN_REQUIRED`，PIN1 剩余 3 次。NAS 仍在搜索，未建立 `READY` 区间。过期刷新读失败后的显示回退由宿主验证。
-- 同一开机检查原生 PIN 界面时，第一种办法在返回主屏并唤醒后超时，未完成唤醒后的截图采样。第二种办法未确认原版设置图标的位置，也未取得设置进入前台的记录。原生 PIN 界面和输入路径仍待确认。
+- 同一开机检查原生 PIN 界面时，第一种办法在返回主屏并唤醒后超时，未完成唤醒后的截图采样。第二种办法未确认原版设置图标的位置，也未取得设置进入前台的记录。后续恢复轮的设置前台复核见 [§3.1](#31-设置中的蜂窝网络入口)。
 - 用 `SHARE=1` 离线合成 `c8f0b97` 的本地试验发布版本 `v0.0.0`。发布归档与辅助盘读回的 arm64e 库均为 88,000 字节，SHA-256 为 `f542a7bf72c3c51b5a6f9f7da29747df20190a3fe52d8d2d6bc09d60f699677e`。两份读回与隔离构建逐字节一致，ad hoc 签名、`systemstatusd` 作业和注入规则均已核对。
 - 12 月 4 日的 `p13-pin-verify` 中，唯一的 `systemstatusd` 进程映射了 `c8f0b97` 的发布库。设备读回 88,000 字节，与上一条发布库摘要一致。`task-255` 仍须在同一次合格真机轮核对实卡注册与界面服务状态。
 - 前述试验发布包的内核早于 WMS 短信接收计数候选。WMS 候选已有独立宿主和构建结果，真机收发与正文交付仍待验。见 §7。
@@ -278,16 +345,21 @@ K90 使用内核 `7c947233` 对应构建。与已验静默基线使用相同辅�
 
 两个探针首次执行均退出 `0`，清理临时文件均成功。留机巡检确认 SpringBoard shell PID 未变化，GPU 仍提交，设备保持健康桌面。本轮验收范围为 MPSS 关闭时的字符设备权限。实卡就绪、入网、业务及 SystemStatus 界面仍按各自条件验收。
 
+后续内核 `d2129252` 的 `ANNIBALE_MODEM_IOC_OBSERVATION` 在读取前检查调用者当前权限。顶层 `5204947` 记录 MPSS 运行时由该接口读回主 USIM 与 NAS 的真机验收。原版 `SubscriberSimInterface` 状态回调仍待验。[观察接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_dev.inc) · [实卡快照](#94-12-月-4-日的实体卡与注册读数)
+
 ### 9.3 原厂预配记录的采集条件
 
 同版原厂 `libqcrilNr.so` 在 radio 进程启动时读取 `persist.vendor.radio.adb_log_on`，缺省值为 `0`，此时先选择 DIAG。属性原本为 `1`，或 DIAG 后端未能选中时，程序选择 Android radio 缓冲区。DIAG 后端选中后若初始化失败，日志会被丢弃。[原厂 OTA 与分区核对](#9-插卡状态nas-解析与后续验收)
 
-同版厂商 init 配置将 `diag_mdlog_bootup` 声明为 `disabled` 和 `oneshot`。其 `early-boot` 启动条件依赖现有属性 `persist.logd.diag.bootup` 与 `persist.logd.diag.modemlog`。
+同版厂商 init 配置将 `diag_mdlog_bootup` 声明为 `disabled` 和 `oneshot`。`early-boot` 事件与 `persist.logd.diag.bootup`、`persist.logd.diag.modemlog` 的属性条件须同时匹配。后续属性读数无法复原该事件派发时的取值。[Android 16 的事件条件](https://android.googlesource.com/platform/system/core/+/refs/tags/android-16.0.0_r1/init/action.cpp#211)
 
-获准采集后，先只读核对设备当前使用的日志路径与留存起点。Android radio 路径须覆盖 `QCRIL_UIM_CARD` 的 DEBUG 日志。留存前按下表筛选并只保留时间、槽位、GW 角色、应用类型、状态及结果分类。ICCID 和 AID 行在写入记录前丢弃。
+同版原厂的首次卡状态处理可从 `prov_check_sim_provisioning` 进入预配，显式启用可通过 `enableUiccApplications` 进入。两条路径都排队 `QCRIL_EVT_RIL_REQUEST_MANUAL_PROVISIONING`。该事件名只能定位共用处理器，触发入口须从入队前的记录确认。同版 `setUiccSubscription` 路径返回 `REQUEST_NOT_SUPPORTED`。[原厂 OTA 与分区核对](#9-插卡状态nas-解析与后续验收)
+
+获准采集后，先只读核对设备当前使用的日志路径与留存起点。Android radio 路径须覆盖 `QCRIL_UIM_CARD` 的 DEBUG 日志。留存前按下表筛选，只保留时间、触发入口分类、槽位、GW 角色、应用类型、状态及结果分类。ICCID 和 AID 行在写入记录前丢弃。
 
 | 环节 | 保留的事件和判据 |
 |---|---|
+| 触发入口 | 在共用 `MANUAL_PROVISIONING` 事件入队前记录内部卡状态处理或显式 `enableUiccApplications`，再关联订阅决定及 AP 请求结果。只留共用事件时，入口记为未知。 |
 | 订阅启用决定 | `RILQ` 的 `user preference from db` 记录选择值，`0` 表示停用，`1` 表示启用。若为 `-1`，还须看到 `New card inserted... set user preference to activate` 才能确认走了默认启用分支。 |
 | AP 请求及结果 | `QCRIL_UIM_CARD` 的 `qcril_uim_process_change_subscription` 记录槽位、订阅角色和操作。`UIM_MODEM_QCCI` 的 `Token value for change_provisioning` 早于 QMI `0x0038` 发送，只能确认尝试。按会话匹配 `Session_type in response` 与 `qcril_uim_change_prov_session_callback` 的结果。 |
 | 首次 GW 绑定与 READY | 同一份卡状态中的 `Index of GW primary prov`、`Index of GW secondary prov` 或 `Index of GW tertiary prov` 给出所选应用的槽位和索引。按该索引核对 `app_type=2` 和 `app_state=7`，确认 USIM 达到 `READY`。 |
@@ -295,19 +367,36 @@ K90 使用内核 `7c947233` 对应构建。与已验静默基线使用相同辅�
 首次预配决定之前的窗口缺失，或 AP 请求与应答无法关联时，GW 绑定来源记为未知。此时可按留存记录确认已经观察到的绑定和应用状态。
 
 - 原厂 B 槽同次开机的 `dumpsys isub` 显示该实体 USIM 的订阅为 `uiccApplicationsEnabled=true`。实体卡仍是 `PIN_REQUIRED`，另一槽为 `ABSENT`。
-- 原厂 B 槽的 radio 留存覆盖启动后 12.964–75.837 秒。框架在 13.509 秒首次记录已选的 3GPP 应用，13.627 秒再次报告同一索引 0 的 USIM 处于 `APPSTATE_PIN`。该窗口未见 QCRIL 标签，首次预配决定或 `0x0038` 事务仍未取得。
+- 原厂 B 槽的 radio 留存覆盖启动后 12.964–75.837 秒。框架在 13.509 秒已记录选中的 3GPP 应用，13.627 秒再次报告同一索引 0 的 USIM 处于 `APPSTATE_PIN`。该窗口未见 QCRIL 标签，首次绑定之前的触发入口、预配决定和 `0x0038` 事务仍缺记录。
 - 该轮未提交 PIN。软件恢复后确认 `product: xnuloader`、`result: idle` 且常驻区为空。
 
 - 后续原厂只读复核在启动后 7.90 秒和 14.78 秒读取服务状态与属性。两次读到的 `init.svc.diag_mdlog_bootup`、两个 `persist.logd.diag` 开关及 `persist.vendor.radio.adb_log_on` 均为空，分类为未设置或不可见。
-- 同版 init 配置的两路 radio 服务为 `vendor.qcrild` 和 `vendor.qcrild2`。若当前 shell 可读对应的 `ro.boottime.*`，可将服务首次启动时刻与 radio 留存起点 12.964 秒、框架首条已选应用记录 13.509 秒对照。该属性只提供进程启动时间，触发入口、启用决定和 `0x0038` 应答仍需同次启动日志。属性在现有设备上的可读性尚未验证。
-- `adbd` 为 UID 0，可以读取 `bootup` 的元数据。解析结果为类型 `other`、0 字节，修改时间早于本次开机。当前仅有元数据，DIAG 是否保留该次首次绑定仍待确认。
+- 早一轮后段因宿主 UTF-8 解码失败而缺记录。改用按字节处理的采集器后，原厂 B 槽同一次冷启动的早、晚两份采样均成功。两份 `ro.boottime.*` 均读到 `vendor.qcrild` 在 5.519358 秒、`vendor.qcrild2` 在 5.521037 秒首次启动。
+- 后一份 radio 留存覆盖 5.904058–14.621780 秒，共 5345 条带时间戳记录。最早记录比主 QCRILD 启动晚 0.384700 秒。QCRIL 相关记录共 11 条，框架在 12.355993 秒首次记录已选 3GPP 应用索引 0，USIM 为 `APPSTATE_PIN`。
+- 主 QCRILD 首次启动到首条 radio 留存之间缺少记录。后续窗口也未见首次预配的触发入口、订阅启用偏好或匹配的 QMI `0x0038` 请求与应答。首份框架记录前的主 GW 选择来源仍未知。
+- 普通 shell 读到 `/data/vendor/modem/diag_logs` 的目录元数据，`bootup` 的读回类型未能分类。随后在 UID 0 下定点读取 `/data/vendor/modem/diag_logs/bootup` 的元数据，结果为 `other`、0 字节，修改时间早于该次开机。该读回无法确认 `bootup` 是目录，也未确认同次开机有覆盖首次预配的 DIAG 数据。
 - 主机仅执行读取。软件恢复后确认 A 槽 loader 空闲，常驻区为空。
+
+12 月 5 日另一次原厂开机改用 `TelephonyDebugService` 和 `isub` 的本地记录。启动后 9.06–9.17 秒的首次采样尚未读到目标服务和本地记录。系统启动完成后，两项读取在 14.52–14.88 秒内完成。
+
+- `UiccController` 本地记录保留了 8 条相关事件。`phone 0` 和 `phone 1` 均先报告 `RADIO_UNAVAILABLE`，随后报告 `RADIO_AVAILABLE`。`phone 0` 从 `RADIO_AVAILABLE` 到首份卡状态相隔 156.895 毫秒，首份状态已选中应用索引 0 的 USIM，应用处于 `APPSTATE_PIN`。`phone 1` 的 3GPP 应用索引为 `-1`。
+- `mUiccApplicationsEnabled` 在 `phone 0` 为 `true`，在 `phone 1` 为 `null`。同版 QCRIL 的查询回调读取各 RIL 槽的预配缓存。`isub` 的 `Local log` 保留段未见显式 `setUiccApplicationsEnabled` 调用。[Android 16 框架缓存](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/tags/android-16.0.0_r1/src/java/com/android/internal/telephony/GsmCdmaPhone.java#3641)
+
+该轮确认框架首次报告卡状态时已选 3GPP USIM。该状态之前的触发入口、绑定请求与匹配结果仍缺记录，首次绑定来源未知。此次只读采样后软件恢复至空闲 A 槽 loader。
 
 - 12 月 5 日另一次原厂 B 槽开机，首次获准 ADB 读取的 radio 留存范围为启动后 6.255511–7.943420 秒，开机完成后复读为 6.255511–14.933231 秒。两份留存的起点均比主 `vendor.qcrild` 首次启动（5.459228 秒）晚 0.796283 秒。
 - 后一份留存在 12.327027 秒首次记到已选 3GPP USIM，索引为 0，应用状态为 `APPSTATE_PIN`。随后才出现两笔 `GET_UICC_APPLICATIONS_ENABLEMENT`。`phone 0` 的请求和应答为 12.338140、12.342325 秒，成功返回 `true`。`phone 1` 的请求和应答为 12.362763、12.365282 秒，应答为错误。
 - 两份留存均未见 RILJ `ENABLE_UICC_APPLICATIONS` 请求，也未见 QMI `0x0038` 请求或应答。主 QCRILD 首次启动到首条 radio 记录之间缺少留存，首次 GW 绑定的触发入口仍未知。
 
-采样后经软件恢复至空闲 A 槽 loader，再用同一已验模板启动 iOS，实载 `0e9158b6`。留机观察 91.88 秒，系统进程和 GPU 检查通过，Wi-Fi `en0` 的 IPv4 地址和默认路由均正常。该次开机的早期日志显示主、辅 GW 均未分配，NAS 为搜索状态（`reg=2`、`ready=0`）。设备继续运行，当前卡状态未另读。
+采样后经软件恢复至空闲 A 槽 loader，再用同一已验模板启动 iOS，实载 `0e9158b6`。留机观察 91.88 秒，系统进程和 GPU 检查通过，Wi-Fi `en0` 的 IPv4 地址和默认路由均正常。该次开机的早期日志显示主、辅 GW 均未分配，NAS 为搜索状态（`reg=2`、`ready=0`）。
+
+07:20，实载 `0e9158b6` 的同一次开机已运行 277.90 秒。签名探针只读一次缓存，确认主 GW 仍未分配。目标卡未确认，USIM 应用状态、PIN1 状态和剩余次数均未知。NAS 最新通知为搜索（`reg=2`），`ready_interval=0`，MPSS 会话计数为 0。UIM 缓存时间比启动日志中事务 7 的卡状态应答晚 140 ticks。
+
+本次 PIN 验证次数为 0，探针清理后设备继续运行。
+
+`0e9158b6` 的早期 `0x003a` 应答在首份主 GW 未分配的卡状态之后返回 `automatic=0`、`halt=0`。历史已选主 GW 的 `p13-uim-config-observe` 轮也读到 `0/0`。两字段只报告查询时的自动选择配置及是否暂停发布订阅，无法区分这两种主 GW 状态或追溯其来源。[历史配置读数](#94-12-月-4-日的实体卡与注册读数) · [UIM 字段](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-uim.json#858)
+
+Android 16 框架在卡存在且已取得应用启用缓存后，比较该订阅记录的预期值与缓存值。无匹配记录时预期值为启用，两值不一致才发起框架重应用。现有已启用查询晚于首条已选 USIM 记录，缺少首次绑定前的比较结果。[框架重应用条件](https://android.googlesource.com/platform/frameworks/opt/telephony/+/refs/tags/android-16.0.0_r1/src/java/com/android/internal/telephony/GsmCdmaPhone.java#5199)
 
 ### 9.4 12 月 4 日的实体卡与注册读数
 
@@ -372,13 +461,55 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 
 该轮只读快照确认主 GW 指向所选 USIM，应用状态为 `app_st=2`，基带要求验证 PIN1，剩余 3 次。NAS 仍在搜索（`reg=2`），诊断尚未建立 `READY` 区间。已具备继续核对获授权的原生 PIN 输入路径的卡状态条件，该轮尚未提交 PIN。
 
+本次快照由 `ANNIBALE_MODEM_IOC_OBSERVATION` 在真机读回，探针退出为 0。宿主的 arm64e 探针通过严格签名检查，设备读回的 SHA-256 与宿主产物一致。临时文件清理通过，设备在同一次开机继续运行。[只读 ABI](../../hackios-xnu-kernel/xnu/files/bsd/sys/annibale_modem_observation.h)
+
+当前独立模式的原版设置与桌面留存未观察到原生 SIM PIN 输入入口。CoreTelephony 和 SystemStatus 注入路径读取状态，原版 CommCenter 接管仍待验收。现有 `anntouch` 通过命令行参数接收动作。原生 PIN 验证仍待确认对应界面及私密输入路径。[蜂窝状态读取](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc) · [触摸命令入口](../../hackios-xnu-userland/userland/src/apps/anntouch.c)
+
+后续 `ipa-ap-smr` 轮在 700 毫秒记录 MPSS `READY`。日志先记录 `10004003`，随后 `backboardd` 中止。第二个 SpringBoard 出现后，健康检查在 14.2 秒结束本轮，软件恢复后读到 `xnuloader`、`idle` 及空常驻区。本轮未取得运行态 Wi-Fi 读数。
+
+原版 `Placement` 请求的 Mach 接收窗口为 32 毫秒。失败轮以服务发布任务入队为起点，超时记录在 105.139 毫秒，首次定时器任务进入在 372.349 毫秒。该轮留存仍缺同一笔请求的属性回调与 Mach 回应关联，回应缺失的原因待确认。
+
+`p13-placement-ipc-r2` 同次开机健康运行 100.5 秒，留存只有一个 SpringBoard，GPU 继续提交。Wi-Fi 扫描成功，`en0` 链路活动并获得 IPv4 地址，IPv4 默认路由走 `en0`。只读快照再次确认主 GW 已选中 USIM，应用要求验证 PIN1，剩余 3 次。本轮未提交 PIN，NAS 仍在搜索（`reg=2`）。探针清理后设备保持健康运行。
+
+该轮用户态 `Placement` 回调正常返回。实际载荷含内核诊断，留存中的内核追踪事件为 0 条。后续复核确认，该版检查服务进程名时误用了日志前缀。
+
+`p13-placement-ipc-r3` 同次开机健康运行 100.4 秒，只有一个 SpringBoard。Wi-Fi 扫描通过，`en0` 链路活动，取得 IPv4 地址并承载 IPv4 默认路由。主 GW 仍绑定 USIM，应用要求验证 PIN1，剩余 3 次。本轮未提交 PIN，NAS 仍在搜索（`reg=2`）。
+
+该轮内核分类记录 16 次尝试，均停在键筛选，`tracked=0`。用户态 `Placement` 回调正常返回，仍缺同一笔请求与 Mach 回应的真机关联。宿主回放复现了 16 个非目标请求耗尽分类额度，真机留存尚无法确定占用额度的是哪些请求。
+
+`p13-placement-ipc-r4` 先记录 16 次非目标键筛选，随后精确匹配一笔 `Placement` 请求。同一序号下七个内核阶段均成功，时间以请求开始发送为起点。
+
+| 阶段 | 相对发送起点（毫秒） |
+| --- | ---: |
+| 开始发送请求 | 0.000 |
+| 请求发送完成 | 0.007 |
+| 服务端收到请求 | 21.865 |
+| 开始发送回复 | 21.955 |
+| 回复发送完成 | 21.957 |
+| 客户端收到回复 | 47.252 |
+| 客户端接收完成 | 47.260 |
+
+原版 32 毫秒接收窗口从客户端开始等待接收计时。这次关联覆盖一笔成功请求。失败请求的同序号时序见本节的 `physical-uim-mapping-plus-pas` 记录。该轮未复现接收超时或 `backboardd` 中止。设备健康运行 100.1 秒，只有一个 SpringBoard，Wi-Fi 扫描、`en0` IPv4 和默认路由均通过。
+
+`p13-placement-wait` 在同一笔 `Placement` 请求中记录了客户端进入等待、接收期限和返回。实际等待 9.998 毫秒，接收期限为 32.0 毫秒，提前 22.002 毫秒返回。该轮观察 99.6 秒，只有一个 SpringBoard，Wi-Fi 扫描、`en0` 活动链路、IPv4 与默认路由均通过。
+
+此轮的只读快照显示主 GW 已选中 USIM，应用为 `PIN_REQUIRED`，PIN1 剩余 3 次。NAS 仍在搜索（`reg=2`），`ready_interval=0`。探针清理后设备留在健康 iOS。本次成功覆盖一笔请求，前两轮 `Placement 10004003` 的失败请求仍缺同一笔收发时间线。[WMS 候选及 GLINK 回退记录](#7-语音和短信)
+
+`physical-uim-mapping-plus-pas` 关联到同一笔失败的 `Placement` 请求。服务端收到请求后 34.101 毫秒才开始发送回复，超过客户端 32 毫秒接收期限 24.595 毫秒。客户端返回 `0x10004003`。服务端在这段时间执行了哪些工作、是否因调度等待，仍待确认。首笔观测到的 PAS 4 关闭由收尾触发，在客户端超时返回 15.727 秒后记录结果 `-3145800`。
+
+23G90 的 IOKit 处理 `0x124fe` 时先调用 `copyProperty`，再经 `__IOHIDSerialize` 生成二进制属性列表并调用 `vm_read` 准备 Mach 回复数据。随后由 libdispatch 发送回复。这段处理的真机时间戳只有服务端收到请求和开始发送回复两处。用户态 `copy_return` 的编号未与内核请求关联，现有记录无法区分序列化、虚拟内存操作和调度等待各自耗时。
+
+完成原厂采样后，设备使用同一 `p13-placement-wait` 模板重新进入 iOS。新开机观察 100.0 秒，只有一个 SpringBoard，Wi-Fi 扫描成功，`en0` 活动并取得 IPv4，IPv4 默认路由走 `en0`。
+
+该次恢复开机的主、辅 GW 均未分配，槽 0 的 USIM 为 `DETECTED`，PIN 状态未知。NAS 仍在搜索（`reg=2`），`ready_interval=0`。
+
 原厂采样后恢复的 Placement 载荷在同一次 iOS 开机观察至 692 秒。实载摘要与恢复开机时一致，桌面保持正常，`en0` IPv4 与默认路由仍有效。补读确认 MPSS 会话计数为 0，主 GW 未分配，PIN 状态和剩余次数未知，NAS 仍在搜索（`reg=2`），`ready_interval=0`。较早读到主 GW 已选及 PIN1 剩余 3 次的快照属于另一开机。
 
 原版显示与接管、WMS／VOICE 业务和 WDS／IPA 数据收发按各自判据验收。通话、短信和移动数据实测仍缺少获准的受控对端。静默载荷恢复 Wi-Fi 的结果另见 [P3 连通性记录](2026-12-01-rca-p3-wifi-stability.md#10-p13-静默载荷的-wi-fi-连通性)。
 
 ### 9.5 MPSS 服务公告与复位对照
 
-本节使用同一份启用 MPSS 只读诊断的载荷模板，SHA-256 前缀为 `0c58062c`。
+最初三轮切槽对照使用同一份启用 MPSS 只读诊断的载荷模板，SHA-256 前缀为 `0c58062c`。
 
 | 环节 | 结果 |
 |---|---|
@@ -398,7 +529,7 @@ RMTFS 对照来自两轮启动。较早的一轮主 GW 已选，USIM 仍需 PIN�
 RMTFS v2 沿用 `mpss_diag=1`。与对照 `81b50553` 相比，载荷只更换内核，重链时只替换包含分类诊断的 `annibale_modem.o`。宿主回放覆盖匹配成功的 `0x002f` 应答、先到的有效 `0x0032` 通知、错误应答与 SSR。worker 在锁外输出收口时已分类的记录。[UIM 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-uim.py) · [RMTFS 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-loader.py)
 
 - 对照 `81b50553` 的最后一次只读观察距同轮启动约 4009 秒，主 USIM 已选，仍为 `PIN_REQUIRED`，PIN1 剩余 3 次，NAS 搜索。结束这次开机后另启 RMTFS v2。新一轮观察 91.57 秒，桌面、GPU 和 `en0` IPv4 及默认路由检查通过。
-- 新开机首份成功 `0x002f` 已选主 GW USIM，PIN1 未验证，辅 GW 未分配。该卡状态早于 DMS 上线。同次开机用经签名核验的只读探针复核，主 GW 仍指向目标 USIM，PIN1 剩余 3 次，NAS 为 `reg=2`，未建立 SIM `READY` 区间。
+- 新开机首份成功 `0x002f` 已选主 GW USIM，PIN1 未验证，辅 GW 未分配。该卡状态早于 DMS 上线。12 月 5 日 04:48，同次开机用经签名核验的只读探针复核。主 GW 仍指向目标 USIM，PIN1 剩余 3 次，NAS 为 `reg=2`，未建立 SIM `READY` 区间。
 - 截至首份卡状态，分类累计 8 笔请求和 6 个向量，未达到采集上限。两笔打开及六笔读写的 QMI Result 与 QRTR 本地发送均成功。三笔 UFS 读取依次为 1、1、8190 扇区，三笔 RAM 写入各为 8192 扇区。
 - `modemst2` 的两次写入命中同一区间，均与该分区先前的读取部分相交。`modemst1` 的写入与该分区两笔读取部分相交。记录只保留区段类别和区间关系。
 - 新一轮的读顺序为 `modemst1/2/1`，写顺序为 `modemst2/1/2`。两轮历史启动分别得到主 GW 已选和未分配，读写顺序均为 `modemst1/2/2`、`modemst1/2/1`。请求顺序不足以区分这两种 GW 状态。历史日志缺少逐笔区间和发送结果，首次绑定来源仍待确认。
@@ -412,26 +543,89 @@ RMTFS v2 沿用 `mpss_diag=1`。与对照 `81b50553` 相比，载荷只更换内
 | 同区间注册 | 主 USIM 建立 `READY` 区间 18。NAS 端口 78 先应答 `reg=2`，序号 24、25 的主动指示报告 `reg=1`，随后事务 6 的匹配应答确认 `reg=1`、5G。 |
 | 退网与跟进 | 同一 `READY` 区间内，端口 78 的序号 28 主动指示报告 `reg=2`。此后四分钟观察窗口内六次低频读取均为 `modem_state=4`（`QMI_READY`），未见重新注册。WDS 未启动，设备保持在健康的 iOS 桌面。 |
 
-`p13-mpss-mdt-span-device` 的单变量候选在真机按同版 MDT 长度完成 `MEM_SETUP`。PAS 38 的 `modem_dtb` 为 `0x1c000`，PAS 4 的 `modem` 为 `0xe400000`。两项鉴权均返回 `rc=0`、`res1=0`。MPSS 在 700 毫秒进入 `READY`，同次 Wi-Fi 通过链路、`en0` IPv4 和默认路由检查。
+按 MPSS 重新鉴权后的首份 UIM 记录复核同模板三轮。原厂以 `PIN_REQUIRED` 结束的一轮，返回后主、辅 GW 均未分配。原厂完成 `LOADED`、`HOME NR` 的两轮，返回后首份记录均显示主 GW 已选中。
 
-同轮 `oem stop` 收到匹配的 SSCTL 应答并确认就绪（`outcome=3`）。PAS 4 关闭仍返回 `-3145800`、`res1=0`，未进入 PAS 38 关闭或撤票。Loader 保留资源（`reason=3`、`device=4`），软件恢复后读到 `xnuloader`、`idle` 及空常驻区。
+另两轮分别使用 `modem_nas_system_info=2` 和 `modem_uim_config=3`，原厂起点也为 `LOADED`、`HOME NR`，返回后仍是主、辅 GW 均未分配。现有切槽对照仅确认各轮观察到的状态，首次绑定的触发条件和因果关系仍待确认。[退网查询候选](#96-退网查询候选的真机验收范围) · [临时 WDS Bind](#6-apn-与移动数据) · [原厂采集判据](#93-原厂预配记录的采集条件)
+
+`p13-mpss-r4-carrier` 组合候选通过真机冷启动。PAS 38 和 PAS 4 的鉴权均返回 `rc=0`、`res1=0`，MPSS 在 700 毫秒进入 `READY`。同次开机通过 Wi-Fi 链路、`en0` IPv4 和默认路由检查。末次 UIM 记录显示主、辅 GW 未分配，NAS 仍在搜索（`reg=2`）。
+
+正常软件温返回时，PAS 4 的 `SHUTDOWN` 返回 `rc=4291821496`（`0xffcfffb8`）、`res1=0`，留存未见 PAS 38 关闭结果。Loader 记录 `reason=3`、`device=4`，进入 `returned-held`，清洁温返回未通过。软件复位后读到 `xnuloader`、`idle` 及空常驻区。该组合的真机 SSR 尚未验证。
+
+本次组合候选的 PAS 4 返回值先出现在运行日志，又随附加的内核消息缓冲区收录，两行对应同一次调用。较早的 `ipa-ap-smr` 和 `ipa-bcm-vcd` 轮也留下相同的 PAS 4 返回值，两轮随后都记录 PAS 38 关闭成功。
+
+`p13-mpss-stop-trace` 在宿主发出 `oem stop` 前观察到自然 SSR。SMP2P `slave-kernel` 从 tick 264 的 `0x106` 变为 tick 408 的 `0x107`，FATAL 置位，两次头部 `flags` 均为零。SMEM 421 记录 `dmm_load_module_v() - dlw_open failed`，失败模块和 `crypto_ddr` 是否相关仍待确认。
+
+SSR 的 PAS 4 关闭只调用一次，返回 `-3145800`（`0xffcfffb8`）、`res1=0`，内核将事务标为 `MODEM_PAS_HELD`。PAS 38 未调用，MPSS 未重启。随后 `oem stop` 读到 `HELD` 并跳过正常停机，最终回收也未取得 PAS 所有权。Loader 返回 `reason=3`、`device=4`，软件复位后为 `xnuloader`、`idle` 且常驻区为空。
 
 历史留存缺少 WAITQ 睡眠、唤醒及恢复调用的记录。`-3145800`（`0xffcfffb8`）的来源和是否属于 WAITQ 仍待定位。[Linux WAITQ 处理](https://github.com/torvalds/linux/blob/v6.14/drivers/firmware/qcom/qcom_scm-smc.c?plain=1#L93-L117)
+
+PAS 4 关闭的 `rc` 和 `res1` 取自 SMC 的 `x0` 和 `x1`。`0xffcfffb8` 的有符号值为 `-3145800`，项目仅将 `0`、`-1` 至 `-5` 判为已结束。MiCode 以 `x0=2/3` 识别 WAITQ 睡眠和唤醒。通用错误映射将未知原码归为 `-EINVAL`，普通 errno 丢失原码。[WAITQ 路径](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/firmware/qcom_scm-smc.c?plain=1#L139-L165) · [状态与错误映射](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/firmware/qcom_scm.h?plain=1#L232-L259)
 
 K90 原厂设备树在 modem remoteproc 节点声明 `crypto_ddr`，SCM 节点没有独立的 `interconnects` 属性。`qcom_q6v5_init` 取得该路径，由 `qcom_q6v5_pas_set_bw` 提交带宽请求。[K90 设备树](data/annibale.dts.gz) · [带宽路径](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/remoteproc/qcom_q6v5.c?plain=1#L706-L713) · [带宽请求](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/remoteproc/qcom_q6v5.h?plain=1#L54-L65)
 
 `adsp_stop` 在关闭 PAS 4 前投票，两项 PAS 都关闭后撤票。[原厂关闭函数](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/remoteproc/qcom_q6v5_pas.c?plain=1#L1060-L1089)
 
+未发布的 `p13-mpss-crypto-stop-device` 候选以 `modem=3` 冷启动，PAS 38 和 PAS 4 鉴权均返回零，MPSS 在 700 毫秒进入 READY 并建立 GLINK。设备健康运行 99.5 秒后，宿主通过 `oem stop` 发起正常停机，收到匹配的 SMP2P ACK 并读回 STOP 已清除（`ack=1 cleared=1`）。
+
+软件确认 `crypto_ddr` 申请完成后进入 PAS 4，返回 `-3145800`（`0xffcfffb8`）、`res1=0`。带宽申请只确认通过软件门槛，硬件状态仍缺独立读回。本轮未进入 PAS 38 关闭或撤票。Loader 以 `reason=3`、`device=4` 保留资源，软件复位后为 `xnuloader`、`idle` 且常驻区为空。清洁温返回和自然 SSR 恢复仍待验收。
+
+后续未发布的 `p13-mpss-ssctl-stop-device` 冷启动正常，MPSS 在 700 毫秒进入 READY，Wi-Fi 同次通过。宿主通过 `oem stop` 发起停机，匹配的 SSCTL 应答及就绪条件均通过（`outcome=3`）。本轮留存无法区分就绪来自 QMI READY 通知还是 SMP2P bit 7。宿主已覆盖应答匹配、SMP2P fallback、SSR 取消和 PAS 前的代际复查。
+
+同轮通过 `crypto_ddr` 软件门槛后，PAS 4 仍返回 `-3145800`、`res1=0`。流程未进入 PAS 38 或撤票，loader 以 `reason=3`、`device=4` 保留资源，软件复位后回到 idle。清洁温返回仍待验收。
+
+`p13-mpss-mdt-span-device` 的单变量候选在真机按同版 MDT 长度完成 `MEM_SETUP`。PAS 38 的 `modem_dtb` 为 `0x1c000`，PAS 4 的 `modem` 为 `0xe400000`。两项鉴权均返回 `rc=0`、`res1=0`。MPSS 在 700 毫秒进入 `READY`，同次 Wi-Fi 通过链路、`en0` IPv4 和默认路由检查。
+
+同轮 `oem stop` 收到匹配的 SSCTL 应答并确认就绪（`outcome=3`）。PAS 4 关闭仍返回 `-3145800`、`res1=0`，未进入 PAS 38 关闭或撤票。Loader 保留资源（`reason=3`、`device=4`），软件恢复后读到 `xnuloader`、`idle` 及空常驻区。
+
+12 月 5 日的候选实载 `08e61f32` 以 `0a0cd286` 为基线，只更换包含 `5c82a954` 的内核。辅助盘、启动卷与启动参数模板均沿用基线。
+
+基线按计划正常停机。候选在 Placement 报错 `10004003` 并启动第二个 SpringBoard 后触发安全停机。两轮终态均为 `returned-held`，日志记录 PAS 4 返回 `-3145800`、`res1=0`，未见 PAS 38 关闭记录。候选的正常停机及自然 SSR 仍待真机验收。
+
+两轮均先保存原始终态与串行日志，再分别软件复位。重新枚举后均确认 `product=xnuloader`、`result=idle`、常驻区为空且 A 槽重试预算充足。回退实载 `f6d829d9` 观察 91.83 秒，Wi-Fi `en0` 的 IPv4 地址和默认路由检查均通过，设备留在 iOS。
+
+候选实载 `08e61f32` 和回退实载 `f6d829d9` 的实际命令行各为 859 字节。移除由运行器写入的 UTC `boot_epoch` 后，命令行逐字节一致。两轮 MPSS 均在 700 毫秒报告 `READY`。
+
+| 观察点 | 候选 `08e61f32` | 回退 `f6d829d9` |
+| --- | --- | --- |
+| 首份匹配的 UIM `0x002f` 应答（事务 3） | 主 GW 已选中槽 0 的 USIM 应用 0，`app_st=2`，PIN1 未验证。辅 GW 未分配 | 主、辅 GW 均未分配。槽 0 的 USIM 应用 0 仍为 `app_st=1`（`DETECTED`） |
+| DMS 上线后的匹配应答（UIM 事务 7） | 主 GW、应用状态与事务 3 一致 | 主、辅 GW 及应用状态与事务 3 一致 |
+| 首份 NAS 应答 | `reg=2`，`READY=0` | `reg=2`，`READY=0` |
+
+两轮均先处理 DMS `mode=5`，之后收到 UIM 事务 3，再收到 DMS SET 成功应答。DMS 的接收回调在打印 `mode=5` 后提交 SET，SET 应答通过当前端点和在途事务匹配。日志约束 AP 提交与应答次序，MPSS 何时执行上线请求仍未知。之后 DMS GET 报告 `mode=0`，两轮都重查卡状态并收到 UIM 事务 7。[DMS 调用与应答路径](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
+
+两轮的 RMTFS 记录均在首份有效 `0x002f` 应答处截止，累计 8 笔请求和 6 个向量。先打开 `modemst1` 和 `modemst2`。UFS 依次从 `modemst1/2/1` 读 1、1、8190 扇区，RAM 副本依次向 `modemst2/1/2` 写 8192 扇区。两轮逐笔的区段分类、重复与交叠标志及 QMI Result、QRTR 本地发送结果相同。诊断未采集逐笔耗时或介质内容。[RMTFS 采集范围](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_rmtfs.inc)
+
+以本轮首笔 NAS 查询发出为起点，候选和回退分别在 607212 和 605181 ticks 后记录 UIM 事务 3 的应答。
+
+回退的 07:02 签名只读快照属于 `f6d829d9` 的同一 MPSS 会话。缓存仍显示主 GW 未分配，NAS 最新通知为搜索，`READY=0`，PIN1 剩余次数未知。缓存的 UIM 时间比事务 7 的日志时间晚 114 ticks，符合该事务更新快照的顺序。§9.7.1 的 06:20 签名只读快照属于基线开机 `0a0cd286`。
+
+两轮首次 GW 差异在 UIM 事务 3 的应答中已经存在。所见 DMS 顺序和 RMTFS 分类均无法决定选卡来源。下一次须在首次预配决定前取得现有原厂 QCRIL 或 DIAG 留存，覆盖触发入口及订阅启用决定，再将 AP 的 `0x0038` 请求与匹配结果关联至首份已绑定 UIM 应答。[原厂日志与接口判据](#93-原厂预配记录的采集条件)
+
+`p13-tftp-ce0` 在真机只读 CMD_DB，确认 `CE0` 的 `unit=7935`、`width=8`、`VCD=6`。同次开机的 PAS 38 `AUTH_AND_RESET` 返回 `rc=2`，`res1` 非零，未见 MPSS READY 或 GLINK 上线。软件回收经过 `returned-held`，复位后读到 `xnuloader`、`idle` 及空常驻区。
+
+`p13-scm-irq-observation` 冷启动时，PAS 38 和 PAS 4 的鉴权均返回 `rc=0`、`res1=0`。MPSS 在 700 毫秒进入 READY，随后建立 GLINK。同次开机通过 Wi-Fi 扫描、`en0` IPv4 及默认路由检查，设备健康运行 99.7 秒并留在 iOS。本轮未触发 WAITQ 观测条件，`INTID 994` 的中断投递仍待确认。
+
+同次开机的只读快照确认主 GW 已绑定，USIM 仍需验证 PIN1，剩余 3 次。NAS 处于搜索状态（`reg=2`），尚未建立 SIM `READY` 区间。
+
 `p13-drv2-scm-device` 冷启动时，Goodix 未确认供电，UFS 的 CX/MX 投票返回 `0/0`，带宽请求失败。PCIe 首笔 `ldof1` 投票未确认，系统进入桌面时没有 `en0` 或 IPv4 默认路由。同轮 PAS 38 和 PAS 4 鉴权均返回零，MPSS 在 800 毫秒进入 READY 并建立 GLINK。软件复位后 loader 回到 idle。
 
 失败轮启动快照 `s001` 的第 290–291 行确认 DRV2 3.8 有 8 个 TCS，每槽物理容量 `NCPT=16`。第 298 行的 TCS0 空闲，仍保留 UEFI 的触发位和 7 条 DDR 命令。宿主回放复现了旧候选在提交前拒绝该状态。继承槽接手及在途请求保留通过宿主回归和 ARM64 链接。
 
-恢复 `p13-scm-irq-observation` 基线后，PCIe 进入 L0，MHI 和 ath12k 启动，Wi-Fi 扫描、`en0` IPv4 和默认路由均通过。设备健康运行 100.3 秒，留在 iOS。
+恢复 `p13-scm-irq-observation` 基线后，PCIe 进入 L0，MHI 和 ath12k 启动，Wi-Fi 扫描、`en0` IPv4 和默认路由均通过。观察 100.3 秒后设备留在 iOS。
+
+`p13-drv2-wifi-restore-device` 的留机回查与此前确认 PIN1 的快照分属两次开机。基带已发生一次自然 SSR，PAS 4 关闭返回 `-3145800`、`res1=0`。基带随后保持关闭。只读快照返回 `ready_interval=0`，当前主 GW、SIM READY 和 NAS 注册均记为未知。
 
 第三轮 `p13-drv2-irq-clear-device` 使用 IRQ 清除修订版，通过正常冷启动。Goodix 确认 1.8 V 供电并就绪。UFS 的 CX/MX 投票均成功，系统从原 UFS 根卷启动。PCIe 确认首笔 `ldof1` 投票并进入 L0，随后 MHI 和 ath12k 就绪。
 
 同轮 ADSP 在 460 毫秒进入 READY。MPSS 的 PAS 38 和 PAS 4 鉴权均返回零，MPSS 在 700 毫秒进入 READY 并建立 GLINK。Wi-Fi 扫描、`en0` IPv4 和默认路由通过。设备健康运行 100.1 秒，末次 CPU 温度读数为 42.6 °C 和 43.8 °C，留在 iOS。本轮未观察到实际 TCS 超时或竞争，仍待真机验证。
 
+第三轮 RFFE 模块 TFTP 对照记录五笔读取请求，均命中文件且 `OACK` 成功。四笔收到末块 `ACK`，一笔在 `OACK` 后由客户端以结果 `9` 结束。第四笔发送第 2 块返回过一次 `35`，随后同一块发送成功，客户端最终确认第 6 块。
+
+对照轮健康运行 99.9 秒，未观察到自然 FATAL 或 SSR。留存时间对应宿主首次采到该记录的快照，逐事件固件时间仍缺。当前无法将这些读取与失败轮的 `dlw_open` 关联。
+
+忽略来源端口编号，Wi-Fi 恢复轮、`p13-mpss-stop-trace` 和上述健康对照的前 18 笔 TFTP RRQ 一致。Wi-Fi 恢复轮最后一笔请求 `rffe_pid0x83a_1_02.mbn`，`rsize=76356`、`seek=126976`，命中只读文件。留存缺少这笔读取的完成信息。另两轮随后都记录了第三个文件 `rffe_pid0x839_40.mbn` 的首笔请求。
+
+两轮发生自然 SSR 的留存均记录 `rx_nomem=1`。Wi-Fi 恢复轮的计数记录晚于 FATAL，`p13-mpss-stop-trace` 轮早于 FATAL。健康对照读到 `rx_nomem=0`。旧路径的宿主故障注入确认分配失败会让 GLINK 消耗该帧并归还 intent，QRTR 未收到该帧。真机缺少丢帧的类型、端口和发生时点，`dlw_open` 的触发原因仍待确认。
 
 GLINK 接收修订版让 QRTR 在同步回调期间直接读取 worker 的重组缓冲。宿主回放通过单次和持续的接收分配故障注入、分片重组、两种 intent 回收及回调内同步回发。[GLINK 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-loader.py)
 
@@ -440,6 +634,7 @@ GLINK 接收修订版让 QRTR 在同步回调期间直接读取 worker 的重组
 该轮五笔自然 TFTP 请求均命中文件，`OACK` 均发送成功。四笔收到末块 `ACK`，一笔在 `OACK` 后由客户端以结果 `9` 结束。第四笔发送第 2 块返回 `35`，同一块随后重传成功。
 
 同次开机的只读快照显示主 GW 未分配，未建立 SIM `READY` 区间，NAS 仍在搜索（`reg=2`）。设备留在健康的 iOS 桌面。
+
 ### 9.6 退网查询候选的真机验收范围
 
 - 新增独立参数会使启动命令行超过 861 字节限制。候选沿用 `modem_nas_system_info`，用值 `2` 选择退网查询。标准启动入口生成的命令行为 859 字节，真机实际命令行确认了 `modem_nas_system_info=2`。
@@ -465,7 +660,17 @@ GLINK 接收修订版让 QRTR 在同步回调期间直接读取 worker 的重组
 
 本轮主辅 GW 均未分配，NAS 仍在搜索（`reg=2`），未建立 `READY` 区间。注册拒绝、重试和恢复后的状态刷新仍由宿主验证。
 
-普通 UIM 日志省略事务号，槽位记录未区分查询应答与主动通知。真机验收覆盖这次冷启动的事件顺序，首次 GW 绑定来源仍未知。设备保持在健康的 iOS 桌面。
+普通 UIM 日志省略事务号，槽位记录未区分查询应答与主动通知。真机验收覆盖这次冷启动的事件顺序，首次 GW 绑定来源仍未知。
+
+- `aee5369` 辅助盘的 UIM v3 单变量轮继续留在同一次开机。按主机时钟，从本轮载荷更新 `boot_epoch` 到保存后续读数约 17 分 15 秒。只读观察仍显示主 GW 未分配、NAS 搜索和 `READY=0`，同次 `en0` IPv4 和默认路由正常，留存日志未见 SSR。
+- 随后完成 §9.3 的原厂只读采样，再用 UIM v3 模板重新启动 iOS。新开机健康观察 91.98 秒，系统 shell 保持一个，GPU 有提交，`en0` 的 IPv4 和默认路由均通过。设备留在 iOS。
+- 同次恢复开机以 `O_RDONLY` 读回蜂窝状态，实载摘要以 `81b50553` 开头。主 GW 已自然选中并确认目标 USIM（`target_confirmed=1`），状态为 `PIN_REQUIRED`，PIN1 剩余 3 次。NAS 仍在搜索（`reg=2`），未建立 `READY` 区间。探针读回匹配，临时文件清理通过。同次开机另做了[设置首屏复核](#31-设置中的蜂窝网络入口)。
+- 同一载荷开机约 61 分 49 秒后再次只读检查，主 GW 仍指向已确认的 USIM，状态仍为 `PIN_REQUIRED`，PIN1 剩余 3 次。MPSS 会话计数和 UIM、NAS 状态时间戳均与前次快照一致。末次读数仍为 `ready_interval=0`、NAS 搜索（`reg=2`）。
+- 本次留存的健康日志片段记录了一次系统 shell 连接和五条 GPU 帧记录。该片段未见 panic、MPSS FATAL 或 SSR。探针清理后 loader 仍报告 iOS 在运行。
+
+原 v3 留机轮与恢复轮分属两次开机。首次主 GW 选择的触发条件仍待确认。
+
+`p13-scm-irq-observation` 和 `p13-drv2-glink-rx` 分属两次开机，首份 UIM `0x002f` 均早于当轮 DMS `mode=0`。前一轮的主 GW 已指向槽 0 的 USIM 应用 0，应用要求验证 PIN1。GLINK 接收修订轮的主、辅 GW 均未分配，USIM 为 `DETECTED`。两轮在 DMS 上线后的 `0x002f` 重查均保留各自的主 GW 状态。
 
 宿主回放复现了 UIM 同端点重复公告清除在途 `GET_CARD_STATUS` 事务，工作线程随后重发查询并覆盖原事务。修复后，已选节点和端口再次公告时按 NAS 的处理直接返回，原应答仍可匹配。实际端点替换及 SSR 恢复继续触发查询，SSR 前的迟到应答仍会丢弃。[接收路径](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c) · [公告与轮询回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-nas.py)
 
@@ -487,7 +692,9 @@ GLINK 接收修订版让 QRTR 在同步回调期间直接读取 worker 的重组
 ### 9.8 NAS 制式与 CoreTelephony 显示
 
 - 旧内核会把未知制式映射为 LTE，Signal Info 也能覆盖 Serving System 的制式。修复后，内核仅从通过校验的 Serving System 应答或通知发布制式，分别记录 `Unknown` 和 `None`。信号消息继续独立更新测量值和格数。[NAS 接收路径](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_nas.inc)
-- 旧 CoreTelephony 路径在基带仍搜索时即可返回 NR。候选的 `currentRadioAccessTechnology` 和 `serviceCurrentRadioAccessTechnology` 只在同一内核快照确认 USIM `READY`、已注册且制式已知时提供项目制式值，保留系统原方法的结果和回退。[用户态回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
+- 旧 CoreTelephony 路径在基带仍搜索时即可返回 NR。仅当同一内核快照确认 USIM 为 `READY`、网络已注册且制式可映射时，适配才提供项目制式值。[用户态回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
+  - `currentRadioAccessTechnology` 优先采用快照中的合格制式，取不到时调用系统原方法。
+  - `serviceCurrentRadioAccessTechnology` 优先返回系统原方法的非 `nil` 字典。原值为 `nil` 时才尝试用合格快照生成字典。
 - `CTCarrier.allowsVOIP` 描述运营商是否允许在其网络使用 VoIP，用户态修订保留系统原 getter。主 USIM 已选、等待 PIN1、QMI 就绪且 NAS 搜索的宿主回放确认原方法的 `false` 和 `true` 均可读回。宿主回归及隔离 arm64e 库构建和严格签名检查通过。真机尚待只更换该库复核载入和 getter 返回。普通电话仍按 §7 的 QMI、受控对端和双向音频判据验收。[用户态实现](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc) · [宿主回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
 - 10 项宿主检查、91 项 QMI 检查和 ARM64 整核链接均通过。用户态候选为 arm64e，ad hoc 签名通过。以 `c8f0b97` 发布辅助盘为基线，比对除卷根目录外的 738 个条目，只有 `libannibale-app.dylib` 被替换。
 - `189d036` 的真机载入轮只更换辅助盘。同次开机的唯一 `systemstatusd` 进程已映射该库。读回映射路径指向的文件，其 SHA-256 与候选一致，严格签名检查通过。

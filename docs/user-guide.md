@@ -11,14 +11,14 @@
 把下面这段话交给 AI Agent，它会按本文做完检查和准备，再分区、启动：
 
 ```text
-请协助我体验 https://github.com/iola1999/hackios-redmi-k90-annibale 。按仓库里的 docs/user-guide.md 操作，遇到细节再读其中链接的手册。先问清我的电脑系统、手机存储容量和想给 iOS 数据盘分多少空间；只读核对机型、bootloader 解锁状态、root、当前 Android 槽位和 UFS LUN 0 分区表，并建议我先备份。从 Releases 下载最新版并校验，准备 IPSW、读取手机固件、合成引导镜像，划分区之前先临时启动确认屏幕能显示开机菜单。每次写分区、写系统盘、刷引导镜像或切换槽位前，列出设备、目标分区、LBA 范围、文件哈希和恢复方法，等我确认。不要解锁或锁定 bootloader。
+请协助我体验 https://github.com/iola1999/hackios-redmi-k90-annibale 。按仓库里的 docs/user-guide.md 操作，遇到细节再读其中链接的手册。先问清我的电脑系统、手机存储容量和想给 iOS 数据盘分多少空间；只读核对机型、bootloader 解锁状态、root、当前 Android 槽位和 UFS LUN 0 分区表，并建议我先备份。从 Releases 下载最新版并校验，准备 IPSW、读取手机固件、合成引导镜像，划分区之前先临时启动确认屏幕能显示开机菜单。每次写分区、写系统盘、刷引导镜像或切换槽位前，列出设备、目标分区、LBA 范围、文件哈希和恢复方法，等我确认。
 ```
 
 ## 2. 准备条件
 
 手机：
 
-- REDMI K90（代号 `annibale`），bootloader 已解锁，Android 已用 Magisk 或 KernelSU 获取 root。
+- REDMI K90（代号 `annibale`），bootloader 已解锁（小米解锁会清空 `/data`，解锁前请先备份数据），Android 已用 Magisk 或 KernelSU 获取 root。
 - `/data` 剩余空间要能让出 iOS 的分区：系统盘 16 GiB，数据盘大小自选，其中末尾 32 MiB 划为 NVRAM 分区 `darwin_nvram`。写系统盘时还要在 `/data/local/tmp` 暂存单个最大约 9.8 GB 的文件。
 
 电脑（macOS 或 Linux；Windows 请用 WSL，未验证）：

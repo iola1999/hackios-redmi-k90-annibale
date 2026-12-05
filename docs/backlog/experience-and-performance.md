@@ -83,8 +83,8 @@
 | [P10](platform.md) | 原生温控服务与传感器 | 待验收 | `task-173` |
 | [P11](platform.md) | CLPC 与动态调频 | 待验收 | `task-174` |
 | [P12](platform.md) | 固件温度保护与 ACD | 待验收 | `task-175` |
-| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | 基带、电话、短信与移动数据 | 12 月 5 日 06:20，槽映射补查轮的签名只读快照确认主 GW 已选中目标 USIM，PIN1 剩余 3 次。该轮 NAS 搜索，`READY=0`。较早的 Placement 恢复轮曾读到双 GW 未分配。12 月 4 日曾在同一 `READY` 区间确认 5G 注册，无主动 USB 命令的 90.01 秒对照结束时仍已注册。原厂已读到 QCRILD 首次启动和框架首条已选 USIM 记录，首次 GW 绑定来源仍未知。更长时间运行、重启后恢复及蜂窝业务仍待验。[槽映射轮只读快照](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#971-槽映射与-ready-补查) · [RMTFS 对照](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#95-mpss-服务公告与复位对照) | `task-176` |
-| [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成) | 独立基带的 SystemStatus 服务显示 | 已验证 `01028a4` 和 `c8f0b97` 发布库的真机载入。同次独立基带开机的状态栏裁剪仅见 Wi-Fi 和电量，设置主列表无「蜂窝网络」。界面状态与实卡注册仍待核对。[同开机观察](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | `task-255` |
+| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | 基带、电话、短信与移动数据 | 当前 iOS 开机的签名快照确认主 GW 已选中目标 USIM，仍需验证 PIN1。[当前开机读数](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) 原厂首次 GW 绑定来源仍待确认。更长时间运行、重启后恢复和蜂窝业务仍待验。 | `task-176` |
+| [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成) | 独立基带的 SystemStatus 服务显示 | 已验证 `01028a4` 和 `c8f0b97` 发布库的真机载入。既往独立基带开机的状态栏裁剪仅见 Wi-Fi 和电量，设置主列表无「蜂窝网络」。界面状态与实卡注册仍待同轮核对，原版接管及业务仍待验收。[同开机观察](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | `task-255` |
 | [P13 WDS 子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) | 移动数据会话与实际双向收发 | WDS 在 UIM 失效后须重新确认 `READY` 和 NAS 注册。有效 NAS 指示撤销在途恢复查询后，既有轮询会重发并等待新的匹配应答。宿主及隔离链接通过。生产 IPA/GSI 收发尚未接入，待确定通道、中断和 BSD 地址与路由的归属。数据路径可用、同会话确认 USIM `READY` 和 NAS 注册并取得移动数据业务授权后，再验收参数、双向流量与 Stop 清理 | `task-256` |
 | [P14](platform.md) | ADSP 文件位置及短写修复已通过宿主。仍待确认实际 Data 卷、CSV 写入顺序、重复内容与空 SUID 的关系及 iOS 消费者 | 待验收 | `task-177` |
 | [P16](platform.md) | 原场景 Iris VPU 停机已通过，仍待 GPU 正常释放、再启动及故障复位 | 待验收 | `task-178` |
@@ -155,8 +155,8 @@
 | UX-05 | 备忘录与股票组件占位按用户原决定暂缓 | [搁置记录](../plan/2026-11-16-followup.md#1-当前基线与搁置边界) | `task-206`, `task-224` 暂缓 |
 | UX-06 | 已见的「始终允许」符合原版两阶段。若完成授权、正常重启后同活动仍询问，再排查 | [来源](../plan/2026-12-03-issue-fix-sweep.md) | `task-207` 条件待办 |
 | UX-07 | Resident Evil 4 实际运行与画面兼容，先区分历史着色器记录和现行版本上的可复现故障 | [来源](../../hackios-xnu-userland/docs/air.md) | `task-208` |
-| UX-08 播放 | 红果原片无法正常播放，验收创建解码器、竖屏首帧与连续播放 | [来源](../analysis/2026-12-01-rca-m12-software-decode.md) | `task-96` |
-| UX-08 全屏 | 旧候选已通过四角读回，现行 resolve 修复已有宿主检查。候选开机稳定性及原应用进入、退出全屏与返回仍待验收 | [横向分配记录](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) | `task-248` |
+| UX-08 播放 | 红果仍已安装，原片缺可定位且可复播的样本。片源确认后验收解码器创建、竖屏首帧与连续播放 | [片源与复测条件](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) | `task-96` |
+| UX-08 全屏 | 早期候选四角读回通过。现行候选与对照均通过静默冷启动，原应用进入、退出全屏与返回仍待验收 | [横向分配记录](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) | `task-248` |
 | UX-09 | 空分享面板已验收。仅跟踪 TrollStore 收到大 IPA 的 URL 前 12.242 秒的停帧。确认原 IPA 位置，在既有健康轮次复用原场景，同一次停帧采集 Files 和 `SharingUIService` 的等待栈 | [大文件记录](../progress/2026-12-02-device-fixes.md#3-当晚新增问题) | `task-209` |
 | UX-10 | 知乎单次白屏未伴随崩溃，原轮 Safari 回归通过。等相同导航的新记录再排查 | [原轮记录](../progress/2026-11-27-batch7-user-visible.md#2-b5r18-四判决11-27-下午pre-0024-基线稳定轮-41-分钟) | `task-210` 条件待办 |
 | U3/U9 | 后摄实际方向与预览延迟、照片缩放前后方向分别验收 | [来源](../progress/2026-11-21-user-test-issues.md) | `task-216` |
@@ -200,8 +200,8 @@
 | 238、239、243、244 | [P13 原厂预配归因](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)。订阅选择及预配候选仍隔离。只读槽位映射已确认，原厂订阅启用决定及首次 GW 绑定仍缺同机同卡的获准时间线。 |
 | 241、245、246 | [P13 同会话验收](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)。早期真机对照已验证扩展读取格式，当轮实卡为 `DETECTED`，`task-241` 隔离候选的额外 NAS 查询未触发。默认关闭的被动记录已过宿主，用于同一 READY 区间内关联 NAS 请求、应答与失效边界。[12 月 4 日实卡复测](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) |
 | 240、242 | [M1 硬解恢复](../analysis/2026-12-01-rca-m12-software-decode.md)中，受控拒绝后可停流、关闭并新开会话。原应用及同会话换尺寸仍待验收。 |
-| 247 | [M18 停止计数](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启)。用户态 `fb18bbd` 在工作线程退出后读取计数，宿主通过。随相机切换验收，旧进程重启的首次故障仍缺记录。 |
-| 248 | [红果全屏](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配)。旧隔离候选四角读回通过，留机检查失败。内核 `43716cde` 修复 resolve 生命周期并补宿主回归。仍需验候选开机稳定性及原应用进出全屏。 |
+| 247 | [M18 停止计数](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启)。用户态 `fb18bbd` 修复停止日志中的诊断帧计数，宿主通过，现行离线发布包已包含修复。留机载荷仍用旧库，原切换场景与进程重启首因仍待验。 |
+| 248 | [红果全屏](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配)。旧隔离候选四角读回通过，留机检查失败。内核 `43716cde` 修复 resolve 生命周期并补宿主回归。现行候选与对照均通过静默冷启动，原应用全屏交互仍待验收。 |
 | 249 | [P19 开机亮度抖动](../progress/2026-11-27-batch8-opening.md#5-b5r24-判决11-27-凌晨flipwd13-组合轮)按 `b5r24` 原场景及交互验收关闭，现行内核保留修复。硬件渐变与 HBM 由 `task-181` 跟踪。 |
 | 250 | 历史问题和近期任务的逐项复核归入本表。计划与交接的同步对应 `task-251`。 |
 

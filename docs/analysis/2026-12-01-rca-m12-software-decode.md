@@ -98,6 +98,17 @@ USB 临时开机进入 `btearc1` 后，用同一 H.264 和 HEVC Main10 样本再
 
 - [旋转宿主回归](../../hackios-xnu-kernel/tools/tests/test-metal-rotation-resolve.py)覆盖 32 组记录与持有条件、无 draw resolve，以及旋转和普通目标的 Load／Clear／DontCare。普通 pass 仍在首个有效 draw 前记录 clear；没有有效 draw 的 clear-only pass 在 `endEncoding` 记录一次。夹具调用生产 clear 与结束方法，以标记模拟通过校验的 draw；未执行完整 draw 参数校验。撤回无 draw resolve 或旋转 load 均导致断言失败。
 - [提交与完成回归](../../hackios-xnu-kernel/tools/tests/test-metal-completion.py)通过 15 个用例、6 个故障变异及 TSan 正反对照。模拟旋转 store 拒绝后，后续工作停止，已提交工作仍等待 fence，命令缓冲以 `Error` 完成。宿主检查覆盖生产代码的顺序及拒绝返回，未测 A830 实际提交拒绝。普通格式 94、BGRA8、纹理视图、IOSurface 别名与 AIR 反射回归通过。
-- 用当前共享源码在隔离目录编译并链接两份 iPhoneOS 26.0 `arm64e` 库。Metal 从两份生产 Objective-C 源码重建，AIR 用现有 Ninja 参数重编 `air_metal.c`，复用已构建的 Mesa 静态依赖后重链接。依赖清单确认引用了共享候选的 clear、draw 与 copy 文件。两库的架构、安装名和临时签名通过检查；Metal 保留 `rwa_texture_rotate` 动态查找，AIR 导出该符号及 `rwa_render_clear`、`rwa_compute_get_reflection`。共享构建树未改动，未组装载荷或装载新库。
+- 用当前共享源码在隔离目录编译并链接两份 iPhoneOS 26.0 `arm64e` 库。Metal 从两份生产 Objective-C 源码重建，AIR 用现有 Ninja 参数重编 `air_metal.c`，复用已构建的 Mesa 静态依赖后重链接。依赖清单确认引用了共享候选的 clear、draw 与 copy 文件。两库的架构、安装名和临时签名通过检查；Metal 保留 `rwa_texture_rotate` 动态查找，AIR 导出该符号及 `rwa_render_clear`、`rwa_compute_get_reflection`。该隔离构建阶段验证到动态库链接。
 
-此前的静默配对在 K90 的 Adreno 830 上使用同一探针，早于本节两项 resolve 修复。普通 48×80 IOSurface 在两份载荷上均通过；转置用例在原驱动导入时返回空纹理，候选以 48×80 存储正确导入 80×48 逻辑纹理，完成渲染并读回预期的四角像素。该结果覆盖转置导入和写回。候选的启动快照记录了两个不同的 SpringBoard shell PID，未通过留机巡检。原应用的全屏切换和持续交互尚未复测。
+此前的静默配对在 K90 的 Adreno 830 上使用同一探针，早于本节两项 resolve 修复。普通 48×80 IOSurface 在两份载荷上均通过；转置用例在原驱动导入时返回空纹理，候选以 48×80 存储正确导入 80×48 逻辑纹理，完成渲染并读回预期的四角像素。该结果覆盖转置导入和写回。该早期候选的启动快照记录了两个不同的 SpringBoard shell PID，未通过留机巡检。
+
+12 月 3 日另做两轮静默冷启动。两轮使用相同内核、启动卷及 `modem=0`，并关闭扬声器和触觉。读回辅助盘 747 个条目，确认文件内容仅有三处差异，分别为 Metal 驱动、AIR 库及 `AnnibaleMetal.bundle` 的可执行文件。相关压缩属性也随二进制内容变化。
+
+| 载荷 | 桌面巡检范围 | SpringBoard shell 与 GPU |
+|---|---|---|
+| 对照 | 启动后 24.4～75.9 秒，11 张截图 | 同一 PID。记录 2041 次 GPU 提交，未见停止提交 |
+| 现行候选 | 启动后 24.0～75.3 秒，11 张截图 | 同一 PID。记录 1808 次 GPU 提交，未见停止提交 |
+
+两轮均进入健康桌面。现行候选完成本次静默冷启动验收。原应用的播放、进入全屏、持续交互、退出及返回仍待验收。
+
+在现行候选运行时，只读检查确认红果仍已安装。旧记录仅有集数序号和加载失败，缺少可定位并复播的固定视频。播放验收停在片源确认，本轮未启动红果。
