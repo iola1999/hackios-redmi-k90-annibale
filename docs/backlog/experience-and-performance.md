@@ -55,7 +55,7 @@
 | [M6](multimedia.md) | 相机画质调校（人像模式属外部边界） | 待验收 | `task-131` |
 | [M7](multimedia.md) | 板级核对、条纹及 TFE2 单帧 RAW 已有记录。ISP 持续输出待重建旧诊断输入后验收 | 条件待办 | `task-132` |
 | [M10](multimedia.md) | 系统相机尚无新 MOV。默认 AVC／HEVC 编码会话均接受 12 帧，首个回调错误为 `-12908` | 待验收 | `task-141` |
-| [M11](multimedia.md) | SLM 管线探针耗时 | 待验收 | `task-145` |
+| [M11](multimedia.md) | 当前 SLM 建管线冷／暖耗时已实测，实际派发及历史长等待的归属待验 | 待验收 | `task-145` |
 | [M12](multimedia.md) | 软件解码覆盖与线程开销 | 待验收 | `task-160` |
 | [M4（Safari 音视频播放）](multimedia.md) | Safari 网页彩色视频和 PCM 音频在 b5r86 通过 | 已归档 | `task-161` 已关闭 |
 | [M8](multimedia.md) | 默认麦克风（DMIC0）真机录音保存和环回通过 | 已归档 | `task-163` 已关闭 |
