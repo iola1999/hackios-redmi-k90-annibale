@@ -13,7 +13,7 @@
 | M16 | 后摄近处与远处点按对焦声 | 内核 `a5977be8` 按 GT9764V 双向驱动使用零电流位 512 和小步移动；s2d 用户已确认切入和前后切换无咔嗒。OIS 属于 ADSP `gt978x` 路径。 | 分别听辨近、远点按，以及离开相机仍可单独复现的声音。 | [批 29](../progress/2026-11-29-batch29-results.md) §3 · [复核](../analysis/2026-12-01-rca-m16-vcm-focus-click.md) |
 | UX-08（全屏） | 横向 framebuffer 导入及实际应用全屏 | 早期候选在 A830 通过转置 IOSurface 导入和四角读回，该轮启动巡检未通过。顶层 `0529f46` 汇入内核 `43716cde` 与用户态 `294a385`，两库隔离编译及宿主回归通过。现行候选和对照均通过静默冷启动。 | 用原应用验证进入全屏、持续交互、退出与返回。应用首帧和持续播放由 M1 验收。 | [全屏复核](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) |
 | M5 | 奇数尺寸和写入表满的真机回归 | K90 和原生 Mac 已逐像素通过奇数尺寸 NV12/P010 的平面写入、读回与保护区检查。 | 真机写入表满时的等待与资源释放仍待验收。 | [奇数平面的尺寸与读回](../analysis/2026-11-11-multimedia-validation.md#36-进程自有-iosurface-的相机输入) · [宿主与日常回归](../progress/2026-11-27-batch16-results.md#5-批-16-已合入过审的代码清单) |
-| M15 | `format 5` 专项切流 | 用户态 `3617719` 保留 `IntermediateTap`；`fcaf6e1` 的宿主回归覆盖全量格式和 `FormatIndex=5`，2/2 通过。 | 随相机专项验收锁屏右滑进入相机后切至原格式，观察构图、首帧和 `cameracaptured`。 | [原事故](../progress/2026-11-26-batch6-stall-verdict.md#5-format-5-崩溃新发现已入-backlog-m15) |
+| M15 | `format 5` 专项切流 | 用户态 `3617719` 保留 `IntermediateTap`；`fcaf6e1` 的宿主回归覆盖全量格式和 `FormatIndex=5`，2/2 通过。 | 锁屏进入相机已取得格式 16 首帧，待实际选中格式 5 后核对构图和连续预览。[锁屏入口实测](../analysis/2026-11-17-camera-pipeline-and-isp-fixes.md#6-锁屏进入系统相机) | [原事故](../progress/2026-11-26-batch6-stall-verdict.md#5-format-5-崩溃新发现已入-backlog-m15) |
 | U3／U19 | 前后摄实际方向、后摄预览延迟 | 照片缩放方向和前摄 30 fps 已验，见第 3 节。前摄前向文字目标已有测量；后摄预览方向和延迟仍缺原条件。 | 在充分光照下用实体目标分别核前后摄方向和后摄输入到可见预览延迟。 | [原反馈](../progress/2026-11-21-user-test-issues.md#4-开发分支上的复现结果) · [前摄安装角](../progress/2026-11-25-batch5-ane-fallback.md#14-前摄安装角定案-180文字靶标终验) |
 
 NV12／P010 的 BT.601／709／2020、有限域／全域 12 组 GPU 色值检查已经通过，原版 SLM 两条管线构造也已通过。这些结果用作后续回归基线。
@@ -26,7 +26,7 @@ NV12／P010 的 BT.601／709／2020、有限域／全域 12 组 GPU 色值检查
 | M7（条件项） | 硬件 ISP 持续输出 | 板级资源、原条纹原因和 TFE2 单帧 RAW 写入已确认。前后摄持续流与整帧 DMA 已归档。旧 ISP 诊断补丁的可重建输入未确认。 | 有具体硬件 ISP 消费者后再复建 TFE2，测持续输出，并与现行软件路径比较同场景画质。 | [TFE2 复核](../analysis/2026-12-01-rca-m7-camera-hw-path.md) |
 | M10 | 录像与多摄功能 | 录像操作后未取得新 MOV。独立进程的默认 RTVC 会话创建成功，编码零输出；显式指定 VCP HEVC 的会话创建失败。[K90 编码对照](../analysis/2026-12-01-rca-m10-video-encode.md#9-12-月-5-日系统相机和编码对照) | 录像、多摄、HDR／多帧、AON、硬件 ISP 各自评估依赖与范围，选定目标后再安排实现 | [相机路线 §4.3](../plan/camera-plan.md#43-分级路线)、[录像编码只读分析](../analysis/2026-11-30-ro-video-encode-contract.md)、[AppleAVE2 内核接口只读分析](../analysis/2026-11-30-ro-appleave2-kernel.md)、[12 月复核](../analysis/2026-12-01-rca-m10-video-encode.md) |
 | M11 | SLM 管线探针耗时 | K90 的 `slm_calc_eyes` 在空缓存／复用缓存时，管线创建为 7.336／3.807 ms。历史 47 秒只有进程级记录。 | 应用实际派发及原长等待的时间归属仍待核实。 | [SLM 冷暖实测](../analysis/2026-12-01-rca-m11-shader-compile-time.md#9-12-月-5-日的冷暖缓存对照) |
-| M12 | 软件解码覆盖与线程开销 | H.264 对照按 PTS 对齐后 30/30 帧软硬解像素校验相同。已有 H.264／VP9 路径，跨构建的耗时不能直接用于对比。 | 先确认格式、解码器选择和冷启动故障，比较吞吐、CPU、同步及播放结果 | [视频分析 §6](../analysis/2026-11-05-video-decode.md)、[12 月复核](../analysis/2026-12-01-rca-m12-software-decode.md) |
+| M12 | 软件解码覆盖与线程开销 | 同一构建、34.55 °C 下，软件和硬件请求各三次，12 帧的逐 PTS 校验一致。已取得短片客户端 CPU 和进程耗时。 | 核对 VP9 选择、系统服务 CPU、持续播放吞吐和音画同步。 | [视频分析 §6](../analysis/2026-11-05-video-decode.md)、[12 月复核](../analysis/2026-12-01-rca-m12-software-decode.md) |
 
 当前按真实传感器、DMA、原生会话和用户可见结果分阶段验收，设备访问与恢复条件遵循[真机手册](../plan/device-test-playbook.md)。蓝牙音频的连接与传输前提见[外设待办](platform.md)。
 

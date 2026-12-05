@@ -56,14 +56,14 @@
 | [M7](multimedia.md) | 板级核对、条纹及 TFE2 单帧 RAW 已有记录。ISP 持续输出待重建旧诊断输入后验收 | 条件待办 | `task-132` |
 | [M10](multimedia.md) | 系统相机尚无新 MOV。默认 AVC／HEVC 编码会话均接受 12 帧，首个回调错误为 `-12908` | 待验收 | `task-141` |
 | [M11](multimedia.md) | 当前 SLM 建管线冷／暖耗时已实测，实际派发及历史长等待的归属待验 | 待验收 | `task-145` |
-| [M12](multimedia.md) | 软件解码覆盖与线程开销 | 待验收 | `task-160` |
+| [M12](multimedia.md) | 同构建 H.264 短片已核对像素和客户端 CPU，持续播放与系统服务开销待验 | 待验收 | `task-160` |
 | [M4（Safari 音视频播放）](multimedia.md) | Safari 网页彩色视频和 PCM 音频在 b5r86 通过 | 已归档 | `task-161` 已关闭 |
 | [M8](multimedia.md) | 默认麦克风（DMIC0）真机录音保存和环回通过 | 已归档 | `task-163` 已关闭 |
 | [M13](multimedia.md) | 同一命令缓冲中不同 usage 的两个 wrapper 通过 A830 写后读、保护区和漏写对照 | 已验收 | `task-190` |
 | [M9](multimedia.md) | 现行 loader 保留 UEFI 供 `oem stop`；旧启动契约已核，实际 USB 恢复、GPU 隔离及 Iris 运行期问题分别跟踪 | 已归档 | `task-191` 已关闭 |
 | [M5](multimedia.md) | 奇数尺寸 NV12/P010 在 A830 与 Mac 均通过，写入表满时的真机行为待验 | 待验收 | `task-192` |
 | [M14](multimedia.md) | 点按对焦框和 `FocusNow` 已修复；b5r4 三次操作通过 | 已归档 | `task-193` 已关闭 |
-| [M15](multimedia.md) | `format 5` 崩溃修复已过宿主；仅余锁屏右滑进入原拍摄格式的真机验收 | 待验收 | `task-195` |
+| [M15](multimedia.md) | 锁屏进入系统相机已验证格式 16 的预览和退出，原格式 5 仍待真机验收 | 待验收 | `task-195` |
 | [M1](multimedia.md) | Iris 硬解出帧已验；运行换尺寸后拒绝、停止和新会话恢复有合成样本结果 | 阶段已归档 | `task-96` 仅留未验的原应用及会话场景 |
 | [M6（前摄 `-16808`）](multimedia.md) | b5r61 前摄预览及保存通过，未出现 `-16808`/`-31710` | 已归档 | `task-197` 已关闭 |
 | [M4（后摄连拍与 PDAF）](multimedia.md) | 后摄三槽连拍、`AE` 阻尼和 `OVX8000 Mode 24 VC1` PDAF 真机通过 | 已归档 | `task-198` 已关闭 |

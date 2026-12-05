@@ -56,3 +56,7 @@ iOS 26 `cameracaptured` 在预览缩放与静态图像 PhotonicEngine 处理中�
 
 - **`CAM-3` 图像压缩编码落盘**：`stage4-v7` 中 `StillImage` 双帧交付与 `NRFV4` Metal 计算管线均已零错误跑通，但 `/private/var/mobile/Media/DCIM/100APPLE` 尚未生成 JPEG／HEIC 文件。11-18 的观测与下一步见[相机观测与闪烁](../progress/2026-11-18-camera-trace-and-perm-flicker.md)；快速重开切后台时 `BWPreviewStitcherNode`（DSC `0x1aeca34c4`）的停流断言仍待排查。
 - **`CAM-1` 原厂 `TFE2` 完整写出路径**：当前 `IFE_LITE` RDI0 路径已可支撑 30 fps 实时预览，消除 256B 半块条纹需对照原厂 `TFE2` 寄存器序列进一步验证；11-18 补读结果见[多专题研究 §7](../analysis/2026-11-16-multi-topic-research.md#7-相机)。
+
+## 6. 锁屏进入系统相机
+
+12 月 5 日从锁屏打开相机，系统选择格式 16，首帧为 1608×1206 的 420f。停止时驱动计数为 112 帧、111 张已交付图像。打开前、预览中和退出后，SpringBoard、backboardd、cameracaptured 的 PID 均保持一致。此次操作没有选中历史问题的格式 5，M15 仍待该格式的原场景验收。[原格式切换记录](../progress/2026-11-26-batch6-stall-verdict.md#5-format-5-崩溃新发现已入-backlog-m15)
