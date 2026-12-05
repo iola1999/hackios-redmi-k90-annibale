@@ -17,7 +17,7 @@
 | [G33](graphics.md) | `8b7953f6` 的等待后回收已过宿主。普通负载下 40 MiB GPU 写入回读通过。`s2d` 高占用场景仍待验 | 待验收 | `task-109` |
 | [G34](graphics.md) | 23G90 已通过归零、父子计数与注销回归。小组件已采进程和全局读数，RenderBox 池内回收时间待测 | 待验收 | `task-110` |
 | [S7](graphics.md) | DPU 硬件缩放与 vsync | 待验收 | `task-113` |
-| [G10](graphics.md) | 大 attachment 与实际绘制面积 | 待验收 | `task-114` |
+| [G10](graphics.md) | 1216×1536 的 Clear／Load 已取得独立 pass 时间，整图像素符合预期。原页面的长帧归属待验 | 待验收 | `task-114` |
 | [G11](graphics.md) | GPU 挂起判据（真机自然挂起观察） | 待验收 | `task-115` |
 | [G12](graphics.md) | 性能对照与可选画布 | 待验收 | `task-116` |
 | [G27](graphics.md) | 四线程未减少资源库三拍，融合缩放在宿主更慢。保留行绘制定时用于下一候选对照 | 待验收 | `task-117` |
