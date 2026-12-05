@@ -17,11 +17,8 @@
 
 ## 2. 显示完成与性能
 
-`task-254` 的宿主验收覆盖 BGRA／`l10r` 双向漏绘、同格式重复提交和双缓冲局部更新。隔离检查器可用合成输入识别未重画、显示颜色仍旧和另一缓冲丢失脏行。现有 `JOBS=""` 的图像测试直接写入启动帧缓冲，不经过行缓存；日常显示测试仍由系统提交画面。独占 `disp0`、按 swap 确认锁存并在测试退出后恢复正常显示的流程尚未验证，夹具留在隔离环境，暂不安排无人值守真机验收。
-
 | 编号 | 事项 | 状态与已知条件 | 下一步与验收 | 来源 |
 |---|---|---|---|---|
-| `task-254` | BGRA／`l10r` 切换后漏绘 | 两个 IOSurface 共享内存且几何和源字节相同时，旧行缓存会沿用切换前的颜色。缓存键加入像素格式后，宿主双向切换与双缓冲逐像素对照均通过。 | 先确认独占显示与恢复入口，再核对双向切换、同格式重复不重画和双缓冲局部更新。G27 另行验收。 | [双缓冲回归](../../hackios-xnu-kernel/tools/tests/test-fb-flip-rows.py) |
 | S7 | DPU 缩放、截图与硬件 vsync | 两种 loader 截图几何已过真机。DPU 改为按变化行复制后，主屏单拍从 0/39 增到 73/77。 | 日常使用软件缩放。继续核对面板刷新通知相位与资源库全幅更新耗时。 | [DPU 同龄对照](../analysis/2026-12-01-rca-s7-dpu-scale-vsync.md#7-主屏与-app-资源库同龄对照) |
 | G10 | 大附件的清屏与实际绘制面积 | 相同 16×16 绘制下，1216×1536 的 Clear 和 Load pass 均值为 257 和 39 µs。裁剪框外像素已在 K90 和 Mac 全图核对。 | 在 WebKit 原页面同时记录加载动作、对应 pass 的 GPU 时间与长帧。 | [固定绘制区域实测](../analysis/2026-12-01-rca-g10-clear-cost.md#10-固定-1616-绘制区域的清屏成本) |
 | G11 | GPU 挂起判据（真机自然挂起观察） | 挂起诊断与 GX 掉电守卫已有宿主和 `b5r61`～`b5r63` 日常稳定性回归，见第 3 节。 | 自然挂起发生时保留第一次健康检查失败前后的 CP、SMMU、时钟、电源和客户端提交状态。非合成器单槽隔离由 G30 验收。 | [上游对照 §3.4](../analysis/2026-11-12-upstream-review.md#34-显示颜色绘制范围与-gpu-进度)、[批 20 记录 §2、§6](../progress/2026-11-28-batch20-results.md#2-批-20-已合入代码与宿主测试)、[12 月复核](../analysis/2026-12-01-rca-g11-gpu-hang.md) |
@@ -56,6 +53,7 @@
 | G4（当前输入范围） | 其他 ir3／A8xx 正确性 | 批 14/15（`#467`/`#480`/`#482`）闭环：`fquantize2f16`（`d520ae90`）在 AIR->NIR 零生成点；`air_simd.inc` 新增 `air_simd_shuffle()`/`air_quad_broadcast()` 为 `bit_size == 1` 补 `0/1` 归一守卫（现行用户态 `033e7bd`，`test-air-simd-bool-shuffle.py` 与 `arm64e` 编译通过）；`air_metal_allocation.inc:239-246` 已拒绝 `RWA_TYPE_TEXTURE_BUFFER`，SSBO `30-bit` 上限仅单缓冲 `>= 1 GiB`/`4 GiB` 触及（随升级 Mesa >= 26.2.7 覆盖） | [上游对照 §5](../analysis/2026-11-12-upstream-review.md#5-mesa) |
 | G16 | QuartzCore `is_ready` / `GLESContext` / `EAGLServer` | 批 14/15（`#480`）以 `dsc.py` 扫描 `23G90` `QuartzCore` 全部 `1,033,136` 条指令：`refs 0x183f4fdfc` 为 `0`、`vcalls --offset 0xe0`（`is_ready`）为 `0`、`"EAGLServer"` 与 `"GLESContext"` 均 `0` 命中；iOS 26 桌面与应用全面运行于 Metal 路径，无阻塞消费者，按条件关闭 | [QuartzCore 静态分析 §8](../analysis/2026-10-29-quartzcore-vtable-26.md) |
 | S7（阶段 2） | 单帧脏区探测与部分更新评估 | 批 18 在 `annibalemetal_commandbuffer_submit.inc` 落地单帧高度占比分桶（`test-metal-damage-probe.py` 通过）；批 20（`b5r61`）全轮采得 `528` 个 30 帧窗口（`15,840` 帧）全部命中 `all_scissored=30/30 h_buckets=0/0/0/30 h_p50=2622 h_p90=2622`，证实基于脏区高度缩减的局部更新收益不成立，阶段 2 关闭并转由 DPU 硬件缩放方案（见 §2） | [批 18～19 记录 §2](../progress/2026-11-28-batch18-results.md#2-批-18-已合入过审的修复清单)、[批 20 记录 §3](../progress/2026-11-28-batch20-results.md#3-b5r6112377-b20真机实测详情) |
+| `task-254` | BGRA／`l10r` 切换后的颜色和交替缓冲区 | K90 七步扫描输出与绘制标记均通过。[颜色与回桌面验收](../analysis/2026-12-01-rca-s7-dpu-scale-vsync.md#9-同一份像素的格式切换) | [双缓冲回归](../../hackios-xnu-kernel/tools/tests/test-fb-flip-rows.py) |
 | G11（代码与宿主验证） | GPU 挂起诊断与 GX 掉电守卫实现及宿主测试 | 批 20（`b5r61`）修改 `adreno8_gpu.c`、`adreno8_hfi.c`、`AnnibaleGPU.cpp` 与 `AnnibaleGPUWait.inc` 等 9 份文件补齐 `IB rem` 推进检查、GMU 常亮/HFI 指针转储与 GX 掉电守卫；宿主 `test-adreno8-g11-hang.py`（`325` L）与 `test-annibale-gpu-lifetime.py`（37 场景 + 13 变异 + GX-off）全部通过，`b5r61`～`b5r63` 真机无回归；真机自然长期挂起保持 §2 观察 | [批 20 记录 §2](../progress/2026-11-28-batch20-results.md#2-批-20-已合入代码与宿主测试) |
 | G3 | Mesa `alias.rt` 与 `fsat` 误编译 | Mesa `0018` 修复两类误编译。宿主原用例 16/16，`b5r52` 和 `b5r55` 的两类原像素用例均 `max_err=0`，材质回归 18/18。Mesa 升级时检查目标补丁并复跑。 | [12 月复核](../analysis/2026-12-01-rca-g3-ir3-miscompile.md) |
 | G7（已验范围） | AIR 部分线程组派发与语料 | 用户态 `7afc14b` 修复工作组线程上限，`b5r64` 的 `324 > 256` 报错清零。语料 450/463：`AppleMetalGLRenderer` 274/274、`QuartzCore` 176/189。剩余隐式 `imageblock` 见第 1 节。 | [批 21](../progress/2026-11-28-batch21-results.md#3-b5r64基线集成与诊断真机实测详情) · [12 月复核](../analysis/2026-12-01-rca-g7-tile-kernels.md) |
