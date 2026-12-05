@@ -97,7 +97,7 @@ class HitchTests(unittest.TestCase):
                 self.assertNotIn('row_split', rows[0])
 
     def test_row_split_distinguishes_unchanged_missing_and_invalid(self):
-        shown = {i: (0, 1, 31) for i in range(1, 9)}
+        shown = {i: (0, 1, 31) for i in range(1, 10)}
         src = 'tl: src {} begin 2 end 30 layers {}{}\n'
         helper = ' dirty 3 draw 20 mode helper band 2622'
         unchanged = ' dirty 10 draw 0 mode unchanged band 0'
@@ -106,11 +106,12 @@ class HitchTests(unittest.TestCase):
             (3, 1, ' dirty 10 draw 21 mode inline band 42'),
             (5, 1, helper), (5, 1, unchanged), (6, 3, helper),
             (7, 1, unchanged.replace('band 0', 'band 1')),
-            (8, 1, ' dirty 2 draw 1 mode inline band 42')])
+            (8, 1, ' dirty 2 draw 1 mode inline band 42'),
+            (9, 1, ' dirty 0 draw 19 mode dpu band 2622')])
         spans, split = hitch.source_spans(text, shown)
         self.assertEqual(set(spans), set(shown))
         self.assertEqual(split, {1: (3, 20, 5, 'helper', 2622), 2: (10, 0, 18, 'unchanged', 0),
-                                 8: (2, 1, 25, 'inline', 42)})
+                                 8: (2, 1, 25, 'inline', 42), 9: (0, 19, 9, 'dpu', 2622)})
 
     def test_cli_includes_long_interval_in_rate_and_percentiles_at_60_hz(self):
         text = trace([(1000, 1, 0, 100), (12000, 2, 0, 110), (30000, 2, 0, 120), (160000, 3, 0, 120)],

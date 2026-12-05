@@ -374,7 +374,10 @@ print("RUN_STARTED", flush=True)
 
 
 FRAME_LINE = re.compile(r"^tl: v (\d+) ready (\d+) shown (\d+) done (\d+)", re.M)
-TL_LINE = re.compile(r"^tl: .+ (\d+)$", re.M)
+# Only Mach-clock microseconds can be compared with a completed frame. Some TL
+# records end in a frame number, GPU counter, or a decimal backtrace word.
+TL_TIME = re.compile(r"^tl: (?:[^\r\n]+? at |c before \d+ seen \d+ read |"
+                     r"src \d+ begin \d+ end |R clock ao \d+ mach )(\d+)(?=[:\s]|$)", re.M)
 STILL_NO_FRAMES = re.compile(r"framewatch: still no frames, (\d+) s")
 
 
@@ -394,7 +397,7 @@ def frame_progress(path):
                 "max_gap_seconds": 0.0, "quiet_seconds": quiet}
     ids = [int(f[0]) for f in frames]
     done = [int(f[3]) for f in frames]
-    newest_tl = max((int(x) for x in TL_LINE.findall(text)), default=0)
+    newest_tl = max(max(done), max(map(int, TL_TIME.findall(text)), default=0))
     gaps = [(b - a) / 1e6 for a, b in zip(done, done[1:]) if b >= a]
     last = max(range(len(frames)), key=lambda i: done[i])
     return {"frame_id": ids[last], "frame_done_us": done[last], "newest_tl_us": newest_tl,

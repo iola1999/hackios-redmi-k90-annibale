@@ -54,7 +54,7 @@ def source_spans(text, shown):
         spans[swap].add((begin, end, layers))
         suffix = match[5].strip()
         if suffix:
-            detail = re.fullmatch(r'dirty (\d+) draw (\d+) mode (unchanged|inline|helper) band (\d+)', suffix)
+            detail = re.fullmatch(r'dirty (\d+) draw (\d+) mode (unchanged|inline|helper|dpu) band (\d+)', suffix)
             rows[swap].add(detail.groups() if detail else None)
     result = {}
     split = {}

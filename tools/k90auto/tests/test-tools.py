@@ -721,6 +721,20 @@ class RunAutoTests(BootClockCases, unittest.TestCase):
             summary = json.loads((base / "run/reboot.json").read_text())
             return result, summary, self.sent(root), sorted(p.name for p in (base / "run").iterdir())
 
+    def test_freeze_uses_mach_timestamps_from_known_fields(self):
+        frames = ("tl: v 42 ready 11000000 shown 11100000 done 11200000\n"
+                  "tl: td 17 tid 9 bt+ 34 301000000\n"
+                  "tl: l 42 at 11210000 frame 500000000 source ctl_flush\n")
+        with self.subTest("live frame after a thread dump"):
+            result, summary, _, _ = self.teardown_case(FB_KERNEL_LOG=frames)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotIn("frozen", summary)
+        with self.subTest("touch continues while frames stop"):
+            result, summary, _, _ = self.teardown_case(
+                FB_KERNEL_LOG=frames + "tl: p 2 0 32 64 at 33200000\n")
+            self.assertEqual(summary["frozen"]["frame_trailing_seconds"], 22.0)
+            self.assertNotEqual(result.returncode, 0)
+
     def test_stop_into_hung_held_saves_the_log_and_resets(self):
         """The documented cold reset preserves logs before clearing a hung kernel's resources."""
         result, summary, sent, files = self.teardown_case(FB_AFTER_STOP="hung-held")

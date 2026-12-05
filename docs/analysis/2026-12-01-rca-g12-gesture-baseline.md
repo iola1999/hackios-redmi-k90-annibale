@@ -62,7 +62,7 @@ uni4 统一轮对齐分析（kernel-12377-sdp1-uni4，xfm×fence 同轮首轮；
 
 ## 7. 缺口与所需条件
 
-缺口 6 条见 notes。pass 级分解（每个 render pass 时长）仍缺：`ANNIBALE_PASS_TIMES` 探针全源码零命中、从未实现，uni1/uni2 无 pass-time 数据，原「uni1/uni2 是否注入 ANNIBALE_PASS_TIMES」的待核问题随之消解；逐客户端粒度已足够支撑 G29 归因，pass 级优先级低。
+uni1／uni2 没有 pass 时间记录。Mesa 的 `ANNIBALE_PASS_TIMES` 已在 K90 的独立 Clear／Load 绘制取得硬件时间，真实转场仍需结合提交与场景分段。[G10 测量](2026-12-01-rca-g10-clear-cost.md#10-固定-1616-绘制区域的清屏成本)
 
 fence-align 新增缺口：
 
@@ -77,6 +77,10 @@ uni4 新增缺口：
 
 ## 8. 轮次与产物
 
-notes：`out/rca-2026-12-01/g10/notes.md`。fence2 轮次 `kernel-12377-sdp1-sdp1-fence2`（gpu_tl=1 唯一变量），配对分析脚本与数据 `out/rca-2026-12-01/fence-pair.py`、`fence-pairs.json`。逐帧对齐二遍分析脚本与数据 `out/rca-2026-12-01/fence-align.py`、`fence-align.json`，报告 `fence-align-report.md`。剩余分解为纯日志分析不需新轮；如需 pass 粒度须在隔离副本实现探针加新轮。
+notes：`out/rca-2026-12-01/g10/notes.md`。fence2 轮次 `kernel-12377-sdp1-sdp1-fence2`（gpu_tl=1 唯一变量），配对分析脚本与数据 `out/rca-2026-12-01/fence-pair.py`、`fence-pairs.json`。逐帧对齐二遍分析脚本与数据 `out/rca-2026-12-01/fence-align.py`、`fence-align.json`，报告 `fence-align-report.md`。按 pass 测量时可在对应进程启用现有 Mesa 探针。
 
 uni4 统一轮 `kernel-12377-sdp1-uni4`：`xfm_log=1 gpu_tl=1 touch_lat=1` 三参同开首轮，uni 手势矩阵 14 步 16 个触摸手势。原始数据 `docs/progress/evidence/k90auto/kernel-12377-sdp1-uni4/run/`，分析脚本与逐窗数据 `out/rca-2026-12-01/uni4-align.py`、`uni4-align.json`，报告 `uni4-align-report.md`（2026-12-02，xfm×fence 同轮对齐判决）。
+
+## 9. 12 月 5 日的固定画布复测
+
+三组均在相同的 `1206×2622` 逻辑画布执行八条手势。普通桌面移动期间，用有效间隔数除以这些间隔占用的面板刷新时长，软件缩放为 105.2 fps，DPU 整帧复制为 48.2 fps，按变化行复制为 107.4 fps。资源库进出仍有长帧，首帧延迟和实测范围见 [S7 同龄对照](2026-12-01-rca-s7-dpu-scale-vsync.md#7-主屏与-app-资源库同龄对照)。
