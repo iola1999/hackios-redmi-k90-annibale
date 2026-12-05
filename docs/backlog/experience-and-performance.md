@@ -49,7 +49,7 @@
 | [M1](multimedia.md) | 应用播放兼容与硬解会话恢复 | 待验收 | `task-96` |
 | [M2](multimedia.md) | 持续流、DMA 和后摄亮度循环已有验收。仅余前摄有效照度阶跃及停流复验 | 待验收 | `task-98` |
 | [M18](multimedia.md) | 切换前摄后桌面与相机进程重启 | 待验收 | `task-111` |
-| [相机停止计数](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启) | 相机停止时并发读取帧计数 | 宿主通过，真机待验 | `task-247` |
+| [相机停止计数](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启) | 工作线程退出后读取计数，双向切换与重复停止记录均通过 | 已验收 | `task-247` |
 | [M3](multimedia.md) | 扬声器实际出声与音量控制 | 待验收 | `task-112` |
 | [M16](multimedia.md) | `s2d` 已验切入、切换无咔嗒。仅余近远点按对焦听感与 OIS 来源 | 待验收 | `task-120` |
 | [M6](multimedia.md) | 相机画质调校（人像模式属外部边界） | 待验收 | `task-131` |
