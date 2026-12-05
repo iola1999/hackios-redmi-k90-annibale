@@ -117,6 +117,7 @@ python3 tools/k90auto/push-tree.py - 本机目录 /private/var/annibale/baseband
 - `frame-split.py` 把每个动画帧拆成 backboardd 交帧（P）、GPU（G）、等节拍（bw）、拷进面板（C）四段，给出长帧归因和每段动画的帧率；需要 `touch_lat=1`。新日志另有 `panel_obs`，表示拷屏完成到观测 `CTL_FLUSH` 清零的上界。带 `tl: l` 时用 `INTF_FRAME_COUNT` 的差值计算显示间隔和长帧分组，`at` 只表示观测时刻；没有 `tl: l` 的旧日志沿用 `shown` 为拷屏开始的 copy 口径，P/G/bw/C 等原有数值不变，不将该口径视为实测面板时刻。
 - `python3 tools/k90auto/check-format-scanout.py SCREENS` 检查格式切换用例的七张独立原图和行距，并逐字节比较同格式重复与切回 BGRA 的画面。[七步顺序与适用几何](../../docs/analysis/2026-12-01-rca-s7-dpu-scale-vsync.md#9-同一份像素的格式切换)
 - `hitch.py` 按同一触点的坐标变化筛选两端都在按住期间的显示间隔，折返和 90 ms 以上的间隔照常统计。间隔由 `tl: l` 中的 `INTF_FRAME_COUNT` 差值和面板刷新率换算。用 `--hz` 指定实测对应的面板刷新率，默认 120 Hz。输出单拍占比、p50／p95／p99／最长间隔、25／50／90 ms 以上的次数，以及触摸到首个新 swap 被锁存的观测延迟。`--labels 6:page-fast,6:page-slow` 按按下顺序命名，`--all` 另计手指不动的间隔。需启用 `touch_lat=1`。
+- 对至少 100 ms 的锁存间隔，`hitch.py` 将前帧复制完成至下一帧 SwapBegin 的时间限制在该锁存窗口内，报告匹配数和中位数。
 - 与 `touch_lat=1` 同时指定 `fb_src_tl=1` 可记录 `showLayers()` 前后的时刻。`hitch.py` 用 swap ID 关联这条锁外日志和既有完成记录，分别报告一拍和三拍以上间隔的匹配数，并按表面位掩码给出源帧前、`showLayers()` 和提交三段中位数。缺少探针记录时仍统计锁存间隔。用同一内核和镜像比较 `fb_src_tl=0/1`，先核对探针有没有改变锁存分布。
 - 单独的第 0 层为 CPU 绘制的 RGB 表面时，源帧行末还记录 `dirtyBand()`、行绘制和候选面板行数。`hitch.py` 按手势标签和间隔组分别报告匹配数与耗时中位数。`unchanged` 表示检测后跳过绘制；缺少分段的帧仍计入锁存分布。`dirtyBand()` 含跳过哈希的分支及 helper 等待。行绘制含 helper 派工及等待。候选面板行数可含绘制循环跳过的行。 `mode dpu` 表示此帧由 DPU 缩放。它的行数按源图计，检测与复制时间分别来自 `dirty` 和 `draw`。
 - 抬手后的转场另用已标定的动画窗口，直接核对连续 `tl: l`、`tl: s` 和 `tl: v`。`gestures.py` 和 `frame-split.py` 默认的动画统计筛掉 90 ms 及以上的间隔，不能用它们的帧率判定该窗口的长帧。没有连续的显示记录或缺少输入覆盖的窗口需标为样本不足。

@@ -77,6 +77,9 @@ def source_spans(text, shown):
 def analyze(text, moving=True, hz=120):
     beat = 1e6 / hz
     swaps = {int(m.group(1)): int(m.group(2)) for m in re.finditer(r'tl: s (\d+) \d+ \d+ \S+ at (\d+)', text)}
+    begins = collections.defaultdict(set)
+    for match in re.finditer(r'tl: b (\d+) \d+ \d+ backboardd at (\d+)(?=\s|$)', text):
+        begins[int(match[1])].add(int(match[2]))
     completions = collections.defaultdict(set)
     for match in re.finditer(r'tl: v (\d+) ready (\d+) shown (\d+) done (\d+)(?=\s|$)', text):
         swap, ready, start, done = map(int, match.groups())
@@ -115,6 +118,10 @@ def analyze(text, moving=True, hz=120):
             if delta == 0 or abs(delta * beat - observed) > beat + observed * 0.01:
                 continue
             row = rows[n] = dict(n=n, t0=t0, t=t, beats=delta, period=period, P=None, G=None, C=None, subs=None)
+            if n - 1 in shown and len(begins.get(n, ())) == 1:
+                begin = next(iter(begins[n]))
+                if n in swaps and begin <= swaps[n] <= t:
+                    row['before_begin_us'] = max(0, min(t, begin) - max(t0, shown[n - 1][2]))
             if n in source:
                 row['source_span'] = source[n]
             if n in split:
@@ -207,6 +214,11 @@ def main():
                             print(f'      {mode}: dirtyBand / row draw / other {dirty / 1000:.3f} / '
                                   f'{draw / 1000:.3f} / {other / 1000:.3f} ms; candidate band {band:g} rows')
         long = [r for r in rows if r['beats'] >= 3]
+        stalls = [r for r in rows if r['beats'] * beat >= 100000]
+        measured = [r['before_begin_us'] for r in stalls if 'before_begin_us' in r]
+        if measured:
+            print(f'  intervals >=100 ms: previous copy done to next SwapBegin within latch window '
+                  f'{statistics.median(measured) / 1000:.2f} ms median ({len(measured)}/{len(stalls)} matched)')
         cause = collections.Counter(
             ('+'.join(k for k in 'PGC' if r[k] > beat) or 'none over a beat') if r['P'] is not None
             else 'phase records missing' for r in long)

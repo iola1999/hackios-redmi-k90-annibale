@@ -44,6 +44,14 @@ class HitchTests(unittest.TestCase):
         self.assertEqual(rows, [])
         self.assertEqual(first, {0: 34000})
 
+    def test_before_begin_is_clipped_to_latches_and_rejects_ambiguous_begins(self):
+        text = trace([(1000, 1, 0, 10), (40000, 2, 0, 20), (140000, 3, 0, 20)],
+                     [(1, 20000, 100), (2, 120000, 112)])
+        text += ('\ntl: v 1 ready 10000 shown 12000 done 15000'
+                 '\ntl: b 2 38 1 backboardd at 105000\ntl: s 2 38 1 backboardd at 110000')
+        self.assertEqual(hitch.analyze(text)[1][0]['before_begin_us'], 85000)
+        self.assertNotIn('before_begin_us', hitch.analyze(text + '\ntl: b 2 38 1 backboardd at 103000')[1][0])
+
     def test_wrap_does_not_discard_display_timing(self):
         text = trace([(1000, 1, 0, 100), (12000, 2, 0, 110), (40000, 3, 0, 110)],
                      [(20, 10000, 0xffffffff), (21, 18333, 0), (22, 26667, 0)])

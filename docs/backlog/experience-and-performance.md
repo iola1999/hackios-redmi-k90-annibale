@@ -22,7 +22,7 @@
 | [G12](graphics.md) | 当前画布同龄对照已完成，可选画布待目标尺寸；资源库掉帧见 G27 | 条件待办 | `task-116` |
 | [G27](graphics.md) | 四线程未减少资源库三拍，融合缩放在宿主更慢。保留行绘制定时用于下一候选对照 | 待验收 | `task-117` |
 | [G29](graphics.md) | SpringBoard 转场的长间隔 | 待验收 | `task-118` |
-| [G35](graphics.md) | 键盘区域拖动时 backboardd 卡顿 | 待验收 | `task-119` |
+| [G35](graphics.md) | 键盘拖动最长交帧间隔为 233.8 ms，输入继续到达。工作队列锁与单帧的因果关系待核对 | 待验收 | `task-119` |
 | [G6](graphics.md) | 可清除纹理状态、清空重建和像素读回已通过 | 已归档 | `task-133` 已关闭 |
 | [G14](graphics.md) | 地图四模式缩略图恢复，`SnapshotService` 无绘制失败 | 已归档 | `task-134` 已关闭 |
 | [G32](graphics.md) | 天气详情页、10 日温标条与 `N3Oc3mtc4nlnlnl` 全黑；批 27 真机通过 | 已归档 | `task-135` 已关闭 |
