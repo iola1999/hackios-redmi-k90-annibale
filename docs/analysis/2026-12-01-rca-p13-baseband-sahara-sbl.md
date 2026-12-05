@@ -205,6 +205,12 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - 设备保持在健康的 iOS 桌面，采集窗口内未见 SSR 或 FATAL。前一轮早期 FATAL 的触发源仍未知，SSR 阶段候选的 FATAL 后恢复仍待真机验收。WDS Start 和数据收发仍按本节验收条件执行。
 - IPA/GSI 接收传输候选由 `ipa_data=1` 显式门控：`ipa_data_bringup()` 按 PREFLIGHT→ICC→SMMU→PAS→GSI→DPM→READY 推进，失败停在已知阶段并记录原因。GSI 层完成 EE0 寄存器传输、事件环与 TX/RX 通道分配及通道 START；接收层向 RX 传输环投递 DMA 缓冲，轮询事件环 GPI 完成事件，RP 从 `EV_CH_k_CNTXT_4/5` 寄存器读取，按 IPA 5.5 状态头 + QMAP v5 解析后送入 `pdp_ip0`。DPM 层实现 QMI 服务 `0x2f` Open Port 客户端，按 txn 匹配应答；新增 `kern.annibale.cellular_rx_poll` sysctl，写 1 跑一轮接收 poll，写 0 停止接收并丢弃残留分片。[候选交接](../../out/p13-ipa-gsi-transport.al3hLxyA/RESULTS.md)
 - 该候选当前设备门控停在 `IPA_STOP_SMMU_SID`（`smmu_sid_owned=false`、`gsi_ee_confirmed=false`），缺口确认前不提交电源。IPA 端点/filter/routing 与 modem IPA-QMI 握手、发送 TRE 提交未做；AP SID 0x4a0 的 SMMU 映射依赖 apps_smmu 路由串行化候选。宿主回归 20/20 与隔离 ARM64 链接通过（内核 `b875c77f…`，21374320 字节）。[验证记录](../../out/p13-ipa-gsi-transport.al3hLxyA/RESULTS.md)
+- IPA/GSI 第二里程碑（基线 `760a2e41`）已实现发送 TRE 提交、端点 init 寄存器机制与 AP SID SMMU 映射就绪三层；宿主 24/24、隔离 ARM64 链接通过（内核 `4de570d7…`，21374808 字节）。[第二里程碑验证](../../out/p13-ipa-endpoint-tx.b00a155f/RESULTS.md)
+- 发送 TRE 提交路径（`annibale_ipa_tx.inc`）：QMAP 帧复制进传输层持有的 DMA 缓冲，post data TRE（EOT|EOB，re_type=XFER）＋doorbell，完成按 xfer_ptr 槽回收，停机禁止新提交并返回在途 DMA 数；共享事件环经 `ipa_gsi_evt_poll` 按 chid 分派 TX 完成回收与 RX 交付。
+- IPA 端点 init 寄存器机制层（`annibale_ipa_ep.inc`）：IPA_HW_v5_5 端点偏移 base `0x1000` stride `0x80`，CTRL/MODE/HDR/HDR_METADATA/AGGR 字段打包，`ipa_ep_apply` configure-then-enable；配置值由调用方经 ops 注入，WAN `hdr_len` 8/4 取决于协商 DL checksum 长度，不硬编码。
+- AP SID `0x4a0` SMMU 映射就绪层（`annibale_ipa_smmu.inc` `ipa_smmu_map_sid`）：ops 注入路由锁＋bank_retained＋rd/wr，锁内写 SMR/S2CR/CBAR/CBA2R、跳过相机保留 bank；`annibale_ipa_smmu_set_ops` 为 apps_smmu 候选集成入口。
+- apps_smmu 路由串行化候选评估：apply 干净、ops 接口与 IPA 就绪层吻合、9 项宿主通过，但单独不能闭合 `smmu_sid_owned`——P13 §8 条件一（停核超时后 loader 无锁回收，`psci_smp.c:589-591` 超时留核继续运行）未处理，条件二（相机 bank 归属）仅正常线程侧部分处理、loader 侧未处理；两处归属 `osfmk/arm64`，需主会话派工。`smmu_sid_owned` 与 `gsi_ee_confirmed` 保持 false，bring-up 仍停 `IPA_STOP_SMMU_SID`。[apps_smmu 评估](../../out/p13-ipa-endpoint-tx.b00a155f/apps-smmu-evaluation.md)
+- filter/routing 表写入与 modem IPA-QMI 握手未实现，数据面真机收发仍待验收。闭合顺序：先真机只读确认 IPA 寄存器基址（`ipa_mem_base + ipa_reg_base_ofst`，与 GSI 基址不同）与协商 RX 格式，再确认本平台控制路径（DPM `0x2f` 已实现 vs IPA-QMI legacy），若走 IPA-QMI 再取 `ipa_qmi_service_v01.h` 消息 ID 宏并确认 MHI 通道契约。[端点依赖](../../out/p13-ipa-endpoint-tx.b00a155f/ipa-qmi-endpoint-dependency.md) · [GSI EE 清单](../../out/p13-ipa-endpoint-tx.b00a155f/gsi-ee-checklist.md)
 
 ## 7. 语音和短信
 
