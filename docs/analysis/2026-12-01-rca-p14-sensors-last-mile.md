@@ -6,7 +6,7 @@
 
 input26 为前置接近传感器发布 HID 用途 `0xff00/8` 和数值型 `Placement=1`。前者用于匹配服务，后者用于 backboardd 创建顶部接近传感器的控制对象。trio3 中，backboardd 已创建接近传感器控制对象，设置检测模式并收到了远离事件。实际通话时遮挡息屏仍待现场验证。
 
-运动传感器还有两段工作。内核已收到约 9.79 m/s² 的 ADSP 加速度样本，输入服务读到的结构里尚无加速度。陀螺仪仍缺订阅与事件解码。
+内核诊断现已能读取真实加速度与陀螺仪样本。静置结果和已知单位见第 14、17 节。原生应用的运动事件交付仍待验证。
 
 ## 2. 现象与已有记录
 
@@ -23,7 +23,7 @@ input26 为前置接近传感器发布 HID 用途 `0xff00/8` 和数值型 `Place
 - accel 事件 type 13 的字段 `0xd0000/1/2` 为 XYZ、`0xd0003` 非 shake 为 0；gyro 为 type 20 字段 `0x140000/1/2`；均为 16.16 定点。
 - 修订前 input26 的 prox 注册值为 `0xff00/5`。backboardd 的 `_proximityServiceWrapper` 与 iPhone18,3 设备树均要求 `0xff00/8`。当前注册值见第 9 节。
 - ALS `0xff00/4` 主路径正确。
-- 原生内核 ALS copyEvent 显式写 `0xC000B`，`0xC000A` 是另一浮点派生量；input26 写 `FIELD_ALS_ILLUMINANCE=0xc000a` 并另调 IOHIDEventCreateAmbientLightSensorEvent，最终消费哪个字段未确定。
+- 原生内核 ALS copyEvent 显式写 `0xC000B`，`0xC000A` 是另一浮点派生量；旧 input26 将照度写入 `0xC000A` 并另调 IOHIDEventCreateAmbientLightSensorEvent。字段修复见第 18 节，系统自动亮度响应待验。
 - registry 写回卡在 apps_std `frename`（method 31/ext 33）ENOSYS；内核当前只支持 ext 31 与 36（`annibale_adsp_apps_std.inc:57-60`、`779-786`）。
 
 ## 4. 推测
@@ -159,3 +159,15 @@ Android 文档给出屏幕朝上平放时约 +9.81 m/s² 的 Z 值。Apple 的�
 加速度需将手机的六个面分别朝上，记录每次静止的主轴、符号与模长。陀螺仪这 12 个静止样本各分量介于 −1 至 1 mrad/s，只能核对近零输出。三轴正转方向和角速度尺度需记录已知方向与转角的运动。[陀螺仪样本](../../out/p14-gyro-device.buhd6nr0/gyro.txt)
 
 普通前台测试应用使用公开的 `CMMotionManager` 订阅加速度和陀螺仪，记录可用状态、回调数量、时间和三轴读数。已通过 iPhoneOS SDK 编译和采样统计的宿主检查。当前主机无有效的 iOS 开发签名身份，也未发现可用的 K90 开发设备连接，尚无该应用的真机回调记录。[应用源码](../../out/p14-public-motion.C98avEGp/MotionCheck.m) · [构建与安装条件](../../out/p14-public-motion.C98avEGp/verification.json)
+
+## 18. HID 环境光事件的照度单位
+
+23G90 的 AppleSPUALSColorDriver 将 lux 写入浮点字段 `0xc000b`，字段 `0xc000a` 用于另一项派生量。input26 原先对 lux 左移 16 位，写入了后一个字段。在 macOS 的 IOKit 中用 123 lux 构造事件，旧代码的整数 level 为 123，浮点照度为 0，另一字段则为 8,060,928。上轮 K90 首次采样为 0 lux，无法用它检出该差异。[原生驱动字段](2026-11-30-ro-sensor-kernel-services.md) · [旧实现读回](../../out/p14-hid-delivery.5af7xo1w/als-result.json)
+
+派发和客户端查询共用同一个构造函数。现在该函数将 lux 直接传给 `IOHIDEventSetFloatValue` 的照度字段。宿主使用实际 IOKit 事件读回 0、1、123 和 100,000 lux，同时核对整数 level、两个原始通道、采样时间和相邻字段。三个 input26 检查均成功，iPhoneOS arm64e 链接成功。K90 在明暗变化时的 CoreBrightness 读数与显示响应仍待测量。[字段回归](../../hackios-xnu-userland/tools/tests/test-input26-als-fields.py) · [测试结果](../../out/p14-hid-delivery.5af7xo1w/als-after.log)
+
+## 19. 运动传感器的采样时间
+
+SSC 在运动事件内携带时间戳，旧接口只记录主处理器接收样本的时刻。同一 QMI 消息中可以有多个事件，它们在传感器上的采样时间可能不同。诊断工具现在支持 `--timing`，同时输出原始 SSC ticks 和 AP 接收时间。缺失 SSC 时间戳时该列留空，有效值为零时输出 0。加速度与陀螺仪各自保留最近样本，原有接口和权限继续适用。[接口与读取工具](../../hackios-xnu-kernel/tools/ssc-accel-snapshot.c)
+
+宿主测试覆盖一条 QMI 消息内的多份样本、服务重启、权限和旧格式。三次 K90 开机的留存日志含有效的三轴数据，均未保存可还原 SSC 时间戳的运动事件内容。Android 服务缓存有事件间隔，缺少对应的 SSC 时间。两种时钟的换算与实测采样率仍待采集。[宿主回归](../../out/p14-hid-delivery.5af7xo1w/ssc-final.log) · [历史现场核对](../../out/p14-motion-timing.bXC3H4Jt/historical-data.json)

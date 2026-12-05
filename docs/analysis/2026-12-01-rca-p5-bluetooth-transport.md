@@ -186,6 +186,8 @@ review1202 与 reviewg27 的 manifest 中，内核、启动载荷、ramdisk 的 
 
 首次 ROM 命令的发送路径新增三个只读采样点，分别位于发送前、首次遇到 RX 空间不足以及 TX 超时处，记录单调时间、CTS 和 FIFO 状态。发送结束后再输出已记录的采样。数据可用于判断在这些时刻控制器是否允许发送。K90 的失败轮仍缺带这三个时间点的新记录。[串口实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bt_uart.c) · [超时模型四例](../../out/p6-rom-uart.PiSlTHrb/section17/results.txt) · [248 项宿主回归](../../out/p6-p11-host.bobphur2/host-full.log)
 
+发送成功后的应答读取另有一个可复现的问题。宿主在匹配的 21 字节 ROM 版本应答前放入 16 个合法厂商事件，旧驱动返回超时，21 字节仍在接收队列。改为在一次应答时限内持续匹配命令后，两个事件长度的用例均完整读回应答，后续无关包仍在队列。事件体为构造的数据，长度取自历史记录。真机首次发送失败时尚未进入这段代码。现存的三个头字节也不足以鉴定厂商事件内容。[修复对照](../../out/p6-rom-events.ml2hrj2u/RESULTS.md)
+
 ## 18. 12 月 5 日的 3 Mbaud 切换与 NVM 应答
 
 内核 `8533cb23` 在读取 ROM 版本后发送 `0xfc48`。串口发送结束后切换主机速率，再读取 ROM 版本核对 SoC 和 ROM 身份，随后才开始下载。NVM tag 17 使用当前传输速率。次序参照[小米 WCN7850 初始化](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/annibale-w-oss/drivers/bluetooth/hci_qca.c)。原厂 Android 的已有跟踪只保留了一次 115200 baud 配置。该条记录不能确定原厂进入运行态后的速率。[原厂采集](../../out/p5-p14-android.pao1bj5m/RESULTS.md)
