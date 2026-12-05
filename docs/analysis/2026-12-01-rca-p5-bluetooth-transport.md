@@ -235,6 +235,35 @@ review1202 与 reviewg27 的 manifest 中，内核、启动载荷、ramdisk 的 
 
 原厂 packing 函数的宿主对照表明，8 位字符时单独把 RX 改为每字一个字符，TX 四字符和共享的 BYTE_GRAN 均保持原配置。原厂 console 使用相反的非对称配置，蓝牙使用 TX4/RX4 和 SE DMA。此前的单字符试验在 115200 baud 的 ROM 握手即失败，没有验证只在 3 Mbaud 使用该配置时的末字节交付。[配置对照](../../out/p5-offline-pack.3dzeqwuw/test.log)
 
+## 22. iOS 运行期间的切速应答
+
+iOS 发送 `0xFC48` 后，旧驱动逐字节检查尚未被上层读取的数据。旧应答和 ACL 载荷中的相同字节都可能触发切速。如果读线程先取走本次应答，发送线程又会超时。
+
+驱动现在在 H4 帧收齐时记录本次请求的应答状态。芯片拒绝时，上层收到原始状态码。发送超时后，再次切速要等迟到的应答被识别。本次启动始终未收到应答时，后续切速请求返回 `EBUSY`。
+
+宿主用例分别交付发送前的完整帧、跨越发送时刻的旧帧和包含应答字节的 ACL 数据，三者均未被识别为本次应答。读线程取走本次成功事件后，发送线程仍完成了切速。另一个发送者在切速请求尚未结束时提交 HCI Reset，交接版仍会向串口发送。修复后该调用返回 `EBUSY`，串口写入次数保持原值。[宿主测试](../../hackios-xnu-kernel/tools/tests/test-bt-hci-event.py)
+
+WCN7850 的原厂驱动在切速命令发完后换主机时钟，随后恢复流控。宿主模型限制完成事件只能在新速率读取时，交接版停在旧速率。运行期入口现沿用下载入口的 5 ms 等待，切换成功后恢复流控并等待完整事件。该用例通过了 115200 → 3000000 baud 切换，还核对了反向切换和主机时钟设置失败时的返回值。[原厂切速实现](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/annibale-w-oss/drivers/bluetooth/hci_qca.c#L1463-L1530) · [K90 固件后切速记录](#19-运行速率和低速恢复对照)
+
+两次正常启动在 115200 baud 完成固件下载、HCI Reset 和系统交接。第一轮读回 `bt_ready=1`、`bt_ended=0`、`bt_piece=40`，RX 溢出为零。两轮分别记录到 74 和 68 条内容不同的 iOS 发包日志，其中未见 `0xFC48`。[两轮启动记录](../../out/bt-tsens-device.0c4pkbqx/RESULTS.md)
+
+另用临时诊断内核在固件 Reset 后、系统接管前调用同一个运行期入口。这样可以直接核对芯片返回的帧。两轮使用同一启动卷和参数，分别以 115200 和 3000000 baud 为首次请求目标。
+
+| 请求 | K90 上的结果 |
+| --- | --- |
+| 保持 115200 baud | 当次收到完整的 7 字节 Command Complete，芯片返回状态 `0x01`。[同速读数](../../out/bt-tsens-device.0c4pkbqx/fc48/probe.json) |
+| 从 115200 切到 3000000 baud | 主机换速后等满 200 ms，只读到 4/7 字节。随后在 3 Mbaud 发出 Read Local Version，前一帧补齐为 `04 0e 04 01 48 fc 01`，下一帧收到 13/15 字节。芯片的切速命令状态和版本查询状态分别为 `0x01`、`0x00`。[高速读数](../../out/bt-tsens-device.0c4pkbqx/fc48-high/probe.json) |
+
+## 23. 3 Mbaud 的短应答和系统交接
+
+在同一探针中，只把 3 Mbaud 的接收格式从每个 FIFO 字四个字符改成一个字符。7 字节的切速应答在原来的 200 ms 期限内收齐，状态为 `0x01`。随后版本查询独立收齐 15 字节，状态为零。两次读取均无未完成帧。115200 baud 仍使用每字四个字符，发送方向在两种速率下都使用每字四个字符。[单字符接收对照](../../out/bt-tsens-device.0c4pkbqx/fc48-high-rx1/probe.json)
+
+去掉探针后，正常内核通过现有启动参数 `bt_baud=3000000` 在 ROM 阶段换速。K90 在高速读回 ROM 身份，收齐 1,133 个补丁分片与 40 个 NVM 分片的结束应答，完成 HCI Reset 并向 `bluetoothd` 交接。运行期间读到 `bt_ready=1`，接收溢出为零，Wi-Fi 的 IPv4 和默认路由正常。耳机配对、重连和持续音频仍待验收。[上机记录](../../out/bt-tsens-device.0c4pkbqx/RESULTS.md) · [高速运行读数](../../out/bt-tsens-device.0c4pkbqx/rx1-bringup/health.json)
+
+相同高速启动参数的另一次开机在首次 115200 baud 的 ROM 查询阶段失败。16 倍和 32 倍过采样在发送前、接收缓冲首次无空间和发送超时时均读到 `cts=0`，超时处的软件缓冲占用分别为 4,093 和 4,096 字节。该轮未执行切速，随后仍能进入设置并滚动。CTS 为何在复位后保持此状态仍待定位。[本轮记录](../../out/bt-tsens-device.0c4pkbqx/RESULTS.md) · [同轮设置滚动](2026-12-01-rca-p22-interactive-thermal.md#11-设置列表滚动时的温度与帧间隔)
+
+最后一次按同一参数启动后，设备端按 32 位无符号整数读回串口速率 3,000,000 baud，RX 溢出计数为零。蓝牙设置的其他设备列表显示了附近的一台设备。[速率与溢出读数](../../out/bt-tsens-device.0c4pkbqx/final-held/uart-report.txt)
+
 [geni-source-1]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L4344-L4357
 
 [geni-source-2]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L3875-L3913

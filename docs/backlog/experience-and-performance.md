@@ -75,14 +75,14 @@
 | [S3](platform.md) | 真实温度上报 | 待验收 | `task-165` |
 | [P2](platform.md) | 触觉反馈与手电档位 | 待验收 | `task-166` |
 | [P3](platform.md) | 图标、主动关联及显式断开后重连已验收。`6662e6e7` 的扫描撤销已过宿主与隔离整核链接，固件取消、超时及高干扰或漫游待验 | 待验收 | `task-167` |
-| [P5](platform.md) | 115200／3 Mbaud 主机切速和错误返回已过宿主回归。真机高速短帧交付、耳机配对重连与持续音频待验 | 待验收 | `task-168` |
+| [P5](platform.md) | K90 已在 3 Mbaud 收齐短应答，完成固件下载、Reset 和系统交接。耳机配对、重连与持续音频待验 | 待验收 | `task-168` |
 | [P7](platform.md) | 蓝牙名称与扫描条件 | 待验收 | `task-169` |
 | [P8](platform.md) | 充电状态与功率 | 待验收 | `task-170` |
 | [S8](platform.md) | 已知驻留 Fastboot 查询可用。待验独立有界复位的新实例、复位来源、用时及 DWC3/DMA 归属 | 待验收 | `task-171` |
 | [P9](platform.md) | 关屏、系统休眠与唤醒 | 待验收 | `task-172` |
 | [P10](platform.md) | 原生温控服务与传感器 | 待验收 | `task-173` |
 | [P11](platform.md) | CLPC 与动态调频 | 待验收 | `task-174` |
-| [P12](platform.md) | 固件温度保护与 ACD | 待验收 | `task-175` |
+| [P12](platform.md) | 两次开机已读到 TSENS 缓存命中与仅由缓存提供的峰值。固件温度保护与 ACD 待验 | 待验收 | `task-175` |
 | [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | 基带、电话、短信与移动数据 | USIM 停滞根因已确认：`a41e9586` 将非 GSI `PAS_MEM_SETUP` 窗口从整段 carveout 收缩到 ELF image span，映射顺序补丁与 RMTFS `b31ddd52` 已排除；修复 `2352ea53` 非 GSI 恢复整段、GSI 保持 span。12 月 5 日单变量复测轮（载荷 `c6f09c2d…`，内核 `80c52c5d…`）`app_st=2`、主 GW 分配、PIN 一次 accepted，同一 MPSS 会话 READY 区间 18、NAS 注册+PS 附着（5G），930.97 秒无命令空闲注册保持、无复位/SSR，Wi-Fi 回归通过，SIM／注册阶段已验收。[复测回执](../../out/p13-usim-pas-retest.TGgz4GbM/RESULTS.md) · [USIM 定因](../../out/p13-usim-fix.UuNzbuoe/ANALYSIS.md) 原厂首次 GW 绑定来源仍待确认；更长时间运行、重启后恢复、短信/通话/数据业务与原版接管仍待验，业务实测缺获准受控对端。 | `task-176` |
 | [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成) | 独立基带的 SystemStatus 服务显示 | 已验证 `01028a4` 和 `c8f0b97` 发布库的真机载入。既往独立基带开机的状态栏裁剪仅见 Wi-Fi 和电量，设置主列表无「蜂窝网络」。界面状态与实卡注册仍待同轮核对，原版接管及业务仍待验收。[同开机观察](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | `task-255` |
 | [P13 WDS 子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) | 移动数据会话与实际双向收发 | WDS 在 UIM 失效后须重新确认 `READY` 和 NAS 注册。有效 NAS 指示撤销在途恢复查询后，既有轮询会重发并等待新的匹配应答。宿主及隔离链接通过。IPA/GSI 接收候选已建完 bringup 序列、事件环 RP 寄存器路径、RX poll 与 QMAP v5 接 `pdp_ip0`、DPM Open Port 客户端（宿主 20/20，内核 `b875c77f…`）。第二里程碑已实现发送 TRE 提交路径、IPA 端点 init 寄存器机制层（IPA_HW_v5_5、configure-then-enable、配置值经 ops 注入、hdr_len 8/4 随协商）与 AP SID 0x4a0 SMMU 映射就绪层，宿主 24/24、隔离链接通过（内核 `4de570d7…`）。apps_smmu 候选 apply 干净、9 项宿主通过；§8 两处 loader 回收条件已实现（osfmk/arm64 `psci_smp_others_stopped()` 门控 iris/cam 无锁回收、相机 bank 未配置 CBAR 时跳过），宿主 52 成功含新增 psci-smmu-reclaim/camera-bank-reclaim 及敏感性反证、隔离链接通过（内核 `855de4b4…`）。候选集成与 IPA ops 注册胶水（`annibale_ipa_smmu_register`→`annibale_ipa_smmu_set_ops`，映射失败 ops 留 NULL）已入库，宿主 54 成功含 apps-smmu/ipa-smmu-ops 及 bank_retained=NULL/门控翻真双敏感性反证，apply.sh 全新制备整核链接通过（内核 `895a59c3…`，新文件经 patch04 注册 conf/files 可复现）。`smmu_sid_owned` 仍 false：待真机只读确认 AP SID 0x4a0 的 SMR/S2CR/CBAR 映射与保留区间；`gsi_ee_confirmed` 独立门控按 gsi-ee-checklist 另行观测，门控仍停 `IPA_STOP_SMMU_SID`。filter/routing 与 modem IPA-QMI 握手未实现，数据面真机收发待验；依赖顺序为先真机确认 IPA 寄存器基址与 RX 格式、再确认 DPM vs IPA-QMI 控制路径、再取 `ipa_qmi_service_v01.h` 与 MHI 契约。[候选记录](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) · [第二里程碑](../../out/p13-ipa-endpoint-tx.b00a155f/RESULTS.md) 数据路径可用、同会话确认 USIM `READY` 和 NAS 注册并取得移动数据业务授权后，再验收参数、双向流量与 Stop 清理 | `task-256` |
@@ -92,7 +92,7 @@
 | [P18](platform.md) | USB 当次 UTC 已验，RTC 失败及越界处理已有宿主检查。旧日期、独立上电、联网校时及跨重启保持待验 | 待验收 | `task-180` |
 | [P19](platform.md) | DCS 渐变与 HBM | 待验收 | `task-181` |
 | [P20](platform.md) | iOS 关机与重启后 loader 的处理 | 待验收 | `task-182` |
-| [P22](platform.md) | 交互期间的温度限频 | 待验收 | `task-183` |
+| [P22](platform.md) | 设置滚动实测 48.97 帧/秒，两个完整窗口均触及温度上限。限频对帧率的影响待对照 | 待验收 | `task-183` |
 | [P23](platform.md) | 待机功耗与原厂 Android 的差距 | 待验收 | `task-184` |
 | [P4](platform.md) | 单台 K90 跨两轮地址、关联和路由已验；仅余两台同网对照 | 条件待办 | `task-185` |
 | [P6](platform.md) | 已修复启动线程创建失败后的等待及控制连接状态。真机首条 ROM 发送超时、会话拆除与 IBS 唤醒待验 | 待验收 | `task-186` |
