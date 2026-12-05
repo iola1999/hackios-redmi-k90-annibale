@@ -2,7 +2,7 @@
 
 本文由 `tools/bootargs.py` 从 `hackios-xnu-kernel` 的 `xnu/files/`、`xnu26/files/` 与 `xnu26/patches/` 生成，不要手工修改。参数的取值与作用见「读取位置」列出的源文件。运行时拼出的参数名和经由其他封装函数读取的参数不在表内。
 
-共 203 个参数。
+共 204 个参数。
 
 | 参数 | 读取位置 |
 |---|---|
@@ -166,6 +166,7 @@
 | `return_panic` | `osfmk/arm64/loader_return.c` |
 | `rootdev` | `bsd/kern/bsd_init.c`、`iokit/bsddev/IOKitBSDInit.cpp` |
 | `sensors_accel_diag` | `bsd/dev/annibale/annibale_sensors.c` |
+| `sensors_gyro_diag` | `bsd/dev/annibale/annibale_sensors.c` |
 | `sensors_hw_i2c` | `bsd/dev/annibale/annibale_sensors.c` |
 | `sensors_probe` | `bsd/dev/annibale/annibale_sensors.c` |
 | `sensors_rails` | `bsd/dev/annibale/annibale_sensors.c` |

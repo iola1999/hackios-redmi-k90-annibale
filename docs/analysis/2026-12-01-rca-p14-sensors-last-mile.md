@@ -114,3 +114,9 @@ A/B 使用同一诊断内核、同一份 ramdisk，在同一 Data 卷读取两�
 在 B 组运行期间核对正式文件仍由 13 个原厂块组成，再以同卷原子交换恢复为单份。原文件保存在同目录 `parsed_file_list.csv.p14-restore-1205`，保留原 inode、权限与内容。随后使用原始诊断内核重新启动，按正式路径读到 19,529 字节，取得 12 个不同序号的样本。ALS 和接近都收到状态为 3 的事件，静置读数分别为 0 lux 和远离。姿态映射、光照和遮挡变化、原生应用消费仍待验证。[正式路径读数](../../out/p14-repaired-device.v5hczgf6/samples.txt) · [服务状态](../../out/p14-repaired-device.v5hczgf6/summary-signals.json)
 
 在修复后的普通启动中，另用只读客户端尝试枚举加速度服务。该进程读取两个 mobile 用户偏好域均未观察到 `IMULocationID`，服务列表返回不可用，监听事件前就以状态 3 退出。此结果尚不能判定原版 CoreMotion 的服务匹配或 type 13 事件交付。12 个真实样本来自同一未知姿态，轴向与符号仍需要已标记姿态的对照。[客户端读数](../../out/p14-motion-device.xwtcw4xg/motion.log)
+
+## 14. 陀螺仪订阅与静置读数
+
+内核 `b60e2560` 在启用 `sensors_gyro_diag=1` 后查询 `gyro` 的 SUID，收到有效标识后请求 5 Hz 三轴数据。快照通过 `ANNIBALE_SENSORS_GET_GYRO_V1` 提供 SSC 坐标系的角速度（mrad/s）、样本序号、SSC 状态和 AP 接收时间。服务撤销或更换后须取得新样本才能读出。加速度诊断保留原 ioctl 编号及结构布局。两类流共用原有 APSS 投递设置，休眠功耗和非唤醒投递仍待验证。[驱动实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_sensors_ssc.inc)
+
+真机使用修复后的正式 Data 清单。`gyro` 首轮标识列表为空，后续更新有一个标识，并收到物理配置和带状态的事件。在手机静置时运行 `ssc-motion-snapshot --gyro 12`，读到 12 个不同序号（81–129），状态均为 3，三轴读数在 −1 至 1 mrad/s 之间。同次启动的加速度回归也读到 12 个不同序号（143–179）。这些读数验证了查找、订阅、解析和读取链路，转动时的轴向、比例和 CoreMotion 交付仍待验收。[陀螺仪读数](../../out/p14-gyro-device.buhd6nr0/gyro.txt) · [加速度读数](../../out/p14-gyro-device.buhd6nr0/accel.txt)

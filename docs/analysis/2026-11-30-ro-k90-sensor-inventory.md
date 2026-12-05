@@ -29,10 +29,12 @@ K90 的实际主传感器组：LSM6DSV 加速度计／陀螺仪、QMC630x 磁力
 
 ## 3. 订阅与事件参数
 
+12 月 5 日，HackiOS 从正式 Data 清单取得陀螺仪标识和角速度样本。早期核对记录中的缺口按当时版本理解。[陀螺仪实测](2026-12-01-rca-p14-sensors-last-mile.md#14-陀螺仪订阅与静置读数)
+
 | 数据类型 | 高通侧可见参数 | 内核当前发送 | 校准／配置来源 |
 |---|---|---|---|
 | `accel` | sample rate、report rate、max batch、FIFO/flush 都进入驱动决策；平台 ODR 20–500 | msg 513，只编码 field 1 `sample_rate=5.0 Hz` | 工厂组 `lsm6dsv_0_platform.accel.fac_cal`；`sns_accel_cal_config`、`sns_accel_cal_persist_s%u` |
-| `gyro` | 与 accel 共用平台和决策路径；`sns_gyro_cal_config` 有校准周期、样本数、阈值；动态校准有温度多项式 | 内核没有发送任何 gyro 订阅 | 工厂组 `lsm6dsv_0_platform.gyro.fac_cal`；`sns_gyro_cal_config`、`sns_gyro_cal_dynamic_config.poly_para` |
+| `gyro` | 与 accel 共用平台和决策路径；`sns_gyro_cal_config` 有校准周期、样本数、阈值；动态校准有温度多项式 | 12 月 5 日起，可用 `sensors_gyro_diag=1` 查询 gyro 并请求 5 Hz 数据 | 工厂组 `lsm6dsv_0_platform.gyro.fac_cal`；`sns_gyro_cal_config`、`sns_gyro_cal_dynamic_config.poly_para` |
 | `ambient_light` | GLS 驱动有 dark/channel factory/lux/cct coefficient、寄存器 patch；STK 后置另有 channel factory 与 flicker 配置 | msg 514，内层 payload 为空 | `glsx_platform.als.dark_cal`、`ch_fac_cal`、`lux_coef`、`cct_coef`；后置 `stk6a2x_back_0_platform.als.ch_fac_cal` |
 | `proximity` | GLS 有 factory calibration、default config、温度补偿系数、register patch | msg 514，内层 payload 为空 | `glsx_platform.prox.fac_cal`、`def_config`、`temp_cali_coef`、`sensor_reg_patch.patches` |
 
@@ -44,7 +46,7 @@ K90 的实际主传感器组：LSM6DSV 加速度计／陀螺仪、QMC630x 磁力
 2. 光感订阅：msg 514，事件把第一个 float 当 lux、第二个 float 当 raw，见 `:779-782`、`:532-548`。
 3. 接近订阅：msg 514，事件类型 1 映射为 near，其他映射为 far，距离合成 0/50 mm，见 `:783-786`、`:551-589`。
 4. 加速度计订阅：msg 513 只写 5 Hz sample rate；样本换算成 milli-m/s² 后只保存在 `ssc_accel_milli[3]` 静态变量，没有进入公开样本结构，见 `:787-792`、`:478-496`。
-5. 陀螺仪完全缺席：SUID 状态只有 als/prox/accel（`:60`），查找列表与事件分发都没有 gyro（`:773-778`、`:630-644`）；`input26_service.c` 也没有 gyroscope HID 服务。
+5. 11 月 30 日核对时，SUID 状态只有 als/prox/accel（`:60`），查找列表与事件分发都没有 gyro（`:773-778`、`:630-644`）；`input26_service.c` 也没有 gyroscope HID 服务。
 6. 用户态桥接：`input26-service` 每 250 ms 读 `/dev/annibale-sensors`，只有样本 source flags 含真实硬件位时才注册 ALS HID service；proximity HID service 启动时直接注册。
 
 ## 5. registry 加载与 persist 写回
