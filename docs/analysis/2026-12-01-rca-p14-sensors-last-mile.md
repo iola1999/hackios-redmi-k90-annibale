@@ -130,3 +130,13 @@ ADSP 尚未提供足够的 GLINK 接收空间时，QRTR 发送可返回 `EAGAIN`
 宿主回归覆盖缺少接收空间后的单项重试、分配失败后恢复配置、端口复用期间的发送结果和永久错误停止重发。实际 QMI 应答与宿主模拟的本地发送结果分别判读。完整宿主检查 246 项成功，0 项跳过，ARM64 内核链接成功。[失败断言](../../out/p14-ssc-retry.MAzku7uD/old-assert.log) · [定向回归](../../out/p14-ssc-retry.MAzku7uD/after.log) · [完整复跑](../../out/p14-ssc-retry.MAzku7uD/host-full.log)
 
 K90 真机沿用上一轮正式 Data 清单、启动参数和 ramdisk，载荷只替换内核。陀螺仪和加速度计均收到非空 SUID 与流配置，静置读取分别得到 12 个不同序号（155–178 和 205–242）。Wi-Fi 默认路由和 115200 蓝牙交接正常。本轮覆盖正常启动，GLINK 临时发送失败的恢复在宿主验证。[真机记录](../../out/p14-ssc-retry-device._ijo28ep/RESULTS.md)
+
+## 16. 光感与接近传感器的首次事件
+
+旧版 input26 在传感器尚无样本时就派发了远离事件。上轮真机的第 14 份启动快照已有 `near=0`，到第 25 份才看到 SSC 首次报告远离和 0 lux。原有接口共用一个时间戳，使用方无法区分哪个通道已采样。[修复前的事件顺序](../../out/p14-ssc-retry-device._ijo28ep/ambient-proximity-order.json)
+
+内核新增只读快照，为前置环境光和接近读数分别记录 AP 接收时间。SSC 服务撤销或更换时，使来自该服务的读数失效。接近事件收到有效的零 ADC 原始值时也会覆盖旧值。input26 在启动时注册接近服务，收到各通道自己的首份样本后才派发相应事件。客户端通过 `copyEvent` 查询时也使用对应通道的值和时间。旧内核继续沿用原读取接口。[内核接口](../../hackios-xnu-kernel/xnu/files/bsd/sys/annibale_sensors.h) · [输入服务](../../hackios-xnu-userland/userland/src/services/input26_service.c)
+
+K90 真机上，接近服务先收到检测模式 1。第 19 份快照首次记录 SSC 报告 0 lux 和远离，二者状态均为 3。第 20 份记录 input26 注册光感服务并派发这两项读数。只读快照也取得两个独立的非零接收时间和接近原始值 0。该轮覆盖开机静置时的首次派发。光照变化、遮挡与移开后的响应，以及系统客户端接收到的具体读数仍待验收。[真机事件顺序](../../out/p14-env-device.ryfzyaf_/chronology.json) · [传感器快照](../../out/p14-env-device.ryfzyaf_/env-snapshot.txt)
+
+宿主回归覆盖通道独立更新、有效零值、SSC 重启、相同读数重新出现、类型匹配和旧内核读取。247 项成功，0 项跳过。ARM64 内核链接成功，启动用 ramdisk 的文件内容仅更新 input26。[宿主结果](../../out/p14-env.E0OsWIRT/host-full.log) · [内核构建](../../out/p14-env.E0OsWIRT/build-verification.json) · [ramdisk 核对](../../out/input26-ramdisk.7i6y2kcy/verified-i6kesjoz/verification.json)

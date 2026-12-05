@@ -180,6 +180,8 @@ review1202 与 reviewg27 的 manifest 中，内核、启动载荷、ramdisk 的 
 
 `b5r42` 已验收的 BLE 发现不重跑，不启动新诊断轮。仅在获准且不占蜂窝窗口的同类自然失败中，记录 TX 与 CTS 的先后关系、停止后的 `M_ACTIVE` 和 FIFO 状态，以及完整厂商事件。会话拆除与 IBS 唤醒仍按[平台待办 P6](../backlog/platform.md#1-已有实现的验收与连接问题)跟踪。
 
+12 月 5 日的环境传感器回归又遇到一次 115200 baud 启动失败。16 倍采样在发送 ROM 查询前已收到 185 字节，TX 超时时软件缓冲占用 4093 字节。32 倍采样再次超时，缓冲达到 4096 字节。在两次放弃 ROM 查询后的快照中，GENI 状态均为 `0x41000`，TX FIFO 为零，RX FIFO 状态为 `0x9000002f`。上一轮在 16 倍采样即收到版本，随后完成 Reset 和系统交接。两轮载荷有传感器改动，未取得 CTS 边沿与 TX 的先后顺序。本轮失败发生在读取 ROM 版本阶段，尚未开始下载或切高速。[脱敏启动对照](../../out/p14-env-device.ryfzyaf_/p6-handshake-comparison.txt) · [留机状态](../../out/p14-env-device.ryfzyaf_/health-late.json)
+
 ## 18. 12 月 5 日的 3 Mbaud 切换与 NVM 应答
 
 内核 `8533cb23` 在读取 ROM 版本后发送 `0xfc48`。串口发送结束后切换主机速率，再读取 ROM 版本核对 SoC 和 ROM 身份，随后才开始下载。NVM tag 17 使用当前传输速率。次序参照[小米 WCN7850 初始化](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/annibale-w-oss/drivers/bluetooth/hci_qca.c)。原厂 Android 的已有跟踪只保留了一次 115200 baud 配置。该条记录不能确定原厂进入运行态后的速率。[原厂采集](../../out/p5-p14-android.pao1bj5m/RESULTS.md)
