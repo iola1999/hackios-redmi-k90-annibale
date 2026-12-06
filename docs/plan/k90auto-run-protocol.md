@@ -14,7 +14,7 @@
 
 - `make-payload.py` 在 `docs/progress/evidence/k90auto/kernel-<NAME>-<LABEL>/manifest.json` 写下 payload、辅助盘、启动卷的字节数与 SHA-256，把打包记录抄进 `pack` 段，并断言 `root_sha256` 等于根盘哈希、`gpu_speed` 与 cmdline 的 `adreno8_speed` 一致。manifest 不手改。
 - `pack` 记录这一轮的六项构成：内核 `kernel`、驱动 `driver_sha256`、AIR 库 `air_sha256` 与 `air_sources`、作业 `jobs_effective` 与 `jobs_dropped`、手势脚本 `jobs_source`、探针 `probe_sources`。作业集合只读 `jobs_effective`（从 launchd 缓存读回）；`JOBS_DROP` 只用于一轮内临时排除。
-- 工作树状态只记录、不阻止打包：`package.py` 查各仓库 `git status --short` 和顶层 `tools/k90auto`，写进 `worktree_status`。两个库每次从工作树重新编译，未提交改动会进驱动；`touch` 不改内容，`status` 看不出来。
+- 工作树状态只记录、不阻止打包：`package.py` 查各仓库 `git status --short` 和顶层 `tools/k90auto`，写进 `worktree_status`。两个库每次从工作树重新编译，未提交改动会进驱动；`touch` 不改内容，`status` 看不出来。批次内有意累积在工作树中的已审查改动可直接打包验证，无需为了清空 `worktree_status` 而每轮单独提交。
 - manifest 记的是应该跑什么，从 apfs 解出的文件是实际跑了什么，不一致以 apfs 为准。内核以 `kernel` 段哈希为准，HEAD 号只说明从哪份源码起编。
 - AIR 库记源码摘要（`air-build-record.json` 的 `source_sha256:<文件>`、`tree_sha256:<文件>`）和库的 sha256。同一棵树重链得到的库 sha 可复现，库 sha 不同说明构建输入有摘要没覆盖的差异。
 - 配方核对分两层：pack 字段与本轮配方逐项核对，不设的开关写出依据（`package.py` 漏设开关不报错，只让镜像多或少一个文件）；`changes` 里每个 `null→sha` 新增条目归到 `EXTRA_JOBS`／`PROBE`／`PAYLOAD_PROGRAMS` 之一，归不到的就是缺口。
