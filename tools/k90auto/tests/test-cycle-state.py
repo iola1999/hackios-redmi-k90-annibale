@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 SOURCE = Path(__file__).resolve().parents[1] / "cycle.py"
+sys.path.insert(0, str(SOURCE.parent))
 spec = importlib.util.spec_from_file_location("cycle", SOURCE)
 cycle = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cycle)
@@ -188,8 +189,8 @@ class LoaderStateTests(unittest.TestCase):
                     if argv[1].name == "package.py":
                         clock.assert_not_called()
                         return subprocess.CompletedProcess(argv, 0)
-                    idle.assert_called_once()
-                    slot.assert_called_once()
+                    idle.assert_not_called()
+                    slot.assert_not_called()
                     self.assertEqual(argv[1].name, "make-payload.py")
                     self.assertEqual([arg for arg in argv[-1].split() if arg.startswith("boot_epoch=")],
                                      [extra] if extra else [])
@@ -199,6 +200,15 @@ class LoaderStateTests(unittest.TestCase):
                     self.assertEqual(cycle.main(), 1)
                     self.assertEqual(child.call_count, 2)
                 clock.assert_not_called()
+
+    def test_read_only_nas_options_cannot_be_overridden(self):
+        for override in ("modem_no_wds=0", "bb=1", "modem_pin_verify=1"):
+            with self.subTest(override=override), \
+                    patch.object(sys, "argv", ["cycle.py", "test", "--nas-read-only", "--boot-args", override]), \
+                    patch.object(cycle, "run") as run, patch("sys.stderr"):
+                with self.assertRaises(SystemExit):
+                    cycle.main()
+                run.assert_not_called()
 
 
 class UnhealthyRoundTests(unittest.TestCase):

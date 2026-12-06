@@ -173,3 +173,15 @@ Android 文档给出屏幕朝上平放时约 +9.81 m/s² 的 Z 值。Apple 的�
 SSC 在运动事件内携带时间戳，旧接口只记录主处理器接收样本的时刻。同一 QMI 消息中可以有多个事件，它们在传感器上的采样时间可能不同。诊断工具现在支持 `--timing`，同时输出原始 SSC ticks 和 AP 接收时间。缺失 SSC 时间戳时该列留空，有效值为零时输出 0。加速度与陀螺仪各自保留最近样本，原有接口和权限继续适用。[接口与读取工具](../../hackios-xnu-kernel/tools/ssc-accel-snapshot.c)
 
 宿主测试覆盖一条 QMI 消息内的多份样本、服务重启、权限和旧格式。三次 K90 开机的留存日志含有效的三轴数据，均未保存可还原 SSC 时间戳的运动事件内容。Android 服务缓存有事件间隔，缺少对应的 SSC 时间。两种时钟的换算与实测采样率仍待采集。[宿主回归](../../out/p14-hid-delivery.5af7xo1w/ssc-final.log) · [历史现场核对](../../out/p14-motion-timing.bXC3H4Jt/historical-data.json)
+
+## 20. S31 与接近服务启动超时的根因和修复
+
+反编译 23G90 `backboardd` 并核对两轮历史崩溃日志，确认 S31 与第 10 节的接近服务拒收同源。`x2-transfer/daily/device/run/s005.log` 在崩溃前记录 `HIDVS ID:11dc9dc000003 iohideventsystem_client_dispatch_virtual_service_copy_property:10004003`（`MACH_RCV_TIMED_OUT`），随后同一线程打印 `ignoring discrete prox service 11DC9DC000003 not top placement`。
+
+`-[BKHIDUISensorServiceMatchingWrapper matcher:servicesDidMatch:]`（偏移 `0x19d08`）随后经 `bs_map:` 将 `nil` 转为 `NSNull` 放入包装器列表，调用 `_lock_applyUIMode:toWrappers:`（偏移 `0x19630`）时触发 `-[NSNull applyUIMode:]` 中止，带动 `SpringBoard` 重启。登记为 S31 的 `g28-scaler-results/control/device` 首次 `backboardd[38]` 中止调用栈相邻返回地址差同为 `0x6d8`。
+
+这两轮日志还在每次延迟注册 ALS 服务前都出现持续约 460 ms 的 15 次连续 `10004003` 超时，每 33 ms 一次。根因在 `input26_service.c`：进程将 `IOHIDEventSystemClientScheduleWithDispatchQueue` 和 250 ms 传感器轮询定时器绑在同一条默认 QoS 串行队列上。首次收到环境光样本时，轮询回调在该队列内调用 `make_service_ext` 并循环休眠等待 `DeviceOpenedByEventSystem`，而设置 `opened` 的回调排队在同一串行队列后方，必然空等满 500 ms；开机高负载下，默认 QoS 队列叠加轮询阻塞使 `Placement` 属性查询超出约 33 ms 接收时限。
+
+用户态 `707e95f` 将 HID 回调改为独立的 `QOS_CLASS_USER_INTERACTIVE` 串行队列，传感器轮询与 ALS 注册移至独立串行队列，并改用信号量在收到 `DeviceOpenedByEventSystem` 时立即唤醒 `make_service_ext`。新增宿主回归在修复前复现 `hid_qos=21` 与 512,255 µs 阻塞，修复后降为 `hid_qos=33` 与 40 µs，54 项用户态宿主测试全部通过。[HID 队列回归](../../hackios-xnu-userland/tools/tests/test-input26-hid-queue.py)
+
+K90 单变量验证仅替换日常 ramdisk 中的 `/bin/input26-service`。全轮 29 份快照记录 0 次 `10004003` 超时、0 次 `not top placement`，首个 `backboardd[38]` 接受顶部接近服务，`DeviceOpenedByEventSystem` 在 `ALS service registered` 之前完成。随后执行唤醒、打开设置和返回桌面，`SpringBoard`、`backboardd`、`input26-service`、`bluetoothd`、`cameracaptured` PID 均保持不变，Wi-Fi、3 Mbaud 蓝牙（0 溢出）与 GPU 正常。S31 按原场景归档，P14 仍保留运动轴向、CoreMotion 消费与光照遮挡变化验收。[真机健康检查](../../out/p14-s31-hid-queue/daily/final-health.json)

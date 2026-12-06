@@ -101,3 +101,13 @@ K90 固件在扫描时报告每个信道的噪声底。旧内核的 Apple80211 N
 旧内核对 Apple80211 RATE 的每次查询都返回 54 Mbit/s。内核 `d85bb54a` 在查询时读取当前关联对端的 ath12k 发送速率，在数据路径锁内复制固件统计，随后换算为接口所用的整数 Mbit/s。转换覆盖目前协商的 legacy、HT 和 VHT 编码。没有对端记录或无法解释编码时，RATE 返回 `ENXIO`。
 
 K90 旧载荷在一次 HTTPS 请求前后均返回 54 Mbit/s。只更换内核后，三次 HTTPS 请求前后的六次查询均返回 867 Mbit/s，三次 HTTP 状态均为 200。该数值为对端的物理层发送速率，本轮未测应用吞吐量。宿主回归覆盖 15 种编码和四种查询不可用的情况。[速率读取与换算](../../hackios-xnu-kernel/wifi/lx/ath12k/lx_mac80211.c) · [宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-rate.py)
+
+## 14. 12 月 6 日复用载荷缺少出厂地址
+
+蜂窝诊断载荷带 `pcie=10` 和 `wifi_station=1`，无线固件也报告就绪。驱动随后记录 `none was given (wifi_mac)`，`en0` 保持断开。保留内核、辅助盘和启动卷，只补地址后，K90 自动关联已保存的网络，取得 IPv4，IPv4 默认路由经 `en0`。
+
+改用 `cycle.py --reuse --require-wifi` 复测。开机解锁后第 6.79 秒读到链路已连接且有 IPv4，第 12.62 秒读到默认路由也已切到 `en0`。脚本随后取得桌面截图并保留 iOS 运行，18 份快照未见 SpringBoard 重启或 GPU 停止标记。Wi-Fi 检查只读接口和路由。该轮 WDS 保持关闭。
+
+用共享桌面配置新打包后再跑 `reuse-cmcc-desktop-sop`。开机解锁后第 16.26 秒，`en0` 的链路、IPv4 和默认路由三项都通过。设备再次保留在 iOS 桌面。
+
+日常载荷默认启用 Wi-Fi。打包会检查出厂地址和固件，已有载荷缺少地址时由 `cycle.py --reuse` 重新生成。具体用法见[真机调试手册 §4](../plan/device-test-playbook.md#4-启动测试轮)。

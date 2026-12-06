@@ -1,6 +1,6 @@
 # annibale 真机调试手册
 
-本手册收集驻留 loader 的安装、手工运行内核、读日志、故障恢复和启动参数。开发者诊断轮用 `tools/k90auto/cycle.py`，见 [k90auto 说明](../../tools/k90auto/README.md)；日常启动与切换见[体验说明 §11](../user-guide.md#11-日常使用与切换)；Android／LK／loader 之间的切换细节见[引导目标切换 SOP](device-boot-target-sop.md)；USB 命令超时与无应答见 [USB 恢复经验](../analysis/2026-10-25-usb-recovery-lessons.md)。当前进度见[进度表](2026-10-23-tracking.md)，操作前仍需确认设备与产物现状。本文已按 UFS 系统卷与 4 MiB 启动卷更新；该路径已通过真机切根与重启验证，验收边界见[根文件系统说明](../analysis/rootfs-strategy.md)。
+本手册覆盖驻留 loader 安装、测试轮启动、日志采集和故障恢复。开发者诊断轮用 `tools/k90auto/cycle.py`，见 [k90auto 说明](../../tools/k90auto/README.md)；日常启动与切换见[体验说明 §11](../user-guide.md#11-日常使用与切换)。Android／LK／loader 之间的切换见[引导目标切换 SOP](device-boot-target-sop.md)，USB 超时与无应答见 [USB 恢复经验](../analysis/2026-10-25-usb-recovery-lessons.md)。当前进度见[进度表](2026-10-23-tracking.md)，UFS 系统卷和启动卷的验证范围见[根文件系统说明](../analysis/rootfs-strategy.md)。
 
 ## 1. 槽位假设与当前启动方式
 
@@ -11,7 +11,7 @@
 - loader：以设备实际 `getvar build-id` 和本轮镜像构建记录核对。`cycle.py` 通过 [`recover-loader.py`](../../tools/k90auto/recover-loader.py) 进入已枚举的空闲 loader；显式指定 `LOADER_IMAGE=FILE` 或设置 `CYCLE_CHECKPOINT=1` 时，经 LK 执行检查点，需要 `ANDROID_SERIAL`。`LOADER_IMAGE` 指定完整调试镜像，未指定时从 A 槽启动；具体步骤见 [k90auto 说明 §8](../../tools/k90auto/README.md#8-渲染问题的无人值守检查)。Wi-Fi 需要 loader 在 4 GB 以下为 Wi-Fi 卡保留 128 MB 内存，v16 起提供这一内存区域。
 - 内核：构建后用 `register-kernel.py` 登记，再用 `cycle.py --kernel <内核名>` 选择；缺省值由 [`cycle.py`](../../tools/k90auto/cycle.py) 的 `KERNEL` 定义，新环境需先登记本地构建。`make-payload.py` 从 `kernel.json` 取内核并核对哈希，再与辅助盘打包成载荷，构建与登记见 [k90auto 说明 §1](../../tools/k90auto/README.md#1-前提与产物位置)。
 - 系统卷：部署在 UFS `darwin` 分区，由内核 APFS 驱动按需读取。`userland/flashboot.apfs` 是本轮构建为 4 MiB 的启动卷，用作 `md0`；`root.apfs` 是辅助盘 `md1`，挂载到 `/annibale`。部署见[双系统分区与持久化部署手册](dual-boot-setup.md)。
-- 启动参数：`make-payload.py` 的固定一组加 `cycle.py` 的 `FIXED_ARGS`，见第 8 节与 [k90auto 说明 §8](../../tools/k90auto/README.md#8-渲染问题的无人值守检查)。
+- 启动参数：桌面配置由 [`boot_profile.py`](../../tools/k90auto/boot_profile.py) 定义，见第 8 节。需要复用上一轮的内核和启动卷时用 `cycle.py --reuse`。
 
 每轮收尾的 PSCI 复位会重新启动 `boot_a` 里的镜像，重新枚举后执行 `oem recovery` 进入 Fastboot 空闲态，开机菜单的判读见第 6 节。`cycle.py` 每轮检查 `slot-retry-count:a`，低于 3 时经 LK 重置重试次数。启动测试轮与收尾均需核验 `product=xnuloader`、`result=idle` 和空的启动卷常驻区，恢复要求见第 6 节。
 
@@ -43,9 +43,22 @@ fastboot -s xnuloader getvar screen
 
 成功条件为 `product: xnuloader`，`build-id` 与本轮构建时的 `BUILD_ID` 一致。屏幕几何应为 `1156 2510 4624`，该值来自固件配置，物理面板的显示仍要目视验证。`reboot` 的主机返回结果只能确认命令已发送，后续状态需要另行读取。
 
-## 4. 手工运行内核
+## 4. 启动测试轮
 
-`cycle.py` 会完成打包、上传和运行；下面是手工调试时的等价步骤，在 `hackios-xnu-kernel/` 目录下执行。载荷由 `tools/k90auto/make-payload.py` 生成，路径为 `out/handoff-<内核名>-<标签>.bin`。
+日常测试和无人值守轮统一用 `cycle.py`。它在切换设备前准备载荷，自动收敛到空闲 loader，核对 A 槽余量、启动卷和内存窗口。联机测试加 `--require-wifi`；检查通过前不开始后续操作。
+
+```sh
+python3 tools/k90auto/cycle.py weather-check --kernel "$KERNEL_NAME" --require-wifi --tour 'home@2*1'
+python3 tools/k90auto/cycle.py nas-check --kernel "$NAS_KERNEL_NAME" --nas-read-only --require-wifi --tour 'home@45*1' --teardown
+```
+
+读取运营商配置时，用支持 PDC 查询的内核和同一个 `--nas-read-only` 入口。在轮次日志中检查 `PDC primary` 和 `PDC secondary` 两条结果；PDC 查询与 NAS 注册结果分开判读。WDS 保持关闭。
+
+读取小区和工作频段时选用支持 NAS `0x0043`、`0x0031` 和 `0x004f` 的内核。收尾后按 [k90auto 的 `--nas-read-only` 说明](../../tools/k90auto/README.md#8-渲染问题的无人值守检查) 对照辅订阅两个采样的读数。诊断结束后用 `cycle.py --reuse` 恢复基带关闭的日常载荷。
+
+日常载荷默认提供原版蜂窝设置入口，实体基带保持关闭。验收时按第 4.1 节用 `ui.py` 打开设置、点选「蜂窝网络」并截图。系统可显示蜂窝网络简介；SIM 列表和移动数据另行验收。
+
+`--reuse` 使用原轮次的内核、辅助盘和启动卷，校验哈希后另存新载荷，只改启动参数并按需导入出厂 Wi-Fi 地址。每次使用新标签，复用轮结果保存在 `docs/progress/evidence/k90auto/reuse-<标签>/`。需要换内核或固件时走普通 `cycle.py --kernel`。日常轮次使用脚本完成上传、启动和收尾；以下 Fastboot 步骤仅供调试 loader 协议。
 
 ```sh
 fastboot -s xnuloader stage out/handoff-<内核名>-<标签>.bin
@@ -65,9 +78,36 @@ fastboot -s xnuloader getvar result
 - `loader_return_after=N` 让内核限时返回，取消不了 GPU 资源保留；`make-payload.py` 生成的载荷禁止带这个参数。
 - 屏幕停在最后一帧时先查询 `result`，避免重复调查已经退出的系统。
 
+### 4.1 唤醒、解锁与打开应用
+
+系统已运行、`annsh` 可用后，直接使用 [`ui.py`](../../tools/k90auto/ui.py)。`ROUND_DIR` 用本轮目录，运行器会继续统一处理 USB 命令；`cycle.py` 已留机的轮次由脚本通过 `rsh.py` 直连。
+
+```sh
+python3 tools/k90auto/ui.py "$ROUND_DIR" unlock
+python3 tools/k90auto/ui.py "$ROUND_DIR" home
+python3 tools/k90auto/ui.py "$ROUND_DIR" lock
+python3 tools/k90auto/ui.py "$ROUND_DIR" open com.apple.Preferences
+```
+
+按目的选一条即可：`unlock` 只唤醒和解锁，`home` 解锁后返回桌面，`open` 解锁后打开指定应用。脚本最多请求三次解锁，只接受本次命令期间 SpringBoard 确认的结果。命令失败时先查本轮日志和屏幕状态；需要用户输入时暂停自动操作。脚本不改变自动锁定设置。验收应用画面时，打开后仍需截图。
+
+确认亮屏后用 `lock` 发送一次侧键短按。待机对照用 `idle-sample.py "$ROUND_DIR"`，采样窗口内不触屏；测试后用 `home` 恢复桌面。
+
+应用启用辅助功能探针时用 `ui.py "$ROUND_DIR" tap 文字`。没有探针时先取当前画面的截图，再用 `ui.py "$ROUND_DIR" tap-at X Y`，坐标为从左上起算的宽、高比例。
+
+冷启动后先等运行器写出 `run/boot-unlocked`。已在运行的轮次要开始联机测试时，先运行 `python3 tools/k90auto/wifi-ready.py "$ROUND_DIR"`，再用 `ui.py ... open`。检查读取 `en0` 的链路、IPv4 和默认路由，不发送探测流量。若截图已显示桌面但解锁确认迟到，等启动活动结束后重跑同一条 `ui.py` 命令。
+
 ## 5. 读取日志和截图
 
-内核运行期间按下面的顺序准备并读取数据，每组串行执行：
+常规轮次从 `run/` 读取运行器采集的 `sNNN.log`、`reboot.json` 和截图。用 `python3 tools/k90auto/ui.py "$ROUND_DIR" shot NAME` 拍一张并导出 PNG。采样期间由运行器处理；`cycle.py` 留机后脚本直接读取 USB，此时不要并发运行其他设备命令。需要执行设备命令时用 `rsh.py "$ROUND_DIR" ...`。
+
+留机后要测点击到画面的时间，使用 [`screenrec.py --touch`](../../tools/k90auto/README.md#10-长录屏)。由录屏脚本安排点击和采集，无需并行运行 `ui.py`。
+
+检查播放画面里的横向接缝时，用 [`fb_filmstrip.py --scanout --usb-shots`](../../tools/k90auto/README.md#9-内核逐帧录屏与拼接检测) 在同一录制窗口采集 USB 截图，比较截图与内核保存的帧。
+
+验证应用退出后能否收到原后台下载的回调时，使用 [URLSession 回环探针](../../tools/k90auto/README.md#后台-urlsession-回环检查) 的 `--relaunch` 模式，无需重启设备。
+
+以下 Fastboot 步骤仅用于单独调试协议或故障采集：
 
 ```sh
 fastboot -s xnuloader oem log
@@ -132,16 +172,22 @@ fastboot -s xnuloader get_staged /tmp/hackios-screen.raw
 
 ## 8. 外设开关（修改 kernel payload 的 cmdline）
 
-`make-payload.py` 固定带 `rootdev=md0 root_apfs=ufs_darwin ufs=2 ufs_native=1` 与 `touchscreen=2 buttons=1 battery=1`，`cycle.py` 的 `FIXED_ARGS` 再加 GPU、120 Hz、触摸轮询和 Wi-Fi 一组，其余参数用 `cycle.py --boot-args` 追加。每轮只增加一个待测参数，先检查 USB 日志和对应的实际行为。QEMU 不需要这些外设参数。无人值守轮如需静默，使用以下扬声器和马达参数，并核对实际启动参数及初始化日志。
+桌面载荷默认启用 Wi-Fi、蓝牙、相机、GPU、调频、触摸、按键、电量计和数据卷写入。`--boot-args` 只写本轮要改的键，打包器为每项保留唯一取值。Wi-Fi 地址从 `K90_WIFI_MAC_FILE` 或本机 `hackios-xnu-kernel/fw-wifi/mac` 导入。缺少出厂地址或已启用外设所需的 Wi-Fi／蓝牙固件时，桌面打包停止。
+
+首次准备 Wi-Fi 地址时，在原厂 Android 运行期间用已有导出脚本。蜂窝状态检查用 `--nas-read-only`，该参数选择独立客户端并关闭 WDS。日常配置不开启蜂窝数据。
+
+```sh
+python3 tools/release/assemble.py wifi-mac --serial "$ANDROID_SERIAL" -o hackios-xnu-kernel/fw-wifi/mac
+```
 
 - `touchscreen=2`：annibale Goodix 触摸。先查芯片身份、报告模式和有效触点，再验证用户滑动与点击的坐标及延迟。`ready` 日志和自动操作脚本的手势都不足以完成手指操作验收。`cycle.py` 另带 `touch_poll_us=4000`，每 4 ms 读一次。
 - `buttons=1`：音量键与电源键，只读 PMIC，不写入（`annibale_buttons.c`）。音量上是 PMI GPIO slave 1 function `0x18d`，低有效带上拉；电源和音量下是 PMK8550 PON（KPDPWR／RESIN）。事件进 USB 日志的 `buttons:` 行和 `/dev/annibale-input`，`buttons_hv_steps=1..5` 分步诊断。验收依次查看 arbiter、通道表、TYPE/SUBTYPE、引脚状态和 `buttons:` 事件，再核对 iOS 行为。
 - `battery=1`：读取 I²C 地址 `0x55` 的 BQ27Z561，经 GPIO52/53 传输并在采样后恢复引脚（`annibale_battery.c`）。检查电量、电压、温度及 `AnnibaleBattery` 发布结果；充电状态显示仍不准，见[默认参数与充电状态](../progress/2026-11-05-defaults-and-charging.md)，读法见[桌面交互案例](../analysis/2026-10-24-interactive-runtime.md) §4。
 - `cpufreq=1`：按负载调频、空闲降档、触摸短时提频；CPU 达到 70 °C 后逐档限制，达到 75 °C 限至最低档，低于 65 °C 后逐档恢复。`cpufreq=2` 只报告，`cpufreq=3` 为固定频率对照；日常交互使用模式 1。
-- `fbwidth=1206 fbheight=2622 fbpitch=460`：iPhone 17 的画布，`cycle.py` 默认追加在最后，原因见[状态栏布局分析](../analysis/2026-11-02-status-bar-layout.md)。内核缺省是 1125×2436，需要支持 `fbpitch` 的内核；`fbpitch=0` 保留按宽度缩放的密度。
+- `fbwidth=1206 fbheight=2622 fbpitch=460`：桌面配置的 iPhone 17 画布，见[状态栏布局分析](../analysis/2026-11-02-status-bar-layout.md)。内核缺省是 1125×2436，需要支持 `fbpitch` 的内核；`fbpitch=0` 保留按宽度缩放的密度。
 - `pcie=N`：Wi-Fi 卡（WCN7850）执行第 1～N 步，最多 10（`mhi_pcie.c` 文件头）。第 1～6 步是诊断读取，7～9 步启动卡上固件并与 WLFW 服务交换，第 10 步由 ath12k 驱动代替第 7～9 步。`cycle.py` 固定带 `pcie=10` 一组、`wifi=1` 和 `wifi_station=1`，见 [Wi-Fi 驱动记录](../progress/2026-11-01-wifi-ath12k-driver.md)。
 - 手电（`annibale_torch.c`，需要内核 `4d6eee3` 及以后）：`torch_secs=3` 亮 3 秒后自动熄灭（驱动内最多 5 秒），`torch_ma=1..500` 调电流，默认 125；`torch=3` 提供 `/dev/annibale-torch` 给 iOS 的 AVFlashlight 与 mediaserverd，单次默认 30 秒，`torch_max_s` 最多 120 秒。驱动先验 TYPE/SUBTYPE 且无 fault 才写，每次写入都回读，遇到 fault 拒绝点亮。
-- 内置扬声器：`annibale_speaker=0` 跳过 AudioReach 初始化、功放探测和冷校准。内置麦克风也无法使用，蓝牙和外接音频需单独确认。启动日志应出现 `built-in speaker disabled by annibale_speaker=0`。
+- 内置扬声器：`annibale_speaker=0` 跳过 AudioReach 初始化、功放探测和冷校准。内置麦克风也无法使用，蓝牙和外接音频需单独确认。启动日志应出现 `built-in speaker disabled by annibale_speaker=0`。静默试验结束后，从日常载荷重新启动再交给用户。`--reuse` 会保留来源轮次的开关，恢复时应选择静默试验之前的载荷，并检查 AudioReach 启动及 `/dev/annibale-audio`。
 - 震动（`annibale_haptic.c`，需要内核 `5847dd3` 及以后）：`hv_haptic=3` 起内核后直驱马达 30 ms，靠手感验收，没感觉时加 `haptic_amp=128`，仍没有就读 USB 日志的 `haptic:` 行；`hv_haptic=4` 让 iOS 触感反馈经 `/dev/annibale-haptic` 驱动马达，单次最长 1 秒，出现 fault 后停用。`hv_haptic=0` 禁用马达，运行态应不出现 `/dev/annibale-haptic`。
 - 更早的内核用 Extended Register Write 写 PMIC，寄存器值不变，驱动在第一次读回不一致时停止，见[手电与震动实测](../progress/2026-10-26-torch-and-haptics.md)。手电筒已获用户确认，iOS 26 下的振动待验收。
 

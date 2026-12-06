@@ -661,8 +661,11 @@ class RunAutoTests(BootClockCases, unittest.TestCase):
         for path in ("tools/k90auto", "bin", "hackios-xnu-kernel/tools", "hackios-xnu-kernel/out",
                      "hackios-xnu-kernel/userland", "run-dir"):
             (root / path).mkdir(parents=True, exist_ok=True)
-        for name in ("run-auto.py", "frame_watchdog.py"):
+        for name in ("run-auto.py", "frame_watchdog.py", "boot_profile.py"):
             shutil.copy(HERE / name, root / "tools/k90auto" / name)
+        (root / "hackios-xnu-kernel/xnuloader").mkdir()
+        (root / "hackios-xnu-kernel/xnuloader/wifi_mac.py").symlink_to(
+            HERE.parents[1] / "hackios-xnu-kernel/xnuloader/wifi_mac.py")
         shutil.copy(HERE / "recover-loader.py", root / "tools/k90auto/recover-loader.py")
         shutil.copy(HERE / "round-run.py", root / "tools/k90auto/round-run.py")
         shutil.copy(HERE / "screenrec.py", root / "tools/k90auto/screenrec.py")
@@ -685,8 +688,10 @@ class RunAutoTests(BootClockCases, unittest.TestCase):
         boot_image = root / "hackios-xnu-kernel/userland/flashboot.apfs"
         with boot_image.open("wb") as stream:
             stream.truncate(boot_bytes)
-        record = {"payload": {"path": "hackios-xnu-kernel/out/payload.bin", "sha256": digest(payload)},
-                  "ramdisk": {"path": "hackios-xnu-kernel/out/ramdisk.img", "sha256": digest(ramdisk)},
+        record = {"payload": {"path": "hackios-xnu-kernel/out/payload.bin", "bytes": payload.stat().st_size,
+                              "sha256": digest(payload)},
+                  "ramdisk": {"path": "hackios-xnu-kernel/out/ramdisk.img", "bytes": ramdisk.stat().st_size,
+                              "sha256": digest(ramdisk)},
                   "cmdline": manifest_cmdline}
         if not legacy:
             record["root_apfs"] = "ufs_darwin"

@@ -2,6 +2,7 @@
 """Run a payload, collect logs, take screenshots only when asked, then leave the loader idle again.
 
 usage: tools/k90auto/run-auto.py RUN_DIR [SECONDS] [SHOT_EVERY,SHOT_FROM,LOG_EVERY]
+       tools/k90auto/run-auto.py --reuse SOURCE_ROUND NEW_ROUND ["KEY=VALUE ..."]
 
 RUN_DIR is what make-payload.py printed. Its manifest.json names the payload, helper root and small
 resident boot image. The iOS system APFS volume stays on UFS and is mounted by init.
@@ -45,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import screenrec  # noqa: E402  (tools/k90auto/screenrec.py: frames of the screen stream, read in this loop)
 from frame_watchdog import FrameWatchdog, frame_progress  # noqa: E402
 import shotraw  # noqa: E402
+from boot_profile import boot_options, check_firmware, factory_wifi, needs_factory_wifi  # noqa: E402
 screenrec_mtime = Path(screenrec.__file__).stat().st_mtime
 def digest(path):
     result = hashlib.sha256()
@@ -187,6 +189,81 @@ def stage_boot_payload(source_path, destination, entries, source_sha, cmdline):
     return {"path": destination.name, "bytes": new_size + 8, "sha256": actual_sha}
 
 
+def checked_cmdline(entries, manifest):
+    cmdline = entries["cmdline"]["text"]
+    approved = manifest.get("cmdline")
+    if "factory_wifi_cmdline_sha256" in manifest:
+        prefix, sep, address = cmdline.rpartition(" wifi_mac=")
+        if (hashlib.sha256(cmdline.encode()).hexdigest() != manifest["factory_wifi_cmdline_sha256"] or
+                not sep or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", address) or
+                prefix + sep + "@factory" != approved):
+            raise SystemExit("refusing to run: personalized boot arguments differ from the approved payload")
+    elif cmdline != approved or "wifi_mac" in boot_options(cmdline):
+        raise SystemExit("refusing to run: payload cmdline differs from its manifest or contains an unsealed address")
+    return cmdline
+
+
+def reuse_payload(source_round, destination, extra):
+    """Keep the kernel, helper root and resident image; change only checked boot arguments."""
+    manifest = json.loads((source_round / "manifest.json").read_text())
+    if manifest.get("root_apfs") != "ufs_darwin":
+        raise SystemExit("refusing to reuse a non-UFS round")
+    for key in ("payload", "ramdisk", "resident_boot"):
+        record = manifest.get(key)
+        if not isinstance(record, dict) or not {"path", "bytes", "sha256"} <= record.keys():
+            raise SystemExit(f"refusing to reuse: missing {key} size or digest")
+        path = WORKSPACE / record["path"]
+        if not path.is_file() or path.stat().st_size != record["bytes"] or digest(path) != record["sha256"]:
+            raise SystemExit(f"refusing to reuse: {key} does not match source manifest")
+    payload = WORKSPACE / manifest["payload"]["path"]
+    entries = payload_entries(payload)
+    if ({"rdimage", "rdfile", "rdres"} & entries.keys() or
+            entries["ramdisk"]["sha256"] != manifest["ramdisk"]["sha256"]):
+        raise SystemExit("refusing to reuse: invalid helper or resident image entries")
+    current = boot_options(checked_cmdline(entries, manifest))
+    changes = boot_options(extra)
+    if not re.fullmatch(r"[A-Za-z0-9_=.,: -]*", extra):
+        raise SystemExit("invalid boot argument text")
+    if {"rootdev", "root_apfs", "ufs", "ufs_native", "rd", "loader_return_after",
+        "modem_enroll", "wifi_mac", "boot_epoch"} & changes.keys():
+        raise SystemExit("reuse accepts diagnostic arguments only; root, time and factory address are managed by the tools")
+    current.pop("wifi_mac", None)
+    baseline_wifi = needs_factory_wifi(current)
+    if current.get("modem", "0") == "0" and current.get("bb", "0") != "0" and changes.get("modem", "0") != "0":
+        # A desktop's UI-only bridge must not silently give CommCenter a live modem.
+        changes.setdefault("bb", "0")
+    current.update(changes)
+    if needs_factory_wifi(current) and not baseline_wifi:
+        raise SystemExit("use make-payload.py with Wi-Fi firmware to enable Wi-Fi on an offline baseline")
+    if "pack" in manifest:
+        check_firmware(manifest["pack"], current)
+    if {"rd", "modem_enroll", "loader_return_after"} & current.keys():
+        raise SystemExit("refusing to reuse a round with out-of-scope boot arguments")
+    cmdline = " ".join(key if value is None else f"{key}={value}" for key, value in current.items())
+    private = cmdline
+    manifest.pop("factory_wifi_cmdline_sha256", None)
+    if needs_factory_wifi(current):
+        _, address = factory_wifi(WORKSPACE / "hackios-xnu-kernel")
+        private += " wifi_mac=" + address
+        cmdline += " wifi_mac=@factory"
+        manifest["factory_wifi_cmdline_sha256"] = hashlib.sha256(private.encode()).hexdigest()
+    clock_cmdline(private, "host", 1800000000)
+    destination.mkdir(mode=0o700)
+    prepared = stage_boot_payload(payload, destination / "handoff.bin", entries, manifest["payload"]["sha256"], private)
+    prepared["path"] = str(destination / prepared["path"])
+    manifest.update(reused_payload_sha256=manifest["payload"]["sha256"], payload=prepared,
+                    cmdline=cmdline, boot_cmdline=cmdline, extra_boot_args=extra)
+    manifest.pop("argv", None)
+    (destination / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(destination)
+
+
+if len(sys.argv) > 1 and sys.argv[1] == "--reuse":
+    if len(sys.argv) not in (4, 5):
+        raise SystemExit("usage: run-auto.py --reuse SOURCE_ROUND NEW_ROUND [\"KEY=VALUE ...\"]")
+    reuse_payload(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(), sys.argv[4] if len(sys.argv) == 5 else "")
+    sys.exit(0)
+
 base = Path(sys.argv[1])
 duration = int(sys.argv[2]) if len(sys.argv) > 2 else 240
 shot_every, shot_from, log_every = (int(x) for x in (sys.argv[3] if len(sys.argv) > 3 else "0,100,20").split(","))
@@ -246,19 +323,11 @@ if {"rdimage", "rdfile", "rdres"} & entries.keys():
     raise SystemExit("refusing to run: unattended payload contains a resident-image entry")
 if entries["ramdisk"] != {"bytes": ramdisk_path.stat().st_size, "sha256": manifest["ramdisk"]["sha256"]}:
     raise SystemExit("refusing to run: payload helper root does not match its manifest")
-cmdline = entries["cmdline"]["text"]
+cmdline = checked_cmdline(entries, manifest)
 expected_cmdline = manifest.get("cmdline")
-if "factory_wifi_cmdline_sha256" in manifest:
-    if hashlib.sha256(cmdline.encode()).hexdigest() != manifest["factory_wifi_cmdline_sha256"]:
-        raise SystemExit("refusing to run: personalized boot arguments differ from the approved payload")
-    prefix, sep, address = cmdline.rpartition(" wifi_mac=")
-    if not sep or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", address):
-        raise SystemExit("refusing to run: imported Wi-Fi address is missing from the payload")
-    matches_cmdline = prefix + sep + "@factory" == expected_cmdline
-else:
-    matches_cmdline = cmdline == expected_cmdline
-if not matches_cmdline:
-    raise SystemExit("refusing to run: payload cmdline differs from its manifest")
+options = boot_options(cmdline)
+if needs_factory_wifi(options) and "factory_wifi_cmdline_sha256" not in manifest:
+    raise SystemExit("refusing to run: Wi-Fi needs a sealed factory address; use cycle.py or cycle.py --reuse")
 for key, value in (("rootdev", "md0"), ("root_apfs", "ufs_darwin"), ("ufs", "2"), ("ufs_native", "1")):
     if [arg for arg in cmdline.split() if arg.split("=", 1)[0] == key] != [f"{key}={value}"]:
         raise SystemExit(f"refusing to run: payload requires exactly one {key}={value}")
@@ -494,17 +563,11 @@ def serve_pushes():
 def take_shot(elapsed):
     """One screenshot at the given elapsed second. The name keeps the fixed-interval format so a
     reader converts a file name to a moment the same way it did for the earlier rounds."""
-    if call(["oem", "screenshot"], 8, False)["rc"] == 0:
-        shot = run / f"shot-{int(elapsed * 10):05d}.raw"
-        part = run / f".{shot.name}.part"
-        if call(["get_staged", part], 30, False)["rc"] == 0 and part.is_file():
-            screen_var = call(["getvar", "screen"], 8, False)
-            geom = shotraw.parse_getvar_screen(screen_var["output"]) if screen_var["rc"] == 0 else None
-            if geom is not None and geom[2] * geom[1] == part.stat().st_size:
-                shotraw.write_shot_meta(shot, *geom)
-            part.replace(shot)
-        elif part.is_file():
-            part.unlink()
+    def fastboot(*args, timeout):
+        record = call(args, timeout, False)
+        return record["rc"] == 0 and "FAILED" not in record["output"], record["output"]
+
+    return shotraw.capture(run / f"shot-{int(elapsed * 10):05d}.raw", fastboot)
 
 
 def leave_running(elapsed):
@@ -582,12 +645,10 @@ while duration <= 0 or time.monotonic() - start < duration:
                     break
     if shot_every > 0 and elapsed >= shot_from and elapsed - last_shot >= shot_every:
         last_shot = elapsed
-        take_shot(elapsed)
-        shots += 1
+        shots += take_shot(elapsed)
     if shot_on_action and shot_request.exists():
         shot_request.unlink()
-        take_shot(elapsed)
-        shots += 1
+        shots += take_shot(elapsed)
     serve_commands()
     serve_pushes()
     try:

@@ -53,3 +53,22 @@ K90 系统相机从格式 16 切至 15。在预期录像按钮位置先后点按
 相机应用的录像按钮状态、压缩会话及首个可读的 MOV 仍需在同一轮对齐。
 
 12 月 6 日系统相机拍照后，在 `cameracaptured` 中采到 VCPHEVC 组件实际运行。新增 HEIC 主图可完整解码。该轮只覆盖静帧，录像会话的工厂、持续出帧和 MOV 保存仍待验收。[拍照编码采样](2026-12-01-rca-g28-camera-gpu-tail.md#16-照片交付后的编码与预览采样)
+
+## 10. 23G90 RTVC 与 VCPHEVC 编码器注册契约
+
+反汇编 23G90 `VideoToolbox`（`VTCompressionSessionCreateWithOptions` `0x19035c9b8`、`VTRegisterVideoEncoderWithInfo` `0x1903d4714` 与筛选回调 `0x190659588`）查明两处直接原因。第一，`VTCompressionSessionCreate` 在未传 `kVTCompressionSessionOption_AllowClientProcessEncode` 时默认走跨进程 RTVC（`videocodecd`），而注入 `videocodecd` 的 `libannibale-vt.dylib` 此前仅注册 Iris 解码器、未注册任何 HEVC 编码器，导致默认和显式会话都在 `videocodecd` 返回 `-12908`。
+
+第二，`inject_media.c` 此前传入了列表键 `kVTVideoEncoderList_EncoderID`，而 `VTRegisterVideoEncoderWithInfo` 读取的标识键为 `CMClassImplementationID`，筛选回调读取内部键 `kVTVideoEncoder_IsHardwareAccelerated`、`kVTVideoEncoder_AllowSandboxedEncode`、`kVTVideoEncoder_Rating` 和由 `SInt32` HEVC `profile_idc`（`1=Main`、`2=Main10`、`3=MainStill`）组成的 `kVTVideoEncoderInfo_SupportedProfileArray`。另核对 `H264SW.videocodec`，其 `VCPAVCRegisterEncoder` 为空返回且未导出 H.264 编码器实例创建入口。
+
+用户态 `707e95f` 抽出共享实现 `vcphevc_register.inc`，在 `libannibale-vt.dylib` 与 `libannibale-media.dylib` 中按上述 23G90 键注册 `com.apple.videotoolbox.videoencoder.hevc.vcp`。56 项用户态宿主测试通过，含新增注册字典与缺失回退检查。[注册契约回归](../../hackios-xnu-userland/tools/tests/test-vcphevc-register.py)
+
+K90 单变量验证仅替换日常 ramdisk 中的 `libannibale-vt.dylib` 与 `libannibale-media.dylib`，结果如下。
+
+| 场景 | 修复前 | 修复后（`707e95f`） |
+| --- | --- | --- |
+| 默认 `video_encode_test hvc1`（跨进程 RTVC） | 12 帧均错，首错 `-12908`，`drain=-12782`，0 帧输出 | `rc=0`，选中 `hevc.vcp`，`accepted=12`，`frames=12`，`errors=0`，`drain=0` |
+| `RequiredPropertySupport`（`HEVC_Main_AutoLevel`） | 回退 `hevc.rtvc` 失败 | `create=0`，`prepare=0`，选中 `hevc.vcp` |
+| 默认 `video_encode_test avc1` | 首错 `-12908`，0 帧输出 | 仍为 `-12908`（23G90 `H264SW` 无编码器导出） |
+| `AVAssetWriter` HEVC 写 `.mov` | `startWriting` 报 `-11834` | 未进程内注册时 `startWriting` 仍报 `-11834`；进程内注册后 `startWriting` 成功，第 1 帧 `append` 报 `-11834`/`-12908` |
+
+同轮健康检查确认 `SpringBoard`、`backboardd`、`input26-service`、`cameracaptured`、`videocodecd`、`bluetoothd` 稳定，全轮零 `10004003` 超时。`AVAssetWriter` 客户端预检与追加帧失败、系统相机录像落盘 MOV 与 H.264 编码仍按 M10 继续跟踪。[K90 编码验证](../../out/m10-hevc-encode/daily/m10-results.json) · [健康检查](../../out/m10-hevc-encode/daily/final-health.json)

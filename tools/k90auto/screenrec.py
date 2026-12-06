@@ -3,7 +3,7 @@
 
 usage: tools/k90auto/screenrec.py ROUND_DIR start [--fps N] [--name NAME]
        tools/k90auto/screenrec.py ROUND_DIR stop [--name NAME]
-       tools/k90auto/screenrec.py - record SECONDS [--fps N] [--out DIR]
+       tools/k90auto/screenrec.py - record SECONDS [--fps N] [--out DIR] [--touch 'tap X Y ...']
 
 The kernel (12377-rec1 and later) keeps every frame it shows, at most N a second (default 10, at most
 30), at a third of the panel's size (385x836) in its 96 MiB recording buffer, over the oldest once the buffer is full, and flushes
@@ -19,6 +19,8 @@ usual meanwhile.
 
 "-" record: no round, the phone running something else (a release, a round left running): this
 process arms, reads and disarms by itself for SECONDS, and nothing else may talk to the device then.
+With --touch, it queues an anntouch sequence after arming. The sequence starts on the phone after
+a one-second pause, so frames before and after the touch can be read by the same USB client.
 
 Output in REC_DIR: screen.mp4 (constant rate N; a frame is repeated while the screen does not change),
 each frame stamped with its estimated wall-clock time and the kernel's time in seconds; frames.jsonl
@@ -261,17 +263,27 @@ def main():
     parser.add_argument("--fps", type=int, default=10)
     parser.add_argument("--name", default=None)
     parser.add_argument("--out", default=None)
+    parser.add_argument("--touch", help="anntouch steps during standalone recording")
     args = parser.parse_args()
     if not 1 <= args.fps <= 30:
         sys.exit("screenrec: --fps is 1 to 30")
+    if args.touch is not None:
+        if args.target != "-" or args.action != "record":
+            parser.error("--touch requires standalone recording on a held device")
+        if not args.touch.strip() or any(c in args.touch for c in "\r\n\0"):
+            parser.error("--touch requires one line of anntouch steps")
     if args.target == "-":
         if args.action != "record" or not args.seconds:
             sys.exit("screenrec: without a round, only 'record SECONDS'")
         rec_dir = Path(args.out or f"out/screenrec-{time.strftime('%m%d-%H%M%S')}")
         arm("-", args.fps, rec_dir)
         stream = Stream(rec_dir)
-        end = time.monotonic() + args.seconds
         try:
+            if args.touch is not None:
+                output = rsh("-", f"bg /annibale/bin/anntouch wait 1 {args.touch}")
+                if not re.search(r"^bg pid=\d+\b", output, re.M):
+                    sys.exit("screenrec: anntouch was not queued")
+            end = time.monotonic() + args.seconds
             while time.monotonic() < end and not (rec_dir / "stop").exists():
                 stream.poll()
                 time.sleep(0.3)
@@ -280,7 +292,7 @@ def main():
             stream.poll()
             stream.close()
         print(f"screenrec: {stream.count} frames, {stream.ticks / args.fps:.1f} s in {rec_dir / 'screen.mp4'}")
-        return 0
+        return 0 if stream.count else 1
     run = Path(args.target) / "run"
     if args.action == "start":
         arm(args.target, args.fps, run / f"rec-{args.name or time.strftime('%H%M%S')}")

@@ -338,6 +338,26 @@ K90 在相同照明下实拍两张照片，两个快门后 1.2 秒分别取得 3
 
 测光所用 CPU 时间下降，两张候选照片的预览长间隔仍在，交付耗时也较长。两张照片不足以判断耗时变化的普遍性。日常媒体库保留原测光实现。[实拍分段复算](../../out/g28-meter-work/measured.json)
 
+## 24. 四核归属采样与采集线程实时调度
+
+同一日常载荷下采集 33 秒全核 KDEBUG 调度切换（461,878 次切换，零丢失）。第一张计量照最长预览间隔为 157.274 ms（330→331），其中 `annibale-camera` 可运行但等待 CPU 共 133.645 ms，105.822 ms 落在驱动发现 `RDI0_DONE` 之后至 `ioctl` 返回之前。该等待窗口内，`cameracaptured` 其他四条线程占四核总时间的 93.79%（各 113.7～121.3 核毫秒）。第二张最长间隔为 59.925 ms（442→443），等待 CPU 31.379 ms，主要占核方为 `cameracaptured`（29.4%）、`kernel_task`（27.0%）和 `backboardd`（23.6%）。[四核占用实测](../../out/g28-cpu-owners/device/RESULTS.md)
+
+反汇编 `VCPHEVC.videocodec`（`0x2a00e2030`～`0x2a00e20a4`）确认软件 HEVC 编码器读取 `hw.physicalcpu` 和 `hw.logicalcpu`，默认将 `max-threads` 设为全部在线核心数，并创建 `hw.logicalcpu + 2` 条线程池线程。普通 QoS 的 `annibale-camera` 线程因此被同进程编码线程持续抢占。
+
+用户态 `707e95f` 在 `camera_device_worker.inc` 中为 `annibale-camera` 配置 Darwin 原生 `THREAD_TIME_CONSTRAINT_POLICY`（按传感器帧周期钳制在 8～50 ms，`computation` 取周期的 2/3，`constraint` 取 9/10，`preemptible = TRUE`）。13 项相机宿主测试全部通过，新增边界与实测激活回归。[实时策略回归](../../hackios-xnu-userland/tools/tests/test-camera-worker-rt.py)
+
+K90 单变量亮场对照仅替换日常 ramdisk 中的 `/lib/libannibale-media.dylib`，核对 `annibale-camera` 运行在 `policy=2 curpri=97`。预热与两张计量照在快门后 1.2 秒内均取得连续 36 帧（FLL 6250），两张 4032×3024 HEIC 主图均完整解码。
+
+| 快门后 1.2 秒指标 | 四核归属基线（默认 QoS） | 实时策略候选（`707e95f`） |
+| --- | ---: | ---: |
+| 预热／第 1／第 2 张最长预览交付间隔 | 54.729 / 157.274 / 59.925 ms | 48.177 / 43.664 / 46.465 ms |
+| 超过 50 ms 的预览间隔次数（合计 105 对） | 3+ | 0（0 / 0 / 0） |
+| 预热／第 1／第 2 张最长软件锁存间隔 | — | 34.732 / 41.670 / 41.687 ms |
+| 峰值帧测光与对焦被抢占时间（墙钟减 CPU） | 21.8 ms（第 2 张测光） | 0.000 ms（三张均墙钟等于 CPU） |
+| 照片交付耗时 | 159 / 178 / — ms | 186 / 197 / 238 ms |
+
+三张实拍的预览间隔中位数为 33.53、33.62、33.14 ms，均无超过 50 ms 的停顿。残余的 43.66～48.18 ms 长帧来自两处：`render_picture` 派发给普通 `QOS_CLASS_USER_INTERACTIVE` 全局工作线程的 24 片预览切片在软件编码期仍会拉长至 24.8～28.8 ms，以及第 2 张单帧测光/对焦纯 CPU 耗时随调频翻倍（3.99→7.88 ms、2.54→5.17 ms）。G28 继续跟踪上述预览切片竞争与照片分析验收。[实时策略实测](../../out/g28-rt-worker/daily/preview-timing.txt) · [健康检查](../../out/g28-rt-worker/daily/final-health.json)
+
 [csid-1]: https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/camera-kernel/drivers/cam_isp/isp_hw_mgr/isp_hw/ife_csid_hw/cam_ife_csid_lite980.h#L110-L119
 
 [csid-2]: https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/camera-kernel/drivers/cam_isp/isp_hw_mgr/isp_hw/ife_csid_hw/cam_ife_csid_lite880.h#L712-L719

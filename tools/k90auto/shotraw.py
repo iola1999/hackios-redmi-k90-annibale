@@ -43,6 +43,28 @@ def write_shot_meta(raw_path, width, height, stride, fmt="bgra"):
     )
 
 
+def capture(raw_path, fastboot):
+    """Save one complete scanout sample. The caller must own the USB channel."""
+    shot = Path(raw_path)
+    part = shot.with_name(f".{shot.name}.part")
+    try:
+        if not fastboot("oem", "screenshot", timeout=8)[0]:
+            return False
+        if not fastboot("get_staged", part, timeout=30)[0] or not part.is_file():
+            return False
+        ok, value = fastboot("getvar", "screen", timeout=8)
+        geom = parse_getvar_screen(value) if ok else None
+        size = part.stat().st_size
+        if geom is not None and geom[2] * geom[1] == size:
+            write_shot_meta(shot, *geom)
+        elif size not in KNOWN_SIZES:
+            return False
+        part.replace(shot)
+        return True
+    finally:
+        part.unlink(missing_ok=True)
+
+
 def inspect_shot(raw_path):
     """Return (width, height, stride, fmt) for RAW_PATH, validating exact byte length."""
     path = Path(raw_path)

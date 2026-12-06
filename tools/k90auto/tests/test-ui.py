@@ -31,6 +31,84 @@ class UICommandTests(unittest.TestCase):
         self.assertIn("usage:", result.stdout)
         self.assertEqual(result.stderr, "")
 
+    def test_unlock_ignores_old_and_late_confirmations(self):
+        import rsh
+        import ui
+
+        already = "sb26: unlock notification: not locked\n"
+        end = "annsh 42 exit 0 1117 ms\n"
+        with patch.object(ui, "execute", side_effect=lambda _, command, observe:
+                          rsh.finish(42, already + f"annsh 42 start {command}\n"
+                                     + end + already, "stub", observe)) as send, \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(ui.unlock("round"))
+            self.assertEqual(send.call_count, 3)
+
+    def test_unlock_gives_springboard_more_time_on_retry(self):
+        import rsh
+        import ui
+
+        def execute(_, command, observe):
+            accepted = "sb26: unlock notification: not locked\n" if command.endswith("wait 5") else ""
+            return rsh.finish(42, f"annsh 42 start {command}\n{accepted}annsh 42 exit 0 2117 ms\n",
+                              "stub", observe)
+
+        with patch.object(ui, "execute", side_effect=execute) as send, \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertTrue(ui.unlock("round"))
+            self.assertEqual(send.call_count, 2)
+
+    def test_open_waits_for_springboard_and_checks_native_result(self):
+        import rsh
+        import ui
+
+        def execute(_, command, observe):
+            return rsh.finish(42, f"annsh 42 start {command}\n"
+                              "sb26: unlock notification-retry: answer=1 locked_after=0\n"
+                              "annsh 42 exit 0 1117 ms\n", "stub", observe)
+
+        with patch.object(ui, "execute", side_effect=execute), \
+                patch.object(ui, "rsh", side_effect=["NOT OPENED\n",
+                                                     "trollstorehelper: com.apple.Preferences opened\n"]) as open_app, \
+                patch.object(sys, "argv", [str(SOURCE), "round", "open", "com.apple.Preferences"]), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ui.main(), 1)
+            self.assertEqual(ui.main(), 0)
+            open_app.assert_called_with(Path("round"), "/annibale/bin/trollstorehelper", "open",
+                                        "com.apple.Preferences")
+
+    def test_held_round_screenshot_uses_usb_without_a_queue(self):
+        import screenrec
+        import shotraw
+        import ui
+
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory) / "run"
+            run.mkdir()
+            (run / "reboot.json").write_text('{"left":"running-held"}')
+
+            def fastboot(*args, timeout):
+                if args[0] == "get_staged":
+                    args[1].write_bytes(bytes([5, 10, 20, 255]))
+                return True, {("getvar", "result"): "result: running 0 0\n",
+                              ("getvar", "screen"): "screen: 1 1 4 bgra\n"}.get(args, "")
+
+            def verify(raw, png):
+                self.assertEqual(raw.read_bytes(), bytes([5, 10, 20, 255]))
+                self.assertEqual(shotraw.inspect_shot(raw), (1, 1, 4, "bgra"))
+                self.assertTrue(raw.name.startswith("ui-held-"))
+                self.assertEqual(png, run / "held.png")
+
+            with patch.object(screenrec, "fastboot", side_effect=fastboot) as usb, \
+                    patch.object(shotraw, "to_png", side_effect=verify) as export, \
+                    patch.object(sys, "argv", [str(SOURCE), directory, "shot", "held"]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(ui.main(), 0)
+                self.assertEqual([call.args[0] for call in usb.call_args_list],
+                                 ["getvar", "oem", "get_staged", "getvar"])
+                export.assert_called_once()
+            self.assertFalse((run / "shot-request").exists())
+
     def invoke(self, command, *, fail_at=None, missing_download=False, old=OLD):
         calls = []
         with tempfile.TemporaryDirectory() as directory:

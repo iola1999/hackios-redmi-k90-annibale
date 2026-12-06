@@ -1,8 +1,11 @@
 """USB clock cases for the offline loader runner tests."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
+import subprocess
+import sys
 import tempfile
 import time
 
@@ -12,6 +15,58 @@ def digest(path):
 
 
 class BootClockCases:
+    def test_reuse_restores_wifi_and_keeps_non_command_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            old = self.CMDLINE + " pcie=10 wifi_station=1 modem_no_wds=1"
+            base = self.prepare(root, cmdline=old, memsize="300000000")
+            source = root / "hackios-xnu-kernel/out/payload.bin"
+            before = self.xnup_entries(source.read_bytes())
+            original = digest(source)
+            output = root / "next"
+            factory = "02:00:00:00:00:01"
+            local = root / "radio-address"
+            local.write_text(factory + "\n")
+            result = subprocess.run([sys.executable, str(root / "tools/k90auto/run-auto.py"),
+                                     "--reuse", str(base), str(output), "modem_nas_subscription=1"],
+                                    cwd=root, capture_output=True, text=True,
+                                    env=dict(os.environ, K90_WIFI_MAC_FILE=str(local)))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(digest(source), original)
+            new = self.xnup_entries((output / "handoff.bin").read_bytes())
+            new_cmdline = new.pop(b"cmdline")[24:].rstrip(b"\0").decode()
+            before.pop(b"cmdline")
+            self.assertEqual(new, before)
+            self.assertIn("modem_no_wds=1", new_cmdline.split())
+            self.assertIn("modem_nas_subscription=1", new_cmdline.split())
+            self.assertIn("wifi_mac=" + factory, new_cmdline.split())
+            self.assertNotIn(factory, (output / "manifest.json").read_text() + result.stdout)
+
+    def test_runner_rejects_unsealed_wifi_before_touching_usb(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = self.prepare(root, cmdline=self.CMDLINE + " pcie=10 wifi_station=1")
+            result = self.invoke(root, base)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("needs a sealed factory address", result.stderr)
+            self.assertEqual(self.sent(root), [])
+
+    def test_reuse_requires_explicit_bridge_for_live_modem(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = self.prepare(root, cmdline=self.CMDLINE + " modem=0 bb=1 modem_no_wds=1")
+            for i, (options, bridge) in enumerate((("", "bb=1"), ("modem=3", "bb=0"), ("modem=3 bb=1", "bb=1"))):
+                with self.subTest(options=options):
+                    output = root / f"next-{i}"
+                    result = subprocess.run([sys.executable, str(root / "tools/k90auto/run-auto.py"),
+                                             "--reuse", str(base), str(output), options],
+                                            cwd=root, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    manifest = json.loads((output / "manifest.json").read_text())
+                    args = manifest["cmdline"].split()
+                    self.assertEqual([arg for arg in args if arg.startswith("bb=")], [bridge])
+                    self.assertIn("modem_no_wds=1", args)
+
     @staticmethod
     def xnup_entries(data):
         magic, size = struct.unpack_from("<II", data)
@@ -84,7 +139,7 @@ class BootClockCases:
 
     def test_usb_clock_rejects_ambiguous_time_and_templates_changed_after_preflight(self):
         for mode, suffix, expected in (
-            ("host", " boot_epoch=1800000000 boot_epoch=1800000001", "duplicate or malformed"),
+            ("host", " boot_epoch=1800000000 boot_epoch=1800000001", "duplicate boot_epoch"),
             ("host", " boot_epoch=1", "duplicate or malformed"),
             ("rtc", " boot_epoch=1800000000", "rtc requires a template without"),
             ("fixed", "", "must be host or rtc"),

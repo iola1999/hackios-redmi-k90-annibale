@@ -41,12 +41,12 @@ python3 tools/k90auto/gestures.py docs/progress/evidence/k90auto/kernel-NAME-LAB
 python3 tools/k90auto/frame-split.py docs/progress/evidence/k90auto/kernel-NAME-LABEL 120   # 第二个参数是 fb_hz
 ```
 
-`make-payload.py` 把内核、辅助盘（`hackios-xnu-kernel/` 下的相对路径）和启动参数打成 `hackios-xnu-kernel/out/handoff-NAME-LABEL.bin`，打印本轮目录。固定参数包括 `rootdev=md0 root_apfs=ufs_darwin ufs=2 ufs_native=1 launchd_unsecure_cache=1`、GPU 一组（`adreno8=<GPU_STAGE> adreno8_keep=1 adreno8_return=0 adreno8_speed=<GPU_SPEED>` 等）和 `touchscreen=2 buttons=1 battery=1`，第四个参数追加在后面；载荷禁止带 `loader_return_after`。根设备与 UFS 参数必须各有且只有一项。
+`make-payload.py` 把内核、辅助盘和启动参数打成载荷，打印本轮目录。默认使用 [`boot_profile.py`](boot_profile.py) 的桌面配置；第四个参数覆盖配置中同名键。`--minimal` 只保留必需参数和显式传入的参数，供底层诊断。常规测试直接使用 [`cycle.py`](cycle.py)。
 
 | 变量 | 默认值 | 作用 |
 |---|---|---|
 | `CPU_ARGS` | `cpus=2 bootcpu=7 small_cores_after=0` | CPU 部分的启动参数 |
-| `K90_WIFI_MAC_FILE` | 本机已有的 `hackios-xnu-kernel/fw-wifi/mac` | 指定从所选 Android 导出的出厂地址文件。个人载荷保存在该次测试记录目录的 `.device-payloads/`，manifest 保存参数占位符及完整参数的 SHA-256 |
+| `K90_WIFI_MAC_FILE` | 本机 `hackios-xnu-kernel/fw-wifi/mac` | `pcie=10` 时必需。使用 [发布装配工具](../release/assemble.py) 的 `wifi-mac` 子命令从对应 Android 导出。个人载荷单独保存，manifest 只记录占位符及完整参数的 SHA-256 |
 | `GPU_SPEED` | `3` | GPU 档位上限 `adreno8_speed` |
 | `GPU_STAGE` | `23` | `adreno8=`；`0` 不起 GPU，内核可以返回 loader |
 | `BOOT_IMAGE` | `hackios-xnu-userland/userland/flashboot.apfs` | 启动卷，大小上限 64 MiB（工作区相对路径） |
@@ -194,10 +194,10 @@ python3 tools/k90auto/ui-health.py docs/progress/evidence/k90auto/RUN/device-*.l
 
 运行中的操作工具：
 
-- `install-ipa.py 轮次目录 App.ipa [--open]`：经 USB 把 IPA 分块（每块不超过 15 MB）推进内核的 16 MB 收件区，annsh 的 `pull 路径 偏移` 写到 `/private/var/tmp/ipa/`，等 `trollstorehelper list` 出现该应用。需要带 `serve_pushes` 的 `run-auto.py` 和支持偏移的 annsh。
-- `ui.py 轮次目录 dump|tap 文字|wait 文字|shot 名称|accessibility`：读各进程 `libannibale-ax.dylib` 写的界面元素（文字和屏幕坐标），按文字点按，代替手写坐标。UIKit 的按钮、提示框和主屏图标能读到；SwiftUI 页面（设置的列表、天气）目前读不到。
+- `install-ipa.py 轮次目录 App.ipa [--open]`：经 USB 把 IPA 分块（每块不超过 15 MB）推进内核的 16 MB 收件区，annsh 的 `pull 路径 偏移` 写到 `/private/var/tmp/ipa/`，等 `trollstorehelper list` 出现该应用。重签名保留各二进制声明的 App Group。需要带 `serve_pushes` 的 `run-auto.py` 和支持偏移的 annsh。
+- `ui.py 轮次目录 dump|tap 文字|wait 文字|shot 名称|accessibility`：用 `libannibale-ax.dylib` 读取界面元素，按文字点按。目标没有辅助功能探针时，先用 `shot` 截图，再用 `tap-at X Y` 按画面宽、高比例点按。
 
-其余诊断开关（`PAYLOAD_SRC_ROOT`、`PAYLOAD_AIR_STRINGS`、`PROBE`、`XPCWATCH`、`OSLOG`、`OSLOG_LINES`、`OSLOG_MATCH`、`TOUCH_LAT`、`ANNIBALE_DIAG`、`ROUND_NOTES`）的含义写在 `package.py` 里各变量定义处的注释中。`OSLOG="进程名 ..."` 把这些进程的 os_log（default 级及以上）经 `kern.annibale.say` 转进内核日志（`say PID 进程名: oslog 级别: 内容`），用于标准错误没有去处的应用、扩展和守护进程。SpringBoard 这类日志多的进程可以加 `OSLOG_MATCH="词|词"`，只转含其中一个词的消息。
+其余诊断开关（`PAYLOAD_SRC_ROOT`、`PAYLOAD_AIR_STRINGS`、`PROBE`、`XPCWATCH`、`OSLOG`、`OSLOG_LINES`、`OSLOG_MATCH`、`TOUCH_LAT`、`ANNIBALE_DIAG`、`ROUND_NOTES`）的含义写在 `package.py` 里各变量定义处的注释中。`OSLOG="进程名 ..."` 把这些进程的 os_log（default 级及以上）经 `kern.annibale.say` 转进内核日志（`say PID 进程名: oslog 级别: 内容`），用于标准错误没有去处的应用、扩展和守护进程。`OSLOG_MATCH="词|词"` 只转含其中一个词的消息。检查天气或会话服务时用 `OSLOG_MASK_PRIVATE=1` 保留系统日志原有的隐私遮蔽。原始日志仍只保存在本地。
 
 `JOB_ENV="任务.plist:变量=值 ..."` 给指定任务的 plist 和 launchd 缓存各加一个环境变量，一项一个变量。常用的几个：
 
@@ -207,6 +207,17 @@ python3 tools/k90auto/ui-health.py docs/progress/evidence/k90auto/RUN/device-*.l
 - `IR3_SHADER_DEBUG=vs`／`fs`：把这一类着色器的 NIR 和 A830 机器码打进 stderr，量大，只给一个进程打开。
 
 `EXT_ENV="进程名:变量=值 ..."` 给没有 launchd 任务的进程加环境变量，目前只对 MercuryPosterExtension 生效：变量写进根盘的 `/annibale/etc/env/进程名`，插入的库设置后让进程重新执行一次（`OS_ACTIVITY_DT_MODE` 在 libSystem 初始化时就已读取）。该进程的 stdout／stderr 是 `/dev/null`，输出经 `kern.annibale.say` 进内核日志（`say PID MercuryPosterExtension: ...`）。
+
+### 后台 URLSession 回环检查
+
+等测试轮写出 `run/boot-unlocked`，然后执行以下命令。脚本支持仍有运行器的 `cycle.py --hold` 轮次和已留机的轮次。测试只请求设备自身的 `127.0.0.1`，结束后回桌面并卸载本次安装的测试应用。
+
+```sh
+python3 tools/k90auto/tests/test-background-urlsession.py "$ROUND_DIR"
+python3 tools/k90auto/tests/test-background-urlsession.py "$ROUND_DIR" --relaunch
+```
+
+默认模式检查活进程能否收到前台、后台下载回调。`--relaunch` 在初始客户端退出后才放行 HTTP 响应，检查系统能否自动启动新进程并交付原会话、原任务的回调。
 
 ## 8. 渲染问题的无人值守检查
 
@@ -221,8 +232,16 @@ python3 tools/k90auto/respin.py docs/progress/evidence/k90auto/kernel-NAME-LABEL
 ```
 
 - 默认值：内核记录由 [`cycle.py`](cycle.py) 的 `KERNEL` 定义，可用 `--kernel` 选择；其余为 `--seconds 900`、`jobs/rc.jobs.interactive`、`GPU_SPEED=14`、CPU 参数 `cpus=4 bootcpu=7 small_cores_after=0`。启动测试轮后最多等 420 s 看到开机解锁，等不到就跳过操作并结束这一轮。
-- 固定启动参数 `FIXED_ARGS`：GPU 与调频（`gpu_log=1 metal=1 cpufreq=1 fb_threads=2 touch_lat=1 gpu_coherent=1`）、120 Hz（`fb_flip=2 fb_beat=0 fb_hz=120 fb_ca_hz=120 dl_max=1`）、`touch_poll_us=4000` 和 Wi-Fi（`pcie=10` 一组、`wifi=1` 和 `wifi_station=1`），诊断开关不放在这里。之后是 `--boot-args`，最后是 `fbwidth=1206 fbheight=2622 fbpitch=460`（iPhone 17 画布，见[状态栏布局分析](../../docs/analysis/2026-11-02-status-bar-layout.md)）。
-- `CYCLE_FIXED_ARGS`、`CYCLE_CPU_ARGS`、`GPU_SPEED` 分别替换固定参数、CPU 参数和 GPU 档位。同一个键出现两次时内核取第一个，所以本轮变量是 `FIXED_ARGS` 里的键时要用 `CYCLE_FIXED_ARGS` 整串替换；画布三个键排在最后，可以在 `--boot-args` 里改。`CYCLE_PROGRAMS=路径[:路径]` 往根盘的 `/annibale/bin` 多放程序。
+- 桌面启动参数见 [`boot_profile.py`](boot_profile.py)；`cycle.py` 另启用 `gpu_log=1 touch_lat=1` 供报告使用。`--boot-args` 覆盖桌面配置中的单个键。`CYCLE_FIXED_ARGS` 整组替换桌面配置，`CYCLE_CPU_ARGS` 和 `GPU_SPEED` 分别设置 CPU 参数与 GPU 档位。`CYCLE_PROGRAMS=路径[:路径]` 往辅助盘的 `/annibale/bin` 添加程序。
+- 默认桌面载荷使用 `modem=0 bb=1 modem_no_wds=1`。可打开原版「设置 → 蜂窝网络」，实体基带保持关闭。对照旧版无入口的桌面时用 `--boot-args 'bb=0'`。从该日常载荷复用并显式启动实体基带时，`bb` 默认改为 `0`；测试原版 CommCenter 接管须显式指定 `bb=1`。
+- `--reuse ROUND_DIR` 从指定轮次复制载荷，只改启动参数，并按需导入出厂 Wi-Fi 地址。原内核、辅助盘和启动卷用哈希核对，重新编译或更换固件时使用 `--kernel`。
+- `--require-wifi` 在冷启动解锁后等待 `en0` 链路、IPv4 和 IPv4 默认路由，失败时跳过操作并返回非零。已有留机轮用 `wifi-ready.py ROUND_DIR` 执行相同检查；报告写到 `run/wifi-ready-*.json`，其中只有状态和耗时。
+- `idle-sample.py ROUND_DIR --seconds 60` 在区间两端各获取一次电量计、CPU 中断计数和进程 CPU 时间，保存到 `run/idle-sample-*.json`。先确认屏幕状态并等启动活动结束；只按相同亮度、供电和开机时长比较。USB 接着时，电池电流只反映电池端电流。
+- `--nas-read-only` 以 `modem=3 bb=0 modem_no_wds=1 modem_nas_subscription=1` 查询主、辅订阅。支持相应查询的内核用 `NAS subscription ... system info` 报告 LTE／NR 服务和拒绝原因，用 `NAS subscription ... selection` 报告制式、选网方式、业务域与注册限制。`-1` 表示字段缺省或无效。若载荷启用原版基带接管、PIN 验证或手动 WDS，脚本在切换设备前停止。
+- 射频复查使用 `--tour 'home@45*1' --teardown`，给辅订阅留出第二次采样时间。按 `sample` 对照 `reg`、`ps_attach`、`NR cell`、`RF` 和 `signal`；用工作频段与信道匹配结果核对小区读数。`NR cell` 的三项测量以十分之一单位记录（RSRP 用 dBm，RSRQ 和 SNR 用 dB）。`signal` 的 RSRP 为 dBm，对应的 `present=0` 时忽略该值。
+- 支持 NAS `0x0043` 的内核另有 `NAS subscription ... cell`。`lte_serving_in_list=1` 表示 LTE 同频列表包含服务小区 PCI，`nr_pci_valid=1` 表示 NR 小区的 PCI 在协议范围内。辅订阅首个小区应答后等待 20 秒，再读注册、系统信息和小区。使用[真机手册的诊断入口](../../docs/plan/device-test-playbook.md#4-启动测试轮)留足采样时间。
+- 支持 PDC 查询的内核另在日志中以 `PDC primary` 和 `PDC secondary` 报告运营商软件配置。`active` 和 `pending` 分别表示是否返回活动配置和待切换配置；两项订阅都返回活动配置时，`matches_primary` 记录其是否相同。查询只读取配置，不打印配置 ID，也不切换订阅。
+- `PDC … info` 记录活动配置的版本。`cmcc=1` 表示配置说明中找到中国移动标识，`0` 表示说明存在但没有该标识，`-1` 表示说明缺省。
 - 启动测试轮前由 `ensure_loader_idle()` 将运行态（`oem stop` 后 `reboot` 加 `oem recovery`）、收尾态或 B 槽 Android（`recover-loader.py`）收敛到已枚举的 `xnuloader` 且 `result` 为 `idle`、启动卷常驻区为空，`boot-menu` 为 `active` 时视为未就绪。`recover-loader.py` 读到菜单仍在倒计时时输出 `RESTARTED` 一行，`cycle.py` 原样打印。显式指定 `LOADER_IMAGE` 或设置 `CYCLE_CHECKPOINT=1`（配合 `ANDROID_SERIAL`）时经 `reboot-lk.py` 进 LK、`set_active a` 并读回 `slot-retry-count:a: 7`，再启动对应镜像。
 - `--hold` 在操作截图并写出 `render-report.txt` 后不结束这一轮，运行满 `--seconds` 或收到 `respin.py --stop` 才结束。期间用 `respin.py` 改驱动设置、重启进程，不必重新打包和上传辅助盘；需要 12377-cmd14 起的内核和带 `setenv`、`addenv`、`restart` 的 annsh。SpringBoard 被结束后停在 backboardd 的转圈界面，所以修改 SpringBoard 的设置仍须重新启动测试轮。
   - `--env` 把 `kern.annibale.env` 设为给出的词（`进程名:变量=值` 或 `进程名:-变量`），超过 119 字符时拆成一条 `setenv` 和若干条 `addenv`；不带词时清空。
@@ -248,7 +267,7 @@ python3 hackios-xnu-userland/tools/air/replay-vertex.py "$ROUND/run/vertex.plist
 
 ## 9. 内核逐帧录屏与拼接检测
 
-`fb_filmstrip.py` 控制内核 `MiniIOMobileFramebuffer` 的 96 MiB 连续录制缓冲（`RWREC003`，`402×874` RGB24，最多连续保存 104 帧），把持续 1～3 帧的转场黑闪、多任务横带和隔帧闪烁录下来，与同源微秒级 `tl: rec`／`tl: s`／GPU 日志关联并拼接成序列帧长图 `filmstrip.png` 与 `report.json`。
+`fb_filmstrip.py` 控制内核 `MiniIOMobileFramebuffer` 的 96 MiB 录制缓冲。K90 常用的 `RWREC003` 帧为 `385×836` RGB24，缓冲可保存 104 帧。工具将逐帧画面与 `tl: rec`、`tl: s` 关联，输出 `filmstrip.png` 与 `report.json`。
 
 ```sh
 python3 tools/k90auto/fb_filmstrip.py --arm 5 --scanout \
@@ -256,9 +275,11 @@ python3 tools/k90auto/fb_filmstrip.py --arm 5 --scanout \
   --out-dir out/rec-home-longpress
 python3 tools/k90auto/fb_filmstrip.py --recording out/rec-home-longpress/recording.bin \
   --log out/rec-home-longpress/loader.log --out-dir out/rec-home-longpress
+python3 tools/k90auto/fb_filmstrip.py --arm 4 --scanout --usb-shots 8 --out-dir out/rec-usb-compare
 ```
 
 - `--arm N` 经 `rsh.py` 写 `sysctl kern.annibale.rec_arm=N`，执行 `--cmd`（省略时静置等待 `N` 秒），再置 `0` 停止录制，经 `fastboot oem stage` 拉回 `recording.bin` 与 `loader.log`；加 `--scanout` 时写 `-N`，直接采样 DPU 当前在屏物理扫描缓冲。
+- 留机后使用 `--scanout --usb-shots N`，由同一脚本在录制窗口内采集最多 N 张 USB 截图。`report.json` 的 `usb_overlap` 给出整张匹配同一帧的误差，以及上下两段分别匹配录制帧的误差和分界行。比较使用同轮录制的全部帧；缓冲写满或两个样本相似时须查看原图与帧时间。
 - 自动异常检测覆盖四类规则：整屏瞬态黑闪 `BLACK_FLASH`、中部横向黑带 `HORIZ_BAND`、相邻帧大幅往复跳变 `FLICKER_ALT` 与非全屏边缘暗带 `DARK_FRINGE`，同时收集录制时间窗内的 `annibalemetal` 与 `adreno8` 分配／提交错误。离线单测见 `python3 tools/k90auto/tests/test-fb-filmstrip.py`。
 
 ## 10. 长录屏
@@ -271,6 +292,7 @@ python3 tools/k90auto/screenrec.py docs/progress/evidence/k90auto/kernel-NAME-LA
 ```
 
 - 录制尺寸为面板的三分之一（385×836），缓冲约容纳 104 帧，每秒 10 帧时约 10 秒。
+- 已留机且没有运行器时，可用 `screenrec.py - record 12 --fps 15 --out "$OUTPUT_DIR" --touch 'tap X Y'` 记录一次点击及其后续画面。录屏脚本独占 USB，开始录制后安排设备执行触控，无需再运行 `ui.py`。用 `frames.jsonl` 的内核时间与 `tl: p` 的触控时间对齐。
 - 每帧左上角印估算的北京时间和内核时间，`frames.jsonl` 每行记一帧的内核时间，用于和日志对时。
 - 启动参数 `wifi_quiet=1` 关掉 Wi-Fi 驱动每次扫描打印的邻近网络列表，日志环能覆盖更长时间。
 
@@ -278,15 +300,15 @@ python3 tools/k90auto/screenrec.py docs/progress/evidence/k90auto/kernel-NAME-LA
 
 日常操作里反复出现的坑记在这里，新踩到的继续往后补。
 
-- 解释器：所有 `tools/k90auto/*.py` 用 `/Users/fan/miniconda3/bin/python3` 调起。系统 Python 没有 NumPy，直接 `./rsh.py` 执行报 Permission denied。
+- 解释器：通过安装了 NumPy 和 Pillow 的 Python 环境运行 `tools/k90auto/*.py`。
 - `--kernel` 不带 `kernel-` 前缀：`cycle.py --kernel 12377-say16`。写成 `kernel-12377-say16` 会按 `kernel-kernel-12377-say16/kernel.json` 找登记文件，或生成双前缀轮次目录。
-- `--boot-args` 只放本轮要测的诊断参数。`FIXED_ARGS` 已含 GPU、120 Hz、触摸、Wi-Fi、`bt=4`、`ufs_write=1`，`fbwidth fbheight fbpitch` 由 `cycle.py` 追加在最后。把整组参数再写进 `--boot-args` 会让 cmdline 翻倍超过 `kern.bootargs` 的 1024 字节，`init` 的 `boot_arg()` 全部返回 NULL：`flash_root` 被跳过，iOS 根卷不挂载，随后 `init: camera resource mount failed: No such file or directory` 停机（kernel-12377-say16-ubo13 实测）。日志特征：`=== init ===` 之后整段 iOS 根卷挂载输出缺失。
+- `--boot-args` 只放本轮要变更的参数，每个键写一次。需要离线对照时用 `pcie=0 bt=0`；验证蜂窝注册用 `--nas-read-only`。脚本检查桌面载荷所需的 Wi-Fi 地址和固件。
 - 标签一次性：`make-payload.py` 断言 `kernel-<内核>-<标签>/` 不存在，失败的轮次也占住标签，重跑换下一个标签。
 - `register-kernel.py` 只登记当前 `mach.development.bcm2837`，不知道构建是否刚失败过：构建失败的输出树里留着上一次成功的产物，`&&` 链接里 `tail` 永远成功会继续登记旧内核。构建失败修复后重登记同一名会被拒绝（同名记录已存在），删掉 `out/xnu12377-<名>.bin` 和 `docs/progress/evidence/k90auto/kernel-12377-<名>/` 再登记；登记后用 `kernel.json` 的 `sha256` 对照 `BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837` 的 `shasum -a 256` 确认一致。
 - `rsh.py` 两种走法：`rsh.py ROUND_DIR 命令` 经 `run-auto.py` 转发；`rsh.py - 命令` 对 `reboot.json` 里 `left: running-held` 的留机轮直连 `fastboot oem sh`。命令正文 ≤119 UTF-8 字节。输出经日志通道取回，有数秒延迟；`rsh: exit 3` 加 `no end of the output in cmd-N.log` 时去 `run/cmd-N.log` 或后续 `s*.log` 找输出。`rsh: exit 127` 表示设备侧命令不存在，通道本身正常。
-- 设备侧命令集：根盘没有 `killall`、`ps`、`kill`、`echo` 这些常规工具，进程和文件操作走 `/annibale/bin/annsh` 内建：`restart 名字...`（SIGKILL 后由 launchd 拉起，冷启动某个守护进程的标准做法）、`ps`、`kill PID SIG`、`cat`、`ls`、`rm`、`mkdir -p`、`chmod`、`sysctl`、`pull`、`outbox`、`inbox`、`process`、`maps`、`threads`。完整列表在 `hackios-xnu-userland/userland/src/apps/annsh.c` 的命令表。`annsh` 不带参数和 `annsh help` 都进交互模式挂住，不要跑。
-- `oem` 是 loader 侧 fastboot 命令，经 rsh 发给 annsh 会报 `oem: No such file or directory`。运行中截图用 `shot-now.py ROUND_DIR`（写 `run/shot-request`，run-auto 拍回 `shot-N.raw`），使用 `python3 tools/k90auto/shotraw.py to-png shot-N.raw out.png` 导出 RGB。工具按原图旁的几何记录或已知格式读取行距和像素。检查 Alpha 时保留原图和对应的 `.raw.json`。
-- UI 操作前先确认屏幕状态：屏幕熄灭时 `trollstorehelper open` 返回 `NOT OPENED`，触摸注入也可能没有界面响应。可靠顺序：`anntouch tap 0.5 0.5`（熄屏时该点按即唤醒，`TOUCH_MODE_WAKE`）→ `shot-now.py` 等几秒截图解码确认非全黑 → `anntouch notify com.annibale.unlock` 解锁到主屏（`autounlock=1` 只在开机时解锁，熄屏后回到锁屏）→ `trollstorehelper open com.apple.camera` 或锁屏右下相机按钮 `anntouch hold 0.82 0.91 900` 长按。相机照片模式快门在 `anntouch tap 0.5 0.83`；拍照是否发生看 `emit` 日志行和 DCIM 新文件。
+- 设备侧命令集：根盘没有 `killall`、`ps`、`kill`、`echo` 这些常规工具，进程和文件操作走 `/annibale/bin/annsh` 内建：`restart 名字...`（SIGKILL 后由 launchd 拉起，冷启动某个守护进程的标准做法）、`ps`、`kill SIG PID`、`cat`、`ls`、`rm`、`mkdir -p`、`chmod`、`sysctl`、`pull`、`outbox`、`inbox`、`process`、`maps`、`threads`。完整列表在 `hackios-xnu-userland/userland/src/apps/annsh.c` 的命令表。`annsh` 不带参数和 `annsh help` 都进交互模式挂住，不要跑。
+- `oem` 是 loader 侧 fastboot 命令，经 rsh 发给 annsh 会报 `oem: No such file or directory`。用 `ui.py ROUND_DIR shot NAME` 取得 `run/NAME.png`。采样中的轮次由运行器处理，已留机的轮次直接读取 USB，操作期间须独占设备。检查 Alpha 时保留原始 `.raw` 和对应的 `.raw.json`。
+- 唤醒、解锁、返回桌面和打开应用统一使用 `ui.py ROUND_DIR unlock|home|open`，用法见[真机调试手册 §4.1](../../docs/plan/device-test-playbook.md#41-唤醒解锁与打开应用)。`autounlock=1` 只负责冷启动。测相机照片模式时，打开 `com.apple.camera` 后用 `anntouch tap 0.5 0.83` 按快门，从 `emit` 和 DCIM 新文件确认拍照结果。
 - 冷启动相机测首拍：`annsh restart cameracaptured Camera` 后立刻开相机点快门，会话初始化提交在 GPU 排队最久，是复现跨命令缓冲时序问题的窗口。
 - `respin.py ROUND_DIR --stop` 只对 running/held 轮次有效；报 `is not a running round` 时先 `fastboot devices` 与 `getvar product` 读设备实际状态。
 - `/annibale` 分区只读挂载：热替换库不可行（`annsh pull` 写不进），改库必须重新 `package.py` 打包开新轮。

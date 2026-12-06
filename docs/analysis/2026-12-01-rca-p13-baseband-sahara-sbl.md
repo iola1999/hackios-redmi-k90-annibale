@@ -36,7 +36,7 @@ K90 的 MPSS 已用本机固件启动，并通过 SMEM GLINK 接入 QRTR。当�
 - 系统远程提醒的 `TSSIMUnlockViewController` 属于 `SIMSetupUIService`。激活时先请求原版订阅列表，逐个跳过隐藏的订阅，再经 `getSIMStatus:error:` 读取可见订阅。服务按返回状态选择显示动作，目标订阅为 `PINLocked` 才进入该订阅的 PIN 输入界面。状态查询本身只返回 SIM 状态。
 - 07:34 的只读快照已确认独立 QMI 路径上的目标 USIM 需要 PIN1。原版菜单入口之后，首个待确认的是 CommCenter 能提供同一实体卡的可见订阅上下文，并经 `SubscriberSimInterface` 返回 `PINLocked`。此前的 `selector 7` 发送修复仍按传输判据验收。[07:34 留机快照](#6-apn-与移动数据)
 
-旧 `cellular-settings-diag` 步骤核对实际启动参数中的 `bb=1`、`device tree node /baseband made` 日志和设置首页截图。验收范围限于「蜂窝网络」入口。[诊断轮参数](../../tools/k90auto/README.md#8-渲染问题的无人值守检查)
+旧 `cellular-settings-diag` 步骤核对实际启动参数中的 `bb=1`、`device tree node /baseband made` 日志和设置首页截图。现行日常启动配置及验收见第 9.18 节。
 
 ## 4. 批 29 中两个启动过程的读数
 
@@ -779,3 +779,124 @@ GLINK 接收修订版让 QRTR 在同步回调期间直接读取 worker 的重组
 ARM64 整核链接成功。隔离构建使用当前工作树覆盖层，最终内核 SHA-256 为 `6294b917aed2873d3515a5e678b89096b6d171e54210f60fa55c720ebfaf50f8`。原版 BBUpdater 消费 Hello、后续 QMUX 客户端建立、原生 SIM 状态回调及探针的真机行为待验证。[构建日志](../../out/p13-host-recovery.yDKoZPlP/kernel-final.log)
 
 后续音频、调频、图形、背光和用户态测试夹具修复后，完整宿主套件 232 项成功、14 项跳过、0 项失败。该次运行新增蓝牙下载速率用例。[完整复跑](../../out/platform-recovery.61EgCN7d/host-repaired.log)
+
+### 9.11 12 月 6 日更换 SIM 后的只读检查
+
+- 原版接管轮开启 `bb=1 modem=3`，未启用 IPA 数据。MPSS 到 QRTR 的通道建立，Sahara 累计打开 16 次，积存 16 帧 Hello。已投递读请求为 0，读和入站字节均为 0，基带桥 QMUX 客户端为 0。后续先核对两次 `startChannel` 与首个异步读之间的等待条件。
+- 独立轮使用 `modem=3 modem_no_wds=1`，不启用原版接管。UIM 报告辅 GW 的 USIM 应用就绪，PIN1 禁用，主 GW 仍未分配。`cellular_sim_state=2`，IPv4 为 `0.0.0.0`。
+- 同载荷复测在 DMS 报告在线后通过 `POLL` 重查。NAS 事务 3 收到匹配应答，仍为 `reg=0 rat=None`。同轮槽 1 的 USIM 保持就绪，辅 GW 已分配，主 GW 未分配。QRTR 只看到一个 NAS 实例；当前查询未选择订阅，尚无辅 GW 的独立注册读数。
+- 同版 Android 的 `libqmiservices.so` 包含 NAS `0x0045`、`0x007c` 和 `0x0024`。`0x0045` 用 1 字节枚举绑定当前客户端；`0x007c` 读取活动及默认数据状态。`modem_nas_subscription=1` 只在独立基带且 `modem_no_wds=1` 时启用，使用单独的 QRTR 端口依次读取两个订阅。结束后释放诊断端口，常规 NAS 客户端仍使用原绑定。[NAS 订阅契约](https://github.com/AnClark/android_vendor_qcom_proprietary-1/blob/c6dd6f2a54c5e8c078271e0a221c4b622d2079bb/qmi/services/network_access_service_v01.h#L7601-L7612)
+
+`cmcc-subscriptions` 轮中，DMS 在线，UIM 报告辅 GW 的 USIM 为 `READY`、PIN1 禁用，主 GW 未分配。两次绑定和四次查询均收到匹配的成功应答：
+
+| 订阅 | 优先 | 活动 | 默认数据 | NAS 注册 | RAT | PS 附着 |
+|---|---|---|---|---|---|---|
+| 主 | 是 | 否 | 是 | `0`（未注册） | `None` | `2`（未附着） |
+| 辅 | 否 | 是 | 否 | `0`（未注册） | `None` | `2`（未附着） |
+
+两边都未注册，单靠改查辅订阅无法得到已注册结果。默认数据仍指向未活动的主订阅，原因待查。所有新卡诊断轮均保持 WDS 关闭，未发起移动数据会话或业务流量。
+
+用最终构建的 ARM64 内核和 `cycle.py --nas-read-only --require-wifi` 复测，主、辅订阅读数与表格一致。18 份快照未见 `WDS Start`、`WDS Stop`、MPSS 崩溃或 SpringBoard 重启，系统结束后留在桌面。宿主回归另覆盖重复结果 TLV、过期事务和错误源端口。
+
+### 9.12 按订阅读取 LTE／NR 系统信息
+
+`12377-cmcc-nas-info-registration` 轮在 DMS 在线且 SIM 就绪后，用同一个诊断客户端分别绑定两项订阅。每项读完 Serving System 后再读一次 NAS `0x004d`；两次系统信息查询均返回成功。普通 NAS 客户端的绑定保持原样。
+
+| 订阅 | RAT | `service` | `true_service` | `domain` | 拒绝域／原因 |
+|---|---|---:|---:|---:|---|
+| 主（未活动） | LTE | 4 | 0 | 缺省 | 缺省 |
+| 主（未活动） | NR | 4 | 0 | 缺省 | 缺省 |
+| 辅（活动） | LTE | 0 | 0 | 缺省 | 缺省 |
+| 辅（活动） | NR | 2 | 0 | 2 | 缺省 |
+
+两项 Serving System 仍为 `reg=0`、`ps_attach=2`，默认数据仍指向主订阅。辅订阅的 NR 汇总字段有值，`true_service` 仍为 0。此次采样没有收到拒绝原因，无法判断是驻网条件不足还是其他配置问题。
+
+18 份快照未见 WDS 启停或查询运行参数的日志。`en0` 获得 IPv4 和默认路由，SpringBoard 进程未重启，测试结束后保留 iOS 桌面。载荷记录的内核 SHA-256 前缀为 `1e077041`，与登记的隔离构建产物一致。
+
+### 9.13 主、辅订阅的选网设置
+
+真机 `12377-cmcc-select-selection` 轮在同一诊断客户端上对两项订阅分别执行 NAS `0x0034`。两笔响应成功，返回的选网设置相同：
+
+| 设置 | 读数 |
+|---|---|
+| 选网方式 | `network=0`，自动 |
+| 无线制式 | `mode_mask=92`（`0x5c`），含 LTE 与 NR；`disabled_mask=0` |
+| 业务域偏好 | `domain=2`，电路交换与分组交换 |
+| 注册限制 | `restriction=0`，正常注册流程；`emergency=0` |
+
+辅订阅保持活动，默认数据仍指向未活动的主订阅。两项均未注册或附着。[NAS 选网字段](https://github.com/linux-mobile-broadband/libqmi/blob/1.34.0/data/qmi-service-nas.json)
+
+- 本轮 `run/s016.log` 包含两项选网查询和结果。载荷内核的 SHA-256 为 `89b2018f0c9710c514339038e5448155db13695eb693b1bc9b9c49dbcad98e25`，与登记产物一致。
+- 21 份快照未见 WDS 启停或运行参数查询。Wi-Fi 获得 IPv4 默认路由，验收后保留 iOS 桌面。
+
+本轮 MPSS 公告了 `0x24` PDC 服务。选网读数未显示禁止注册的设置。默认数据订阅保持原值。
+
+### 9.14 主、辅订阅的运营商软件配置
+
+`12377-cmcc-pdc-selected` 轮通过 `--nas-read-only` 读取 PDC `Get Selected Config`（`0x0022`，配置类型为 modem SW）。客户端按事务关联应答，按请求携带的令牌关联完成通知。只比较配置 ID，不记录其原值。[PDC 消息定义](https://github.com/AnClark/android_vendor_qcom_proprietary-1/blob/c6dd6f2a54c5e8c078271e0a221c4b622d2079bb/qmi/services/persistent_device_configuration_v01.c)
+
+| 订阅 | PDC 查询 | 活动配置 | 待切换配置 | NAS 注册／附着 |
+|---|---|---|---|---|
+| 主（默认数据） | 成功 | 有 | 无 | 未注册／未附着 |
+| 辅（活动） | 成功 | 有，ID 与主订阅不同 | 无 | 未注册／未附着 |
+
+- `run/s008.log` 和 `run/s009.log` 分别首次采到两项 PDC 结果。轮次 manifest 的内核 SHA-256 前缀为 `ad29ffb7e715`，与登记产物一致。
+- 20 份快照未见 WDS 启停或运行参数查询。未改动默认数据订阅及运营商配置。Wi-Fi 获得 IPv4 默认路由，桌面留机检查通过。
+- 此轮确认两项订阅读到不同的活动配置。运营商判读见下一节。
+
+### 9.15 中国移动配置与注册状态
+
+`12377-cmcc-pdc-info-carrier` 轮用同一个只读客户端，将已确认的活动配置 ID 交给 PDC `Get Config Info`（`0x0028`）。日志只记录配置版本，以及说明中是否有 `CMCC` 或 `China Mobile` 标识。两项请求均成功。
+
+| 订阅 | 配置版本 | 说明含中国移动标识 | NAS 注册／附着 |
+|---|---|---|---|
+| 主（默认数据，未活动） | `0x0a0113e1` | 无 | 未注册／未附着 |
+| 辅（活动） | `0x0a012012` | 有 | 未注册／未附着 |
+
+- PDC 结果首次出现在 `run/s009.log`。实载内核 SHA-256 前缀为 `8b070134652d`，与登记产物一致。
+- 两项订阅仍为自动选网，允许 LTE／NR。辅订阅显示 `rat=None`，未返回注册拒绝原因。20 份快照未见 WDS 启停，未改默认数据订阅或活动配置。
+- Wi-Fi 检查通过。该轮的首个 `backboardd` 因 `-[NSNull applyUIMode:]` 退出，SpringBoard 也以新 PID 连接。自动化按留机检查退回空闲 loader。PDC 应答和两项 NAS 查询结果均已采集。
+
+已确认活动辅订阅使用带中国移动标识的软件配置。小区查询见下一节。默认数据的订阅选择仍需单独调查。
+
+### 9.16 中国移动小区与注册复查
+
+`12377-cmcc-cell-cmcc-registration` 轮在绑定订阅的诊断客户端上查询 NAS `Get Cell Location Info`（`0x0043`）。辅订阅首次收到小区应答后等待 20 秒，再读 Serving System、System Info 和小区信息。查询不触发选网，日志只记录小区字段的有效性。[NAS 小区字段](https://github.com/linux-mobile-broadband/libqmi/blob/1.34.0/data/qmi-service-nas.json#L1806)
+
+| 订阅／采样 | 小区应答 | 注册／附着 | LTE／NR 服务和拒绝原因 |
+|---|---|---|---|
+| 主（默认数据，未活动） | 错误 `13`（`NoNetworkFound`） | `reg=0`，`rat=None`，`ps_attach=2` | 两项 `true_service=0`，无拒绝原因 |
+| 辅（活动），首次 | NR PCI 在协议范围内，缺省 LTE 同频小区字段 | `reg=0`，`rat=None`，`ps_attach=2` | 两项 `true_service=0`，无拒绝原因 |
+| 辅（活动），复查 | 同首次 | 同首次 | 同首次 |
+
+仅检查 PCI 范围及服务状态还无法确认驻留。射频与小区信道的对照见第 9.17 节。默认数据仍指向主订阅，未修改。
+
+- 小区应答首次见 `run/s010.log`、`run/s013.log` 和 `run/s019.log`。两次辅订阅查询之间记录了中国移动 VoLTE 配置文件的读取请求，注册读数未变。
+- 核对生产覆盖层与展开树一致。载荷内核 SHA-256 前缀为 `1fb58dc10a31`，与登记产物一致。
+- 本轮 `modem_no_wds=1`，26 份快照未见 WDS 启停或查询运行参数。轮次结束后退回空闲 loader。
+- 首次恢复日常载荷时，`backboardd` 再现 `-[NSNull applyUIMode:]` 崩溃。自动化退回 loader，随后复用同一载荷成功留在桌面。Wi-Fi 默认路由复查通过，基带关闭，扬声器驱动已初始化。
+
+### 9.17 中国移动辅订阅的 n41 与注册状态
+
+`12377-cmcc-rf-cmcc-rf` 轮增加了绑定订阅后的 `Get RF Band Information`（`0x0031`）和 `Get Signal Info`（`0x004f`），与小区读数在同一采样内对照。[应答字段定义](https://github.com/linux-mobile-broadband/libqmi/blob/1.34.0/data/qmi-service-nas.json)
+
+| 辅订阅（活动） | 工作频段和信道 | 小区 RSRP／RSRQ／SNR | 独立信号查询 RSRP |
+|---|---|---|---|
+| 首次 | n41（`band_class=259`），与小区 ARFCN 相同 | −97.7 dBm／−11.1 dB／8.0 dB | −98 dBm |
+| 约 20 秒后 | n41，与小区 ARFCN 相同 | −96.8 dBm／−11.9 dB／6.5 dB | −98 dBm |
+
+辅订阅两次都报告了有效的 NR 工作信道，以及该信道上的小区标识和测量值。这说明基带已找到并测量 n41 小区。同期 NAS 仍报告未注册、未附着（`reg=0`、`ps_attach=2`）。NR 的 `service=2` 与 `true_service=0` 同时出现，未报告拒绝原因，正常驻留及注册失败原因仍待确认。
+
+主订阅的频段和信号查询均返回 `74`（`InformationUnavailable`），默认数据仍指向该未活动订阅。下一步查原厂状态中活动订阅与默认数据订阅的来源，以及辅订阅注册触发条件。
+
+- 读数见 `run/s015.log` 和 `run/s021.log`。登记的 ARM64 内核 SHA-256 前缀为 `e73f4f8a7ee8`，与本轮 manifest 一致。
+- 启动参数为 `modem=3 modem_no_wds=1 modem_nas_subscription=1`。27 份快照未见 WDS 启停或运行参数查询；本轮未改 SIM、订阅或运营商配置。
+- 诊断结束后复用日常载荷恢复桌面。留机后 Wi-Fi 默认路由复查通过，基带关闭，扬声器由音频 HAL 打开。
+
+### 9.18 默认显示蜂窝设置入口
+
+`default-cellular` 轮使用日常配置冷启动，未额外传入蜂窝参数。内核在 `modem=0` 提前返回之前发布 `/baseband`。通过原版设置进入「蜂窝网络」后，页面显示系统简介，无 SIM 列表及移动数据开关。实体 MPSS 未启动，Wi-Fi 默认路由复查通过。
+
+- 对照：旧日常载荷的设置首页无该入口。`cellular-ui-survey` 用 `modem=1 bb=1` 可打开同一入口，页面显示「蜂窝网络问题」。
+- 日常打包默认使用 `modem=0 bb=1 modem_no_wds=1`。独立注册诊断使用 `bb=0`；原版服务接管、SIM 回调和移动数据仍待验收。
+- 冷启动内核 SHA-256 前缀 `64e703b02878`。真机截图见 `run/cellular-settings-default.png`，宿主验证覆盖发布载荷、复用切换和无实体基带的初始化。

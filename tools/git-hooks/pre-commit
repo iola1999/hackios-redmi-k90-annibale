@@ -1,0 +1,98 @@
+#!/usr/bin/env sh
+# Pre-commit guard against fragmented small commits (AGENTS.md section 4).
+# Bypass when genuinely required:
+#   NO_CHECK=1 git commit ...
+#   git commit --no-verify ...
+
+set -eu
+
+is_truthy() {
+    case "${1:-}" in
+        ""|"0"|"false"|"FALSE"|"no"|"NO") return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+if is_truthy "${NO_CHECK:-}" || is_truthy "${GIT_NO_CHECK:-}" || is_truthy "${SKIP_COMMIT_SIZE_CHECK:-}"; then
+    exit 0
+fi
+
+GIT_DIR=$(git rev-parse --git-dir)
+
+# Allow merge, revert and cherry-pick commits without size gating.
+if [ -f "$GIT_DIR/MERGE_HEAD" ] || [ -f "$GIT_DIR/REVERT_HEAD" ] || [ -f "$GIT_DIR/CHERRY_PICK_HEAD" ]; then
+    exit 0
+fi
+
+MIN_LINES="${MIN_COMMIT_LINES:-60}"
+
+# Collect staged gitlink paths so submodule pointer bumps do not inflate line counts.
+GITLINKS=$(git diff --cached --raw | awk '$1 == ":160000" || $2 == "160000" { print $NF }' | tr '\n' '|')
+
+STATS=$(
+    git diff --cached --numstat | awk -v gitlinks="$GITLINKS" '
+    BEGIN {
+        n = split(gitlinks, arr, "|")
+        for (i = 1; i <= n; i++) {
+            if (arr[i] != "") is_gitlink[arr[i]] = 1
+        }
+        files = 0; doc_files = 0; non_doc_files = 0; bin_files = 0; lines = 0
+    }
+    NF >= 3 {
+        path = $3
+        files++
+        if (path ~ /\.md$/ || path ~ /\.MD$/) {
+            doc_files++
+        } else {
+            non_doc_files++
+        }
+        if ($1 == "-" || $2 == "-") {
+            bin_files++
+            next
+        }
+        if (!(path in is_gitlink)) {
+            lines += $1 + $2
+        }
+    }
+    END {
+        printf "%d %d %d %d %d\n", files, doc_files, non_doc_files, bin_files, lines
+    }'
+)
+
+set -- $STATS
+FILES=$1
+DOC_FILES=$2
+NON_DOC_FILES=$3
+BIN_FILES=$4
+LINES=$5
+
+# Nothing staged (let git handle empty commit / --allow-empty).
+if [ "$FILES" -eq 0 ] || [ "$BIN_FILES" -gt 0 ]; then
+    exit 0
+fi
+
+REASON=""
+if [ "$NON_DOC_FILES" -eq 0 ] && [ "$DOC_FILES" -le 2 ]; then
+    REASON="仅修改 ${DOC_FILES} 份 Markdown 文档（${LINES} 行变更）"
+elif [ "$LINES" -lt "$MIN_LINES" ]; then
+    REASON="暂存有效变更仅 ${LINES} 行，低于最低阈值 ${MIN_LINES} 行（共 ${FILES} 个文件：代码/配置 ${NON_DOC_FILES}、文档 ${DOC_FILES}）"
+fi
+
+if [ -n "$REASON" ]; then
+    REPO_NAME=$(basename "$(git rev-parse --show-toplevel)")
+    cat >&2 <<EOF
+[pre-commit] 拦截小提交（仓库: ${REPO_NAME}）: ${REASON}
+
+请先查阅 AGENTS.md 第 4 节「提交频率与提交信息约定」:
+  - 提交必须对应有实质进展、可复核的阶段成果，同一阶段的代码、测试、文档与子模块指针合并提交。
+  - 禁止因单轮读数、几行进展、待办更新或零散小修单独提交，禁止只改一两份文档就提交。
+  - 请先在本地工作树继续累积改动，待本阶段完整后再一次性提交。
+
+如确需提交本次小改动（例如紧急单行修复或发版收尾），可使用以下任一方式跳过检查:
+  NO_CHECK=1 git commit ...
+  git commit --no-verify ...
+EOF
+    exit 1
+fi
+
+exit 0

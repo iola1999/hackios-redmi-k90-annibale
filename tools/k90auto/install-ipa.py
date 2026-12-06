@@ -9,7 +9,7 @@ watcher, started at boot from rc.jobs.interactive, installs it once the whole ar
 this waits until "trollstorehelper list" names the application, and --open launches it.
 
 Before uploading, Mach-O binaries in Payload (main executable, frameworks, dylibs, appex plugins)
-are recursively signed with ad-hoc signatures and necessary entitlements (get-task-allow, application-groups).
+are recursively signed with ad-hoc signatures. App groups come from each binary's original entitlements.
 
 Arbitrary IPA paths can be supplied via argument or through the IPA_PATH or K90_IPA environment variable.
 Exit status: 0 once installed, 1 otherwise.
@@ -281,18 +281,11 @@ def prepare_ipa(ipa_path):
         with zipfile.ZipFile(ipa_path, "r") as z:
             z.extractall(tmp)
 
-        # The base set is a floor, not a replacement: keys a binary already carries
-        # (application-identifier, tcc.allow, platform-application, ...) survive the
-        # re-signing, because the kernel's entitlement chain is what reads them and a
-        # clobbered signature would silently drop them. The base keys win a conflict,
-        # which is what the pre-merge behaviour produced for them anyway.
+        # LaunchServices creates containers for declared groups and may remove them
+        # at uninstall. Preserve the original groups without adding other apps' groups.
         base_entitlements = {
             "get-task-allow": True,
             "com.apple.private.security.no-sandbox": True,
-            "com.apple.security.application-groups": [
-                "group.com.SideStore.SideStore",
-                "group.com.rileytestut.AltStore",
-            ]
         }
 
         payload_dir = tmp / "Payload"
@@ -317,7 +310,7 @@ def prepare_ipa(ipa_path):
                               (f" (kept embedded: {', '.join(kept)})" if kept else ""))
                     ent_path.unlink(missing_ok=True)
 
-        print(f"install-ipa: prepared {signed} Mach-O binary/binaries with AppGroup entitlements")
+        print(f"install-ipa: prepared {signed} Mach-O binary/binaries")
 
         out_buf = io.BytesIO()
         with zipfile.ZipFile(out_buf, "w", compression=zipfile.ZIP_DEFLATED) as zout:

@@ -49,3 +49,11 @@ g18r1 的 run/commands.jsonl 记录设备执行 untar，主机 push-tree 输出�
 | 首片提交至完整同步吞吐范围 | 12.724～13.141 MB/s | 13.671～13.884 MB/s |
 
 解包含校验耗时缩短 64.6%，但主要时间仍消耗在 `push`（7.355 s）和 `pull`（7.230 s），有效吞吐尚未达到 30 MB/s 判据。重启持久化对照中，写入 `/private/var/tmp` 的 200 MiB 文件在重启后随临时目录清除，写入 Data 卷 `/private/var/root/Library` 并完成 `F_FULLFSYNC` 后跨重启重读完整 209,715,200 字节 SHA-256 均匹配；装入新版 `annsh` 后的小目录树传输（20 字节文件、零字节文件与空目录）内容、属主 `501:501` 及 `0755`/`0644` 权限核对通过。
+
+## 10. 突发轮询提速与 USB 2.0 链路边界
+
+对 `xnuloader` 做 USB 枚举与单次分片耗时分解：`ioreg` 显示 `xnuloader` 运行在 USB 2.0 高速模式（`bcdUSB=0x0210`、`Device Speed=2`，480 Mbps），单次 `fastboot stage` 下发 15 MiB 耗时 517.4 ms（30.40 MB/s），`oem push` 42.4 ms；单次 `annsh pull` 在设备端执行仅 80～106 ms，但主机 `rsh.py` 固定休眠 300 ms 且每次轮询需经 `oem log` 与 `get_staged` 回传约 1.3 MB 完整日志（合计约 120 ms），叠加 `annsh` 固定 250 ms 命令轮询间隔，造成每片 `pull` 耗约 500 ms。
+
+用户态 `707e95f` 在 `annsh.c` 中加入 2 秒活跃突发窗口，执行命令后按 5 ms 轮询 `kern.annibale.cmd`，空闲 2 秒后恢复 250 ms；[rsh.py](../../tools/k90auto/rsh.py) 改为自适应退避（`pull` 首轮 110 ms、其余命令 30 ms 起步）。35 项 `test-push-tree.py` 与 3 项 `annsh` 宿主测试全部通过。
+
+K90 单变量实测同一 209,715,200 字节（14 片）归档传输与 SHA-256 流式校验：`push` 6.712 s（31.24 MB/s），`pull` 由 7.230 s 降至 4.636 s（缩短 35.9%），`untar` 1.795 s，`F_FULLFSYNC` 3.021 ms，有效吞吐升至 15.606～15.849 MB/s，SHA-256 匹配。由于当前 `xnuloader` 仅工作在 USB 2.0 高速且单收件箱串行经 `oem log` 同步，仅原始 `push` 阶段已接近 31.2 MB/s 链路物理上限；要在端到端含落盘条件下跨过 30 MB/s，需升级到 USB 3.0 超高速链路（或 `S8` 原生 USB 模式）并消除全量日志回传同步。[突发轮询实测](../../out/x2-burst/daily/x2-burst-summary.json)

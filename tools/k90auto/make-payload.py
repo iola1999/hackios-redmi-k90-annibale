@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Make a desktop payload (kernel + root image + boot-args) for an unattended run.
 
-usage: tools/k90auto/make-payload.py [--memsize HEX] [--identity NAME] NAME LABEL RAMDISK "EXTRA BOOT-ARGS"
+usage: tools/k90auto/make-payload.py [--minimal] [--memsize HEX] [--identity NAME] NAME LABEL RAMDISK "EXTRA BOOT-ARGS"
 
 NAME is a registered kernel build; RAMDISK a root image under hackios-xnu-kernel/ (for an
-unattended run one whose etc/rc.jobs is rc.jobs.desktop); EXTRA BOOT-ARGS are added after the fixed
-ones (GPU stage 23 with the secure handover, two prime cores, the Goodix touch screen, the volume and
-power keys, the battery gauge). Prints the run directory to give run-queue.sh. Run from the top of
-the workspace.
+unattended run one whose etc/rc.jobs is rc.jobs.desktop). EXTRA BOOT-ARGS override desktop defaults.
+Use --minimal to omit the desktop profile for lower-level diagnostics. K90_WIFI_MAC_FILE (default
+hackios-xnu-kernel/fw-wifi/mac) supplies the device's address when pcie=10. Prints the run directory.
+Run from the top of the workspace.
 
 env: K90_EVIDENCE (default docs/progress/evidence/k90auto), CPU_ARGS (default
 "cpus=2 bootcpu=7 small_cores_after=0"), GPU_SPEED (adreno8_speed, default 3: up to 342 MHz with load;
@@ -25,6 +25,8 @@ import struct
 import subprocess
 import sys
 
+from boot_profile import DESKTOP_ARGS, boot_options, check_firmware, factory_wifi, needs_factory_wifi
+
 VALID_IDENTITIES = ("v57", "d22")
 MEMSIZE_ALIGN = 0x02000000       # 32 MiB (xnuloader BASE_ALIGN)
 MEMSIZE_MIN = 0x180000000        # 6 GiB (minimum iOS memory window)
@@ -35,6 +37,7 @@ def parse_cli(argv, env):
     """Parse optional leading --memsize/--identity flags before positional arguments."""
     cli_memsize = None
     cli_identity = None
+    minimal = False
     pos = []
     idx = 0
     while idx < len(argv):
@@ -49,6 +52,10 @@ def parse_cli(argv, env):
         if arg == "--":
             pos.extend(argv[idx + 1:])
             break
+        if arg == "--minimal":
+            minimal = True
+            idx += 1
+            continue
         if arg == "--memsize":
             if idx + 1 >= len(argv):
                 sys.exit("--memsize requires a hex value (e.g. 300000000)")
@@ -86,7 +93,7 @@ def parse_cli(argv, env):
 
     memsize = cli_memsize if cli_memsize is not None else env_memsize
     identity = cli_identity if cli_identity is not None else env_identity
-    return pos[0], pos[1], pos[2], pos[3], memsize, identity
+    return pos[0], pos[1], pos[2], pos[3], memsize, identity, minimal
 
 
 def validate_runtime_params(memsize, identity):
@@ -125,9 +132,16 @@ def validate_runtime_params(memsize, identity):
     return memsize.lower(), identity
 
 
-name, label, ramdisk_arg, extra, memsize, identity = parse_cli(sys.argv[1:], os.environ)
+name, label, ramdisk_arg, extra, memsize, identity, minimal = parse_cli(sys.argv[1:], os.environ)
 assert re.fullmatch(r"[a-z0-9-]+", label) and re.fullmatch(r"[A-Za-z0-9_=.,: -]*", extra)
 memsize, identity = validate_runtime_params(memsize, identity)
+overrides = boot_options(extra)
+device_defaults = "touchscreen=2 buttons=1 battery=1"
+profile = device_defaults if minimal else f"{device_defaults} {DESKTOP_ARGS}"
+# A live modem probe must select the native bridge explicitly.
+if not minimal and overrides.get("modem", "0") == "0":
+    profile += " modem=0 bb=1 modem_no_wds=1"
+defaults = " ".join(arg for arg in profile.split() if arg.split("=", 1)[0] not in overrides)
 evidence = Path(os.environ.get("K90_EVIDENCE", "docs/progress/evidence/k90auto"))
 record = json.loads((evidence / ("kernel-" + name) / "kernel.json").read_text())
 base = evidence / f"kernel-{name}-{label}"
@@ -141,15 +155,6 @@ ramdisk = (root / ramdisk_arg if (root / ramdisk_arg).is_file()
            else Path("hackios-xnu-userland") / ramdisk_arg if (Path("hackios-xnu-userland") / ramdisk_arg).is_file()
            else Path(ramdisk_arg))
 payload = root / f"out/handoff-{name}-{label}.bin"
-mac_path = os.environ.get("K90_WIFI_MAC_FILE")
-if not mac_path and not any(arg.split("=", 1)[0] == "wifi_mac" for arg in extra.split()):
-    default_mac = root / "fw-wifi/mac"
-    if default_mac.is_file():
-        mac_path = str(default_mac)
-if mac_path:
-    private_dir = evidence / ".device-payloads"
-    private_dir.mkdir(mode=0o700, exist_ok=True, parents=True)
-    payload = private_dir / payload.name
 
 def digest(path):
     """Hash build inputs without keeping the whole file in memory."""
@@ -208,8 +213,8 @@ gpu_stage = int(os.environ.get("GPU_STAGE", "23"))
 # ever reaches it. Every run before this harness carried them; the desktop of 2026-10-27 12:40 on the
 # same root image (15 icons, two named widgets, four Dock icons) is one of those runs.
 cmdline = (f"debug=0x10e rootdev=md0 root_apfs=ufs_darwin ufs=2 ufs_native=1 launchd_unsecure_cache=1 {cpu_args} adreno8={gpu_stage} adreno8_pause=0 adreno8_fine=0 adreno8_watch=0 "
-           f"adreno8_keep=1 adreno8_return=0 adreno8_speed={gpu_speed} adreno8_secure_preflight=4 touchscreen=2 buttons=1 battery=1 "
-           f"{extra}").strip()
+           f"adreno8_keep=1 adreno8_return=0 adreno8_speed={gpu_speed} adreno8_secure_preflight=4 "
+           f"{extra} {defaults}").strip()
 # Fail here rather than discover it 400 seconds into a run: a payload that boots into a desktop with
 # two icons looks exactly like a registration problem, and it took two days to see that the cache
 # never arrived. REQUIRED is recorded in the manifest so a later diff shows whether a run had them.
@@ -220,6 +225,15 @@ assert not absent, f"boot-args lost {absent}: iOS 26's launchd will run with no 
 for key in ("rootdev", "root_apfs", "ufs", "ufs_native"):
     assert sum(arg.split("=", 1)[0] == key for arg in cmdline.split()) == 1, f"duplicate {key} boot-arg"
 assert not any(arg.split("=", 1)[0] == "rd" for arg in cmdline.split()), "rd= makes launchd boot as a restore environment"
+options = boot_options(cmdline)
+if "wifi_mac" in options:
+    sys.exit("import the local Wi-Fi address via K90_WIFI_MAC_FILE instead of including it in boot arguments")
+mac_path = None
+if needs_factory_wifi(options):
+    mac_path, factory_mac = factory_wifi(root)
+    private_dir = evidence / ".device-payloads"
+    private_dir.mkdir(mode=0o700, exist_ok=True, parents=True)
+    payload = private_dir / payload.name
 argv = ["python3", "xnuloader/mkpayload.py", "-o", os.path.relpath(payload, root),
         "kernel=" + str(kernel.relative_to(root)), "ramdisk=" + str(ramdisk.relative_to(root)),
         "--cmdline", cmdline, "--exact-cmd", cmdline, "--require", "kernel=" + digest(kernel),
@@ -228,20 +242,11 @@ argv = ["python3", "xnuloader/mkpayload.py", "-o", os.path.relpath(payload, root
         "--forbid-entry", "rdimage", "--forbid-entry", "rdfile", "--forbid-entry", "rdres",
         "--memsize", memsize, "--identity", identity]
 if mac_path:
-    sys.path.insert(0, str(root / "xnuloader"))
-    from wifi_mac import read_factory_mac
-    try:
-        factory_mac = read_factory_mac(Path(mac_path))
-    except ValueError as error:
-        sys.exit(str(error))
-    if any(t.split("=", 1)[0] == "wifi_mac" for t in cmdline.split()):
-        sys.exit("choose the imported address file or an explicit wifi_mac boot argument")
     private_cmdline = cmdline + " wifi_mac=" + factory_mac
     record["factory_wifi_cmdline_sha256"] = hashlib.sha256(private_cmdline.encode()).hexdigest()
     cmdline += " wifi_mac=@factory"
     argv[argv.index("--exact-cmd") + 1] = cmdline
-    argv.extend(["--wifi-mac-file", str(Path(mac_path).resolve())])
-subprocess.run(argv, cwd=root, check=True)
+    argv.extend(["--wifi-mac-file", str(mac_path)])
 # The pack manifest beside the packed root says what that pack put in: whether the probe was added,
 # which skeleton lines had to be appended because the base root was older
 # than userland/var.skel.extra, and which driver the round will run. Without copying it here the round
@@ -269,6 +274,8 @@ if patch_rejects_file.is_file():
 if pack["gpu_speed"] is not None:
     assert int(pack["gpu_speed"]) == gpu_speed, (
         f"the pack ran adreno8_speed={pack['gpu_speed']} but this payload boots adreno8_speed={gpu_speed}")
+check_firmware(pack, options)
+subprocess.run(argv, cwd=root, check=True)
 record.update({"ramdisk": {"path": str(ramdisk), "bytes": ramdisk.stat().st_size, "sha256": digest(ramdisk)},
                "cmdline": cmdline, "boot_cmdline": cmdline, "gpu_speed": gpu_speed,
                "memsize": memsize, "identity": identity,

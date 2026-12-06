@@ -524,6 +524,8 @@ def build(sources, install_name, flags, out, dynamic=True):
         log.write(" ".join(command) + "\n")
         subprocess.run(command, stdout=log, stderr=log, check=True, cwd=SRC_ROOT)
     subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(out)], check=True)
+    # Match the executable modes of the base image even under a private host umask.
+    out.chmod(0o755)
     return command
 
 

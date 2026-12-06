@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """One unattended desktop round from the working tree: pack, boot, tour, render report.
 
-usage: tools/k90auto/cycle.py LABEL [--baseline ROUND_DIR] [--seconds N] [--kernel NAME] [--hold | --teardown]
-                              [--tour STEP ...]
+usage: tools/k90auto/cycle.py LABEL [--baseline ROUND_DIR] [--seconds N] [--kernel NAME | --reuse ROUND]
+                              [--require-wifi] [--nas-read-only] [--hold | --teardown] [--tour STEP ...]
 
   1. package.py with the interactive jobs and annsh (the caller's environment goes through, so
      ICON_METAL=1 and the other package switches work as they do there).
@@ -32,39 +32,24 @@ import sys
 import time
 from pathlib import Path
 
+from boot_profile import boot_options, needs_factory_wifi
+
 HERE = Path(__file__).resolve().parent
 WORKSPACE = HERE.parents[1]
-EVIDENCE = WORKSPACE / "docs/progress/evidence/k90auto"
+EVIDENCE = Path(os.environ.get("K90_EVIDENCE", WORKSPACE / "docs/progress/evidence/k90auto")).resolve()
 UNLOCK_LINE = "sb26: boot unlock done"
 GPU_STOP = "submissions closed"   # after this the compositor draws in software, so the tour is cut short
 UNLOCK_WAIT = 420           # boot to the home screen
 SETTINGS_ICON = (0.385, 0.70)   # second column, fifth row; 0.616 is the empty space beside it
 # Kernel record used unless --kernel selects another build.
-KERNEL = "12377-irispsc1202"
+KERNEL = "12377-cellular-ui-default"
 # Additional host-built programs to copy into /annibale/bin; trollstorehelper and annsh are already built into
 # userland/root/bin by userland/build.sh and verified by package.py.
 BOOT_PROGRAMS = []
-# The boot-args every round has (CYCLE_FIXED_ARGS replaces all of them, for a round whose variable is
-# one of them: the kernel takes the first of two). Diagnostics stay out of here and go in --boot-args.
-FIXED_ARGS = " ".join([
-    "gpu_log=1 metal=1 cpufreq=1 fb_threads=2 touch_lat=1 gpu_coherent=1 autounlock=1",
-    # The 120 Hz path measured on 2026-11-02 (docs/analysis/2026-11-01-120hz-gesture-bottleneck.md): page
-    # flips at the panel's refresh with no beat of the driver's own on top (fb_flip=2 fb_beat=0), 120 Hz
-    # reported to CoreAnimation (fb_hz, fb_ca_hz) and UIKit's in-process animations left at the display's
-    # rate (dl_max=1).
-    "fb_flip=2 fb_beat=0 fb_hz=120 fb_ca_hz=120 dl_max=1",
-    # The touch screen read every 4 ms instead of 8 (annibale_goodix.c), as in every round since bo63.
-    "touch_poll_us=4000",
-    # Wi-Fi as in kernel-12377-cmd83-wd32 (docs/progress/2026-11-01-wifi-ath12k-driver.md §1): ath12k on
-    # the WCN7850, wifid joins the networks picked in Settings (wifi_station=1). The address is a locally
-    # administered one of ours; the card's firmware carries none. package.py puts the firmware in.
-    "pcie=10 pcie_power=1 pcie_sleep_clock=board pcie_bdf=bd_p11.elf pcie_smps_hpm=1 pcie_bt_en=1 pcie_aop_pdc=1",
-    "pcie_rddm=1 wifi=1 wifi_mlo=1 wifi_station=1",
-    # UFS writes /private/var to darwin_var, bt=4 selects SE14 UART / WCN7850, and cam=5 exposes
-    # /arm-io/isp (camera-rear) & /product/camera so MobileGestalt still-camera stays true and
-    # SpringBoard keeps Camera.app on the home screen (matches release mkstandalone.py DEFAULT_CMDLINE).
-    "ufs_write=1 bt=4 cam=5",
-])
+# These are observations used by cycle's report, not desktop defaults.
+TRACE_ARGS = "gpu_log=1 touch_lat=1"
+NAS_READ_ONLY_ARGS = "modem=3 bb=0 modem_no_wds=1 modem_nas_subscription=1"
+NAS_UNSAFE_KEYS = {"modem_pin_verify", "modem_wds_manual", "modem_enroll"}
 TOUR = [
     "home@3*2",
     "icons-layers=notify com.annibale.layers.Icon@4*0",
@@ -222,24 +207,31 @@ def main():
     ap.add_argument("label")
     ap.add_argument("--baseline")
     ap.add_argument("--seconds", type=int, default=900)
-    ap.add_argument("--kernel", default=KERNEL)
-    ap.add_argument("--boot-args", default="", help="observation boot-args added after the fixed ones")
+    source = ap.add_mutually_exclusive_group()
+    source.add_argument("--kernel", default=KERNEL)
+    source.add_argument("--reuse", type=Path, metavar="ROUND", help="reuse an existing kernel and both boot volumes")
+    ap.add_argument("--boot-args", default="", help="one override or diagnostic boot argument per key")
+    ap.add_argument("--nas-read-only", action="store_true", help="probe both subscriptions with WDS disabled")
+    ap.add_argument("--require-wifi", action="store_true", help="wait for en0 IPv4 and default route before the tour")
     ap.add_argument("--hold", action="store_true", help="keep the round up after the tour, for respin.py")
     ap.add_argument("--teardown", action="store_true", help="explicitly teardown and return to xnuloader after the round")
     ap.add_argument("--tour", nargs="+", help="tour.py steps instead of TOUR")
     args = ap.parse_args()
+    if not re.fullmatch(r"[a-z0-9-]+", args.label):
+        ap.error("label must use lowercase letters, digits and hyphens")
     if args.hold and "--seconds" not in sys.argv:
         args.seconds = 0
-    if "ufs_write=1" not in FIXED_ARGS and "ufs_write=1" not in args.boot_args:
-        args.boot_args = " ".join([args.boot_args, "ufs_write=1"]).strip()
-
+    if args.nas_read_only:
+        if (boot_options(NAS_READ_ONLY_ARGS).keys() | NAS_UNSAFE_KEYS) & boot_options(args.boot_args).keys():
+            ap.error("--nas-read-only manages modem mode and does not allow PIN or data options")
+        args.boot_args = f"{NAS_READ_ONLY_ARGS} {args.boot_args}".strip()
     try:
         import numpy  # noqa: F401  (tour.py, summary.py and the screen tools read shots with it)
     except ImportError:
         print(f"{sys.executable} has no numpy: run cycle.py with an interpreter that has numpy and Pillow")
         return 1
     EVIDENCE.mkdir(parents=True, exist_ok=True)
-    round_dir = EVIDENCE / f"kernel-{args.kernel}-{args.label}"
+    round_dir = EVIDENCE / (f"reuse-{args.label}" if args.reuse else f"kernel-{args.kernel}-{args.label}")
     if round_dir.exists():
         print(f"{round_dir} already exists: this label has a round record")
         return 1
@@ -252,16 +244,7 @@ def main():
                JOBS_SOURCE=os.environ.get("JOBS_SOURCE", "tools/k90auto/jobs/rc.jobs.interactive"),
                PAYLOAD_PROGRAMS=":".join([*[p for p in BOOT_PROGRAMS if (WORKSPACE / p).exists()],
                                           *[p for p in os.environ.get("CYCLE_PROGRAMS", "").split(":") if p]]))
-    with open(EVIDENCE / f"pack-{args.label}.log", "w") as log:
-        if run([sys.executable, HERE / "package.py"], env=env, stdout=log, stderr=subprocess.STDOUT).returncode:
-            print(f"package.py failed, see {log.name}")
-            return 1
-    # CYCLE_CPU_ARGS replaces the processor boot-args, as CYCLE_FIXED_ARGS does FIXED_ARGS.
-    # The screen is the v57 identity's own, 1206 x 2622 at 460 ppi (from 2026-11-02): MobileGestalt then
-    # picks screen class 36 and the status bar its Dynamic Island layout. The kernel's default 1125 x 2436
-    # is screen class 15, the iPhone X notch layout, which puts the clock and the battery near the corners
-    # (docs/analysis/2026-11-02-status-bar-layout.md). These come after --boot-args, so a round can still
-    # set its own fbwidth=, fbheight= and fbpitch=.
+    # CYCLE_FIXED_ARGS replaces the desktop profile for experiments that need an exact command line.
     default_boot = ("hackios-xnu-userland/userland/flashboot.apfs"
                     if not (WORKSPACE / "hackios-xnu-kernel/userland/flashboot.apfs").is_file()
                     and (WORKSPACE / "hackios-xnu-userland/userland/flashboot.apfs").is_file()
@@ -269,7 +252,36 @@ def main():
     payload_env = dict(os.environ, GPU_SPEED=gpu_speed,
                        CPU_ARGS=os.environ.get("CYCLE_CPU_ARGS", "cpus=4 bootcpu=7 small_cores_after=0"),
                        BOOT_IMAGE=os.environ.get("BOOT_IMAGE", default_boot),
-                       MEMSIZE="300000000", IDENTITY="v57")
+                       K90_EVIDENCE=str(EVIDENCE), MEMSIZE="300000000", IDENTITY="v57")
+    fixed = os.environ.get("CYCLE_FIXED_ARGS")
+    chosen_args = boot_options(args.boot_args)
+    defaults = TRACE_ARGS if fixed is None else fixed
+    boot_args = " ".join([args.boot_args, *(word for word in defaults.split()
+                                            if word.split("=", 1)[0] not in chosen_args)])
+    if args.reuse:
+        made = run([sys.executable, HERE / "run-auto.py", "--reuse", args.reuse, round_dir, args.boot_args],
+                   capture_output=True, text=True)
+    else:
+        with open(EVIDENCE / f"pack-{args.label}.log", "w") as log:
+            if run([sys.executable, HERE / "package.py"], env=env, stdout=log, stderr=subprocess.STDOUT).returncode:
+                print(f"package.py failed, see {log.name}")
+                return 1
+        made = run([sys.executable, HERE / "make-payload.py", *(["--minimal"] if fixed is not None else []),
+                    args.kernel, args.label, "out/ios26-resume/bbmetal-device/root.apfs", boot_args.strip()],
+                   env=payload_env, capture_output=True, text=True)
+    if made.returncode:
+        print(f"payload preparation failed: {made.stdout[-400:]}{made.stderr[-400:]}")
+        return 1
+    manifest = json.loads((round_dir / "manifest.json").read_text())
+    options = boot_options(manifest["cmdline"])
+    if args.nas_read_only:
+        if (not boot_options(NAS_READ_ONLY_ARGS).items() <= options.items() or
+                any(options.get(key, "0") != "0" for key in NAS_UNSAFE_KEYS)):
+            print("--nas-read-only requires diagnostic mode with WDS, native baseband and PIN verification off")
+            return 1
+    if args.require_wifi and not needs_factory_wifi(options):
+        print("--require-wifi requires a desktop payload with pcie=10")
+        return 1
     problem = ensure_loader_idle()
     if problem:
         print(f"loader not ready before the round: {problem}")
@@ -286,34 +298,32 @@ def main():
     if problem:
         print(f"slot preflight failed: {problem}")
         return 1
-    boot_args = " ".join(part for part in (os.environ.get("CYCLE_FIXED_ARGS", FIXED_ARGS),
-                                         args.boot_args, "fbwidth=1206 fbheight=2622 fbpitch=460") if part)
-    made = run([sys.executable, HERE / "make-payload.py", args.kernel, args.label,
-                "out/ios26-resume/bbmetal-device/root.apfs", boot_args],
-               env=payload_env, capture_output=True, text=True)
-    if made.returncode:
-        print(f"make-payload.py failed: {made.stdout[-400:]}{made.stderr[-400:]}")
-        return 1
     out = open(EVIDENCE / f"cycle-{args.label}.out", "w")
     teardown = args.teardown
     rounder = subprocess.Popen([sys.executable, str(HERE / "round-run.py"), str(round_dir), str(args.seconds),
                                 "0,0,5"], cwd=WORKSPACE, stdout=out, stderr=subprocess.STDOUT,
                                env=dict(os.environ, K90_FREEZE_OFF="1"))
     begun = time.monotonic()
-    while (rounder.poll() is None and not (round_dir / "run" / "boot-unlocked").exists()
-           and UNLOCK_LINE not in newest_log(round_dir / "run")):
+    run_dir = round_dir / "run"
+    passed = False
+    while (rounder.poll() is None and not (run_dir / "boot-unlocked").is_file()
+           and (args.require_wifi or UNLOCK_LINE not in newest_log(run_dir))):
         if time.monotonic() - begun > UNLOCK_WAIT:
             print("no boot unlock seen; the tour is skipped")
-            (round_dir / "run" / "stop-request").write_text("")
+            (run_dir / "stop-request").touch()
             break
         time.sleep(0.5)
-    if rounder.poll() is None and ((round_dir / "run" / "boot-unlocked").exists()
-                                   or UNLOCK_LINE in newest_log(round_dir / "run")):
+    if rounder.poll() is None and ((run_dir / "boot-unlocked").is_file()
+                                   or (not args.require_wifi and UNLOCK_LINE in newest_log(run_dir))):
         gpu_stopped = GPU_STOP in newest_log(round_dir / "run")
         if gpu_stopped:
             print("the GPU stopped before the tour; only the home screen is taken")
         tour = args.tour or TOUR
-        run([sys.executable, HERE / "tour.py", round_dir, *(tour[:1] if gpu_stopped else tour)])
+        if not args.require_wifi or run([sys.executable, HERE / "wifi-ready.py", round_dir]).returncode == 0:
+            passed = run([sys.executable, HERE / "tour.py", round_dir,
+                          *(tour[:1] if gpu_stopped else tour)]).returncode == 0
+        else:
+            print("Wi-Fi verification failed; the tour was skipped")
         if args.hold:
             report = run([sys.executable, HERE / "render-health.py", round_dir,
                           *(["--baseline", args.baseline] if args.baseline else [])], capture_output=True, text=True)
@@ -326,6 +336,7 @@ def main():
             print(f"not left running: {problem}; the round is torn down instead")
             (round_dir / "run" / "stop-request").write_text("")
             teardown = True
+            passed = False
         else:
             (round_dir / "run" / "leave-running").write_text("")
     rounder.wait()
@@ -348,7 +359,7 @@ def main():
     if sheets.returncode:
         print(f"screenshot conversion failed: {round_dir / 'run'}")
         return 1
-    return 0 if rounder.returncode == 0 else 1
+    return 0 if rounder.returncode == 0 and passed else 1
 
 
 if __name__ == "__main__":

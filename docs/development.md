@@ -150,7 +150,7 @@ python3 hackios-xnu-kernel/tools/reseal-loader-img.py \
 
 - 分区、写系统盘、刷入引导镜像和 Android 更新的影响：[双系统分区与持久化部署手册](plan/dual-boot-setup.md)。
 - 引导目标切换与常见问题：[引导目标切换 SOP](plan/device-boot-target-sop.md)。
-- 驻留 loader、手工运行内核、读日志：[真机调试手册](plan/device-test-playbook.md)。
+- 驻留 loader、启动测试轮、读日志：[真机调试手册](plan/device-test-playbook.md)。
 - 无人值守测试轮与通过 USB 安装 `.ipa`（`install-ipa.py`）：[k90auto 说明](../tools/k90auto/README.md)。
 
 ## 10. 生成 Release

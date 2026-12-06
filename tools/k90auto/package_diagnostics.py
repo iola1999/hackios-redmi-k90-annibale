@@ -26,6 +26,8 @@ def enabled_probes(env):
         if name in ("bbtrace", "cstrace"):
             flags.extend(["-framework", "CoreFoundation", "-framework", "IOKit"])
         if name == "oslog":
+            if env.get("OSLOG_MASK_PRIVATE") == "1":
+                flags.append("-DOSLOG_MASK_PRIVATE")
             if env.get("OSLOG_DEBUG") == "1":
                 flags.append("-DOSLOG_LEVEL=OS_LOG_TYPE_DEBUG")
             if env.get("OSLOG_LINES"):

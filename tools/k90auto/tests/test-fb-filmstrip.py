@@ -106,10 +106,40 @@ def test_all_four_glitches_and_tl_correlation():
         assert (out_dir / "filmstrip.png").is_file()
 
 
+def test_usb_split_match():
+    h, w = 40, 32
+    frames = [np.full((h, w, 3), fill, dtype=np.uint8) for fill in (50, 180)]
+    first = np.repeat(np.repeat(frames[0], 3, axis=0), 3, axis=1)
+    last = np.repeat(np.repeat(frames[1], 3, axis=0), 3, axis=1)
+    split_at = 61
+    split = np.concatenate((first[:split_at], last[split_at:]))
+    with tempfile.TemporaryDirectory() as tmp:
+        td = Path(tmp)
+        rec = td / "scanout.bin"
+        write_rwrec(rec, frames, [0.0, 94.5])
+        index = []
+        for name, rgb in (("still.raw", first), ("mixed.raw", split)):
+            raw = td / name
+            bgra = np.zeros((3 * h, 3 * w, 4), dtype=np.uint8)
+            bgra[:, :, :3] = rgb[:, :, ::-1]
+            raw.write_bytes(bgra.tobytes())
+            Path(f"{raw}.json").write_text(json.dumps(
+                {"width": 3 * w, "height": 3 * h, "stride": 12 * w, "format": "bgra"}))
+            index.append({"ok": True, "file": name})
+        (td / "usb-shots.json").write_text(json.dumps(index))
+        subprocess.run([sys.executable, str(TOOL), "--recording", str(rec), "--out-dir", str(td)], check=True)
+        still, mixed = json.loads((td / "report.json").read_text())["usb_overlap"]
+        assert still["single_mae"] == still["split_mae"] == 0
+        assert mixed["single_mae"] > 50 and mixed["split_mae"] == 0
+        assert (mixed["split_y"], mixed["top_frame"], mixed["bottom_frame"], mixed["frame_gap_ms"]) == (
+            split_at, 0, 1, 94.5)
+
+
 def main():
     test_clean_and_ring_wrap()
     test_all_four_glitches_and_tl_correlation()
-    print("PASS: fb_filmstrip parsing, correlation, contact-sheet rendering, and anomaly detection")
+    test_usb_split_match()
+    print("PASS: fb_filmstrip parsing, correlation, anomaly detection, and USB split matching")
 
 
 if __name__ == "__main__":

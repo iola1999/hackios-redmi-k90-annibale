@@ -13,7 +13,7 @@
 | [G3](graphics.md) | Mesa `0018` 修复两类误编译；宿主 16/16，两轮 A830 像素匹配 | 已归档 |
 | [G7](graphics.md) | 已覆盖的 tile 样本有宿主结果。余 13 个 Apple4+ 模块待 Tile RenderPipeline 与实际消费者可用 | 条件待办 |
 | [G18](graphics.md) | 后摄预览恢复，返回后打开设置的 104 个连续交换帧中未见横带。冷开及相机返回后的实屏瞬态待验。通知中心盖板场景另在 `b5r59` 通过 | 待验收 |
-| [G28](graphics.md) | 后摄暗场拍照交付中位数从 199 降至 164 ms。照明下逐帧对焦 CPU 时间中位数从 5.182 降至 4.570 ms，快门后预览渲染中位数从 13.410 降至 10.686 ms，HEIC 和 JPEG 均有预览长间隔。2352×1764 放大到 4032×3024 的 CPU 耗时从 112.270 降至 45.453 ms，两次实拍的最长预览间隔仍约 60 ms，收帧后分别有 35.164、31.655 ms 在等 CPU。[实拍与帧时钟](../analysis/2026-12-01-rca-g28-camera-gpu-tail.md#23-两次实拍的硬件帧间隔与预览交付) | 待验收 |
+| [G28](graphics.md) | 全核 KDEBUG 采样确认拍照后 `VCPHEVC` 四线程占满四核（93.79%）抢占采集线程。用户态 `707e95f` 为 `annibale-camera` 启用 `THREAD_TIME_CONSTRAINT_POLICY`（`curpri=97`）后，K90 亮场三张实拍的测光与对焦抢占归零，105 对快门后预览零超过 50 ms，最长预览间隔由 54.7～157.3 ms 降至 43.66～48.18 ms，最长软件锁存为 34.73～41.69 ms，两张 4032×3024 HEIC 完整解码。残余 43～48 ms 预览切片竞争与照片分析待续。[实时调度实测](../analysis/2026-12-01-rca-g28-camera-gpu-tail.md#24-四核归属采样与采集线程实时调度) | 待验收 |
 | [G31](graphics.md) | Safari 八标签概览实测 10 张 BGRA 全图 Alpha 为 255。历史格栅仍缺同帧绘制与实屏对照 | 待验收 |
 | [G33](graphics.md) | `8b7953f6` 的等待后回收已过宿主。普通负载下 40 MiB GPU 写入回读通过。`s2d` 高占用场景仍待验 | 待验收 |
 | [G34](graphics.md) | 23G90 已通过归零、父子计数与注销回归。小组件已采进程和全局读数，RenderBox 池内回收时间待测 | 待验收 |
@@ -56,7 +56,7 @@
 | [M16](multimedia.md) | `s2d` 已验切入、切换无咔嗒。仅余近远点按对焦听感与 OIS 来源 | 待验收 |
 | [M6](multimedia.md) | 相机画质调校（人像模式属外部边界） | 待验收 |
 | [M7](multimedia.md) | 板级核对、条纹及 TFE2 单帧 RAW 已有记录。ISP 持续输出待重建旧诊断输入后验收 | 条件待办 |
-| [M10](multimedia.md) | 系统相机尚无新 MOV。默认 AVC／HEVC 编码会话均接受 12 帧，首个回调错误为 `-12908` | 待验收 |
+| [M10](multimedia.md) | 用户态 `707e95f` 在 `videocodecd` 按 23G90 契约注册 `VCPHEVC` 后，K90 默认 `video_encode_test hvc1` 经 RTVC 输出 12/12 帧零错误。`avc1` 缺软件编码导出，`AVAssetWriter` 写 MOV 与系统相机录像待续。[编码验证](../analysis/2026-12-01-rca-m10-video-encode.md#10-23g90-rtvc-与-vcphevc-编码器注册契约) | 待验收 |
 | [M11](multimedia.md) | 当前 SLM 建管线冷／暖耗时已实测，实际派发及历史长等待的归属待验 | 待验收 |
 | [M12](multimedia.md) | H.264 短片像素与客户端 CPU 已核对，Safari 播放 VP9 返回错误 4，零帧 | 待验收 |
 | [M4（Safari 音视频播放）](multimedia.md) | Safari 网页彩色视频和 PCM 音频在 b5r86 通过 | 已归档 |
@@ -88,7 +88,7 @@
 | [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | 基带、电话、短信与移动数据 | USIM 停滞根因已确认：`a41e9586` 将非 GSI `PAS_MEM_SETUP` 窗口从整段 carveout 收缩到 ELF image span，映射顺序补丁与 RMTFS `b31ddd52` 已排除；修复 `2352ea53` 非 GSI 恢复整段、GSI 保持 span。12 月 5 日单变量复测轮（载荷 `c6f09c2d…`，内核 `80c52c5d…`）`app_st=2`、主 GW 分配、PIN 一次 accepted，同一 MPSS 会话 READY 区间 18、NAS 注册+PS 附着（5G），930.97 秒无命令空闲注册保持、无复位/SSR，Wi-Fi 回归通过，SIM／注册阶段已验收。[USIM 定因与真机复测](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) 原厂首次 GW 绑定来源仍待确认；更长时间运行、重启后恢复、短信/通话/数据业务与原版接管仍待验，业务实测缺获准受控对端。 |
 | [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成) | 独立基带的 SystemStatus 服务显示 | 已验证 `01028a4` 和 `c8f0b97` 发布库的真机载入。既往独立基带开机的状态栏裁剪仅见 Wi-Fi 和电量，设置主列表无「蜂窝网络」。界面状态与实卡注册仍待同轮核对，原版接管及业务仍待验收。[同开机观察](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) |
 | [P13 WDS 子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) | 移动数据会话与实际双向收发 | WDS 在 UIM 失效后须重新确认 `READY` 和 NAS 注册。有效 NAS 指示撤销在途恢复查询后，既有轮询会重发并等待新的匹配应答。宿主及隔离链接通过。IPA/GSI 接收候选已建完 bringup 序列、事件环 RP 寄存器路径、RX poll 与 QMAP v5 接 `pdp_ip0`、DPM Open Port 客户端（宿主 20/20，内核 `b875c77f…`）。第二里程碑已实现发送 TRE 提交路径、IPA 端点 init 寄存器机制层（IPA_HW_v5_5、configure-then-enable、配置值经 ops 注入、hdr_len 8/4 随协商）与 AP SID 0x4a0 SMMU 映射就绪层，宿主 24/24、隔离链接通过（内核 `4de570d7…`）。apps_smmu 候选 apply 干净、9 项宿主通过；§8 两处 loader 回收条件已实现（osfmk/arm64 `psci_smp_others_stopped()` 门控 iris/cam 无锁回收、相机 bank 未配置 CBAR 时跳过），宿主 52 成功含新增 psci-smmu-reclaim/camera-bank-reclaim 及敏感性反证、隔离链接通过（内核 `855de4b4…`）。候选集成与 IPA ops 注册胶水（`annibale_ipa_smmu_register`→`annibale_ipa_smmu_set_ops`，映射失败 ops 留 NULL）已入库，宿主 54 成功含 apps-smmu/ipa-smmu-ops 及 bank_retained=NULL/门控翻真双敏感性反证，apply.sh 全新制备整核链接通过（内核 `895a59c3…`，新文件经 patch04 注册 conf/files 可复现）。`smmu_sid_owned` 仍 false：待真机只读确认 AP SID 0x4a0 的 SMR/S2CR/CBAR 映射与保留区间；`gsi_ee_confirmed` 独立门控按 gsi-ee-checklist 另行观测，门控仍停 `IPA_STOP_SMMU_SID`。filter/routing 与 modem IPA-QMI 握手未实现，数据面真机收发待验；依赖顺序为先真机确认 IPA 寄存器基址与 RX 格式、再确认 DPM vs IPA-QMI 控制路径、再取 `ipa_qmi_service_v01.h` 与 MHI 契约。[候选实现与宿主验证](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) 数据路径可用、同会话确认 USIM `READY` 和 NAS 注册并取得移动数据业务授权后，再验收参数、双向流量与 Stop 清理 |
-| [P14](platform.md) | 加速度和陀螺仪静置各读到 12/12 个样本。开机首份光感和接近事件已在真机核对，非零照度字段已过宿主回归。启动时接近服务仍偶发被拒并导致桌面重启，见[同轮日志分析](../analysis/2026-12-01-rca-p14-sensors-last-mile.md#10-静默旋转候选中的启动异常)。轴向、原生客户端和光照或遮挡变化待验 | 待验收 |
+| [P14](platform.md) | 加速度和陀螺仪静置各读到 12/12 个样本。开机首份光感和接近事件已在真机核对，非零照度字段已过宿主回归。用户态 `707e95f` 已修复 HID 回调队列自锁导致的 `0x10004003` 超时与接近服务启动拒收，见[S31 与 P14 定因修复](../analysis/2026-12-01-rca-p14-sensors-last-mile.md#20-s31-与接近服务启动超时的根因和修复)。轴向、原生客户端和光照或遮挡变化待验 | 待验收 |
 | [P16](platform.md) | 原场景 Iris VPU 停机已通过，仍待 GPU 正常释放、再启动及故障复位 | 待验收 |
 | [P17](platform.md) | AirDrop 与投屏实际传输 | 待验收 |
 | [P18](platform.md) | USB 当次 UTC 已验，RTC 失败及越界处理已有宿主检查。旧日期、独立上电、联网校时及跨重启保持待验 | 待验收 |
@@ -106,7 +106,7 @@
 
 | 编号 | 问题 | 状态 |
 | --- | --- | --- |
-| [S31](system.md) | 一次启动中桌面和显示服务相继重启，首个退出原因待验 | 待验收 |
+| [S31](system.md#3-已解决归档) | 确认与 P14 接近服务属性 RPC 超时同源；用户态 `707e95f` 拆分 HID 回调队列与传感器轮询队列后，K90 全轮零 `10004003` 超时且桌面和显示服务无重启 | 已归档 |
 | [S1](system.md) | 普通退出刷新已验收。测试卷仍需分开验证 drain 超时、checkpoint 错误及最终提交失败 | 待验收 |
 | [S2](system.md) | 常规刷写已回归，专项验证 FUA 与写回超时。任意原位更新的掉电原子性按需求触发 | 待验收 |
 | [S5](system.md) | 设置图标切回已验，原第三方应用因签名加载失败还没有可复用进程 | 待验收 |
@@ -145,7 +145,7 @@
 | --- | --- | --- | --- |
 | X1 | 充电振动手感，按 P2 保留机械振幅、谐振与用户听感验收 | [RCA 复核](../analysis/2026-12-02-rca-review.md) | 待验收 |
 | NET-APP | Safari 实际测试页初开及两次刷新均返回 HTTP 200 并渲染，原网络故障判断已排除 | [批 N](../progress/2026-12-02-batch-n-results.md#1-safari-实际刷新的页面) | 已归档 |
-| X2 | 小文件归档提速、200 MiB 分段计时、ARM64 硬件 CRC-32 与 Data 卷重启持久化已验；当前有效吞吐 13.671～13.884 MB/s（主要耗时在 `push`/`pull`），仍低于 30 MB/s 判据 | [批 29 小文件](../progress/2026-11-29-batch29-results.md#128-推送工具与关机原因) · [大文件分段计时](../analysis/2026-12-01-rca-x2-push-throughput.md#9-2026-12-06-分段计时硬件-crc-32-与持久化实测) | 待验收 |
+| X2 | 小文件归档提速、200 MiB 分段计时、ARM64 硬件 CRC-32 与 Data 卷重启持久化已验；用户态 `707e95f` 与 `rsh.py` 自适应轮询将 `pull` 由 7.230 降至 4.636 s、有效吞吐升至 15.606～15.849 MB/s。`xnuloader` 现运行在 USB 2.0 高速（单 `push` 31.24 MB/s），端到端达 30 MB/s 需 USB 3.0 链路或 `S8` | [批 29 小文件](../progress/2026-11-29-batch29-results.md#128-推送工具与关机原因) · [突发轮询与 USB 2.0 边界](../analysis/2026-12-01-rca-x2-push-throughput.md#10-突发轮询提速与-usb-20-链路边界) | 待验收 |
 | X3 | 已定位 SpringBoard 发出撤下启动画面请求。仍需查请求前的等待与首次可交互时刻 | [启动分段](../analysis/2026-12-01-rca-x3-backboardd-boot-wait.md) | 待验收 |
 | X4 | GPU 抢占异常，首个失败条件与安全恢复 | [来源](../analysis/2026-12-01-rca-x4-preempt-gpu-crash.md) | 待验收 |
 | U1 | 缺少启动图标或上滑无响应，复核冷缓存和独立启动物理上滑 | [来源](../progress/2026-11-21-user-test-issues.md) | 待验收 |
@@ -160,8 +160,8 @@
 | UX-05 | 备忘录与股票组件占位按用户原决定暂缓 | [搁置记录](../plan/2026-11-16-followup.md#1-当前基线与搁置边界) | 暂缓 |
 | UX-06 | 已见的「始终允许」符合原版两阶段。若完成授权、正常重启后同活动仍询问，再排查 | [来源](../plan/2026-12-03-issue-fix-sweep.md) | 条件待办 |
 | UX-07 | Resident Evil 4 实际运行与画面兼容，先区分历史着色器记录和现行版本上的可复现故障 | [来源](../../hackios-xnu-userland/docs/air.md) | 待验收 |
-| UX-08 播放 | 红果仍已安装，原片缺可定位且可复播的样本。片源确认后验收解码器创建、竖屏首帧与连续播放 | [片源与复测条件](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) | 待验收 |
-| UX-08 全屏 | 早期候选四角读回通过。现行候选与对照均通过静默冷启动，原应用进入、退出全屏与返回仍待验收 | [横向分配记录](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) | 待验收 |
+| UX-08 播放 | 红果推荐流和竖屏正片已恢复画面。确认一张 USB 截图的横向接缝来自两帧；实际面板画面、片源帧率、出声及音画同步待查 | [同窗口对照](../analysis/2026-12-01-rca-m12-software-decode.md#同一窗口对照-usb-截图与扫描帧) | 已完成竖屏复测 |
+| UX-08 全屏 | 红果竖屏清屏模式已验证进入、持续播放和退出。本次安装包仅在 iPad 声明横屏，横向输出需用支持横屏的 iPhone 应用验收 | [横向分配记录](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) | 待验收 |
 | UX-09 | 空分享面板已验收。仅跟踪 TrollStore 收到大 IPA 的 URL 前 12.242 秒的停帧。确认原 IPA 位置，在既有健康轮次复用原场景，同一次停帧采集 Files 和 `SharingUIService` 的等待栈 | [大文件记录](../progress/2026-12-02-device-fixes.md#3-当晚新增问题) | 待验收 |
 | UX-10 | 知乎单次白屏未伴随崩溃，原轮 Safari 回归通过。等相同导航的新记录再排查 | [原轮记录](../progress/2026-11-27-batch7-user-visible.md#2-b5r18-四判决11-27-下午pre-0024-基线稳定轮-41-分钟) | 条件待办 |
 | U3/U9 | 后摄实际方向与预览延迟、照片缩放前后方向分别验收 | [来源](../progress/2026-11-21-user-test-issues.md) | 待验收 |
@@ -203,10 +203,10 @@
 | G27 资源库翻页 | [G27](../analysis/2026-12-01-rca-g27-app-library-paging.md)已合入行绘制定时。四线程未缩短资源库三拍，融合缩放在宿主更慢。保留有明确变更的候选对照。 |
 | P14 传感器 | [P14](../analysis/2026-12-01-rca-p14-sensors-last-mile.md)已用真机 A/B 确认正式 Data 清单重复会阻止采样，恢复单份后取得样本。待验实际光照、遮挡、运动和原生客户端。 |
 | P13 原厂预配 | [P13 原厂预配归因](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)。订阅选择及预配候选仍隔离。只读槽位映射已确认，原厂订阅启用决定及首次 GW 绑定仍缺同机同卡的获准时间线。 |
-| P13 注册与附着 | [P13 同会话验收](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)。早期真机对照已验证扩展读取格式，当轮实卡为 `DETECTED`，隔离候选的额外 NAS 查询未触发。默认关闭的被动记录已过宿主，用于同一 READY 区间内关联 NAS 请求、应答与失效边界。[12 月 4 日实卡复测](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) |
+| P13 注册与附着 | [新卡实测](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#911-12-月-6-日更换-sim-后的只读检查)：辅订阅活动、USIM 就绪，默认数据仍指向未活动的主订阅。分别查询后确认两边均未注册、未附着。下一步查原厂订阅选择和辅订阅的网络状态及拒绝原因，继续关闭 WDS。 |
 | M1 硬解恢复 | [M1 硬解恢复](../analysis/2026-12-01-rca-m12-software-decode.md)中，受控拒绝后可停流、关闭并新开会话。原应用及同会话换尺寸仍待验收。 |
 | M18 相机停止计数 | [M18 停止计数](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启)。用户态 `fb18bbd` 修复停止日志中的诊断帧计数，宿主通过，现行离线发布包已包含修复。真机双向切换与重复停止记录已通过，历史进程重启的首因仍待查。 |
-| UX-08 全屏 | [红果全屏](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配)。旧隔离候选四角读回通过，留机检查失败。内核 `43716cde` 修复 resolve 生命周期并补宿主回归。现行候选与对照均通过静默冷启动，原应用全屏交互仍待验收。 |
+| UX-08 全屏 | [红果横屏](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配)。旧隔离候选四角读回通过，留机检查失败。内核 `43716cde` 修复 resolve 生命周期并补宿主回归。现行候选与对照均通过静默冷启动，原应用横屏交互仍待验收。 |
 | P19 开机亮度 | [P19 开机亮度抖动](../progress/2026-11-27-batch8-opening.md#5-b5r24-判决11-27-凌晨flipwd13-组合轮)按 `b5r24` 原场景及交互验收关闭，现行内核保留修复。硬件渐变与 HBM 按 P19 跟踪。 |
 
 ### 7.1 清单行数沿革

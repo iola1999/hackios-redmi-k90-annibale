@@ -4,6 +4,8 @@
 Usage:
   Live capture:
     python3 tools/k90auto/fb_filmstrip.py --arm 4 --cmd $'open com.apple.Preferences\\nsleep 1500' --out-dir out/rec-prefs
+  Compare live USB screenshots with recorded scanout frames:
+    python3 tools/k90auto/fb_filmstrip.py --arm 4 --scanout --usb-shots 8 --out-dir out/rec-scanout
   Offline analysis:
     python3 tools/k90auto/fb_filmstrip.py --recording out/rec-prefs/recording.bin --log out/rec-prefs/loader.log --out-dir out/rec-prefs
 """
@@ -18,6 +20,9 @@ import time
 
 import numpy as np
 from PIL import Image, ImageDraw
+
+import shotraw
+from screenrec import fastboot
 
 HERE = Path(__file__).resolve().parent
 RSH = HERE / "rsh.py"
@@ -37,22 +42,22 @@ RE_GPU_ERR = re.compile(
 
 
 def load_rwrec(path: Path):
-    data = path.read_bytes()
-    if len(data) < 32:
-        raise ValueError(f"{path}: truncated header ({len(data)} bytes)")
-    magic, w, h, count, oldest, began_ns = struct.unpack_from("<8sIIIIQ", data, 0)
+    with path.open("rb") as source:
+        header = source.read(32)
+    if len(header) < 32:
+        raise ValueError(f"{path}: truncated header ({len(header)} bytes)")
+    magic, w, h, count, oldest, began_ns = struct.unpack("<8sIIIIQ", header)
     if magic != b"RWREC003":
         raise ValueError(f"{path}: unexpected magic {magic!r}")
-    fbytes = w * h * 3
+    if not (0 < w <= 4096 and 0 < h <= 4096):
+        raise ValueError(f"{path}: invalid geometry {w}x{h}")
+    dtype = np.dtype([("ns", "<u8"), ("rgb", np.uint8, (h, w, 3))])
+    count = min(count, (path.stat().st_size - 32) // dtype.itemsize)
     times_s, pics = [], []
-    at = 32
-    for _ in range(count):
-        if at + 8 + fbytes > len(data):
-            break
-        ns = struct.unpack_from("<Q", data, at)[0]
-        times_s.append(ns / 1e9)
-        pics.append(np.frombuffer(data, np.uint8, fbytes, at + 8).reshape(h, w, 3).copy())
-        at += 8 + fbytes
+    if count:
+        frames = np.memmap(path, dtype=dtype, mode="r", offset=32, shape=(count,))
+        times_s = (frames["ns"] / 1e9).tolist()
+        pics = list(frames["rgb"])
     if 0 < oldest < len(times_s):
         times_s = times_s[oldest:] + times_s[:oldest]
         pics = pics[oldest:] + pics[:oldest]
@@ -361,14 +366,27 @@ def stage_window(pa_hex: str, used_hex: str, dest: Path) -> bytes:
 def capture_live(args, out_dir: Path):
     round_arg = str(args.round_dir) if args.round_dir else "-"
     arm_val = -abs(args.arm) if args.scanout else abs(args.arm)
+    shots = []
+    out_dir.mkdir(parents=True, exist_ok=True)
     run_rsh(round_arg, f"sysctl kern.annibale.rec_arm={arm_val}")
     try:
         if args.cmd:
             run_rsh(round_arg, args.cmd)
         else:
-            time.sleep(abs(args.arm))
+            until = time.monotonic() + abs(args.arm)
+            for i in range(args.usb_shots):
+                if time.monotonic() >= until:
+                    break
+                path = out_dir / f"usb-{i + 1:02d}.raw"
+                started = time.time_ns()
+                ok = shotraw.capture(path, fastboot)
+                shots.append({"file": path.name, "started_ns": started, "ended_ns": time.time_ns(), "ok": ok})
+                print(f"fb_filmstrip: USB shot {path.name}: {'saved' if ok else 'failed'}", flush=True)
+            time.sleep(max(0, until - time.monotonic()))
     finally:
         run_rsh(round_arg, "sysctl kern.annibale.rec_arm=0")
+    if args.usb_shots:
+        (out_dir / "usb-shots.json").write_text(json.dumps(shots, indent=2) + "\n")
     info = run_rsh(round_arg, "sysctl kern.annibale.rec_info")
     # Expected format: "kern.annibale.rec_info = 0xPA USED FRAMES W H ACTIVE" (or ":")
     vals = re.split(r"[:=]", info.splitlines()[0], maxsplit=1)[-1].strip().split()
@@ -378,13 +396,12 @@ def capture_live(args, out_dir: Path):
     used_hex = f"{int(vals[1]):x}"
     rec_bin = out_dir / "recording.bin"
     log_file = out_dir / "loader.log"
-    out_dir.mkdir(parents=True, exist_ok=True)
     subprocess.run(["fastboot", "-s", "xnuloader", "oem", "log"], capture_output=True, text=True)
     subprocess.run(["fastboot", "-s", "xnuloader", "get_staged", str(log_file)], capture_output=True, text=True)
     head = stage_window(pa_hex, used_hex, rec_bin)
     if head != b"RWREC003" and log_file.is_file():
-        # rec_info's PA is loader_recording[0], a slot the kernel's outbox channel also reuses; the
-        # boot-time "reserved ... at 0x.." line in the loader log still names the real buffer.
+        # Older kernels report the shared loader slot in rec_info; an outbox export can replace it.
+        # The boot-time "reserved ... at 0x.." line still names the framebuffer's buffer.
         reserved = re.findall(r"runtime recording buffer at (0x[0-9a-fA-F]+)", log_file.read_text(errors="replace"))
         if reserved and reserved[-1].lower().removeprefix("0x") != pa_hex:
             pa_hex = reserved[-1].lower().removeprefix("0x")
@@ -394,7 +411,51 @@ def capture_live(args, out_dir: Path):
             f"staged data at {pa_hex} has no RWREC003 header (magic {head!r}): "
             f"rec_info PA {vals[0]} does not hold the recording (loader_recording repointed by an outbox write?)"
         )
+    for shot in shots:
+        if shot["ok"]:
+            path = out_dir / shot["file"]
+            shotraw.to_png(path, path.with_suffix(".png"))
     return rec_bin, (log_file if log_file.is_file() else None)
+
+
+def compare_usb_shots(rec: dict, folder: Path):
+    """Fit each USB image to one recorded frame and to two frames split along a row."""
+    index = folder / "usb-shots.json"
+    if not index.is_file() or not rec["pics"]:
+        return []
+    h, w = rec["height"], rec["width"]
+    # Mirror the kernel's 3x downsampling. Skip the status bar and bottom controls.
+    y0, y1 = h * 8 // 100, h * 92 // 100
+    margin = max(1, (y1 - y0) // 10)
+    rows = np.arange(margin, y1 - y0 - margin)
+    if not len(rows):
+        return []
+    refs = np.asarray([pic[y0:y1, ::4] for pic in rec["pics"]], dtype=np.int16)
+    results = []
+    for shot in json.loads(index.read_text()):
+        if not shot["ok"]:
+            continue
+        path = folder / shot["file"]
+        width, height, _, fmt = shotraw.inspect_shot(path)
+        if (height // 3, width // 3, fmt) != (h, w, "bgra"):
+            continue
+        pic = shotraw.decode_shot_rgb(path)[3 * y0 + 1:3 * y1:3, 1:3 * w:12]
+        row_error = np.abs(refs - pic).mean(axis=(2, 3))
+        prefix = row_error.cumsum(axis=1)
+        total = prefix[:, -1:]
+        top = prefix[:, rows - 1]
+        bottom = total - top
+        split_error = top.min(axis=0) + bottom.min(axis=0)
+        cut = int(split_error.argmin())
+        first, last = int(top[:, cut].argmin()), int(bottom[:, cut].argmin())
+        match = int(total.argmin())
+        results.append({"shot": path.name, "single_frame": match,
+                        "single_mae": round(float(total[match, 0]) / (y1 - y0), 2),
+                        "split_y": int(3 * (y0 + rows[cut]) + 1),
+                        "top_frame": first, "bottom_frame": last,
+                        "frame_gap_ms": round((rec["times_s"][last] - rec["times_s"][first]) * 1000, 2),
+                        "split_mae": round(float(split_error[cut]) / (y1 - y0), 2)})
+    return results
 
 
 def main():
@@ -402,6 +463,8 @@ def main():
     ap.add_argument("--arm", type=int, default=0, help="arm live kernel screen recording for N seconds")
     ap.add_argument("--scanout", action="store_true", help="sample physical DPU scanout buffer directly")
     ap.add_argument("--cmd", default="", help="annsh script to run while recording is armed")
+    ap.add_argument("--usb-shots", type=int, default=0, metavar="N",
+                    help="take N USB screenshots while the held device records")
     ap.add_argument("--round-dir", type=Path, default=None, help="active run-auto round dir (omit for '-')")
     ap.add_argument("--recording", type=Path, default=None, help="existing RWREC003 .bin file")
     ap.add_argument("--log", type=Path, default=None, help="optional loader/kernel log with tl: lines")
@@ -410,6 +473,8 @@ def main():
     ap.add_argument("--max-tiles", type=int, default=48)
     args = ap.parse_args()
 
+    if args.usb_shots < 0 or (args.usb_shots and (args.arm <= 0 or not args.scanout or args.cmd or args.round_dir)):
+        ap.error("--usb-shots requires --arm and --scanout on a held device, without --cmd or --round-dir")
     if args.arm > 0:
         rec_path, log_path = capture_live(args, args.out_dir)
     elif args.recording is not None:
@@ -444,6 +509,9 @@ def main():
         "filmstrip": str(filmstrip_png),
         "frame_stats": analysis["frame_stats"],
     }
+    usb_overlap = compare_usb_shots(rec, rec_path.parent)
+    if usb_overlap:
+        report["usb_overlap"] = usb_overlap
     args.out_dir.mkdir(parents=True, exist_ok=True)
     (args.out_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     print(

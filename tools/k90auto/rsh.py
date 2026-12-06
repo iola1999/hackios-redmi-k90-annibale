@@ -45,7 +45,7 @@ def end_pattern(seq):
     return re.compile(rf"annsh {seq} exit (-?\d+) (\d+) ms$", re.M)
 
 
-def finish(seq, text_seen, where):
+def finish(seq, text_seen, where, observe=None):
     """Print the output lines of command SEQ and return its exit status, or 3 without its end."""
     line_mark = f"annsh {seq}| "
     for line in text_seen.splitlines():
@@ -61,6 +61,8 @@ def finish(seq, text_seen, where):
               f"{'' if started else ', and annsh never started it (is /annibale/bin/annsh in rc.jobs?)'}; "
               f"later lines may be in the round's next s*.log", file=sys.stderr)
         return 3
+    if observe is not None:
+        observe(seq, text_seen, done.start())
     # Keep buffered native output before the completion record in merged logs.
     sys.stdout.flush()
     print(f"rsh: exit {done.group(1)} after {done.group(2)} ms", file=sys.stderr)
@@ -113,7 +115,7 @@ def stage_inbox_via_round(run, payload_bytes):
         payload_file.unlink(missing_ok=True)
 
 
-def direct(text):
+def direct(text, observe=None):
     """Send TEXT with fastboot oem sh (or inbox + 'inbox' when >119 bytes/multi-line) and read output."""
     raw = text.encode("utf-8")
     wire = text
@@ -131,9 +133,12 @@ def direct(text):
     log = Path(f"/tmp/rsh-direct-{seq}-{os.getpid()}.log")
     text_seen = ""
     deadline = time.monotonic() + OUTPUT_TIMEOUT
+    poll_delays = (0.11, 0.08, 0.12, 0.2, 0.3) if wire.startswith("pull ") else (0.03, 0.06, 0.12, 0.2, 0.3)
+    attempt = 0
     try:
         while time.monotonic() < deadline:
-            time.sleep(0.3)
+            time.sleep(poll_delays[min(attempt, len(poll_delays) - 1)])
+            attempt += 1
             subprocess.run(["fastboot", "-s", "xnuloader", "oem", "log"], capture_output=True)
             pulled = subprocess.run(["fastboot", "-s", "xnuloader", "get_staged", str(log)], capture_output=True)
             if pulled.returncode == 0 and log.exists():
@@ -142,10 +147,10 @@ def direct(text):
                     break
     finally:
         log.unlink(missing_ok=True)
-    return finish(seq, text_seen, "the loader log")
+    return finish(seq, text_seen, "the loader log", observe)
 
 
-def via_round(run, text):
+def via_round(run, text, observe=None):
     """Hand TEXT to the run-auto.py of RUN and read its cmd-SEQ.log and snapshots."""
     raw = text.encode("utf-8")
     wire = text
@@ -190,7 +195,7 @@ def via_round(run, text):
         if end.search(text_seen):
             break
         time.sleep(0.1)
-    return finish(seq, text_seen, log.name)
+    return finish(seq, text_seen, log.name, observe)
 
 
 def left_running(run):
@@ -200,24 +205,29 @@ def left_running(run):
         return False
 
 
-def main():
-    if len(sys.argv) < 3:
-        print(__doc__.strip())
-        return 2
-    target, text = sys.argv[1], " ".join(sys.argv[2:]).strip()
+def execute(target, text, observe=None):
+    """Run one remote command; observe(seq, log, end_offset) can inspect its completed log."""
+    text = text.strip()
     raw = text.encode("utf-8")
     if not text or len(raw) > (1 << 20) or "\r" in text or "\x00" in text:
         print("rsh: the command must be 1 to 1048576 UTF-8 bytes without CR or NUL", file=sys.stderr)
         return 2
     if target == "-":
-        return direct(text)
+        return direct(text, observe)
     run = Path(target) / "run"
     if run.is_dir() and not (run / "reboot.json").exists():
-        return via_round(run, text)
+        return via_round(run, text, observe)
     if run.is_dir() and left_running(run):
-        return direct(text)
+        return direct(text, observe)
     print(f"rsh: {run} is not a running round", file=sys.stderr)
     return 2
+
+
+def main():
+    if len(sys.argv) < 3:
+        print(__doc__.strip())
+        return 2
+    return execute(sys.argv[1], " ".join(sys.argv[2:]))
 
 
 if __name__ == "__main__":

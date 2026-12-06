@@ -13,6 +13,7 @@ import unittest
 WORKSPACE = Path(__file__).resolve().parents[3]
 MAKE_PAYLOAD = WORKSPACE / "tools/k90auto/make-payload.py"
 MKPAYLOAD = WORKSPACE / "hackios-xnu-kernel/xnuloader/mkpayload.py"
+FACTORY = "02:00:00:00:00:01"
 
 
 def make_min_macho64():
@@ -57,6 +58,9 @@ def prepare_fake_workspace(root):
     (kernel_repo / "out").mkdir(parents=True)
     (kernel_repo / "userland").mkdir(parents=True)
     (kernel_repo / "xnuloader/mkpayload.py").symlink_to(MKPAYLOAD)
+    (kernel_repo / "xnuloader/wifi_mac.py").symlink_to(MKPAYLOAD.with_name("wifi_mac.py"))
+    (kernel_repo / "fw-wifi").mkdir()
+    (kernel_repo / "fw-wifi/mac").write_text(FACTORY + "\n")
 
     kernel_path = kernel_repo / "out/xnu12377-test.bin"
     kernel_bytes = make_min_macho64()
@@ -72,6 +76,8 @@ def prepare_fake_workspace(root):
     (ramdisk_dir / "manifest.json").write_text(json.dumps({
         "root_sha256": ramdisk_sha,
         "gpu_speed": 3,
+        "wifi_fw": dict.fromkeys(["amss20.bin", "regdb.bin", "bd_p11.elf", "phy_ucode20.elf"], "fixture"),
+        "bt_fw": dict.fromkeys(["hmtbtfw20.tlv", "hmtbtfw20.ver", "hmtnv20.bin"], "fixture"),
     }))
 
     boot_path = kernel_repo / "userland/flashboot.apfs"
@@ -199,9 +205,17 @@ class MakePayloadValidationTests(unittest.TestCase):
             entries_env = parse_xnup_entries((root / manifest_env["payload"]["path"]).read_bytes())
             self.assertEqual(entries_env["memsize"], b"300000000\0")
             self.assertEqual(entries_env["identity"], b"v57\0")
+            cmdline = entries_env["cmdline"].rstrip(b"\0").decode()
+            self.assertTrue({"pcie=10", "wifi_station=1", "wifi_mac=" + FACTORY, "bt=4", "cam=5",
+                             "touchscreen=2", "buttons=1", "battery=1", "ufs_write=1", "metal=1",
+                             "modem=0", "bb=1", "modem_no_wds=1"}
+                            <= set(cmdline.split()))
+            self.assertNotIn(FACTORY, str(manifest_env))
+            self.assertEqual(manifest_env["factory_wifi_cmdline_sha256"], hashlib.sha256(cmdline.encode()).hexdigest())
 
             r_cli = self.invoke(
-                ["--memsize", "300000000", "--identity=v57", "12377-test", "r-cli", "out/pack/root.apfs", "-v"],
+                ["--memsize", "300000000", "--identity=v57", "12377-test", "r-cli", "out/pack/root.apfs",
+                 "-v modem=3 modem_no_wds=1"],
                 {"K90_EVIDENCE": str(evidence)},
                 cwd=root,
             )
@@ -210,9 +224,28 @@ class MakePayloadValidationTests(unittest.TestCase):
             self.assertEqual(manifest_cli["memsize"], "300000000")
             self.assertEqual(manifest_cli["identity"], "v57")
             self.assertIn("-v", manifest_cli["cmdline"].split())
+            self.assertIn("modem=3", manifest_cli["cmdline"].split())
+            self.assertNotIn("bb=1", manifest_cli["cmdline"].split())
             entries_cli = parse_xnup_entries((root / manifest_cli["payload"]["path"]).read_bytes())
             self.assertEqual(entries_cli["memsize"], b"300000000\0")
             self.assertEqual(entries_cli["identity"], b"v57\0")
+
+    def test_missing_wifi_input_fails_before_payload_and_offline_is_explicit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            evidence = prepare_fake_workspace(root)
+            env = {"K90_EVIDENCE": str(evidence), "MEMSIZE": "300000000", "IDENTITY": "v57"}
+            (root / "hackios-xnu-kernel/fw-wifi/mac").unlink()
+            args = ["12377-test", "wifi", "out/pack/root.apfs"]
+            result = self.invoke([*args, ""], env, cwd=root)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("missing factory Wi-Fi address", result.stderr)
+            self.assertFalse((evidence / "kernel-12377-test-wifi").exists())
+            result = self.invoke([*args, "pcie=0 bt=0"], env, cwd=root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = json.loads((evidence / "kernel-12377-test-wifi/manifest.json").read_text())
+            self.assertNotIn("wifi_mac", manifest["cmdline"])
+            self.assertNotIn("pcie=10", manifest["cmdline"])
 
 
 if __name__ == "__main__":
