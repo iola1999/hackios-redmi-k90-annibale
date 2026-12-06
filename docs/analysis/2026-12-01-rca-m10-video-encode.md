@@ -51,3 +51,5 @@ K90 系统相机从格式 16 切至 15。在预期录像按钮位置先后点按
 注册前，独立进程的编码器列表中没有 H.264 或 HEVC 项。注册后列表新增一个匿名 HEVC 工厂。直接使用同一进程枚举出的 ID，创建仍返回 `-12908`。下一步核对 RTVC 服务端的编码器发现与选择。内存回归可用 `video_encode_test avc1` 和 `video_encode_test hvc1` 重跑。[编码测试程序](../../hackios-xnu-userland/userland/src/tests/video_encode_test.m)
 
 相机应用的录像按钮状态、压缩会话及首个可读的 MOV 仍需在同一轮对齐。
+
+12 月 6 日系统相机拍照后，在 `cameracaptured` 中采到 VCPHEVC 组件实际运行。新增 HEIC 主图可完整解码。该轮只覆盖静帧，录像会话的工厂、持续出帧和 MOV 保存仍待验收。[拍照编码采样](2026-12-01-rca-g28-camera-gpu-tail.md#16-照片交付后的编码与预览采样)

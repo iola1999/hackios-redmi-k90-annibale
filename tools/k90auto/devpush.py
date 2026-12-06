@@ -128,13 +128,18 @@ def push_tree(round_dir, local_root, remote_root, files, force, temp, tag):
                 if not push(round_dir, piece):
                     print(f"{tag}: the piece at {at} of {rel} did not reach the phone")
                     return False
-                answer = rsh(round_dir, "pull", temp, str(at)).stdout
+                reply = rsh(round_dir, "pull", temp, str(at))
+                answer = reply.stdout
                 # the pull line names byte count, path and offset, success or not; a failure appends ": <error>"
                 written = f"{len(piece)} bytes to {temp} at {at}"
-                if written not in answer or ": " in answer.split(written, 1)[1].split("\n", 1)[0]:
+                if reply.returncode or not any(line.endswith(" " + written) for line in answer.splitlines()):
                     print(f"{tag}: the phone did not write the piece at {at} of {rel}:\n{answer[-300:]}")
                     return False
         moved = rsh(round_dir, "mv", temp, remote)
+        if moved.returncode:
+            print(f"{tag}: move to {remote} failed (rsh exit {moved.returncode}):\n"
+                  f"{(moved.stdout + moved.stderr)[-300:]}")
+            return False
         # positive confirmation: the annsh mv builtin says nothing on success, and a spawnp
         # failure's wording has already once slipped past a prefix check -- ask the directory
         present = remote_sizes(round_dir, remote_root, {parent(rel)})
@@ -200,31 +205,41 @@ def push_archive(round_dir, local_root, remote_root, entries, owner, temp, tag):
         print(f"{tag}: {counts[0]} files and {counts[1]} directories, {counts[2] / 1e6:.1f} MB "
               f"in a {size / 1e6:.1f} MB archive, {pieces} piece(s)")
         started = time.monotonic()
+        push_seconds = pull_seconds = 0.0
         archive.seek(0)
         crc = 0
         for at in range(0, size, PIECE):
             piece = archive.read(PIECE)
             crc = zlib.crc32(piece, crc)
+            push_start = time.monotonic()
             if not push(round_dir, piece):
                 print(f"{tag}: the piece at {at} of the archive did not reach the phone")
                 rsh(round_dir, "rm", temp)
                 return False
+            push_seconds += time.monotonic() - push_start
             # "pull TEMP" answers "... N bytes to TEMP", "pull TEMP AT" "... N bytes to TEMP at AT";
             # a failed write appends ": <error>" or names only the path
             words = ("pull", temp) if at == 0 else ("pull", temp, str(at))
             written = f" {len(piece)} bytes to {temp}" + ("" if at == 0 else f" at {at}")
-            answer = rsh(round_dir, *words).stdout
-            if not any(line.endswith(written) for line in answer.splitlines()):
+            pull_start = time.monotonic()
+            reply = rsh(round_dir, *words)
+            pull_seconds += time.monotonic() - pull_start
+            answer = reply.stdout
+            if reply.returncode or not any(line.endswith(written) for line in answer.splitlines()):
                 print(f"{tag}: the phone did not write the piece at {at} of the archive:\n{answer[-300:]}")
                 rsh(round_dir, "rm", temp)
                 return False
+        unpack_start = time.monotonic()
         unpacked = rsh(round_dir, "untar", temp, remote_root, wait=UNTAR_WAIT)
+        unpack_seconds = time.monotonic() - unpack_start
     expected = (f"untar: {counts[0]} files, {counts[1]} directories, {counts[2]} bytes from a {size}-byte "
                 f"archive, crc32 {crc:08x}, into {remote_root}")
     if unpacked.returncode == 0 and expected in unpacked.stdout.splitlines():
         elapsed = max(time.monotonic() - started, 0.001)
         print(f"{tag}: unpacked on the phone, crc32 {crc:08x} of the archive matched, "
               f"{elapsed:.1f} s ({size / 1e6 / elapsed:.1f} MB/s)")
+        print(f"{tag}: host elapsed by command: push {push_seconds:.3f} s, "
+              f"pull {pull_seconds:.3f} s, untar including CRC {unpack_seconds:.3f} s")
         return True
     if unpacked.returncode == 127 and "untar: No such file or directory" in unpacked.stdout:
         print(f"{tag}: this round's annsh has no untar built-in (a root image built before it); "

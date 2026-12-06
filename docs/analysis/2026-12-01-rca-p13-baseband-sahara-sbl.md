@@ -235,7 +235,7 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - iOS 26.6.2（23G90）的 `SMSServiceSession` 按 `CTMessage` ID 调用 `acknowledgeIncomingMessageWithId:`，确认 CoreTelephony 交付。WMS `Send Ack`（`0x0037`）使用 transfer 的事务 ID，由当前 WMS 客户端按通知要求向基带确认。验收同一条获准的测试短信时，核对当前 CID 的通知和正文来源（transfer PDU 或匹配的 `Raw Read` 应答）。若通知要求 ACK，核对匹配应答，再确认「信息」显示正文。记录只留脱敏结果。[QMI WMS 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-wms.json)
 - 现有用户态注入代码读取内核状态以供部分 CoreTelephony 和 SystemStatus 调用。它没有接替 CommCenter 的基带启动、呼叫或短信会话。独立 QMI 接口可以验证 MPSS 的能力，原版拨号和短信应用仍依赖 CommCenter 的兼容传输。[蜂窝状态注入](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc)
 
-- `task-257` 首个宿主阶段覆盖选定 VOICE 端点撤销或更换时清除 `call_state`，以及 VOICE 和 WMS 接收只接受当前在线端点。短信计数仍累计。顶层 `5bc08a5` 记录当时的宿主回归及含 WLAN 的隔离 ARM64 整核链接。后续 Raw Send 宿主回归覆盖重复应答，也确认 WMS 端点撤销并以同一地址重新公告后，迟到的旧应答不计数。K90 上的端点同址重用、真实通话和短信交付仍待验收。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
+- P13 语音与短信的首个宿主阶段覆盖选定 VOICE 端点撤销或更换时清除 `call_state`，以及 VOICE 和 WMS 接收只接受当前在线端点。短信计数仍累计。顶层 `5bc08a5` 记录当时的宿主回归及含 WLAN 的隔离 ARM64 整核链接。后续 Raw Send 宿主回归覆盖重复应答，也确认 WMS 端点撤销并以同一地址重新公告后，迟到的旧应答不计数。K90 上的端点同址重用、真实通话和短信交付仍待验收。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 
 - 同版 K90 原厂的请求序号独立于 `CALL ID`。`libqcrilNr.so` 的 `QcrilAudioSAidlService::onSetParameters` 通过 AIDL 回调交付语音会话标识 `vsid`，同时传递 `call_state` 和 `call_type`。原厂 `libar-pal.so` 的 `SessionAlsaVoice` 有设置 VSID、查找 TX/RX 设备及连接会话设备的入口。PAL 分别为 TX 和 RX 生成 VSID 参数。普通听筒通话实际选中的 VSID 和上下行 DSP 图仍待受控现场核对。[原厂 OTA 版本与分区校验](#9-插卡状态nas-解析与后续验收)
 - K90 设备树声明声卡 `sun-mtp-snd-card`。同版 `vendor` 的 `resourcemanager_sun_mtp.xml` 将听筒模式和免提模式的麦克风端点配置为 `CODEC_DMA-LPAIF_RXTX-TX-3`，将听筒与扬声器配置为 `TDM-LPAIF-RX-SECONDARY`。`config_voice` 的候选 VSID `0x11C05000`、`0x11DC5000`、`0x12006000` 和 `0x121C6000` 均映射到 `0xB3000001`。这些值来自静态配置，实际加载的配置与通话图需在原厂运行态核对。[K90 设备树](data/annibale.dts.gz)
@@ -279,7 +279,7 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - G27 四线程轮复用独立 `modem=3`。较早快照有 7 条 QMI 服务公告，后期累计日志没有保留这些公告。首份有效且不忙的槽 0 卡状态仍为 USIM `DETECTED`、双 GW 未分配；随后同会话的应答与通知均未出现 `READY`。NAS 在未就绪阶段仍为搜索，缺少 `READY` 后读数。该轮不需再采同类状态。
 - 只读映射候选在另一次静默开机中确认 UIM、NAS 端点和唯一 USIM 的物理槽对应关系。相关应答报告槽空闲，未上报有效性；两 GW 仍未分配，USIM 停在 `DETECTED`。没有 `READY`，追加查询未触发。候选未改变卡状态。
 - 同内核静默对照只切换是否请求扩展 `GET_CARD_STATUS`。普通请求返回 51 字节 legacy 卡状态；扩展请求返回 53 字节 extended 状态，不带 legacy 或有效性字段。两组缓存均确认槽映射、卡空闲、双 GW 未分配和有效 PIN 未知。没有 `READY`，未发送预配或 PIN 请求。扩展格式已在真机验证，但未补齐预配判据。
-- 复核 `task-245/246` 普通和扩展两轮及 `silent-aux1` 的首批留存记录，三轮均先记录物理槽映射，再记录首个 `0x002f` 应答。旧映射行未记录消息号，来源是应答还是通知仍未知。
+- 复核 P13 普通和扩展注册查询两轮及 `silent-aux1` 的首批留存记录，三轮均先记录物理槽映射，再记录首个 `0x002f` 应答。旧映射行未记录消息号，来源是应答还是通知仍未知。
 - 普通首应答为 51 字节，包含槽 0 有效且空闲。扩展首应答为 53 字节，缺有效性字段。后续通知和应答的留存有缺段。三轮均只观察到 USIM `DETECTED`，主辅 GW 均未分配。
 - 扩展 UIM 诊断现在先校验 `0x0032` 和 `0x0048` 通知，再撤销在途 `GET_CARD_STATUS` 事务。宿主负对照复现了截断通知使后续有效应答被丢弃的问题；修复后应答仍可关联，合法槽位通知仍触发原有只读重查。UIM、NAS、SSR 宿主回归通过。改动仅涉及诊断接收顺序，不改变默认查询或卡状态；不为此单独安排真机复测。
 - 同版 [OS3.0.303.0.WPKCNXM OTA](https://bn.d.miui.com/OS3.0.303.0.WPKCNXM/annibale-ota_full-OS3.0.303.0.WPKCNXM-user-16.0-33073f2249.zip) 的 `vendor`、`modem` 与 `modemfirmware` 均与 OTA metadata 的分区 SHA-256 一致。本次仅定向提取所需数据，未验证整包签名。
@@ -316,10 +316,10 @@ macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类�
    - 订阅启用偏好来自原厂 `qcrilNr.db` 的 `qcril_manual_prov_table.USER_PREF`，按卡匹配。查无偏好时，原厂新卡分支才写入默认启用。选应用时优先第一个 USIM，没有 USIM 才选第一个 SIM。现有 UIM 报告可确认卡槽拓扑和应用索引，但不携带启用偏好。移植侧需从可信电话控制面取得与当前卡槽会话绑定的启用决定，再进入预配。现有 `/dev/annibale-modem` 节点权限为 `0666`，不能直接承载这份授权。宿主已验证一次性授权、状态变化撤销及拒绝后不重试；尚未接入实际发送。日常诊断和正式独立载荷组装入口均拒绝 `modem_enroll` 参数，包括值为 `0` 的写法；日常诊断仍可用只读扩展状态。参数检查之外，发布前需独立核对内核构建来源及摘要。
    - `/dev/annibale-modem` 保持 `0666`，状态 `read()`、`GET_STATUS` 和状态 sysctl 继续供 SystemStatus 等只读消费者使用。`POLL`、`DATA_CALL`、`VOICE_CMD`、`SMS_SEND` ioctl 和非空文本写入均调用 `suser(kauth_cred_get(), NULL)`，要求当前线程的有效 UID 为 0。未授权的 ioctl 在获取 `modem_lock` 前返回，未授权的文本写入在 `uiomove` 前返回，两条路径均在状态变更和提交请求前完成检查。[设备节点实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
    - 上述检查覆盖现有控制操作。SIM 预配及短信 Raw Read／ACK 的专用生产消费者和授权来源仍待确认。
-   - 原厂预配归因（`task-176`）需要能覆盖启动早段的采集来源。按获准范围留存同机同卡的脱敏时间线，从首次 UIM 预配决定之前开始，覆盖首次 GW 绑定及所选应用达到 `READY`。保留进入共用处理器前的触发入口、订阅启用决定、所选 GW 角色及 AP 预配请求的结果分类。[原厂记录的采集条件](#93-原厂预配记录的采集条件)
+   - 原厂预配归因需要能覆盖启动早段的采集来源。按获准范围留存同机同卡的脱敏时间线，从首次 UIM 预配决定之前开始，覆盖首次 GW 绑定及所选应用达到 `READY`。保留进入共用处理器前的触发入口、订阅启用决定、所选 GW 角色及 AP 预配请求的结果分类。[原厂记录的采集条件](#93-原厂预配记录的采集条件)
    - 原厂时间线中，AP 发起的预配请求及其结果先于首次绑定，可用于核对 AP 发起路径。若完整记录显示在任何 AP 预配请求前，modem 已报告恢复的 GW 绑定，则记为已恢复绑定；只有绑定状态时，最多确认绑定已存在，恢复来源仍未知。若没有可见的 AP 动作，但启动早段或事务记录缺失，来源也记为未知。
    - 原厂时间线用于判断 GW 绑定来源及预配策略。HackiOS 注册另在目标 MPSS 会话内验收，只采信所选 GW 应用持续有效的同一 `READY` 区间内，向当前 NAS 端点成功提交的查询及其匹配应答，或该区间内收到的当前端点有效主动指示。`READY` 前提交的查询即使随后收到应答，诊断也不采信。`READY` 失效后，从重新确认 `READY` 起计，诊断不采信前一区间的事务或缓存。
-   - 同会话 NAS 验收（`task-176`）可在独立模式用 `modem_nas_trace=1` 记录既有事件。默认关闭。`modem_uim_extended=1` 用于 UIM 扩展读取，`modem_no_wds=1` 用于抑制独立 WDS 请求。被动观测使用独立启动参数。[启动参数目录](boot-args.md)
+   - 同会话 NAS 验收可在独立模式用 `modem_nas_trace=1` 记录既有事件。默认关闭。`modem_uim_extended=1` 用于 UIM 扩展读取，`modem_no_wds=1` 用于抑制独立 WDS 请求。被动观测使用独立启动参数。[启动参数目录](boot-args.md)
    - 记录字段为 `seq`、`ticks`、`ready`、`event`、`port`、`txn` 和 `value`。事件在 `modem_lock` 内排序。`ready` 是最近有效 READY 区间的起始序号，未建立区间时为 0。`ready` 事件的 `value` 为 GW 角色，NAS 应答或指示的 `value` 为注册状态枚举。端点端口和事务号用于关联请求。同一次内核启动按序号核对记录连续性，并以 SSR 标记结束当前 MPSS 会话。
    - 建立 READY 区间须有确认的物理槽映射，以及当前 UIM 应答中的单一 GW 绑定、USIM `READY`、有效性和非忙状态。卡状态变为未知、物理映射失效、选定 UIM 或 NAS 端点撤销或更换、MPSS SSR 都结束区间。卡状态通知缺少忙状态，从下一份合格应答重新确认区间。卡状态应答若先于物理槽映射完成，须等映射确认后的下一份合格卡状态应答才能建立区间。保存区间起点及后续连续记录。匹配应答必须和 `nas-send` 使用相同非零 `ready`、端口及事务号。主动指示按该有效区间内的当前端点记录采信。缺段时记为未知。
    - 七项基带宿主检查通过。NAS 回归执行生产收发和失效路径，覆盖默认关闭、原版桥模式关闭、READY 前请求、端点与事务匹配、主动指示、GW 变化、槽映射和 SSR。记录只有上述诊断字段。[NAS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-nas.py)
@@ -343,7 +343,7 @@ macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类�
 - 真机使用 `aee5369` 辅助盘留机 99.7 秒。唯一 `systemstatusd` 进程映射候选库，读回摘要一致，严格签名检查通过。同次 Wi-Fi 扫描、`en0` IPv4 和默认路由均通过。主 GW 已选、USIM 为 `PIN_REQUIRED`，PIN1 剩余 3 次。NAS 仍在搜索，未建立 `READY` 区间。过期刷新读失败后的显示回退由宿主验证。
 - 同一开机检查原生 PIN 界面时，第一种办法在返回主屏并唤醒后超时，未完成唤醒后的截图采样。第二种办法未确认原版设置图标的位置，也未取得设置进入前台的记录。后续恢复轮的设置前台复核见 [§3.1](#31-设置中的蜂窝网络入口)。
 - 用 `SHARE=1` 离线合成 `c8f0b97` 的本地试验发布版本 `v0.0.0`。发布归档与辅助盘读回的 arm64e 库均为 88,000 字节，SHA-256 为 `f542a7bf72c3c51b5a6f9f7da29747df20190a3fe52d8d2d6bc09d60f699677e`。两份读回与隔离构建逐字节一致，ad hoc 签名、`systemstatusd` 作业和注入规则均已核对。
-- 12 月 4 日的 `p13-pin-verify` 中，唯一的 `systemstatusd` 进程映射了 `c8f0b97` 的发布库。设备读回 88,000 字节，与上一条发布库摘要一致。`task-255` 仍须在同一次合格真机轮核对实卡注册与界面服务状态。
+- 12 月 4 日的 `p13-pin-verify` 中，唯一的 `systemstatusd` 进程映射了 `c8f0b97` 的发布库。设备读回 88,000 字节，与上一条发布库摘要一致。P13 界面显示仍须在同一次合格真机轮核对实卡注册与界面服务状态。
 - 前述试验发布包的内核早于 WMS 短信接收计数候选。WMS 候选已有独立宿主和构建结果，真机收发与正文交付仍待验。见 §7。
 
 ### 9.2 字符设备控制权限真机验收

@@ -33,3 +33,19 @@
 ## 8. 轮次与产物
 
 g18r1 的 run/commands.jsonl 记录设备执行 untar，主机 push-tree 输出为 `unpacked on the phone, crc32 5d16a27e of the archive matched, 18.7 s (11.2 MB/s)`。s2s 小文件数据见[批 29 记录](../progress/2026-11-29-batch29-results.md)。
+
+## 9. 2026-12-06 分段计时、硬件 CRC-32 与持久化实测
+
+用户态 `198c2175` 在 `annsh_untar.inc` 中为 ARM64 启用 `__crc32d`/`__crc32b` 硬件指令计算 CRC-32。宿主与 K90 实测 16 MiB 内存缓冲交替执行 6 次，两版输出完全一致，K90 线程 CPU 中位数由 88.684 ms 降至 2.845 ms。同期在 [devpush.py](../../tools/k90auto/devpush.py) 中增加 `pull` 与 `mv` 退出码校验，防止强制覆盖等长旧文件时误报成功，并输出 `push`、`pull` 和 `untar` 分段主机耗时。
+
+同一 K90 日常内核交替测试现行 `annsh` 与启用硬件 CRC-32 的候选版本，输入为 209,715,200 字节文件（ustar 归档 209,725,440 字节、14 片，CRC-32 `03de99b3`），落盘后执行 `F_FULLFSYNC` 并流式重读校验 SHA-256 一致。
+
+| 指标 | 现行内置 | 硬件 CRC-32 |
+| --- | ---: | ---: |
+| 主机 push 耗时 | 7.323 s | 7.355 s |
+| 设备 pull 耗时 | 7.245 s | 7.230 s |
+| 解包命令耗时（含 CRC-32） | 1.348 s | 0.477 s |
+| 设备 `F_FULLFSYNC` 耗时 | 6.327 ms | 5.768 ms |
+| 首片提交至完整同步吞吐范围 | 12.724～13.141 MB/s | 13.671～13.884 MB/s |
+
+解包含校验耗时缩短 64.6%，但主要时间仍消耗在 `push`（7.355 s）和 `pull`（7.230 s），有效吞吐尚未达到 30 MB/s 判据。重启持久化对照中，写入 `/private/var/tmp` 的 200 MiB 文件在重启后随临时目录清除，写入 Data 卷 `/private/var/root/Library` 并完成 `F_FULLFSYNC` 后跨重启重读完整 209,715,200 字节 SHA-256 均匹配；装入新版 `annsh` 后的小目录树传输（20 字节文件、零字节文件与空目录）内容、属主 `501:501` 及 `0755`/`0644` 权限核对通过。

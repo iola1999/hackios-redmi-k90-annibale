@@ -661,7 +661,8 @@ class RunAutoTests(BootClockCases, unittest.TestCase):
         for path in ("tools/k90auto", "bin", "hackios-xnu-kernel/tools", "hackios-xnu-kernel/out",
                      "hackios-xnu-kernel/userland", "run-dir"):
             (root / path).mkdir(parents=True, exist_ok=True)
-        shutil.copy(HERE / "run-auto.py", root / "tools/k90auto/run-auto.py")
+        for name in ("run-auto.py", "frame_watchdog.py"):
+            shutil.copy(HERE / name, root / "tools/k90auto" / name)
         shutil.copy(HERE / "recover-loader.py", root / "tools/k90auto/recover-loader.py")
         shutil.copy(HERE / "round-run.py", root / "tools/k90auto/round-run.py")
         shutil.copy(HERE / "screenrec.py", root / "tools/k90auto/screenrec.py")

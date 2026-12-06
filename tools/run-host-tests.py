@@ -61,6 +61,7 @@ exit 1
 def discover():
     tests = []
     for repo, patterns in (
+        (ROOT, ["tools/tests/test-batch-clean.py"]),
         (KERNEL, ["tools/tests/test[-_]*.py", "xnuloader/test_*.py", "tools/tests/guard-test.sh",
                   "tools/tests/guard-volume-test.sh", "tools/qmi-test/run.sh", "tools/wpa-test/run.sh"]),
         (USERLAND, ["tools/tests/test-*.py", "userland/test_*.py", "tools/apfs/test_wfs_random.py", "tools/apfs/test_annfs.py",
@@ -107,7 +108,7 @@ def main():
              if not args.filters or any(f in str(path.relative_to(ROOT)) for f in args.filters)]
     counts = {"PASS": 0, "SKIP": 0, "FAIL": 0}
     failed = []
-    with tempfile.TemporaryDirectory(prefix="host-tests-") as directory:
+    with tempfile.TemporaryDirectory(prefix="ht-") as directory:
         scratch = Path(directory)
         stubs = scratch / "bin"
         stubs.mkdir()
@@ -118,7 +119,9 @@ def main():
         env.update(PATH=f"{stubs}:{os.environ.get('PATH', '')}", PYTHONDONTWRITEBYTECODE="1")
         for repo, path in tests:
             name = str(path.relative_to(ROOT))
-            status, output, elapsed = run(repo, path, scratch, env)
+            with tempfile.TemporaryDirectory(dir=scratch, prefix="") as case_dir:
+                case_env = {**env, "TMPDIR": case_dir, "TMP": case_dir, "TEMP": case_dir}
+                status, output, elapsed = run(repo, path, Path(case_dir), case_env)
             verdict = "PASS" if status == 0 else "SKIP" if status == SKIP else "FAIL"
             counts[verdict] += 1
             detail = next((line for line in output.splitlines() if line.startswith(("SKIP", "missing"))),
@@ -130,7 +133,8 @@ def main():
     print(f"\n{counts['PASS']} passed, {counts['SKIP']} skipped, {counts['FAIL']} failed")
     for name in failed:
         print(f"FAIL {name}")
-    return 1 if failed else 0
+    cleanup = subprocess.run([sys.executable, ROOT / "tools/check-batch-clean.py", scratch])
+    return 1 if failed or cleanup.returncode else 0
 
 
 if __name__ == "__main__":

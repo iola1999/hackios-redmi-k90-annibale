@@ -43,6 +43,7 @@ import time
 WORKSPACE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import screenrec  # noqa: E402  (tools/k90auto/screenrec.py: frames of the screen stream, read in this loop)
+from frame_watchdog import FrameWatchdog, frame_progress  # noqa: E402
 import shotraw  # noqa: E402
 screenrec_mtime = Path(screenrec.__file__).stat().st_mtime
 def digest(path):
@@ -373,37 +374,6 @@ if boot_epoch is not None:
 print("RUN_STARTED", flush=True)
 
 
-FRAME_LINE = re.compile(r"^tl: v (\d+) ready (\d+) shown (\d+) done (\d+)", re.M)
-# Only Mach-clock microseconds can be compared with a completed frame. Some TL
-# records end in a frame number, GPU counter, or a decimal backtrace word.
-TL_TIME = re.compile(r"^tl: (?:[^\r\n]+? at |c before \d+ seen \d+ read |"
-                     r"src \d+ begin \d+ end |R clock ao \d+ mach )(\d+)(?=[:\s]|$)", re.M)
-STILL_NO_FRAMES = re.compile(r"framewatch: still no frames, (\d+) s")
-
-
-def frame_progress(path):
-    """What a snapshot says about frames: highest id, when that frame finished, the newest tl:
-    timestamp anywhere in it, and the largest gap between consecutive frames' `done` values. A
-    snapshot that does not exist yet reads as no frames, which the caller treats as no progress."""
-    if not path.is_file():
-        return None
-    text = path.read_text(errors="replace")
-    quiet = max((int(x) for x in STILL_NO_FRAMES.findall(text)), default=0)
-    frames = FRAME_LINE.findall(text)
-    if not frames:
-        # A snapshot with no frame lines at all still carries framewatch's own count of quiet
-        # seconds, which is the only freeze signal once the ring has aged every frame line out.
-        return {"frame_id": None, "frame_done_us": None, "newest_tl_us": None,
-                "max_gap_seconds": 0.0, "quiet_seconds": quiet}
-    ids = [int(f[0]) for f in frames]
-    done = [int(f[3]) for f in frames]
-    newest_tl = max(max(done), max(map(int, TL_TIME.findall(text)), default=0))
-    gaps = [(b - a) / 1e6 for a, b in zip(done, done[1:]) if b >= a]
-    last = max(range(len(frames)), key=lambda i: done[i])
-    return {"frame_id": ids[last], "frame_done_us": done[last], "newest_tl_us": newest_tl,
-            "max_gap_seconds": round(max(gaps), 3) if gaps else 0.0, "quiet_seconds": quiet}
-
-
 def check_boot_header(snap_path, expected_kernel_bytes):
     """Verify log header: must not be fallback resident loader or mismatched kernel size."""
     if not snap_path:
@@ -566,9 +536,7 @@ index = 0
 failed = None
 last_shot = -1e9
 shots = 0
-progress = None          # the newest snapshot's frame reading
-progress_wall = None    # host time that reading was taken at
-last_frame_id = -1
+frame_watchdog = FrameWatchdog()
 frozen = None
 boot_unlocked = False
 next_log_due = 0.0
@@ -606,31 +574,12 @@ while duration <= 0 or time.monotonic() - start < duration:
         if freeze_watch:
             reading = frame_progress(snap_path)
             if reading is not None:
-                if reading["frame_id"] is not None and reading["frame_id"] != last_frame_id:
-                    last_frame_id = reading["frame_id"]
-                    progress_wall = time.monotonic()
-                no_new = None if progress_wall is None else time.monotonic() - progress_wall
-                # Three independent readings of the same stop: frames did not advance since the
-                # last snapshot, the newest frame already trails the newest line by the threshold,
-                # or framewatch itself has counted that many quiet seconds.
-                if reading["frame_done_us"] is None:
-                    trailing = 0.0
-                else:
-                    trailing = (reading["newest_tl_us"] - reading["frame_done_us"]) / 1e6
-                quiet = reading["quiet_seconds"]
-                if (no_new is not None and no_new >= freeze_seconds) or trailing >= freeze_seconds \
-                        or quiet >= freeze_seconds:
-                    progress = reading
-                    frozen = {"elapsed_seconds": elapsed, "snapshot": snap_path.name,
-                              "last_frame_id": last_frame_id,
-                              "no_new_frame_seconds": None if no_new is None else round(no_new, 2),
-                              "frame_trailing_seconds": round(trailing, 2),
-                              "framewatch_quiet_seconds": quiet,
-                              "max_frame_gap_seconds": reading["max_gap_seconds"]}
+                frozen = frame_watchdog.observe(reading, time.monotonic(), freeze_seconds)
+                if frozen is not None:
+                    frozen.update(elapsed_seconds=elapsed, snapshot=snap_path.name)
                     print(f"FROZEN_AT {elapsed:.1f}", flush=True)
                     failed = {"state": "frozen", "elapsed_seconds": elapsed}
                     break
-                progress = reading
     if shot_every > 0 and elapsed >= shot_from and elapsed - last_shot >= shot_every:
         last_shot = elapsed
         take_shot(elapsed)

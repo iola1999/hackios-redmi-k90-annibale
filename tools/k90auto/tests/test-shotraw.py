@@ -116,6 +116,35 @@ class TestShotRaw(unittest.TestCase):
                 self.assertEqual(tuple(arr[0, 0]), (255, 128, 0))
                 self.assertEqual(tuple(arr[11, 15]), (0, 255, 255))
             self.assertFalse((sheet_run / "shot-00002.raw.json").exists())
+            self.assertTrue((sheet_run / "sheet-1.png").is_file())
+
+    def test_bad_capture_keeps_the_raw_and_previous_png(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            raw = run / "shot-00001.raw"
+            raw.write_bytes(b"short frame")
+            shotraw.write_shot_meta(raw, 8, 8, 32, "bgra")
+            png = run / "png/shot-00001.png"
+            png.parent.mkdir()
+            Image.new("RGB", (8, 8), "green").save(png)
+            previous = png.read_bytes()
+            cmd = ["bash", str(K90 / "sheets.sh"), str(run), sys.executable]
+            result = subprocess.run(cmd, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(raw.read_bytes(), b"short frame")
+            self.assertTrue(raw.with_suffix(".raw.json").exists())
+            self.assertEqual(png.read_bytes(), previous)
+            self.assertFalse((run / "thumbs/shot-00001.png").exists())
+
+            # Vary alpha while holding RGB constant, as in the Safari overview captures.
+            raw.write_bytes(bytes((8, 23, 86, 0, 8, 23, 86, 255)) * 32)
+            subprocess.run(cmd, check=True, capture_output=True)
+            with Image.open(png) as image:
+                self.assertEqual(image.mode, "RGB")
+                self.assertEqual(image.getextrema(), ((86, 86), (23, 23), (8, 8)))
+            self.assertEqual((run / "sheet-1.png").read_bytes(),
+                             (run / "thumbs/shot-00001.png").read_bytes())
+            self.assertFalse(raw.exists())
 
     def test_summary_screenshots_scaled_and_png(self):
         with tempfile.TemporaryDirectory() as td:

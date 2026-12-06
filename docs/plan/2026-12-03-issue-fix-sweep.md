@@ -8,7 +8,7 @@
 |---|---|
 | 桌面与资源库 | 用相同手势、开机时长和刷新率比较候选与基线。验收资源库进场三拍及以上的比例、首锁存延迟，以及普通桌面翻页是否退化。 |
 | 相机 | 复现条件与恢复已核清后，先验证切到前摄能出首帧、持续预览、切回后摄；拍照另验图片落盘。任一系统进程异常先保留首份记录并停止该测试。 |
-| 蜂窝 | 沿用 `task-245`、`task-246` 的只读结果，按 §3.1 的材料与授权条件排期。原生接管优先解决实际数据、电话与短信的功能缺口。 |
+| 蜂窝 | 沿用 P13 的普通和扩展注册查询结果，按 §3.1 的材料与授权条件排期。原生接管优先解决实际数据、电话与短信的功能缺口。 |
 
 新诊断须写明结果将决定哪项候选修复，及如何用原场景验收。已有记录能决定候选时，直接准备单变量修复对照。SSC registry、时钟和原生 USB 继续保留任务，当前真机优先验证表中已满足前置条件的场景。
 
@@ -23,7 +23,7 @@
 
 按主题把来源和待办逐项对应。沿用已有编号，每个事项记录负责人、最新状态、适用载荷或提交、下一步和验收条件。旧记录里的遗留项若没有对应条目，补进所属主题。相关专题文件按 `git ls-files` 列举并逐篇核对，遵守 [AGENTS.md](../../AGENTS.md) 的检索限制。离线即可复核或修订的事项可并行推进。真机安排遵循 §2。
 
-本计划以顶层 `c1294b3` 至 `2cb3adb` 的十个提交为起点。`53d7bf2` 汇总当时复核的 72 项，后续实现与验收由问题清单维护。`task-251` 对应本计划和交接入口的同步。各问题的当前状态及原场景出处见[体验与性能清单](../backlog/experience-and-performance.md)。
+本计划以顶层 `c1294b3` 至 `2cb3adb` 的十个提交为起点。`53d7bf2` 汇总当时复核的 72 项，后续实现与验收由问题清单维护。各问题的当前状态及原场景出处见[体验与性能清单](../backlog/experience-and-performance.md)。
 
 任何问题开始修复、派工或真机复测前，负责人必须核查顶层仓库、内核子模块和用户态子模块。按问题编号、症状、日志原文、符号和旧名称定向检索。核对本计划、近期用户反馈、最近十次交接提交、相关 RCA、未归档待办、最新上游对照、当前实现、测试和已有候选。按 [AGENTS.md §8](../../AGENTS.md#8-检索与大目录访问禁令必须遵守) 执行。
 
@@ -31,16 +31,16 @@
 
 ### 1.1 问题清单与关闭标准
 
-为顶层仓库、内核和用户态子模块记录的每个体验或性能问题建立独立 Teamwork 任务，在[任务清单](../backlog/experience-and-performance.md)登记任务号。主题任务用于协调；实现、诊断和测试轮可另建阶段任务。核对用户反馈、进度、RCA、待办、历史归档和相关提交。确认同根因的记录共用问题任务，保留各自的出处、原始触发条件和验收项。历史归档逐项核对当前分支及既有验收。已有验收覆盖原场景和相关回归，且当前分支保留修复时，直接归档。需要重开时写明新观测，或仅登记既有验收未覆盖的原条件；选做的扩展场景单列。
+顶层仓库、内核和用户态子模块中的体验与性能问题统一在[问题清单](../backlog/experience-and-performance.md)按专题编号登记。专题记录实现、诊断与测试结果，提交说明用 `Refs:` 关联问题编号或文档。核对用户反馈、进度、RCA、待办、历史归档和相关提交。确认同根因的记录共用问题编号，保留各自的出处、原始触发条件和验收项。历史归档逐项核对当前分支及既有验收。已有验收覆盖原场景和相关回归，且当前分支保留修复时，直接归档。需要重开时写明新观测，或仅登记既有验收未覆盖的原条件；选做的扩展场景单列。
 
-问题任务只能按以下两种结论关闭：
+问题的关闭条件如下。
 
 - **根因已完整修复。** 记录根因、修复提交、原始触发条件及验收结果。原场景与相关回归均须通过，适用的真机验收必须完成，并且没有已知残留。
 - **确认无法修复。** 记录目标版本及硬件、固件或外部接口的具体限制，说明如何验证该限制、已排除哪些方案及判断适用的范围。条件变化后重新评估。
 
 阶段任务可以单独完成，所属问题继续保留。未复现、改善但仍有残留、缺样本、缺权限、构建或宿主测试通过，都不能单独作为关闭依据。由负责人审查结论和出处后关闭。
 
-## 2. Teamwork 分工与交接
+## 2. 分工与交接
 
 - 主会话确认任务范围、修改归属和验收条件。涉及同一文件、构建树或设备时，先确认独占写入或操作的负责人。交接按实际差异核对源码、构建输入、载荷与历史实测。
 - 蜂窝的材料与授权条件见 §3.1。满足载荷、权限和恢复条件后，依据 §4、§5 选择能验证新故障条件、候选修复或原场景验收的轮次。滚动、天气和 USB 在具备明确判据且能避开蜂窝时段时安排。健康开机可复用互不影响的只读检查。
@@ -58,7 +58,7 @@
 
 退网查询候选已通过标准入口启动。该轮主、辅 GW 均未分配，未达到查询触发条件。继续按原场景验收同一 `READY` 区间内从已注册到自然退网的 NAS 查询与应答。[退网查询真机范围](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#96-退网查询候选的真机验收范围)
 
-此前原厂 B 槽的订阅读回为启用。`UiccController` 本地记录显示首份卡状态已选 USIM，`isub` 留存未见显式启用调用。12 月 5 日原厂 RILJ 采样中，两笔应用启用查询均晚于首份已选 USIM。留存起点晚于主 QCRILD 首次启动，窗口内未见 `ENABLE_UICC_APPLICATIONS` 或 QMI `0x0038`。`task-176` 仍缺首次触发入口、当时的订阅启用决定及相关 `0x0038` 事务。[原厂只读复核](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#93-原厂预配记录的采集条件)
+此前原厂 B 槽的订阅读回为启用。`UiccController` 本地记录显示首份卡状态已选 USIM，`isub` 留存未见显式启用调用。12 月 5 日原厂 RILJ 采样中，两笔应用启用查询均晚于首份已选 USIM。留存起点晚于主 QCRILD 首次启动，窗口内未见 `ENABLE_UICC_APPLICATIONS` 或 QMI `0x0038`。P13 仍缺首次触发入口、当时的订阅启用决定及相关 `0x0038` 事务。[原厂只读复核](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#93-原厂预配记录的采集条件)
 
 FAT 读取、MPSS PAS 生命周期和 VOICE 帧长校验的合并候选已通过七项宿主测试、ARM64 整核链接和真机 MPSS／Wi-Fi 冷启动检查。随后两份同版 MDT 按修订长度完成内存准备与鉴权。该轮 SSCTL 就绪后 PAS 4 关闭仍失败，loader 保留资源，软件复位后已恢复至空闲 loader。清洁温返回、SSR 回收及重新启动和 VOICE 通话状态时序仍待真机验收。[组合验证范围](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#8-验证与剩余事项) · [温返回实测](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#95-mpss-服务公告与复位对照)
 
@@ -67,14 +67,14 @@ FAT 读取、MPSS PAS 生命周期和 VOICE 帧长校验的合并候选已通过
 | 独立 SIM 与 NAS | UIM 重复公告保留在途查询的修复已通过宿主回归及 ARM64 链接，真机时序与冷启动时 GW 未分配的原因仍待确认。槽映射补查候选通过真机正常冷启动，留存的槽位记录先于卡状态应答，晚到分支仍待验证。整合的 `READY` 通知补查已通过宿主和 ARM64 链接。真机待核对新发的卡状态查询、当前 `READY` 区间的匹配 NAS 应答及 PS Attach。此前只读 ioctl 在真机确认主 GW USIM 要求验证 PIN1、剩余 3 次，已核对探针签名、哈希与临时文件清理。该轮未提交 PIN。后续恢复轮已确认设置前台，原生 PIN 界面和私密输入路径仍待确认。早前组合候选冷启动的末次读数为双 GW 未分配、NAS 搜索。Wi-Fi 恢复轮曾在自然 SSR 后保持基带关闭。GLINK 接收修订轮在留机中读到主 GW 未分配。早期 Placement 恢复轮确认双 GW 未分配、USIM 为 `DETECTED`、NAS 搜索。UIM v3 在同次开机留机后的读数仍为主 GW 未分配，未建立 `READY` 区间。此前一次原厂采样后另启的 v3 开机中，主 GW 已选中，USIM 为 `PIN_REQUIRED`，PIN1 剩余 3 次。该轮 NAS 仍在搜索，未建立 `READY` 区间。此前 RMTFS v2 轮的只读快照确认主 GW 已选、等待 PIN1，剩余 3 次。槽映射补查轮的同次只读快照确认主 GW 已选、等待 PIN1，剩余 3 次。NAS 搜索，`READY=0`。无人值守验证按已有授权及基带当前卡状态执行，每轮一次。验证失败、超时或状态不明即停。获准的原厂材料足以判定预配条件，且另获预配授权后，才安排预配。只采信所选 GW 应用在同一 MPSS 会话最近一次连续 `READY` 区间内的 NAS 记录，区间失效后重新确认。记录缺段时记为未知。普通 UIM 诊断缓存失效的宿主回放通过。真机待核对端点撤销、更换或 MPSS SSR 后的诊断读回。12 月 5 日注册复跑轮（28abbda2 单变量载荷 `6bb4e432…`，cmdline 与基线零差异，基线内核源提交 `7c947233`）USIM 应用 ~468 秒停 `DETECTED`，主/辅 GW 未预配，PIN1 未请求；POLL 后 `uim_ticks` 推进但 `app_st` 仍 1，判为调制解调器侧停滞。无 SSR，Wi-Fi 回归通过，凭据提交 0 次，设备留机健康。根因已确认：`a41e9586` 将 modem/DTB `PAS_MEM_SETUP` 窗口从整段 carveout 收缩到 ELF image span（三开机自然实验：整段 PAS 两开机 `app_st=2`、收缩复跑 `app_st=1`），映射顺序补丁与 RMTFS `b31ddd52` 已排除；修复 `2352ea53` 非 GSI 恢复整段窗口、GSI 保持 span，宿主 10/10、隔离链接通过（内核 `80c52c5d…`）。12 月 5 日单变量复测轮（载荷 `c6f09c2d…`，cmdline 与基线逐字节一致）`app_st=2`、主 GW 分配、PIN 一次 accepted，同一会话 READY 区间 18、NAS `reg=1 ps_attach=1`（5G），930.97 秒无命令空闲注册保持、无复位/SSR，Wi-Fi 回归通过，SIM／注册阶段验收完成。[UIM 诊断生命周期](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#5-qmux-服务归属修复) [真机只读状态](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) · [RMTFS v2 实况与自然 SSR](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#95-mpss-服务公告与复位对照) · [槽映射与 READY 补查](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#971-槽映射与-ready-补查) · [完整验收条件](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) · [注册复跑回执](../../out/p13-reg-rerun-28abbda2.NBsjIsKs/RESULTS.md) · [复位离线分析](../../out/p13-mpss-reset-rca.CK4NTsDP/ANALYSIS.md) · [USIM 定因与修复](../../out/p13-usim-fix.UuNzbuoe/ANALYSIS.md) · [复测回执](../../out/p13-usim-pas-retest.TGgz4GbM/RESULTS.md) |
 | RMTFS 预读与首次卡状态 | `EIO` 恢复由宿主验证。分类诊断的单变量冷启动已读到首份有效卡状态前的 8 笔请求和 6 个向量，QMI Result 与本地发送均成功。两种历史 GW 状态曾出现相同的旧请求顺序，首次绑定来源仍待确认。[RMTFS 真机对照与宿主结果](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#95-mpss-服务公告与复位对照) |
 | Placement 启动稳定性 | 接收时限观测轮在 32 毫秒内完成一笔请求，同轮 Wi-Fi 活态检查通过。该轮主 GW 已选、USIM 为 `PIN_REQUIRED`。早期同模板恢复轮健康观察 100.0 秒，Wi-Fi 活态检查通过。WMS 候选及 GLINK 回退轮的超时仍缺同一笔请求的完整时序。[成功请求和实卡快照](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) |
-| WMS 事件注册（`task-257`） | 匹配应答、重试和端点失效的宿主回归已通过。只更换 WMS 注册实现的冷启动收到 `SET_EVENT_REPORT` 的匹配成功应答。候选及回退基线均因 `Placement` 故障中止，正常留机仍待验收。短信收发及交付按下一行验收。[WMS 注册与业务判据](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#7-语音和短信) |
+| P13 WMS 事件注册 | 匹配应答、重试和端点失效的宿主回归已通过。只更换 WMS 注册实现的冷启动收到 `SET_EVENT_REPORT` 的匹配成功应答。候选及回退基线均因 `Placement` 故障中止，正常留机仍待验收。短信收发及交付按下一行验收。[WMS 注册与业务判据](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#7-语音和短信) |
 | UIM 事件注册 | 正常冷启动已确认首笔 `0x002e` 匹配成功，随后收到卡状态应答和通知。长时留机的同次开机与原厂采样后的新开机均通过桌面和 Wi-Fi 检查。注册重试和恢复后的只读刷新由宿主验证。首次主 GW 选择来源按原判据继续核对。[UIM 注册及重查](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#97-dms-上线后的-uim-重查) |
 | 真实业务 | 同轮确认同一 MPSS 会话内注册通过，分别取得通话与短信业务授权。按 [P13 RCA §7](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#7-语音和短信)确认通话上下行音频路径和单条短信接收交付路径可用后，再分别使用受控对端验收普通电话呼入呼出、双向音频及短信收发。独立 QMI 呼叫控制、发送结果和接收事件按阶段记录；原版「电话」与「信息」应用的端到端业务单独验收。 |
 | 原版传输与 VoIP | selector 7 的发送失败返回已通过宿主与 ARM64 链接。真机仍须确认用户态两个方向的回调和真实 SBL Hello。`CTCarrier.allowsVOIP` 保留原 getter，待只更换用户态库后核对实际载入及返回值。[回调验收](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) · [VoIP 宿主范围](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#98-nas-制式与-coretelephony-显示) |
 | WDS 应答与清理 | 独立 WDS 对完整 `Result` 的校验已通过宿主与 ARM64 链接。真机仍须确认匹配成功应答后发布 IPv4、Stop 后按结果收尾，以及 Start 错误 70 的原因。[WDS 真机判据](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) |
-| 界面显示（`task-255`） | 两版发布库均已验证真机载入。独立基带轮的状态栏裁剪仅见 Wi-Fi 和电量，仍待同轮核对界面服务状态和实卡注册。[合成与载入](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成) · [当日界面记录](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) |
+| P13 界面显示 | 两版发布库均已验证真机载入。独立基带轮的状态栏裁剪仅见 Wi-Fi 和电量，仍待同轮核对界面服务状态和实卡注册。[合成与载入](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成) · [当日界面记录](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) |
 | 原版蜂窝接管 | 12 月 5 日较早的恢复轮中，主 GW 已选且 USIM 要求 PIN1，原版设置前台的可见连接分组未见「蜂窝网络」，观察期间未出现 SIM PIN 提示；旧对照中启用原版服务后入口出现，系统仍报告蜂窝故障。Sahara 设备端已在基带桥实现并通过宿主与隔离 ARM64 整核链接（内核 SHA `78f5a6b7…`），bb=1 modem=3 单变量载荷已按批 29 s2q 基线准备。下一步按[验证清单](../../out/cellular-ui-review.RnLLd9/impl-verify/VERIFICATION.md) §4 核对 Sahara Hello 收发与过 Hello 等待、engage 是否自动运行、约 44 客户端创建与节点 0 QMI 往返、`getSIMStatus:completion:` 经 `SubscriberSimInterface` 返回 `PINLocked`，用户态两方向回调与 notify 任务同轮核对；第二轮已验证 Sahara 延迟发布，Hello 在通道中积存。共享读修复及单段 End 接受性待真机验证。当前内核和测试结果见[离线恢复记录](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#910-12-月-5-日离线恢复)。[原版启动路径](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#3-原版-commcenter-选择的接口) · [设置入口对照](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#31-设置中的蜂窝网络入口) · [原版回调判据](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收) · [载荷核验](../../out/cellular-ui-bb1-sahara.gzg66lfo/REVIEW.md) |
-| 移动数据（IPA，`task-256`） | WDS 在 UIM 失效后重查 `READY` 和 NAS 注册的路径已过宿主与隔离链接，真机恢复待验。原厂已只读核对 GSI 与 IPA 的硬件中断及接口累计计数，收发的端点、通道与事件环仍待关联。HackiOS 已读回 `IP0` 的 BCM 元数据，RPMh 候选通过正常冷启动。已核对 UEFI 的 `IP0` 引用和启动 TCS 留存，当前票值和归属仍待确认。IPA 上电前须核对互连投票和 AP SID 的 SMMU 映射。明确 BSD 地址与路由的配置归属。数据路径可用、同会话 `READY` 和 NAS 注册通过且取得移动数据业务授权后，再验收 WDS 会话、运行参数、双向收发及停止清理。SIM 预配、`READY` 和 NAS 验收可独立推进。普通 MAP v5 单校验头接收已过宿主和 ARM64 链接。IPA/GSI 接收候选（`ipa_data=1` 门控）已建完 PREFLIGHT→ICC→SMMU→PAS→GSI→DPM→READY bringup、事件环 RP 寄存器路径、RX poll 供缓冲与 GPI 完成消费、IPA 5.5 状态头+QMAP v5 接 `pdp_ip0`、DPM `0x2f` Open Port 客户端与 `cellular_rx_poll` sysctl，宿主 20/20 与隔离链接通过（内核 `b875c77f…`）。第二里程碑已实现发送 TRE 提交路径、IPA 端点 init 寄存器机制层（IPA_HW_v5_5、configure-then-enable、配置值经 ops 注入、hdr_len 8/4 随协商）与 AP SID 0x4a0 SMMU 映射就绪层，宿主 24/24、隔离链接通过（内核 `4de570d7…`）。apps_smmu 候选 apply 干净、9 项宿主通过，但 §8 条件一（停核超时 loader 无锁回收）未处理、条件二（相机 bank 归属）仅部分处理，归属 osfmk/arm64 需派工；`smmu_sid_owned`/`gsi_ee_confirmed` 保持 false，门控仍停 `IPA_STOP_SMMU_SID`。filter/routing 与 modem IPA-QMI 握手未实现，数据面真机收发待验；原厂日志已确认 IPA-QMI 的 `INIT_MODEM_DRIVER` 请求与应答。后续需核对该消息的字段和 MHI 通道契约，以及 IPA 核心寄存器偏移与实际 RX 格式。真机待核对实际 IPA 接收格式与双向收发。[MAP v5 接收](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) [IPA 启用前检查](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#8-验证与剩余事项) · [原厂运行态读数与流量判据](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) · [IPA/GSI 候选](../../out/p13-ipa-gsi-transport.al3hLxyA/RESULTS.md) · [第二里程碑](../../out/p13-ipa-endpoint-tx.b00a155f/RESULTS.md) |
+| P13 移动数据（IPA） | WDS 在 UIM 失效后重查 `READY` 和 NAS 注册的路径已过宿主与隔离链接，真机恢复待验。原厂已只读核对 GSI 与 IPA 的硬件中断及接口累计计数，收发的端点、通道与事件环仍待关联。HackiOS 已读回 `IP0` 的 BCM 元数据，RPMh 候选通过正常冷启动。已核对 UEFI 的 `IP0` 引用和启动 TCS 留存，当前票值和归属仍待确认。IPA 上电前须核对互连投票和 AP SID 的 SMMU 映射。明确 BSD 地址与路由的配置归属。数据路径可用、同会话 `READY` 和 NAS 注册通过且取得移动数据业务授权后，再验收 WDS 会话、运行参数、双向收发及停止清理。SIM 预配、`READY` 和 NAS 验收可独立推进。普通 MAP v5 单校验头接收已过宿主和 ARM64 链接。IPA/GSI 接收候选（`ipa_data=1` 门控）已建完 PREFLIGHT→ICC→SMMU→PAS→GSI→DPM→READY bringup、事件环 RP 寄存器路径、RX poll 供缓冲与 GPI 完成消费、IPA 5.5 状态头+QMAP v5 接 `pdp_ip0`、DPM `0x2f` Open Port 客户端与 `cellular_rx_poll` sysctl，宿主 20/20 与隔离链接通过（内核 `b875c77f…`）。第二里程碑已实现发送 TRE 提交路径、IPA 端点 init 寄存器机制层（IPA_HW_v5_5、configure-then-enable、配置值经 ops 注入、hdr_len 8/4 随协商）与 AP SID 0x4a0 SMMU 映射就绪层，宿主 24/24、隔离链接通过（内核 `4de570d7…`）。apps_smmu 候选 apply 干净、9 项宿主通过，但 §8 条件一（停核超时 loader 无锁回收）未处理、条件二（相机 bank 归属）仅部分处理，归属 osfmk/arm64 需派工；`smmu_sid_owned`/`gsi_ee_confirmed` 保持 false，门控仍停 `IPA_STOP_SMMU_SID`。filter/routing 与 modem IPA-QMI 握手未实现，数据面真机收发待验；原厂日志已确认 IPA-QMI 的 `INIT_MODEM_DRIVER` 请求与应答。后续需核对该消息的字段和 MHI 通道契约，以及 IPA 核心寄存器偏移与实际 RX 格式。真机待核对实际 IPA 接收格式与双向收发。[MAP v5 接收](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) [IPA 启用前检查](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#8-验证与剩余事项) · [原厂运行态读数与流量判据](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) · [IPA/GSI 候选](../../out/p13-ipa-gsi-transport.al3hLxyA/RESULTS.md) · [第二里程碑](../../out/p13-ipa-endpoint-tx.b00a155f/RESULTS.md) |
 
 较早的原厂采样恢复轮通过 692 秒的同次运行观察，Wi-Fi 正常，主 GW 未分配。[早期恢复轮](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数)
 
@@ -86,8 +86,8 @@ P13 端到端结案仍覆盖原版蜂窝设置、入网、语音、短信和数�
 
 | 问题 | 已有结果与下一步 |
 |---|---|
-| M1、UX-08 播放（`task-96`） | 短片硬解、受控拒绝后的停流关闭和新会话已有结果。红果仍已安装，播放验收先确认可定位并复播的固定视频。分别核对红果和 CiliCili 原片的解码器创建、首帧、持续播放、退出重开和槽位释放。同会话换尺寸单独验证。[硬解复测](../analysis/2026-12-01-rca-m12-software-decode.md#11-iris-运动矢量缓冲区按首个-psc-扩容) |
-| UX-08 全屏（`task-248`） | 较早候选已通过 K90 转置导入和四角读回，留机检查失败。现行候选与对照已通过静默冷启动。下一步用原应用验证进入全屏、持续交互、退出及返回，记录解码、图层提交和输入响应。[全屏现场与候选](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) |
+| M1、UX-08 播放 | 短片硬解、受控拒绝后的停流关闭和新会话已有结果。红果仍已安装，播放验收先确认可定位并复播的固定视频。分别核对红果和 CiliCili 原片的解码器创建、首帧、持续播放、退出重开和槽位释放。同会话换尺寸单独验证。[硬解复测](../analysis/2026-12-01-rca-m12-software-decode.md#11-iris-运动矢量缓冲区按首个-psc-扩容) |
+| UX-08 全屏 | 较早候选已通过 K90 转置导入和四角读回，留机检查失败。现行候选与对照已通过静默冷启动。下一步用原应用验证进入全屏、持续交互、退出及返回，记录解码、图层提交和输入响应。[全屏现场与候选](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) |
 | P18 系统时间 | USB 启动已在每次上传前刷新主机 UTC，后续静默轮的五次读数均与设备比主机慢不到一秒相容。继续验收首个用户态时间、独立启动 RTC、断电保持和联网校时。[USB 与 RTC 对照](../analysis/2026-12-01-rca-p18-ntp-clock.md#10-usb-启动使用主机-utc) |
 
 ### 3.3 其他近期用户报告
@@ -122,13 +122,13 @@ P13 端到端结案仍覆盖原版蜂窝设置、入网、语音、短信和数�
 | G12、G27、G29 手势、资源库与桌面转场掉帧 | 统一使用现有 1206×2622 基线，分开测首次和再次进入资源库的首动延迟、活跃长帧以及 SpringBoard 转场。按同一动作分段核对管线创建、调度、GPU 与显示完成，验证已有锁拆分及缓存改动的实际效果。[资源库](../analysis/2026-12-01-rca-g27-app-library-paging.md) · [桌面转场](../analysis/2026-12-01-rca-g29-transition-long-frames.md) |
 | G18、X3 冷开黑闪与开机显示等待 | 两次有效冷开的 155 个提交帧未见主区黑闪，补能分辨目标时间的显示观测。开机另测 SpringBoard 发出撤下启动画面请求前后的耗时，覆盖首次可交互时刻。[冷开黑闪](../analysis/2026-12-01-rca-g18-opening-black-window.md) · [启动等待](../analysis/2026-12-01-rca-x3-backboardd-boot-wait.md) |
 | G31 Safari 标签概览 Alpha 格栅 | 在标签概览转场捕获写入 Alpha 的绘制和面板结果，与原图的 92 像素周期对照，同时记录实际 URL 和缩略图刷新。旧测试页初开及刷新验收已结束。[格栅](../analysis/2026-12-01-rca-g31-safari-alpha-grid.md) · [NET-APP 结果](../progress/2026-12-02-batch-n-results.md#1-safari-实际刷新的页面) |
-| G10、G28、M11 清屏、相机派发和着色器编译耗时 | G10 已在两种画布测得 Clear／Load 耗时，继续核对原页面哪些 pass 与长帧重合。相机把 CPU 提交前工作和 GPU 执行分开计时。SLM 已按冷暖缓存测量库读取、管线创建与反射检查，应用实际派发另测。[大附件清屏](../analysis/2026-12-01-rca-g10-clear-cost.md) · [相机派发](../analysis/2026-12-01-rca-g28-camera-gpu-tail.md) · [SLM](../analysis/2026-12-01-rca-m11-shader-compile-time.md) |
+| G10、G28、M11 清屏、相机派发和着色器编译耗时 | G10 已在两种画布测得 Clear／Load 耗时，继续核对原页面哪些 pass 与长帧重合。后摄已减少对焦的 RAW10 读取，两次快门后记录到采集线程被抢占。静帧格式转换及相位对焦已提速。照片交付后已采到软件 HEVC 编码，预览行颜色计算已提速，四种实拍尺寸的 8 位缩放均已提速。两次长间隔已核对采集调用与线程调度，继续核实硬件完成和驱动观察的时间差。SLM 已按冷暖缓存测量库读取、管线创建与反射检查，应用实际派发另测。[大附件清屏](../analysis/2026-12-01-rca-g10-clear-cost.md) · [相机派发](../analysis/2026-12-01-rca-g28-camera-gpu-tail.md) · [SLM](../analysis/2026-12-01-rca-m11-shader-compile-time.md) |
 | G11、X4 GPU 停转 | 捕获第一次健康检查失败前后的 CP、SMMU、时钟、电源和客户端提交状态，核对停止提交后的恢复。[GPU 挂起](../analysis/2026-12-01-rca-g11-gpu-hang.md) · [停止提交](../analysis/2026-12-01-rca-x4-preempt-gpu-crash.md) |
-| G33 大块分配失败（`task-109`） | 分开测总空闲量、最大连续区和释放缓冲后的分配结果，按原申请尺寸验证。Safari 新建标签页整屏闪烁、长按菜单收起黑块和后摄预览黑白闪已于 `s2d` 通过。[地址空间](../analysis/2026-12-01-rca-g33-gpu-address-space.md) · [三项真机结果](../progress/2026-11-29-batch29-results.md#4-gpu-地址空间耗尽后摄预览闪烁长按菜单黑块safari-闪烁) |
-| G2、G3、G7 图形正确性及 AIR 覆盖 | G2 扩大 framebuffer fetch 的附件、格式、MSAA 和画布覆盖。G3 原场景已归档，Mesa 升级时复跑 `alias.rt` 与 `fsat`。G7 剩余模块等 Apple4+ Tile RenderPipeline 与实际消费者，先依据已执行的样本判断新增工作。[图形待办](../backlog/graphics.md) |
+| G33 大块分配失败 | 分开测总空闲量、最大连续区和释放缓冲后的分配结果，按原申请尺寸验证。Safari 新建标签页整屏闪烁、长按菜单收起黑块和后摄预览黑白闪已于 `s2d` 通过。[地址空间](../analysis/2026-12-01-rca-g33-gpu-address-space.md) · [三项真机结果](../progress/2026-11-29-batch29-results.md#4-gpu-地址空间耗尽后摄预览闪烁长按菜单黑块safari-闪烁) |
+| G2、G3、G7 图形正确性及 AIR 覆盖 | G2 的大画布双附件、4× MSAA 与格式 94 材质已验收，memoryless 及整数附件按实际消费者补验。G3 原场景已归档，Mesa 升级时复跑 `alias.rt` 与 `fsat`。G7 剩余模块等 Apple4+ Tile RenderPipeline 与实际消费者，先依据已执行的样本判断新增工作。[图形待办](../backlog/graphics.md) |
 | G34、S7 IOSurface 通知及 DPU 缩放 | G34 已在系统框架验证归零回调及注销。继续测小组件页中 RenderBox 单个 surface 空闲到回收的时间与池内存高水位。S7 已验两种截图几何和逐帧缩放路径，继续核对面板刷新通知。[IOSurface 接口](../analysis/2026-12-01-rca-g34-iosurface-selector17.md) · [DPU](../analysis/2026-12-01-rca-s7-dpu-scale-vsync.md) |
 | P11、P22、P23 调频、交互限频与待机功耗 | 同一手势同时记录频率请求、温控上限、下发档位、实测时钟和长帧。固定起始温度与供电，比较 loader 等待、面板复制、GPU 档位和 CPU 配置。待机另测低功耗驻留与耗电，对比 Android 及本项目基线。[调频](../analysis/2026-12-01-rca-p11-mini-clpc.md) · [交互限频](../analysis/2026-12-01-rca-p22-interactive-thermal.md) · [待机功耗](../analysis/2026-12-01-rca-p23-idle-power-gap.md) |
-| S9、X2、ENG-15、ENG-16 存储同步、多任务内存与 CPU 数量 | 在可控测试卷测同步 CPU、实际写入量、回滚和大文件持久化后的吞吐。触发完整多任务及后台安装负载，采集压缩、换页和前台响应。核对设备实际在线核数后做 4 核、7 核单变量比较。[存储同步](../analysis/2026-12-01-rca-s9-sync-cpu-cost.md) · [传输](../analysis/2026-12-01-rca-x2-push-throughput.md) · [工程待办](../backlog/engineering.md) |
+| S9、X2、ENG-16 存储同步与 CPU 数量 | 在可控测试卷测同步 CPU、实际写入量与回滚。X2 已完成 200 MiB 分段计时、ARM64 硬件 CRC-32（解包 1.348 降至 0.477 s）与 Data 卷重启持久化验证，有效吞吐 13.671～13.884 MB/s 仍低于 30 MB/s 判据。六应用的压缩和换页已按[正式负载](../analysis/2026-12-01-rca-eng15-memory-compression.md#9-六应用驻留和完整两分钟滑动)验收。核对设备实际在线核数后做 4 核、7 核单变量比较。[存储同步](../analysis/2026-12-01-rca-s9-sync-cpu-cost.md) · [传输](../analysis/2026-12-01-rca-x2-push-throughput.md#9-2026-12-06-分段计时硬件-crc-32-与持久化实测) · [工程待办](../backlog/engineering.md) |
 | S19、M12 时钟换算与软件解码开销 | 先复核当前 19.2／24 MHz 换算与音频时间戳契约，同输入测时间调用开销再判断快路径收益。对照软件解码覆盖、CPU、同步与硬解选择，使用同片源、同场景和同构建分段计时。[时钟](../analysis/2026-12-01-rca-s19-timebase-scale.md) · [软件解码](../analysis/2026-12-01-rca-m12-software-decode.md) |
 
 ## 5. 历史功能、硬件与工程任务
@@ -160,15 +160,15 @@ K90 原生 USB 仍需补齐固件交接、SM8750 DWC3 接管、23G90 arm64e/PAC 
 | S3、P8、P10、P12 温度、充电与硬件保护 | 核对真实电池温度的两个接口、无效值及系统消费者，保留手电温度保护回归。测 IO 电源状态与实际充电电流、浮充、温区限流。继续核原生温控输入、TSENS 跳变与 ACD，保留固件保护，拔线与异常复位先用留存记录。[外设待办](../backlog/platform.md) |
 | P9、P16 睡眠唤醒与 GPU 停机 | P9 验面板关闭、系统休眠、软件唤醒以及恢复后的输入、显示与通信。P16 核对 GPU 排空、DMA 释放、再次启动和故障复位。Iris VPU 原停机结果用作回归。[外设待办](../backlog/platform.md) |
 | P2、X1、P14 触觉与传感器 | 充电振动保留机械振幅、谐振及用户听感验收，手电温控与分档各按原场景回归。ADSP 文件位置和短写修复已过宿主。P14 继续核对 CSV 重复的发生阶段、持久卷身份、空 SUID 和 iOS 消费者。接近服务已有远离事件，仍待通话时遮挡验证。[外设待办](../backlog/platform.md) |
-| P19 面板硬件渐变与 HBM（`task-181`） | 分别验证 DCS 硬件渐变、EDR/HBM 与温控。SDR 设置转场短暗和低位滑块、解锁亮度重置及开机亮度抖动已有验收。[背光专题](../analysis/2026-12-01-rca-p19-hbm-edr.md) · [原场景归档](../backlog/experience-and-performance.md#6-历史反馈与独立专题) |
+| P19 面板硬件渐变与 HBM | 分别验证 DCS 硬件渐变、EDR/HBM 与温控。SDR 设置转场短暗和低位滑块、解锁亮度重置及开机亮度抖动已有验收。[背光专题](../analysis/2026-12-01-rca-p19-hbm-edr.md) · [原场景归档](../backlog/experience-and-performance.md#6-历史反馈与独立专题) |
 | P13、P18 蜂窝与系统时间 | 基带完整业务矩阵和 USB／独立启动的时钟验收按第 3 节执行。[基带专题](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md) · [时间专题](../analysis/2026-12-01-rca-p18-ntp-clock.md) |
 | M1、M2、M6、M7、M10 播放、相机画质与录像 | 播放按第 3 节验收原应用和硬解恢复。相机补前后摄曝光阶跃、采集及停流、暗光与中性画面，按板级资料核对可用 ISP 路径。录像测真实编码器选择、持续帧率、文件保存与回放，多摄按所需硬件分项核对。[多媒体待办](../backlog/multimedia.md) |
 | M3、M16 扬声器声道与对焦声音 | 无人值守先做静默路由、PCM 和马达状态验证。左右声道、音量和近远对焦声按用户在场的设备姿态及实测场景验收。[多媒体待办](../backlog/multimedia.md) |
 | ENG-02、ENG-08、ENG-09、ENG-10、ENG-11 着色器、A830 和 Mesa 升级 | 核对缺失的外部测试输入，区分未执行项和失败项。按实际入口补 23G90 翻译、A830 编译与 discard/demote 等像素执行对照，以 18 项原生 Metal 材质样本回归。Mesa 26.3.x 在独立构建中验证实际补丁、双端编译和真机结果。[工程待办](../backlog/engineering.md) |
-| ENG-01、ENG-14、ENG-19、ENG-21 构建、loader 版本、分发与 SSH | 核对历史基线的宿主失败是否仍存在。发版走干净克隆、产物和第三方清单核验。检查 loader 菜单版本及对应查询输出，按需求验 SSH 跨重启和网络边界。涉及工具链改进时优先核对现有实现及可离线验证的缺口。[工程待办](../backlog/engineering.md) |
+| ENG-01、ENG-19、ENG-21 构建、分发与 SSH | 核对历史基线的宿主失败是否仍存在。发版走干净克隆、产物和第三方清单核验。按需求验 SSH 跨重启和网络边界。涉及工具链改进时优先核对现有实现及可离线验证的缺口。[工程待办](../backlog/engineering.md) |
 | ENG-12、ENG-13、ENG-17 系统升级、分区容量与架构选择 | 核对 ABI、镜像大小与现有架构依赖，分别记录能够离线验证的条件。按真实目标版本、实际容量或已选架构决定后续工作，不占用当前故障修复和可安全验收的真机轮次。[工程待办](../backlog/engineering.md) |
 
-新发现的故障先查对应专题和原场景，确认同根因后沿用任务号。历史验收、独立子项与阶段结果见[体验与性能清单](../backlog/experience-and-performance.md)。
+新发现的故障先查对应专题和原场景，确认同根因后沿用仓库问题编号。历史验收、独立子项与阶段结果见[体验与性能清单](../backlog/experience-and-performance.md)。
 
 ## 6. 无人值守与验收
 

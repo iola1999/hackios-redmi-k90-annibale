@@ -313,6 +313,24 @@ class PieceTests(Base):
 class SkipAndResendTests(Base):
     mode = ("--per-file",)
 
+    def test_failed_move_cannot_confirm_the_old_same_sized_file(self):
+        self.write("a", b"new")
+        self.phone.dirs.add(DEVICE)
+        self.phone.files[f"{DEVICE}/a"] = bytearray(b"old")
+        annsh = self.phone.annsh
+
+        def fail_move(words, out):
+            if words[0] == "mv":
+                out.append("mv: input/output error")
+                return 1
+            return annsh(words, out)
+
+        with patch.object(self.phone, "annsh", side_effect=fail_move):
+            status, output = self.invoke("--force")
+        self.assertEqual(status, 1, output)
+        self.assertEqual(self.on_phone("a"), b"old")
+        self.assertIn("input/output error", output)
+
     def test_files_at_their_size_are_skipped_and_force_resends_them(self):
         self.write("a", b"1234567")
         self.write("b", b"other")

@@ -79,6 +79,8 @@ bash "$XNU26_ROOT/xnu26/build-macos.sh" > "$XNU26_ROOT/out/xnu26-build.log" 2>&1
 BASH
 ```
 
+默认的 `BUILD/obj` 记录其来源目录。移动或复制源码树后，构建脚本会核对来源标记、链接清单及旧版本生成的编译输入。检测到旧路径时，脚本把已有目录改名为同级的 `obj.previous-*`，打印路径，再生成当前目录的对象。已有内核保存在改名后的目录中，按批次产物清理规则处理。显式指定的其他 `OBJROOT` 和符号链接目录由各自的使用者管理。
+
 内核编好后在工作区根目录执行 `python3 tools/k90auto/register-kernel.py 12377-local` 登记，内核复制为 `hackios-xnu-kernel/out/xnu12377-local.bin`。
 
 ## 6. 构建用户态与启动卷
@@ -139,6 +141,8 @@ python3 hackios-xnu-kernel/tools/reseal-loader-img.py \
 ```
 
 开机菜单 `Loader` 一行和 `getvar version-bootloader` 显示的版本来自 `build.sh` 的 `LOADER_VERSION`。未设置时取 `BUILD_ID`（未给出时为 `xnuloader/` 最近一次提交）的前 12 位，`xnuloader/` 与该提交不一致（含未跟踪文件）时加 `-dirty`，取不到提交时为 `unknown`。设置 `LOADER_VERSION=<版本>` 可以覆盖，取值为 1～31 个 `[0-9A-Za-z._+-]` 字符、以字母或数字开头，不合法时 `build.sh` 在编译前退出。发版时由第 10 节的 `RELEASE_VERSION` 传入。
+
+手机菜单的 iOS 版本来自目标系统卷的 `System/Library/CoreServices/SystemVersion.plist`。默认输入是内核仓库的 `out/ipsw/v57/26/os.dmg`。合成系统盘在运行 `build-all.sh loader` 前将 `IOS_SYSTEM_IMAGE` 设为所用 `system26.apfs` 的绝对路径。独立构建手机 loader 也支持该变量。菜单只在设备上的 `darwin` 分区与构建时读取的 APFS 块匹配时显示版本和构建号，其他情况显示 `iOS (version unknown)`。
 
 `reseal-loader-img.py` 原样保留参考镜像里的 BootShim、UEFI、设备树和 ramdisk，只替换载荷。输出补到 96 MiB 的 `boot` 分区大小，末尾带镜像自己的 AVB 页脚（`prebuilt/avb/avbtool.py`），原因见[引导目标切换 SOP §4](plan/device-boot-target-sop.md#4-常见问题与注意事项均为实测) 第 7 条。
 

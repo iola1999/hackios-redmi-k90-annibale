@@ -35,7 +35,7 @@
 ```sh
 MEMSIZE=300000000 IDENTITY=v57 python3 tools/k90auto/make-payload.py NAME LABEL out/ROOT.apfs "EXTRA BOOT-ARGS"
 bash tools/k90auto/run-queue.sh docs/progress/evidence/k90auto/kernel-NAME-LABEL ...
-bash tools/k90auto/sheets.sh docs/progress/evidence/k90auto/kernel-NAME-LABEL/run    # 截图转 PNG 并删除原始数据，加缩略图拼图；cycle.py 在每轮结束时自动执行
+bash tools/k90auto/sheets.sh docs/progress/evidence/k90auto/kernel-NAME-LABEL/run    # 生成 PNG、缩略图和拼图，单帧转换成功后清理对应原图；cycle.py 在每轮结束时自动执行
 python3 tools/k90auto/summary.py --markdown docs/progress/evidence/k90auto/kernel-NAME-LABEL ...
 python3 tools/k90auto/gestures.py docs/progress/evidence/k90auto/kernel-NAME-LABEL ...
 python3 tools/k90auto/frame-split.py docs/progress/evidence/k90auto/kernel-NAME-LABEL 120   # 第二个参数是 fb_hz
@@ -72,7 +72,7 @@ K90_FREEZE_OFF=1 python3 tools/k90auto/run-auto.py ROUND_DIR 0 0,0,5
 - USB 启动默认在上传前用主机 UTC 刷新 `boot_epoch`。模板及其授权摘要不变，`run/staged-payload.json` 记录当次上传的载荷摘要、启动参数和采样至启动的间隔。每次重试重新取时。验证设备自身 RTC 时用 `K90_BOOT_CLOCK=rtc`，载荷模板须不含 `boot_epoch`。
 
 - 启动卷：先上传 payload，使 loader 按本轮 `memsize` 分配窗口；再通过 `oem ramdisk` 上传小型 `flashboot.apfs` 启动卷，核对 loader 报告的实际长度与窗口。该卷只提供 `stage0` 和挂载目录，系统卷由内核从 `darwin` 分区按需读取，`/private/var` 由 `darwin_var` 直接持久化。
-- 帧停止 `K90_FREEZE_SECONDS`（默认 20）秒后提前收尾；`K90_FREEZE_OFF=1` 关闭这项检查，运行时长由时长参数决定。
+- 亮屏时帧停止达到 `K90_FREEZE_SECONDS`（默认 20）秒，工具提前收尾。背光日志确认熄屏时，冻结检查改看运行时间和 SpringBoard／backboardd 的 Metal 心跳，两者都停止达到同一时限时收尾。唤醒后重新计时。`K90_FREEZE_OFF=1` 关闭这项检查，运行时长由时长参数决定。
 - `run/shot-request` 出现时拍一张（`shot-now.py` 写这个文件，`SHOT_ON_ACTION=0` 忽略）；`run/stop-request` 出现时提前收尾。
 - `rsh.py ROUND_DIR COMMAND...` 把一行命令（最多 119 UTF-8 字节）交给 `run-auto.py`，经 `oem sh` 发给设备上的 `annsh`，输出从日志取回；内建命令见 `hackios-xnu-userland/userland/src/apps/annsh.c`。输出等待默认为 40 秒，慢原生调用可通过 `RSH_OUTPUT_TIMEOUT` 延长，调用方的子进程期限也要相应放宽。`rsh.py - COMMAND...` 不经过 `run-auto.py`，自行用 `fastboot oem sh` 发送并读取 loader 日志直到命令结束；`run/reboot.json` 中 `left` 为 `running-held` 的留机轮次也走这条路径，已退回 loader 的轮次直接拒绝。直连期间不要让其他进程操作设备。
 - `ios-state.py ROUND_DIR [--ls PATH] [--sysctl NAME] [--threads PID]` 通过 `rsh.py` 采集只读状态，默认覆盖进程、`trollstorehelper list`、`/Applications`、下载目录和 IPA 暂存目录，结果写入 `run/ios-state-*.json`。`trollstorehelper list` 列出 `/private/var/containers/Bundle/Application` 中已安装的应用；系统应用可通过 `trollstorehelper open` 和主屏复核。命令返回非零会保留在对应记录中；传输失败停止后续查询，并在报告里标明失败命令。
@@ -115,6 +115,8 @@ python3 tools/k90auto/push-tree.py - 本机目录 /private/var/annibale/baseband
 - 帧间隔只统计帧数不少于 20 且帧率不低于 10 帧/秒的窗口。`summary.py` 只将 `s[0-9]*.log` 视作日志快照，按重叠部分对接，同一窗口只算一次。loader 的日志区是 263,349 字节的头加 1,048,576 字节的环，环满之后开头的内容被覆盖；容量与快照频率见[运行协议](../../docs/plan/k90auto-run-protocol.md)的日志环一节。
 - `gestures.py` 按手势统计主动画的帧间隔（控制中心下拉取首帧起 1.8 s，翻页取 600 ms），输出 p50／p95／最长间隔、超过 18 ms 的比例、帧率和触摸到首帧的时间。需要 `touch_lat=1`，加 `glslow=3000` 时还给出窗口服务器每帧绘制时间。
 - `frame-split.py` 把每个动画帧拆成 backboardd 交帧（P）、GPU（G）、等节拍（bw）、拷进面板（C）四段，给出长帧归因和每段动画的帧率；需要 `touch_lat=1`。新日志另有 `panel_obs`，表示拷屏完成到观测 `CTL_FLUSH` 清零的上界。带 `tl: l` 时用 `INTF_FRAME_COUNT` 的差值计算显示间隔和长帧分组，`at` 只表示观测时刻；没有 `tl: l` 的旧日志沿用 `shown` 为拷屏开始的 copy 口径，P/G/bw/C 等原有数值不变，不将该口径视为实测面板时刻。
+- `camera-preview-timing.py LOG [LOG ...]` 对齐快门请求、后摄预览交付和连续显示交换。使用含分段记录的媒体库，打开相机前放置空文件 `/private/var/tmp/annibale-preview-trace`，停流后收集 `preview_us`、`worker_us` 和同一次开机的 `touch_lat=1` 日志，再移除标记。工具默认统计每次请求后的 1.2 秒，以微秒报告传感器、缓冲区、渲染和回调间隔。对最长预览间隔的相邻帧，按传感器时间和序号关联测光、对焦等阶段的实际经过时间及线程 CPU 时间。各阶段的微秒起止来自收帧时钟和逐段取整的耗时，可与同次开机的调度事件对齐。旧日志可单独分析已有字段。另有同次开机、同一采集线程的事件文件时，传入 `--acquisition FILE`。文件用 `event 微秒 事件 返回状态` 记录 `ioctl_start`、`ioctl_end`、`read_start`、`read_end`；状态 0 表示成功。工具按完整调用及时间范围匹配最长间隔的相邻帧，缺少匹配时输出 `null`。
+- 同一事件文件可含诊断内核的 `csid Mach微秒 帧序号 当前SOF 当前EOF 前一EOF` 行，三个硬件时间均为 RDI0 的 19.2 MHz 原始计数。工具核对采集调用、帧序号和软件观察时间，输出两次 SOF 和 EOF 的间隔、后一帧的硬件 EOF 周期，以及前后两条读数是否共享同一 EOF。两个时钟只分别计算差值。[K90 实测](../../docs/analysis/2026-12-01-rca-g28-camera-gpu-tail.md#23-两次实拍的硬件帧间隔与预览交付)
 - `/annibale/bin/video_combined_test --odd-planes` 在 K90 上分别读写奇数尺寸 NV12 和 P010 的两个平面，无需着色器文件。原生 Mac 对照加 `--native`。
 - `python3 tools/k90auto/check-format-scanout.py SCREENS` 检查格式切换用例的七张独立原图和行距，并逐字节比较同格式重复与切回 BGRA 的画面。[七步顺序与适用几何](../../docs/analysis/2026-12-01-rca-s7-dpu-scale-vsync.md#9-同一份像素的格式切换)
 - `hitch.py` 按同一触点的坐标变化筛选两端都在按住期间的显示间隔，折返和 90 ms 以上的间隔照常统计。间隔由 `tl: l` 中的 `INTF_FRAME_COUNT` 差值和面板刷新率换算。用 `--hz` 指定实测对应的面板刷新率，默认 120 Hz。输出单拍占比、p50／p95／p99／最长间隔、25／50／90 ms 以上的次数，以及触摸到首个新 swap 被锁存的观测延迟。`--labels 6:page-fast,6:page-slow` 按按下顺序命名，`--all` 另计手指不动的间隔。需启用 `touch_lat=1`。
@@ -283,7 +285,7 @@ python3 tools/k90auto/screenrec.py docs/progress/evidence/k90auto/kernel-NAME-LA
 - `register-kernel.py` 只登记当前 `mach.development.bcm2837`，不知道构建是否刚失败过：构建失败的输出树里留着上一次成功的产物，`&&` 链接里 `tail` 永远成功会继续登记旧内核。构建失败修复后重登记同一名会被拒绝（同名记录已存在），删掉 `out/xnu12377-<名>.bin` 和 `docs/progress/evidence/k90auto/kernel-12377-<名>/` 再登记；登记后用 `kernel.json` 的 `sha256` 对照 `BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837` 的 `shasum -a 256` 确认一致。
 - `rsh.py` 两种走法：`rsh.py ROUND_DIR 命令` 经 `run-auto.py` 转发；`rsh.py - 命令` 对 `reboot.json` 里 `left: running-held` 的留机轮直连 `fastboot oem sh`。命令正文 ≤119 UTF-8 字节。输出经日志通道取回，有数秒延迟；`rsh: exit 3` 加 `no end of the output in cmd-N.log` 时去 `run/cmd-N.log` 或后续 `s*.log` 找输出。`rsh: exit 127` 表示设备侧命令不存在，通道本身正常。
 - 设备侧命令集：根盘没有 `killall`、`ps`、`kill`、`echo` 这些常规工具，进程和文件操作走 `/annibale/bin/annsh` 内建：`restart 名字...`（SIGKILL 后由 launchd 拉起，冷启动某个守护进程的标准做法）、`ps`、`kill PID SIG`、`cat`、`ls`、`rm`、`mkdir -p`、`chmod`、`sysctl`、`pull`、`outbox`、`inbox`、`process`、`maps`、`threads`。完整列表在 `hackios-xnu-userland/userland/src/apps/annsh.c` 的命令表。`annsh` 不带参数和 `annsh help` 都进交互模式挂住，不要跑。
-- `oem` 是 loader 侧 fastboot 命令，经 rsh 发给 annsh 会报 `oem: No such file or directory`。运行中截图用 `shot-now.py ROUND_DIR`（写 `run/shot-request`，run-auto 拍回 `shot-N.raw`），原始帧按 1156×2510 BGRA 解码：`ffmpeg -f rawvideo -pix_fmt bgra -s 1156x2510 -i shot-N.raw out.png`。
+- `oem` 是 loader 侧 fastboot 命令，经 rsh 发给 annsh 会报 `oem: No such file or directory`。运行中截图用 `shot-now.py ROUND_DIR`（写 `run/shot-request`，run-auto 拍回 `shot-N.raw`），使用 `python3 tools/k90auto/shotraw.py to-png shot-N.raw out.png` 导出 RGB。工具按原图旁的几何记录或已知格式读取行距和像素。检查 Alpha 时保留原图和对应的 `.raw.json`。
 - UI 操作前先确认屏幕状态：屏幕熄灭时 `trollstorehelper open` 返回 `NOT OPENED`，触摸注入也可能没有界面响应。可靠顺序：`anntouch tap 0.5 0.5`（熄屏时该点按即唤醒，`TOUCH_MODE_WAKE`）→ `shot-now.py` 等几秒截图解码确认非全黑 → `anntouch notify com.annibale.unlock` 解锁到主屏（`autounlock=1` 只在开机时解锁，熄屏后回到锁屏）→ `trollstorehelper open com.apple.camera` 或锁屏右下相机按钮 `anntouch hold 0.82 0.91 900` 长按。相机照片模式快门在 `anntouch tap 0.5 0.83`；拍照是否发生看 `emit` 日志行和 DCIM 新文件。
 - 冷启动相机测首拍：`annsh restart cameracaptured Camera` 后立刻开相机点快门，会话初始化提交在 GPU 排队最久，是复现跨命令缓冲时序问题的窗口。
 - `respin.py ROUND_DIR --stop` 只对 running/held 轮次有效；报 `is not a running round` 时先 `fastboot devices` 与 `getvar product` 读设备实际状态。

@@ -17,7 +17,7 @@
 
 ## 3. b5r49b：S15 跨开机一致性与 M1/S14 阻断定位
 
-- **`S15` 跨开机字节级一致**：重启前后对比 `b5r48` 与 `b5r49b` 读回结果，`.GlobalPreferences.plist`（`370` B）、`Library.plist`（`28704` B）与 `VersionedSectionInfo.plist`（`28704` B）均 `exact_match=True`。
+- **`S15` 跨开机字节级一致**：重启前后对比 `b5r48` 与 `b5r49b` 读回结果，`.GlobalPreferences.plist`（`370` B）、`Library.plist`（`28704` B）与 `VersionedSectionInfo.plist`（`28704` B）均 `exact_match=True`。 [12 月 6 日的实际行为对照](../analysis/rootfs-strategy.md#61-同一日常载荷重启后的偏好)
 - **`M1` HEVC Main 10 `'x420'` 定位**：运行 `/annibale/bin/video_decode_test --require-hardware /private/var/tmp/hevc10.mp4` 创建硬件会话后，内核解析 10-bit `PSC` 为 `depth=0xa000a min=7`，随后 `decode ioctl` 返回 `errno=102`（`EOPNOTSUPP`，`sample=1 status=-12910`），VPU 正常关闭并断电。定因为 `annibale_iris_private.h:277,279` 固定 `IRIS_DPB_POOL_COUNT = 6u`（`IRIS_RAW_POOL_MAX = 6u`），使 `annibale_iris_hfi.c:691,693` 在 `iris_reconfigure_p010()` 前以 `count (7) > 6` 拒收。
 - **`S4`/`S14` 卸载回归定位**：`install-ipa.py` 成功安装 `com.annibale.s14test`（`MCMAppContainer` 位于 `/private/var/containers/Bundle/Application/.../TestApp.app`），`trollstorehelper list` 在案；随后执行 `trollstorehelper uninstall com.annibale.s14test` 返回 `1`（`Error: Unable to register /var/containers/...`、`[uninstallApp] failed to unregister /var/containers/...`），系统应用与 `TrollStore.app` 未受影响。
 - **稳定性**：`docs/progress/evidence/k90auto/loader-recover-b5r49b/returned.log` 全零 `gpu_fault`/`submissions closed`/`apfs: write`/`ufshc`，并干净退回空闲 `xnuloader`。

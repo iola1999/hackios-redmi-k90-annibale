@@ -26,7 +26,7 @@ NV12／P010 的 BT.601／709／2020、有限域／全域 12 组 GPU 色值检查
 | M7（条件项） | 硬件 ISP 持续输出 | 板级资源、原条纹原因和 TFE2 单帧 RAW 写入已确认。前后摄持续流与整帧 DMA 已归档。旧 ISP 诊断补丁的可重建输入未确认。 | 有具体硬件 ISP 消费者后再复建 TFE2，测持续输出，并与现行软件路径比较同场景画质。 | [TFE2 复核](../analysis/2026-12-01-rca-m7-camera-hw-path.md) |
 | M10 | 录像与多摄功能 | 录像操作后未取得新 MOV。独立进程的默认 RTVC 会话创建成功，编码零输出；显式指定 VCP HEVC 的会话创建失败。[K90 编码对照](../analysis/2026-12-01-rca-m10-video-encode.md#9-12-月-5-日系统相机和编码对照) | 录像、多摄、HDR／多帧、AON、硬件 ISP 各自评估依赖与范围，选定目标后再安排实现 | [相机路线 §4.3](../plan/camera-plan.md#43-分级路线)、[录像编码只读分析](../analysis/2026-11-30-ro-video-encode-contract.md)、[AppleAVE2 内核接口只读分析](../analysis/2026-11-30-ro-appleave2-kernel.md)、[12 月复核](../analysis/2026-12-01-rca-m10-video-encode.md) |
 | M11 | SLM 管线探针耗时 | K90 的 `slm_calc_eyes` 在空缓存／复用缓存时，管线创建为 7.336／3.807 ms。历史 47 秒只有进程级记录。 | 应用实际派发及原长等待的时间归属仍待核实。 | [SLM 冷暖实测](../analysis/2026-12-01-rca-m11-shader-compile-time.md#9-12-月-5-日的冷暖缓存对照) |
-| M12 | 软件解码覆盖与线程开销 | 同一构建、34.55 °C 下，软件和硬件请求各三次，12 帧的逐 PTS 校验一致。已取得短片客户端 CPU 和进程耗时。 | 核对 VP9 选择、系统服务 CPU、持续播放吞吐和音画同步。 | [视频分析 §6](../analysis/2026-11-05-video-decode.md)、[12 月复核](../analysis/2026-12-01-rca-m12-software-decode.md) |
+| M12 | 软件解码覆盖与线程开销 | 同一构建、34.55 °C 下，软件和硬件请求各三次，12 帧的逐 PTS 校验一致。已取得短片客户端 CPU 和进程耗时。 | VP9 会话与 Safari 均无输出帧，继续定位播放器的解码选择。系统服务 CPU、持续播放和音画同步仍待测量。[同页播放对照](../analysis/2026-12-01-rca-m12-software-decode.md#15-k90-的-vp9-会话与-safari-播放) | [视频分析 §6](../analysis/2026-11-05-video-decode.md)、[12 月复核](../analysis/2026-12-01-rca-m12-software-decode.md) |
 
 当前按真实传感器、DMA、原生会话和用户可见结果分阶段验收，设备访问与恢复条件遵循[真机手册](../plan/device-test-playbook.md)。蓝牙音频的连接与传输前提见[外设待办](platform.md)。
 
@@ -34,6 +34,7 @@ NV12／P010 的 BT.601／709／2020、有限域／全域 12 组 GPU 色值检查
 
 | 编号 | 事项 | 解决结论与验证范围 | 来源 |
 |---|---|---|---|
+| M19 | 奇数尺寸的 10 位图像漏写色度边缘 | 按实际色度平面尺寸转换。33×17 的三种格式在宿主和 K90 均通过，系统相机新拍的主图可完整解码。 | [输出回调与实拍](../analysis/2026-12-01-rca-g28-camera-gpu-tail.md#15-m19-奇数尺寸的色度边缘) |
 | M13 | 同一命令缓冲内的 IOSurface 写后读 | 两种布局各 85 个像素、底层存储和保护区通过 A830 检查。漏写对照各检出 39 个像素不符。 | [IOSurface 复验](../analysis/2026-11-11-multimedia-validation.md#36-进程自有-iosurface-的相机输入) |
 | M4（Safari 音视频播放） | Safari 网页内带音频彩色视频播放 | 批 28 新增 `MiniFramebufferYuv.inc`（`477` L，并将 `MiniIOMobileFramebuffer.cpp` 减至 `1187` L），实现 `'420v'`/`'420f'`（BT.601/BT.709/BT.2020）缩放转换与 `layer 3 -> 0` 预乘 `srcOver` 多层合成（单层 32-bit 快速路径不变），`test-framebuffer-yuv-composite.py`（含 2 项变异）通过；`b5r86` 实机在 Safari 播放 `/annibale/share/av-test-4s.mp4` 命中 `planar layer 2 surface 182 '420v' 640x360`、`m4_safari_playing.png` 中心 `16:9` 视频区非黑占比 `0.9877`（RGB `(107.59, 112.97, 109.51)`）且 `daudio: PCM periods` 正常出声 | [网页硬解播放](../analysis/2026-11-11-multimedia-validation.md#90-safari-正文与网页硬解播放)、[批 28 记录 §5](../progress/2026-11-28-batch28-results.md#5-m4-safari-带音频彩色视频播放miniframebufferyuvinc--b5r86) |
 | M8 | 默认麦克风录音（DMIC0） | 11-24（`say52-ubo54`，历史载荷内核 `6e19aa93`、用户态 `082040c`；现行路径内核 `1b4dba37`、用户态 `fbb7dd2`）锁定 `TX macro dec1` + `RXTX TX_CDC_DMA_TX_3`，`record_test` 保存 5 s WAV、`micloop_test` `1 kHz` 环回净增 `89.5 dB` 验收通过；其余多麦（`dmic23/45`）与立体声映射按需补充 | [11-24 麦克风录音验证](../progress/2026-11-24-mic-m8-resolved.md) |

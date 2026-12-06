@@ -167,7 +167,7 @@ review1202 与 reviewg27 的 manifest 中，内核、启动载荷、ramdisk 的 
 
 ## 17. P6 ROM 首条命令超时的宿主复核
 
-`task-186` 从内核 `7088fb0b` 提取生产 UART 写入、停止、轮询与 HCI 命令函数。宿主模型替换 MMIO 和单调时钟。失败用例按[旧真机记录](../progress/2026-11-18-ui-freeze-bluetoothd.md#8-11-月-24-日启动对照)设置：首条 `0xfc00` 已写入 TX FIFO，`M_ACTIVE` 为 1，未收到 `CMD_DONE`，RX 软件缓冲填满 4096 字节。
+P6 宿主测试从内核 `7088fb0b` 提取生产 UART 写入、停止、轮询与 HCI 命令函数。宿主模型替换 MMIO 和单调时钟。失败用例按[旧真机记录](../progress/2026-11-18-ui-freeze-bluetoothd.md#8-11-月-24-日启动对照)设置：首条 `0xfc00` 已写入 TX FIFO，`M_ACTIVE` 为 1，未收到 `CMD_DONE`，RX 软件缓冲填满 4096 字节。
 
 | 模拟条件 | 等待结果 |
 |---|---|
@@ -184,7 +184,7 @@ review1202 与 reviewg27 的 manifest 中，内核、启动载荷、ramdisk 的 
 
 宿主复现了 TX 超时恢复中的两个独立问题。TX 取消期间，RX 完成和溢出标志可能已置位，旧代码会一并清除，导致后续 RX 轮询错过完成通知。现在取消只清对应收发方向的中断状态。FIFO 最后一个字仅有 1 至 3 字节有效时，驱动按实际长度检查软件缓冲余量。上述真机失败时还有 47 个字，缓冲余量不足以容纳下一个满字。这两项修复均有宿主回归，尚未确认能恢复该次 ROM 握手。[修复前断言](../../out/p6-rom-uart.PiSlTHrb/before.log) · [定向回归](../../out/p6-rom-uart.PiSlTHrb/host.log)
 
-首次 ROM 命令的发送路径新增三个只读采样点，分别位于发送前、首次遇到 RX 空间不足以及 TX 超时处，记录单调时间、CTS 和 FIFO 状态。发送结束后再输出已记录的采样。数据可用于判断在这些时刻控制器是否允许发送。K90 的失败轮仍缺带这三个时间点的新记录。[串口实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bt_uart.c) · [超时模型四例](../../out/p6-rom-uart.PiSlTHrb/section17/results.txt) · [248 项宿主回归](../../out/p6-p11-host.bobphur2/host-full.log)
+首次 ROM 命令的发送路径新增三个只读采样点，分别位于发送前、首次遇到 RX 空间不足以及 TX 超时处，记录单调时间、CTS 和 FIFO 状态。发送结束后再输出已记录的采样。数据可用于判断在这些时刻控制器是否允许发送。第 23 节记录了 K90 失败轮的三个采样点。[串口实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bt_uart.c) · [超时模型四例](../../out/p6-rom-uart.PiSlTHrb/section17/results.txt) · [248 项宿主回归](../../out/p6-p11-host.bobphur2/host-full.log)
 
 发送成功后的应答读取另有一个可复现的问题。宿主在匹配的 21 字节 ROM 版本应答前放入 16 个合法厂商事件，旧驱动返回超时，21 字节仍在接收队列。改为在一次应答时限内持续匹配命令后，两个事件长度的用例均完整读回应答，后续无关包仍在队列。事件体为构造的数据，长度取自历史记录。真机首次发送失败时尚未进入这段代码。现存的三个头字节也不足以鉴定厂商事件内容。[修复对照](../../out/p6-rom-events.ml2hrj2u/RESULTS.md)
 
@@ -262,7 +262,13 @@ WCN7850 的原厂驱动在切速命令发完后换主机时钟，随后恢复流
 
 相同高速启动参数的另一次开机在首次 115200 baud 的 ROM 查询阶段失败。16 倍和 32 倍过采样在发送前、接收缓冲首次无空间和发送超时时均读到 `cts=0`，超时处的软件缓冲占用分别为 4,093 和 4,096 字节。该轮未执行切速，随后仍能进入设置并滚动。CTS 为何在复位后保持此状态仍待定位。[本轮记录](../../out/bt-tsens-device.0c4pkbqx/RESULTS.md) · [同轮设置滚动](2026-12-01-rca-p22-interactive-thermal.md#11-设置列表滚动时的温度与帧间隔)
 
-最后一次按同一参数启动后，设备端按 32 位无符号整数读回串口速率 3,000,000 baud，RX 溢出计数为零。蓝牙设置的其他设备列表显示了附近的一台设备。[速率与溢出读数](../../out/bt-tsens-device.0c4pkbqx/final-held/uart-report.txt)
+12 月 6 日在后摄候选载荷和回退到上一日常载荷时各观察到一次同类故障，两份内核相同。两次均在打开相机前查询 ROM 版本失败。16 倍和 32 倍采样下，发送前、接收缓冲首次无空间、发送超时三个采样点均为 `cts=0`。两次启动均未进入固件下载。复位后 CTS 的边沿和完整厂商事件仍待观测。[候选启动记录](../../out/g28-focus-daily/device/bt-startup-summary.json) · [回退启动记录](../../out/g28-focus-daily/device/baseline-restore/bt-startup-summary.json)
+
+此前一次成功启动后，设备端按 32 位无符号整数读回串口速率 3,000,000 baud，RX 溢出计数为零。蓝牙设置的其他设备列表显示了附近的一台设备。[速率与溢出读数](../../out/bt-tsens-device.0c4pkbqx/final-held/uart-report.txt)
+
+12 月 6 日对照一次正常启动和一次失败启动，两次供电配置与 BT_EN 拉高后的状态读数相同。成功轮在首个 ROM 查询前 CTS 为 1，接收缓冲为空。失败轮此时 CTS 为 0，已有 185 字节。两轮 S6 时钟进入配置前分别为关闭与开启，随后都配到 7.3728 MHz。[成功启动](../../out/eng27-origin-results/clean/device/bluetooth-startup.log) · [失败启动](../../out/eng27-origin-results/clean/restore/bluetooth-startup.log)
+
+后摄帧时钟实拍及该轮恢复日常内核时又出现相同的 ROM 查询失败。随后完成测光对照，再次恢复同一日常载荷，蓝牙已就绪。启动失败的触发原因待查。[帧时钟测试后](../../out/g28-csid-timing/device/restore/final-health.json) · [测光测试后](../../out/g28-meter-work/after/restore/final-health.json)
 
 [geni-source-1]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L4344-L4357
 

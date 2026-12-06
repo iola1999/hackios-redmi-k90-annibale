@@ -338,13 +338,16 @@ def main():
 
     # The round is over: its raw screenshots (11.6 MB each) become lossless PNGs in run/png, which
     # summary.py and visual-audit.py read as well; one round's 13 shots go from 171 MB to 46 MB in 6 s.
-    run(["bash", HERE / "sheets.sh", round_dir / "run"], stdout=subprocess.DEVNULL)
+    sheets = run(["bash", HERE / "sheets.sh", round_dir / "run", sys.executable], stdout=subprocess.DEVNULL)
 
     if teardown:
         problem = ensure_loader_idle()
         if problem:
             print(f"loader not ready after the round: {problem}")
             return 1
+    if sheets.returncode:
+        print(f"screenshot conversion failed: {round_dir / 'run'}")
+        return 1
     return 0 if rounder.returncode == 0 else 1
 
 
