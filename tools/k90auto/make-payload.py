@@ -3,8 +3,8 @@
 
 usage: tools/k90auto/make-payload.py [--minimal] [--memsize HEX] [--identity NAME] NAME LABEL RAMDISK "EXTRA BOOT-ARGS"
 
-NAME is a registered kernel build; RAMDISK a root image under hackios-xnu-kernel/ (for an
-unattended run one whose etc/rc.jobs is rc.jobs.desktop). EXTRA BOOT-ARGS override desktop defaults.
+NAME is a registered kernel build; RAMDISK a packed root image (for an unattended run one
+whose etc/rc.jobs is rc.jobs.desktop). EXTRA BOOT-ARGS override desktop defaults.
 Use --minimal to omit the desktop profile for lower-level diagnostics. K90_WIFI_MAC_FILE (default
 hackios-xnu-kernel/fw-wifi/mac) supplies the device's address when pcie=10. Prints the run directory.
 Run from the top of the workspace.
@@ -235,7 +235,7 @@ if needs_factory_wifi(options):
     private_dir.mkdir(mode=0o700, exist_ok=True, parents=True)
     payload = private_dir / payload.name
 argv = ["python3", "xnuloader/mkpayload.py", "-o", os.path.relpath(payload, root),
-        "kernel=" + str(kernel.relative_to(root)), "ramdisk=" + str(ramdisk.relative_to(root)),
+        "kernel=" + os.path.relpath(kernel, root), "ramdisk=" + os.path.relpath(ramdisk, root),
         "--cmdline", cmdline, "--exact-cmd", cmdline, "--require", "kernel=" + digest(kernel),
         "--require", "ramdisk=" + digest(ramdisk), "--forbid-cmd", "loader_return_after",
         "--forbid-cmd", "modem_enroll",

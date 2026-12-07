@@ -745,6 +745,8 @@ def teardown():
 
 
 left, reset = teardown()
+if left == "returned-held" and failed is None:
+    failed = {"state": left, "elapsed_seconds": time.monotonic() - start}
 off_seen, mode, seconds = False, "unknown", 0.0
 restarted = False
 if left == "idle":

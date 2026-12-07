@@ -7,7 +7,7 @@ then this script puts in:
 
   - the libraries it builds from the current source: the Metal driver (tools/userland-driver/),
     the SpringBoard shim, libannibale-sb26 and the optional injection libraries;
-  - the AIR library tools/k90auto/build-air.py built and signed;
+  - the current HID input service and command mailbox, plus the signed AIR library;
   - etc/inject.conf, the gesture script as etc/rc.jobs, and the launchd jobs from jobs/ (in the job
     plists and in the launchd cache, which must agree);
   - the Wi-Fi firmware, when hackios-xnu-kernel/out/fw-wifi has it, and with BT_FW=1 the Bluetooth firmware
@@ -741,6 +741,8 @@ def main():
     vcomb_test = OUT / "video_combined_test"
     reflection_test = OUT / "metal_reflection_test"
     app = OUT / "libannibale-app.dylib"
+    input26 = OUT / "input26-obj/input26-service"
+    annsh = input26.with_name("annsh")
     assert air.is_file(), (f"{air} is missing; tools/k90auto/build-air.py writes it and signs it, "
                            "and ninja alone does not")
     assert AIR_RECORD.is_file(), "AIR build record is missing; run tools/k90auto/build-air.py"
@@ -779,6 +781,12 @@ def main():
                 "video_combined_test": build(VCOMB_TEST_SOURCES, "", VCOMB_TEST_FLAGS, vcomb_test, dynamic=False),
                 "metal_reflection_test": build(REFLECTION_TEST_SOURCES, "", REFLECTION_TEST_FLAGS, reflection_test, dynamic=False),
                 "app": build(APP_SOURCES, "/annibale/lib/libannibale-app.dylib", APP_FLAGS, app)}
+    for target, binary in (("input26", input26), ("annsh", annsh)):
+        commands[target] = [sys.executable, str(SRC_ROOT / "userland/compile_targets.py"),
+                            "--obj-dir", str(binary.parent), "--target", binary.name]
+        with (OUT / f"{target}.build.log").open("w") as log:
+            subprocess.run(commands[target], stdout=log, stderr=log, check=True, cwd=SRC_ROOT)
+        binary.chmod(0o755)
     for probe_config in LOG_PROBES:
         commands[probe_config.name] = build([probe_config.source], "/annibale/lib/" + probe_config.filename,
                                             probe_config.flags, OUT / probe_config.filename)
@@ -814,7 +822,9 @@ def main():
                             "userland/src/services/camera_device_native.inc",
                             "userland/src/services/camera_device_stream.inc", "userland/src/services/camera_pdaf.inc",
                             "userland/src/services/camera_isp.c",
+                            "userland/compile_targets.py", "userland/src/apps/annsh.c",
                             "userland/src/services/input26_service.c",
+                            "userland/src/services/input26_service.entitlements",
                             "userland/src/inject/inject_app.c",
                             "userland/src/inject/inject_app_network.inc",
                             "userland/src/inject/inject_cellular.inc",
@@ -918,6 +928,8 @@ def main():
     if (SRC_ROOT / "out/av-test-4s.mp4").is_file(): shutil.copy2(SRC_ROOT / "out/av-test-4s.mp4", dest / "share/av-test-4s.mp4")
     shutil.copy2(reflection_test, dest / "bin/metal_reflection_test")
     shutil.copy2(app, dest / "lib/libannibale-app.dylib")
+    for binary in (input26, annsh):
+        shutil.copy2(binary, dest / "bin" / binary.name)
     assert sha(dest / "lib/libannibale.dylib") == sha(userland), \
         "libannibale.dylib in the image is not the one this pack built"
     assert cpusubtype(dest / "lib/libannibale.dylib") == ARM64E_WITH_LIB64, (
@@ -935,6 +947,8 @@ def main():
                     if "not signed at all" in sig.stderr:
                         subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", str(exe_file)], check=True)
     for program in EXTRA_PROGRAMS:
+        if program.name in {input26.name, annsh.name}:
+            raise SystemExit(f"{program.name} is built by the packer; remove it from PAYLOAD_PROGRAMS")
         assert program.is_file(), f"{program} is named in PAYLOAD_PROGRAMS and is not a file"
         shutil.copy2(program, dest / "bin" / program.name)
     for required_bin in ("bin/annsh", "bin/trollstorehelper"):
@@ -1011,10 +1025,12 @@ def main():
     # directory this script filled, and only this one answers what the device will load.
     for name, product in (("/lib/libannibale.dylib", userland),
                           ("/lib/libannibalemetal.dylib", driver),
+                          ("/bin/input26-service", input26), ("/bin/annsh", annsh),
                           ("/lib/libannibale-app.dylib", app)):
         assert after[name]["sha256"] == sha(product), \
             f"{name} in root.apfs is not what this pack built"
     added = ({"/LaunchDaemons/" + name for name in EXTRA_JOBS if name not in JOBS_DROP}
+             | ({"/bin/input26-service", "/bin/annsh"} - set(before))
              | ({"/bin/lsprobe"} if PROBE and "/bin/lsprobe" not in before else set())
              | ({"/bin/bluetool", "/bin/bluetoothd"} - set(before) if BLUETOOTH else set())
              | (({"/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test", "/bin/metal_reflection_test"} | ({"/share/av-test-4s.mp4"} if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else set())) - set(before))
@@ -1042,7 +1058,7 @@ def main():
                 "/lib/AnnibaleMetal.bundle/AnnibaleMetal",
                 "/lib/libannibaleair.dylib", "/lib/libannibale.dylib", "/lib/libannibale-sb26.dylib",
                 "/lib/libannibale-media.dylib", "/lib/libannibale-vt.dylib", "/lib/libannibale-app.dylib",
-                "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
+                "/bin/input26-service", "/bin/annsh", "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
                 "/bin/metal_reflection_test", *(["/share", "/share/av-test-4s.mp4"] if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else []),
                 *("/lib/" + p.filename for p in LOG_PROBES),
                 *(["/lib", "/lib/libannibale-ax.dylib"] if AX_PROCESSES else []),
@@ -1135,6 +1151,8 @@ def main():
         "inject_conf": INJECT.strip(),
         "package_script_sha256": sha(Path(__file__).resolve()),
         "app_dylib_sha256": after["/lib/libannibale-app.dylib"]["sha256"],
+        "input26_sha256": after["/bin/input26-service"]["sha256"],
+        "annsh_sha256": after["/bin/annsh"]["sha256"],
         "inject_conf_sha256": after["/etc/inject.conf"]["sha256"],
         "jobs_sha256": hashlib.sha256(jobs).hexdigest(), "probe": PROBE,
         "skeleton_appended": appended, "jobs_dropped": sorted(JOBS_DROP), "job_env": [f"{n}:{k}={v}" for n, k, v in JOB_ENV],

@@ -6,10 +6,10 @@ import sys
 WIFI_BDF = "bd_p11.elf"
 DESKTOP_ARGS = (
     "metal=1 cpufreq=1 fb_threads=2 gpu_coherent=1 autounlock=1 "
-    "fb_flip=2 fb_beat=0 fb_hz=120 fb_ca_hz=120 dl_max=1 "
+    "fb_flip=2 fb_beat=0 fb_hz=120 fb_ca_hz=120 fb_idle_probe=3 dl_max=1 "
     f"touch_poll_us=4000 pcie=10 pcie_power=1 pcie_sleep_clock=board pcie_bdf={WIFI_BDF} "
     "pcie_smps_hpm=1 pcie_bt_en=1 pcie_aop_pdc=1 pcie_rddm=1 wifi=1 wifi_mlo=1 wifi_station=1 "
-    "ufs_write=1 bt=4 cam=5 fbwidth=1206 fbheight=2622 fbpitch=460"
+    "ufs_write=1 ufs_native_auto_hibern8=2 bt=4 cam=5 fbwidth=1206 fbheight=2622 fbpitch=460"
 )
 WIFI_FIRMWARE = ("amss20.bin", "regdb.bin", WIFI_BDF, "phy_ucode20.elf")
 BT_FIRMWARE = ("hmtbtfw20.tlv", "hmtbtfw20.ver", "hmtnv20.bin")

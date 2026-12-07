@@ -54,9 +54,15 @@ python3 tools/k90auto/cycle.py nas-check --kernel "$NAS_KERNEL_NAME" --nas-read-
 
 读取运营商配置时，用支持 PDC 查询的内核和同一个 `--nas-read-only` 入口。在轮次日志中检查 `PDC primary` 和 `PDC secondary` 两条结果；PDC 查询与 NAS 注册结果分开判读。WDS 保持关闭。
 
-读取小区和工作频段时选用支持 NAS `0x0043`、`0x0031` 和 `0x004f` 的内核。收尾后按 [k90auto 的 `--nas-read-only` 说明](../../tools/k90auto/README.md#8-渲染问题的无人值守检查) 对照辅订阅两个采样的读数。诊断结束后用 `cycle.py --reuse` 恢复基带关闭的日常载荷。
+比较卡槽时，用同一张 SIM 和同一内核分别运行 `--nas-read-only`。每轮先核对物理槽映射及 `active=1` 所在订阅，再对照该订阅的两次注册、附着及小区读数。默认数据以独立的 DSD 查询为准；槽位变化期间不调整默认数据，不开启 WDS。收尾后用 `cycle.py --reuse` 恢复基带关闭的日常载荷。[读数说明](../../tools/k90auto/README.md#8-渲染问题的无人值守检查)
 
 日常载荷默认提供原版蜂窝设置入口，实体基带保持关闭。验收时按第 4.1 节用 `ui.py` 打开设置、点选「蜂窝网络」并截图。系统可显示蜂窝网络简介；SIM 列表和移动数据另行验收。
+
+排查蜂窝网络警告时，复用 `modem=0 bb=1` 的日常配置，保持实体基带关闭。对支持该读数的内核，用 `python3 tools/k90auto/rsh.py "$ROUND_DIR" sysctl kern.annibale.bb_sahara` 读取握手计数。`peak_openers` 是同时打开连接的峰值；`completed` 是内核完成的读请求。两者都不需要向基带发请求。[握手阶段判据](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#921-分开核对-sahara-的打开与首读)
+
+用 `cycle.py` 重新打包时可加 `OSLOG=CommCenter OSLOG_DEBUG=1 OSLOG_MASK_PRIVATE=1 OSLOG_MATCH='com.apple.telephony.ipc:PCI|boot.ctrl|boot.mod' OSLOG_LINES=950`，启动参数保持 `modem=0 bb=1 modem_no_wds=1`。看接口 `1` 同次打开是否记录两次 `open pipe complete 0x0`，随后是否创建 `notify` 和发出 `read`。日志到达 `line limit reached` 后只能使用已覆盖的尝试。恢复日常桌面时去掉这些环境变量，再用同一内核执行 `cycle.py --require-wifi --tour 'home@2*1'`。
+
+需要区分 BBUpdater 的退出阶段时，只采集 `com.apple.telephony.abm:bbu|com.apple.telephony:boot.ctrl`。这两类日志中的阶段文本和结果字典含私有参数；启用私有日志前确认采集范围，原始记录仅存本机，分享时只摘录脱敏后的阶段名、状态码和完成标志。判读见 [BBUpdater 退出条件](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#922-bbupdater-在首读前打开-apticket-失败)。
 
 `--reuse` 使用原轮次的内核、辅助盘和启动卷，校验哈希后另存新载荷，只改启动参数并按需导入出厂 Wi-Fi 地址。每次使用新标签，复用轮结果保存在 `docs/progress/evidence/k90auto/reuse-<标签>/`。需要换内核或固件时走普通 `cycle.py --kernel`。日常轮次使用脚本完成上传、启动和收尾；以下 Fastboot 步骤仅供调试 loader 协议。
 

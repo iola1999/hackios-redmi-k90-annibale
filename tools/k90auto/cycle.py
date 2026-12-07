@@ -43,13 +43,13 @@ UNLOCK_WAIT = 420           # boot to the home screen
 SETTINGS_ICON = (0.385, 0.70)   # second column, fifth row; 0.616 is the empty space beside it
 # Kernel record used unless --kernel selects another build.
 KERNEL = "12377-cellular-ui-default"
-# Additional host-built programs to copy into /annibale/bin; trollstorehelper and annsh are already built into
-# userland/root/bin by userland/build.sh and verified by package.py.
+# Additional host-built programs to copy into /annibale/bin; package.py builds annsh
+# and checks that trollstorehelper is present.
 BOOT_PROGRAMS = []
 # These are observations used by cycle's report, not desktop defaults.
 TRACE_ARGS = "gpu_log=1 touch_lat=1"
-NAS_READ_ONLY_ARGS = "modem=3 bb=0 modem_no_wds=1 modem_nas_subscription=1"
-NAS_UNSAFE_KEYS = {"modem_pin_verify", "modem_wds_manual", "modem_enroll"}
+NAS_READ_ONLY_ARGS = "modem=3 bb=0 modem_no_wds=1 modem_nas_subscription=1 modem_nas_trace=1"
+NAS_UNSAFE_KEYS = {"modem_pin_verify", "modem_wds_manual", "modem_enroll", "modem_loc_probe", "ipa_data"}
 TOUR = [
     "home@3*2",
     "icons-layers=notify com.annibale.layers.Icon@4*0",
@@ -223,7 +223,7 @@ def main():
         args.seconds = 0
     if args.nas_read_only:
         if (boot_options(NAS_READ_ONLY_ARGS).keys() | NAS_UNSAFE_KEYS) & boot_options(args.boot_args).keys():
-            ap.error("--nas-read-only manages modem mode and does not allow PIN or data options")
+            ap.error("--nas-read-only manages modem mode and excludes PIN, data, enrollment and LOC probe options")
         args.boot_args = f"{NAS_READ_ONLY_ARGS} {args.boot_args}".strip()
     try:
         import numpy  # noqa: F401  (tour.py, summary.py and the screen tools read shots with it)
@@ -277,7 +277,7 @@ def main():
     if args.nas_read_only:
         if (not boot_options(NAS_READ_ONLY_ARGS).items() <= options.items() or
                 any(options.get(key, "0") != "0" for key in NAS_UNSAFE_KEYS)):
-            print("--nas-read-only requires diagnostic mode with WDS, native baseband and PIN verification off")
+            print("--nas-read-only requires the read-only modem profile without PIN, data, enrollment or LOC probes")
             return 1
     if args.require_wifi and not needs_factory_wifi(options):
         print("--require-wifi requires a desktop payload with pcie=10")

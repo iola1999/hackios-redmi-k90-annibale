@@ -195,3 +195,22 @@ IssacL04 的 SM8750 移植在 11-07 至 11-08 更新了原生 USB、SMMU 与虚�
 UniXNU 还核对了 ArmCpu、ArmDTPlatform、DarwinBoot、ShengHidInput、AppleKeyStoreState、Ath12kWifi 的近期提交；QcomBaseband、ArmSmmu4K、VerifiedRoot 的默认分支在本窗口没有新提交。设备目录已有 339 条记录，包含同机不同作者副本，未发现普通 K90／annibale；主仓最近 30 项 PR 已查看，未逐项审查全部开放 PR。
 
 本轮来源为官方仓库的提交、源码、说明与公开实测记录。后续实施需要按当前源码、加载产物和设备结果重新确认适用条件；不同 SoC、系统版本及图形后端的结果各自保留范围。
+
+## 8. 12 月 7 日补查：蜂窝网络
+
+| 公开实现 | 真机范围与 K90 的参考点 |
+|---|---|
+| [UniXNU/QcomBaseband `dd0199c`](https://github.com/UniXNU/QcomBaseband/blob/dd0199cf3300764ed52b23f4a47761f91fab21a2/README.md) | 作者报告 Coachz（SC7180，iPadOS 17）通过原版 CommCenter 注册 LTE、完成 CS/PS 附着，并用蜂窝 IPv4 加载网页，PDP 重连后仍能访问。设置可读卡和基带信息；eSIM 页面不完整。可对照 [Sahara](https://github.com/UniXNU/QcomBaseband/blob/dd0199cf3300764ed52b23f4a47761f91fab21a2/baseband/coachz_bb_sahara.h)、QMUX 和 `pdp_ip*` 的接口顺序。 |
+| [HakiOS `63fc2b4`](https://github.com/oosexgang/hakios-xnu-kernel/blob/63fc2b4633bac3af8e57dadab9f5a8d4cb940438/docs/cellular.md) | POCO X5 Pro（SM7325）的独立 QMI 路径已报告 LTE 注册；文档末尾仍记录数据会话被拒，调整后的 DPM/WDA/Bind 顺序待真机。状态栏读取注入层，数据接口用 `en1`；K90 可参考 [卡槽映射与数据口初始化](https://github.com/oosexgang/hakios-xnu-kernel/blob/63fc2b4633bac3af8e57dadab9f5a8d4cb940438/drivers/modem/hakios.mpss.c#L5360-L5371)。 |
+| [本仓 HackiOS K90](2026-12-01-rca-p13-baseband-sahara-sbl.md) | `iola1999` 的 SM8750 移植，内核上游为 `oosexgang`。早期用另一张 SIM 验证过独立路径 5G 注册。当前中国移动 SIM 的注册、IPA 数据面与原版设置仍待验收。 |
+
+原版设置借鉴 Coachz 的服务契约和初始化顺序，需逐项对照 23G90。数据口配置还可参考 [ModemManager QMI](https://github.com/linux-mobile-broadband/ModemManager/blob/main/src/mm-port-qmi.c) 和 [Linux IPA](https://github.com/torvalds/linux/tree/master/drivers/net/ipa)；IPA 寄存器、端点和 SMMU 配置用 SM8750 原厂资料。
+
+HakiOS 的 [POCO X5 Pro 第 37 轮](https://github.com/oosexgang/hackios-xnu-kernel/blob/2631f5d7d4f9d7322aca60991b34ba465dec343b/docs/ru/cellular.md#L282-L292) 实测逻辑槽 1 有卡、USIM 为 `DETECTED`、主 GW 未分配。上游随后把 `DETECTED` 加入[主 GW 预配](https://github.com/oosexgang/hackios-xnu-kernel/blob/2631f5d7d4f9d7322aca60991b34ba465dec343b/drivers/modem/hakios.mpss.c#L5821-L5865)的候选条件。K90 的[同卡换槽对照](2026-12-01-rca-p13-baseband-sahara-sbl.md#925-同一张中国移动-sim-换到卡-1)已确认物理槽到逻辑槽的映射，卡 1 最后一次读数同样停在 `DETECTED`。当前优先对照预配，不调整槽映射。
+
+## 9. 12 月 7 日补查：待机与视频
+
+- [UniXNU Ath12kWifi](https://unixnu.com/drivers/ath12k-wifi) 用 MSI 唤醒工作线程，并为协议计时器保留截止时间。K90 日常载荷仍用轮询和软件唤醒。原厂通过 GIC ITS 接收 MSI，当前 DesignWare 接收器的中断投递待验证。[K90 中断核对](2026-12-01-rca-p23-idle-power-gap.md#112-数据环中断的验收条件)
+- [UniXNU whyred 显示](https://github.com/N1709/UniXNU-whyred/blob/290269c3/drivers/WhyredDisplay/native/NativeLegacyDisplay.cpp) 按 VSync 回调订阅启停软件计时器。K90 已在无回调时停止计时器；需验证锁屏后哪些客户端仍注册，以及何时停止实际合成。同为 SM8750 的 Pagani 可对照灭屏与恢复，见 §4.2。
+- [UniXNU QcaBluetooth](https://github.com/UniXNU/QcaBluetooth/blob/986d6319d1d2819b27ed2c9786776f10bf63cc76/src/qbt_geni.c) 使用相同系列的 GENI UART，提供 DMA 及退出收尾，可参考顺序。K90 仍需核对板级引脚和 SMMU 配置。当前失败发生在首条 ROM 命令阶段，未进入正常的 IBS 省电流程。
+- 红果所用的双平面视频纹理已能在 K90 播放。上游同类 IOSurface 采样见 §3.5；USB 截图偶发跨帧和实际面板表现须分别验收。

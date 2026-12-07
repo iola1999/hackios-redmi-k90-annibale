@@ -69,16 +69,27 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             config = fixture(packed / "root/etc/inject.conf",
                              b"/annibale/lib/libannibale-app.dylib systemstatusd\n")
             image = fixture(packed / "root.apfs", b"previous packed image fixture")
+            input26 = fixture(packed / "root/bin/input26-service", b"previous input service")
+            annsh = fixture(packed / "root/bin/annsh", b"command mailbox")
             package = fixture(checkout / "tools/k90auto/package.py", b"package source")
             sources = {f"userland/src/inject/{name}": fixture(
                 checkout / "hackios-xnu-userland/userland/src/inject" / name, name.encode())
                 for name in ("inject_app.c", "inject_app_network.inc", "inject_cellular.inc")}
+            for name in ("input26_service.c", "input26_service.entitlements"):
+                rel = f"userland/src/services/{name}"
+                sources[rel] = fixture(checkout / "hackios-xnu-userland" / rel, name.encode())
+            annsh_src = "userland/src/apps/annsh.c"
+            sources[annsh_src] = fixture(checkout / "hackios-xnu-userland" / annsh_src, b"command mailbox source")
+            builder = "userland/compile_targets.py"
+            sources[builder] = fixture(checkout / "hackios-xnu-userland" / builder, b"input service target")
             manifest = packed / "manifest.json"
 
             def record():
                 manifest.write_text(json.dumps({
                     "root_sha256": BR.digest(image),
                     "app_dylib_sha256": BR.digest(app),
+                    "input26_sha256": BR.digest(input26),
+                    "annsh_sha256": BR.digest(annsh),
                     "inject_conf_sha256": BR.digest(config),
                     "package_script_sha256": BR.digest(package),
                     "sources": {name: BR.digest(path) for name, path in sources.items()},
@@ -97,7 +108,9 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             image.write_bytes(b"current packed image fixture")
             record()
             BR.verify_app_pack(packed, checkout)
-            for path in (app, config, image, package):
+            for path in (app, config, image, package, input26, annsh, sources[annsh_src],
+                         sources[builder], sources["userland/src/services/input26_service.c"],
+                         sources["userland/src/services/input26_service.entitlements"]):
                 with self.subTest(path=path.name):
                     original = path.read_bytes()
                     path.write_bytes(b"stale input")

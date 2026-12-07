@@ -107,7 +107,8 @@ class TestShotRaw(unittest.TestCase):
             (sheet_run / "shot-00001.raw").write_bytes(bgra_raw.read_bytes())
             (sheet_run / "shot-00002.raw").write_bytes(raw_bytes)
             shotraw.write_shot_meta(sheet_run / "shot-00002.raw", 16, 12, 80, "l10r")
-            subprocess.run(["bash", str(K90 / "sheets.sh"), str(sheet_run)], check=True, capture_output=True)
+            subprocess.run(["bash", str(K90 / "sheets.sh"), str(sheet_run), sys.executable],
+                           check=True, capture_output=True)
             with Image.open(sheet_run / "png/shot-00001.png") as im1:
                 self.assertEqual(im1.size, (1206, 2622))
             with Image.open(sheet_run / "png/shot-00002.png") as im2:

@@ -2,7 +2,7 @@
 
 本文由 `tools/bootargs.py` 从 `hackios-xnu-kernel` 的 `xnu/files/`、`xnu26/files/` 与 `xnu26/patches/` 生成，不要手工修改。参数的取值与作用见「读取位置」列出的源文件。运行时拼出的参数名和经由其他封装函数读取的参数不在表内。
 
-共 205 个参数。
+共 214 个参数。
 
 | 参数 | 读取位置 |
 |---|---|
@@ -94,6 +94,8 @@
 | `dadabt_vsc` | `bsd/dev/annibale/annibale_bt_ios.c` |
 | `dpa_probe` | `bsd/dev/annibale/annibale_dataplane_probe.c` |
 | `fb_src_tl` | `iokit/Kernel/MiniIOMobileFramebuffer.cpp` |
+| `gic_its_probe` | `osfmk/arm64/gic_v3_irq.c` |
+| `gic_its_queue_test` | `osfmk/arm64/gic_v3_irq.c` |
 | `gpu_cached` | `iokit/Kernel/AnnibaleGPU.cpp` |
 | `gpu_coherent` | `bsd/dev/adreno8/adreno8.c`、`iokit/Kernel/AnnibaleGPU.cpp` |
 | `gpu_irq` | `bsd/dev/adreno8/adreno8_hfi.c` |
@@ -124,10 +126,13 @@
 | `mic_sweep` | `bsd/dev/annibale/annibale_mic.c` |
 | `mic_v41` | `bsd/dev/annibale/annibale_mic.c` |
 | `modem` | `bsd/dev/annibale/annibale_modem.c` |
+| `modem_enroll` | `bsd/dev/annibale/annibale_modem.c` |
+| `modem_loc_probe` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_nas_subscription` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_nas_system_info` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_nas_trace` | `bsd/dev/annibale/annibale_modem.c` |
-| `modem_no_wds` | `bsd/dev/annibale/annibale_modem.c` |
+| `modem_nas_usage` | `bsd/dev/annibale/annibale_modem.c` |
+| `modem_no_wds` | `bsd/dev/annibale/annibale_modem.c`、`iokit/Kernel/AnnibaleBasebandClients.inc` |
 | `modem_pin_verify` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_uim_config` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_uim_extended` | `bsd/dev/annibale/annibale_modem.c` |
@@ -188,14 +193,17 @@
 | `touch_spi_hz` | `bsd/dev/annibale/annibale_goodix.c` |
 | `touchscreen` | `bsd/dev/adreno8/adreno8_rpmh.c`、`bsd/dev/annibale/annibale_goodix.c` |
 | `ufs_bench` | `bsd/dev/annibale/annibale_ufs.c` |
+| `ufs_bw_idle_timer` | `bsd/dev/annibale/annibale_ufshc.c` |
 | `ufs_check` | `bsd/dev/annibale/annibale_ufs.c` |
 | `ufs_coherent` | `bsd/dev/annibale/annibale_ufshc.c` |
 | `ufs_native` | `bsd/dev/annibale/annibale_ufs.c` |
+| `ufs_native_auto_hibern8` | `bsd/dev/annibale/annibale_ufshc.c` |
 | `ufs_native_bench` | `bsd/dev/annibale/annibale_ufs.c` |
 | `ufs_native_buffer` | `bsd/dev/annibale/annibale_ufshc.c` |
 | `ufs_native_check` | `bsd/dev/annibale/annibale_ufs.c` |
 | `ufs_native_hang` | `bsd/dev/annibale/annibale_ufshc.c` |
 | `ufs_native_leave` | `bsd/dev/annibale/annibale_ufshc.c` |
+| `ufs_native_link_probe` | `bsd/dev/annibale/annibale_ufshc.c` |
 | `ufs_native_slots` | `bsd/dev/annibale/annibale_ufshc.c` |
 | `ufs_native_spin` | `bsd/dev/annibale/annibale_ufshc.c` |
 | `ufs_shared_pa` | `bsd/dev/annibale/annibale_ufs.c` |
@@ -210,4 +218,5 @@
 | `virtio_net` | `bsd/dev/annibale/annibale_virtio_net.c` |
 | `virtio_sound` | `bsd/dev/annibale/annibale_virtio_sound.c` |
 | `wifi_mac` | `bsd/dev/annibale/annibale_lx.c` |
+| `wifi_msi_probe` | `bsd/dev/annibale/annibale_lx.c` |
 | `wifi_rejoin` | `bsd/dev/annibale/annibale_sta.c` |

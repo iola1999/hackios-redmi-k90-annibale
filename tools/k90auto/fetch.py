@@ -112,8 +112,7 @@ def main():
                 try:
                     data += base64.b64decode(m.group(2), validate=True)
                 except ValueError as error:
-                    del data[before:]
-                    print(f"fetch: invalid base64 at offset {before}: {error}")
+                    print(f"fetch: invalid base64 at offset {len(data)}: {error}", file=sys.stderr)
                     return incomplete(out, data)
                 continue
             m = re.match(r"\s*cat end (\d+) next (\d+)$", line)
@@ -121,15 +120,16 @@ def main():
                 size, after = int(m.group(1)), int(m.group(2))
         if dropped_msg is not None or size is None or after != len(data):
             err_offset = len(data)
-            del data[before:]
             if retries < MAX_RETRIES:
+                del data[before:]
                 retries += 1
                 reason = dropped_msg or f"fetch: no end line for offset {err_offset}"
                 print(f"{reason} (retry {retries}/{MAX_RETRIES} from {before})", file=sys.stderr)
                 continue
             if dropped_msg is not None:
-                print(dropped_msg)
+                print(dropped_msg, file=sys.stderr)
             else:
+                del data[before:]
                 print(f"fetch: no end line for offset {err_offset}:\n{answer[-400:]}")
             return incomplete(out, data)
         if len(data) > size:

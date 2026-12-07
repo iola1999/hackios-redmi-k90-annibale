@@ -188,6 +188,25 @@ class MakePayloadValidationTests(unittest.TestCase):
             self.assertIn("modem_uim_extended=1", tokens)
             self.assertNotIn("modem_enroll", [arg.split("=", 1)[0] for arg in tokens])
 
+    def test_absolute_kernel_and_userland_root_pack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            evidence = prepare_fake_workspace(root)
+            kdir = evidence / "kernel-12377-test"
+            record = json.loads((kdir / "kernel.json").read_text())
+            record["kernel"]["path"] = str(root / record["kernel"]["path"])
+            (kdir / "kernel.json").write_text(json.dumps(record))
+            (root / "hackios-xnu-userland").mkdir()
+            pack = (root / "hackios-xnu-kernel/out/pack").rename(root / "hackios-xnu-userland/pack")
+            env = {"K90_EVIDENCE": str(evidence), "MEMSIZE": "300000000", "IDENTITY": "v57"}
+
+            result = self.invoke(["12377-test", "custom-root", str(pack / "root.apfs"), "pcie=0"], env, cwd=root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = json.loads((evidence / "kernel-12377-test-custom-root/manifest.json").read_text())
+            entries = parse_xnup_entries((root / manifest["payload"]["path"]).read_bytes())
+            self.assertEqual(entries["kernel"], make_min_macho64())
+            self.assertEqual(entries["ramdisk"], (pack / "root.apfs").read_bytes())
+
     def test_end_to_end_env_and_cli_flags_embed_entries_and_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

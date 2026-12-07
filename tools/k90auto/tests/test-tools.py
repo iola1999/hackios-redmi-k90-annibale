@@ -767,6 +767,15 @@ class RunAutoTests(BootClockCases, unittest.TestCase):
         self.assertIn("returned.log", files)
         self.assertIn(["reboot"], sent)
 
+    def test_held_return_fails_the_round_even_when_recovery_succeeds(self):
+        result, summary, sent, files = self.teardown_case(FB_AFTER_STOP="returned-held 20 0")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(summary["left"], "returned-held")
+        self.assertEqual(summary["failed"]["state"], "returned-held")
+        self.assertTrue(summary["ready_for_next_run"])
+        self.assertIn("returned-held.log", files)
+        self.assertIn(["reboot"], sent)
+
     def test_kernel_that_leaves_running_mid_run_stops_the_queue(self):
         result, summary, sent, files = self.teardown_case(FB_AFTER_STOP="returned", FB_DROP_AFTER="1",
                                                           FB_DROP_TO="returned")

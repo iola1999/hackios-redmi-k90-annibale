@@ -76,10 +76,11 @@ K90_FREEZE_OFF=1 python3 tools/k90auto/run-auto.py ROUND_DIR 0 0,0,5
 - `run/shot-request` 出现时拍一张（`shot-now.py` 写这个文件，`SHOT_ON_ACTION=0` 忽略）；`run/stop-request` 出现时提前收尾。
 - `rsh.py ROUND_DIR COMMAND...` 把一行命令（最多 119 UTF-8 字节）交给 `run-auto.py`，经 `oem sh` 发给设备上的 `annsh`，输出从日志取回；内建命令见 `hackios-xnu-userland/userland/src/apps/annsh.c`。输出等待默认为 40 秒，慢原生调用可通过 `RSH_OUTPUT_TIMEOUT` 延长，调用方的子进程期限也要相应放宽。`rsh.py - COMMAND...` 不经过 `run-auto.py`，自行用 `fastboot oem sh` 发送并读取 loader 日志直到命令结束；`run/reboot.json` 中 `left` 为 `running-held` 的留机轮次也走这条路径，已退回 loader 的轮次直接拒绝。直连期间不要让其他进程操作设备。
 - `ios-state.py ROUND_DIR [--ls PATH] [--sysctl NAME] [--threads PID]` 通过 `rsh.py` 采集只读状态，默认覆盖进程、`trollstorehelper list`、`/Applications`、下载目录和 IPA 暂存目录，结果写入 `run/ios-state-*.json`。`trollstorehelper list` 列出 `/private/var/containers/Bundle/Application` 中已安装的应用；系统应用可通过 `trollstorehelper open` 和主屏复核。命令返回非零会保留在对应记录中；传输失败停止后续查询，并在报告里标明失败命令。
-- `fetch.py ROUND_DIR DEVICE_PATH OUT` 通过 `annsh cat` 分块读回设备文件并检查偏移连续性；丢行、缺少结尾行或 `rsh.py` 失败时从该块起点重读，每块最多 3 次，仍失败则以失败退出。
+- `fetch.py ROUND_DIR DEVICE_PATH OUT` 在设备空闲时先尝试 `outbox`，也可经 `annsh cat` 分块读取。`cat` 路径遇到丢行、缺少结尾行或 `rsh.py` 失败时，从该块起点最多重读 3 次。最终失败时，保留已有目标文件，已校验的连续数据写到 `OUT.partial`。
 - 启动日志核对：每份采样日志出现 `== XNULOADER v3 ==`、缺少 `== XNULOADER run (usb) ==`，或 `payload entry 'kernel' size` 与 `manifest.json` 的内核字节数不一致时，判定设备回退到常驻旧内核，`reboot.json` 记 `fallback` 并以非零退出。
 - 留机运行：`run/leave-running` 出现时取最后一份日志后结束，内核继续运行，`reboot.json` 的 `left` 记为 `running-held`；下一轮启动前由 `cycle.py` 的 `ensure_loader_idle()` 收敛到空闲 loader。
 - 收尾：`oem stop` 后按秒轮询状态（`K90_STOP_WAIT`，默认 70 秒），离开 running 后先 `get_staged` 保存 loader 持有的快照，再取串口日志。自动复位仅接受 `returned`、`returned-held`、`hung`、`hung-held` 及其完整零错误状态；未知状态、格式错误或复位命令失败会停止队列。内核始终不应答时不复位，保存 `running.log` 并以非零退出。`reboot.json` 的 `left` 记复位前的状态，完成条件是 loader 重新应答 idle 且启动卷常驻区为空。源码与实测见[无人值守收尾](../../docs/analysis/2026-10-28-unattended-teardown.md)。
+- `returned-held` 表示设备或内存未完成交接。复位成功时 `ready_for_next_run` 仍可为真，但本轮以非零退出；`reboot.json` 的 `failed` 保留失败状态。
 - 开机菜单：倒计时期间 `getvar result` 同样回答 `idle`，倒计时结束后菜单自动启动 `boot_a` 的载荷。`getvar boot-menu` 在倒计时期间回答 `active`，其余时间回答 `off`；判据见 [USB 恢复经验 §6.7](../../docs/analysis/2026-10-25-usb-recovery-lessons.md#67-刚开机的菜单与-fastboot-空闲)。
 - `run-auto.py` 在上传前和收尾读到 `idle` 时都查询 `boot-menu`，为 `active` 就发 `oem recovery` 锁定 Fastboot 空闲态；上传前锁定失败则拒绝上传。旧 loader 回答空值或错误时按原逻辑处理。
 - 收尾时菜单仍在倒计时，说明设备曾复位后重新开机：输出 `RESTARTED` 一行，`reboot.json` 的 `restarted` 记为 `true`，本轮以失败结束（`failed.state` 为 `idle` 或 `restarted`）。其余情况 `restarted` 为 `false`。
@@ -235,11 +236,26 @@ python3 tools/k90auto/respin.py docs/progress/evidence/k90auto/kernel-NAME-LABEL
 - 桌面启动参数见 [`boot_profile.py`](boot_profile.py)；`cycle.py` 另启用 `gpu_log=1 touch_lat=1` 供报告使用。`--boot-args` 覆盖桌面配置中的单个键。`CYCLE_FIXED_ARGS` 整组替换桌面配置，`CYCLE_CPU_ARGS` 和 `GPU_SPEED` 分别设置 CPU 参数与 GPU 档位。`CYCLE_PROGRAMS=路径[:路径]` 往辅助盘的 `/annibale/bin` 添加程序。
 - 默认桌面载荷使用 `modem=0 bb=1 modem_no_wds=1`。可打开原版「设置 → 蜂窝网络」，实体基带保持关闭。对照旧版无入口的桌面时用 `--boot-args 'bb=0'`。从该日常载荷复用并显式启动实体基带时，`bb` 默认改为 `0`；测试原版 CommCenter 接管须显式指定 `bb=1`。
 - `--reuse ROUND_DIR` 从指定轮次复制载荷，只改启动参数，并按需导入出厂 Wi-Fi 地址。原内核、辅助盘和启动卷用哈希核对，重新编译或更换固件时使用 `--kernel`。
+- 打包从当前源码构建并签名 `input26-service` 和 `annsh`。清单的 `input26_sha256`、`annsh_sha256` 来自生成后的辅助盘。复用旧轮次前，先核对实际辅助盘内的程序版本。
 - `--require-wifi` 在冷启动解锁后等待 `en0` 链路、IPv4 和 IPv4 默认路由，失败时跳过操作并返回非零。已有留机轮用 `wifi-ready.py ROUND_DIR` 执行相同检查；报告写到 `run/wifi-ready-*.json`，其中只有状态和耗时。
 - `idle-sample.py ROUND_DIR --seconds 60` 在区间两端各获取一次电量计、CPU 中断计数和进程 CPU 时间，保存到 `run/idle-sample-*.json`。先确认屏幕状态并等启动活动结束；只按相同亮度、供电和开机时长比较。USB 接着时，电池电流只反映电池端电流。
-- `--nas-read-only` 以 `modem=3 bb=0 modem_no_wds=1 modem_nas_subscription=1` 查询主、辅订阅。支持相应查询的内核用 `NAS subscription ... system info` 报告 LTE／NR 服务和拒绝原因，用 `NAS subscription ... selection` 报告制式、选网方式、业务域与注册限制。`-1` 表示字段缺省或无效。若载荷启用原版基带接管、PIN 验证或手动 WDS，脚本在切换设备前停止。
-- 射频复查使用 `--tour 'home@45*1' --teardown`，给辅订阅留出第二次采样时间。按 `sample` 对照 `reg`、`ps_attach`、`NR cell`、`RF` 和 `signal`；用工作频段与信道匹配结果核对小区读数。`NR cell` 的三项测量以十分之一单位记录（RSRP 用 dBm，RSRQ 和 SNR 用 dB）。`signal` 的 RSRP 为 dBm，对应的 `present=0` 时忽略该值。
-- 支持 NAS `0x0043` 的内核另有 `NAS subscription ... cell`。`lte_serving_in_list=1` 表示 LTE 同频列表包含服务小区 PCI，`nr_pci_valid=1` 表示 NR 小区的 PCI 在协议范围内。辅订阅首个小区应答后等待 20 秒，再读注册、系统信息和小区。使用[真机手册的诊断入口](../../docs/plan/device-test-playbook.md#4-启动测试轮)留足采样时间。
+- 支持 `c4_call_us` 的内核还会输出各核成功执行 C4 调用的累计耗时。`idle-sample.py` 记录区间增量 `c4_call_us_by_cpu`。计时在 XNU 发出调用前后取样，包含固件和虚拟机开销。
+- 加 `--power` 在内核内存记录 USB 输入和电池电流，采样前须关闭磁盘跟踪。只有样本覆盖采样区间、相邻读数间隔不超过 7 秒、USB 读数有效且电池全程满电停充时，才给出平均功率。其余情况保留原始样本。电池电流为负时，把放电功率计入估算负载。
+- 加 `--wifi-rings` 读取支持 `kern.annibale.wifi_rings` 的内核。`timeout` 是定时等待结束后的扫描，`signal` 是发送或停机等软件事件触发的扫描，`irq` 是由 CE/DP 中断处理函数触发的扫描，`other` 是首轮或不等待就继续的扫描。`work` 是 ath12k 给出的 DP 预算用量，不含所有 CE 与发送完成事件。
+- 加 `--ufs` 记录 UFS 控制器的中断、请求和读写字节增量。加 `--process-io` 通过 `annsh ps io` 读取 XNU 记到各进程名下的读写字节和逻辑写入量，两次读数按进程 PID 和启动时刻匹配。进程计数不含归到内核的全部 I/O，也不覆盖只在区间内短暂运行的进程。
+- 复用载荷做长时间待机对照前，先核对所需计数是否可读。使用 `--process-io` 时，先运行 `rsh.py ROUND_DIR 'ps io'` 检查输出有 `io` 记录；旧辅助盘上的 `annsh` 可能只输出普通进程表。采样只需控制器负载时，保留 `--ufs` 即可。
+- 支持 `kern.annibale.ufs_native_bandwidth` 的内核可在采样首尾另读该 sysctl。`requested_us` 是驱动保持峰值带宽请求的累计微秒数，`rises` 是请求次数，`vote_errors` 是提交或撤回失败的次数。此读数来自软件状态，未测量实际总线带宽或 UFS 链路驻留时间。
+- 对照 Wi-Fi 空闲轮询时，用同一内核和载荷分别设置 `wifi_idle_poll_ms=5` 和 `wifi_idle_poll_ms=10`。仅接受 `10` 作为试验值，其余取日常的 5 ms。两轮在相同开机时长锁屏，再用 `idle-sample.py --wifi-rings` 采样。解锁后复查 Wi-Fi 默认路由；两轮都保持实体基带关闭。
+- 检查 PCIe 是否收到 Wi-Fi 数据环发出的 MSI 时，用 `cycle.py --boot-args 'wifi_msi_probe=1 modem=0' --require-wifi` 启动支持该选项的内核。联网后用 `rsh.py ROUND_DIR sysctl kern.annibale.wifi_msi_status` 读取第 0 组锁存位；`& 0xff00` 只看 DP 向量。该试验保留轮询，未给 GIC 注册处理函数。完成后用 `cycle.py --reuse ROUND_DIR --boot-args 'wifi_msi_probe=0 modem=0' --require-wifi` 恢复日常配置。
+- 同轮用 `rsh.py ROUND_DIR sysctl kern.annibale.wifi_msi_route` 读取 DesignWare 第 0 组、PARF 两组全局事件及 GIC 状态。`global_*` 对应 INTID 172，`global_group` 是 `GICD_IGROUPR` 的单个位，`global_are=1` 时 `global_route` 取 `GICD_IROUTER`。`intx_pending` 的位 0～3 对应 INTID 181～184。读取不清除状态、不更改屏蔽位。各字段分次读取，快照不能确认中断来源或 CPU 投递。
+- `--nas-read-only` 以 `modem=3 bb=0 modem_no_wds=1 modem_nas_subscription=1 modem_nas_trace=1` 查询主、辅订阅。支持相应查询的内核用 `NAS subscription ... system info` 报告 LTE／NR 服务和拒绝原因，用 `NAS subscription ... selection` 报告制式、选网方式、业务域与注册限制。`-1` 表示字段缺省或无效。切换设备前校验载荷参数，要求关闭原版基带接管、WDS、PIN 验证、预配和自动定位探针。
+- 支持就绪前全局查询的内核，可在卡已识别但 USIM 尚未就绪时读取 `NAS standby` 与 `DSD current DDS`。逐订阅绑定和射频查询使用已确认的 USIM 就绪区间；区间变化即停止采样。两项全局读取均不修改订阅选择。
+- 复用旧内核前先核对定位行为。旧内核可能在基带上线后自行启动定位。支持 `modem_loc_probe` 的内核仅在显式设为 `1` 时自动启动 15 秒定位探针，原有手动定位入口仍可用。
+- 单卡射频复查使用 `--tour 'home@45*1' --teardown`，给活动订阅留出第二次采样时间。先核对两次注册及附着记录的 `ready` 相同且非零，再按 `sample` 对照 `NR cell`、`RF` 和 `signal`。`NR cell` 的三项测量以十分之一单位记录（RSRP 用 dBm，RSRQ 和 SNR 用 dB）。`signal` 的 RSRP 为 dBm，对应的 `present=0` 时忽略该值。
+- 支持两槽对照的内核对 `active=1` 的订阅监听服务状态及拒绝通知，首组读数后约 20 秒再查注册、系统信息、小区、频段和信号。`NAS subscription ... cell` 中，`lte_serving_in_list=1` 表示 LTE 同频列表包含服务小区 PCI，`nr_pci_valid=1` 表示 NR 小区的 PCI 在协议范围内。使用[真机手册的诊断入口](../../docs/plan/device-test-playbook.md#4-启动测试轮)留足采样时间。
+- 以 `msg=0x3` 确认活动订阅的服务状态和网络拒绝通知已启用，再对照 `serving indication`、`network reject` 和 `recheck serving_events=… reject_events=…`。计数只覆盖本次客户端收到并成功解析的通知。两项均为 0 时，只确认采样窗口内没有取得这些通知。
+- 支持 NAS `0x005c` 的内核在第二次射频采样后输出 `NAS standby`。用 `default_data` 和 `active_mask` 对照逐订阅读数：订阅编号和掩码位从 0 开始，`active_mask_present=0` 表示应答未提供掩码；`single_active` 仅在 `mode=1`（单待机）时使用。
+- 如果 MPSS 公告 DSD 服务，接着读 `DSD current DDS` 对照当前数据订阅。该行的 `subscription` 从 1 开始，`-1` 表示没有返回该字段。轮次不发送 DSD 切换命令。
 - 支持 PDC 查询的内核另在日志中以 `PDC primary` 和 `PDC secondary` 报告运营商软件配置。`active` 和 `pending` 分别表示是否返回活动配置和待切换配置；两项订阅都返回活动配置时，`matches_primary` 记录其是否相同。查询只读取配置，不打印配置 ID，也不切换订阅。
 - `PDC … info` 记录活动配置的版本。`cmcc=1` 表示配置说明中找到中国移动标识，`0` 表示说明存在但没有该标识，`-1` 表示说明缺省。
 - 启动测试轮前由 `ensure_loader_idle()` 将运行态（`oem stop` 后 `reboot` 加 `oem recovery`）、收尾态或 B 槽 Android（`recover-loader.py`）收敛到已枚举的 `xnuloader` 且 `result` 为 `idle`、启动卷常驻区为空，`boot-menu` 为 `active` 时视为未就绪。`recover-loader.py` 读到菜单仍在倒计时时输出 `RESTARTED` 一行，`cycle.py` 原样打印。显式指定 `LOADER_IMAGE` 或设置 `CYCLE_CHECKPOINT=1`（配合 `ANDROID_SERIAL`）时经 `reboot-lk.py` 进 LK、`set_active a` 并读回 `slot-retry-count:a: 7`，再启动对应镜像。
@@ -308,6 +324,9 @@ python3 tools/k90auto/screenrec.py docs/progress/evidence/k90auto/kernel-NAME-LA
 - `rsh.py` 两种走法：`rsh.py ROUND_DIR 命令` 经 `run-auto.py` 转发；`rsh.py - 命令` 对 `reboot.json` 里 `left: running-held` 的留机轮直连 `fastboot oem sh`。命令正文 ≤119 UTF-8 字节。输出经日志通道取回，有数秒延迟；`rsh: exit 3` 加 `no end of the output in cmd-N.log` 时去 `run/cmd-N.log` 或后续 `s*.log` 找输出。`rsh: exit 127` 表示设备侧命令不存在，通道本身正常。
 - 设备侧命令集：根盘没有 `killall`、`ps`、`kill`、`echo` 这些常规工具，进程和文件操作走 `/annibale/bin/annsh` 内建：`restart 名字...`（SIGKILL 后由 launchd 拉起，冷启动某个守护进程的标准做法）、`ps`、`kill SIG PID`、`cat`、`ls`、`rm`、`mkdir -p`、`chmod`、`sysctl`、`pull`、`outbox`、`inbox`、`process`、`maps`、`threads`。完整列表在 `hackios-xnu-userland/userland/src/apps/annsh.c` 的命令表。`annsh` 不带参数和 `annsh help` 都进交互模式挂住，不要跑。
 - `oem` 是 loader 侧 fastboot 命令，经 rsh 发给 annsh 会报 `oem: No such file or directory`。用 `ui.py ROUND_DIR shot NAME` 取得 `run/NAME.png`。采样中的轮次由运行器处理，已留机的轮次直接读取 USB，操作期间须独占设备。检查 Alpha 时保留原始 `.raw` 和对应的 `.raw.json`。
+- 目录超过 annsh 的输出上限时，可用 `ls PATH NAME_PREFIX` 按名称前缀筛选。例如查看某个进程已写完的崩溃报告时，用 `MessagesBlastDoorService-` 匹配正式文件名。
+- 带内存功率采样的内核可用 `rsh.py ROUND sysctl kern.annibale.battery_power_capture=1` 开始采样，写 `0` 停止，然后读 `kern.annibale.battery_power_report`。最多保存 96 条，重新开始时清空，重启后不保留。保持 `battery_trace=0` 可避免同步写数据卷；内存采样只在常规电池轮询中加读 USB 输入电流。USB 电压和电流须在同一轮轮询内取得，否则两列均为 `0`。电池电流为负表示放电。
+- 对照锁屏停刷时，`fb_idle_probe=2` 允许向 `kern.annibale.display_autorefresh_probe` 写 `3` 停刷至多 80 秒、写 `4` 提前恢复。每段首尾读取 `kern.annibale.display_activity`，核对刷新状态与帧计数；按完整区间校验充电状态和功率读数。[锁屏手动恢复](../../docs/analysis/2026-12-01-rca-p9-sleep-wake-chain.md#106-锁屏内手动恢复刷新)
 - 唤醒、解锁、返回桌面和打开应用统一使用 `ui.py ROUND_DIR unlock|home|open`，用法见[真机调试手册 §4.1](../../docs/plan/device-test-playbook.md#41-唤醒解锁与打开应用)。`autounlock=1` 只负责冷启动。测相机照片模式时，打开 `com.apple.camera` 后用 `anntouch tap 0.5 0.83` 按快门，从 `emit` 和 DCIM 新文件确认拍照结果。
 - 冷启动相机测首拍：`annsh restart cameracaptured Camera` 后立刻开相机点快门，会话初始化提交在 GPU 排队最久，是复现跨命令缓冲时序问题的窗口。
 - `respin.py ROUND_DIR --stop` 只对 running/held 轮次有效；报 `is not a running round` 时先 `fastboot devices` 与 `getvar product` 读设备实际状态。

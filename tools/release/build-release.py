@@ -286,7 +286,7 @@ def verify_release_root(root):
 
 
 def verify_app_pack(packed, source_root):
-    """Bind the released app library and injection list to this checkout's pack inputs."""
+    """Bind the released app library, injection list and helper executables to the pack inputs."""
     manifest = packed / "manifest.json"
     rebuild = "rerun tools/release/build-all.sh package"
     try:
@@ -310,6 +310,11 @@ def verify_app_pack(packed, source_root):
     require(source_root / "tools/k90auto/package.py", record, "package_script_sha256")
     for name in ("inject_app.c", "inject_app_network.inc", "inject_cellular.inc"):
         rel = f"userland/src/inject/{name}"
+        require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
+    require(packed / "root/bin/input26-service", record, "input26_sha256")
+    require(packed / "root/bin/annsh", record, "annsh_sha256")
+    for rel in ("userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/services/input26_service.c",
+                "userland/src/services/input26_service.entitlements"):
         require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
 
 

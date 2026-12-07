@@ -202,7 +202,8 @@ class LoaderStateTests(unittest.TestCase):
                 clock.assert_not_called()
 
     def test_read_only_nas_options_cannot_be_overridden(self):
-        for override in ("modem_no_wds=0", "bb=1", "modem_pin_verify=1"):
+        for override in ("modem_no_wds=0", "bb=1", "modem_pin_verify=1", "modem_enroll=1", "modem_loc_probe=1",
+                         "ipa_data=1"):
             with self.subTest(override=override), \
                     patch.object(sys, "argv", ["cycle.py", "test", "--nas-read-only", "--boot-args", override]), \
                     patch.object(cycle, "run") as run, patch("sys.stderr"):
