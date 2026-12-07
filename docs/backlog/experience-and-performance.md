@@ -222,4 +222,4 @@
 | S7 显示像素格式 | 显示像素格式切换。七步真机对照与返回桌面已通过，见 §1。 |
 | P13 界面显示 | [P13 SystemStatus 界面显示](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成)。两版发布库均与真机映射库读回一致，现行待验见 §3。 |
 | P13 移动数据 | P13 WDS 移动数据。`f7ef97f6` 的注册重查及后续 NAS 恢复查询补发均已过宿主和隔离链接。真机恢复与数据路径待验，见 §3。 |
-| P13 语音与短信 | 顶层 `5bc08a5` 记录端点生命周期回归和隔离构建。WMS 接收计数分类与 Raw Send 事务匹配已通过宿主回归及隔离 ARM64 链接。WMS 事件注册已通过宿主回归，单变量真机收到匹配的成功应答。候选及回退基线均因 `Placement` 故障中止，正常留机仍待验收。实际短信收发及正文交付待获准后使用受控对端验收。独立双向音频和原版应用端到端操作仍待验收。[P13 语音与短信](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#7-语音和短信) |
+| P13 语音与短信 | 顶层 `5bc08a5` 记录端点生命周期回归和隔离构建。WMS 接收计数分类与 Raw Send 事务匹配已通过宿主回归及隔离 ARM64 链接。WMS 事件注册已通过宿主回归，单变量真机收到匹配的成功应答。候选及回退基线均因 `Placement` 故障中止，正常留机仍待验收。实际短信收发及正文交付待获准后使用受控对端验收。独立双向音频和原版应用端到端操作仍待验收。12 月 8 日原版 CommCenter 注册后，「信息」发往 10086 的短信在 5G 与 LTE（CS 已附着）下均显示「尚未送达」；来电立即挂断。默认参数下 CommCenter 因 `bb activated: false` 不发送；加 `bb_sim_activation=1` 后发出 WMS Raw Send，5G 仅分组域注册时模块答 `QMI_ERR_NETWORK_NOT_READY`，还需 LTE 的 CS 附着或 IMS。[P13 语音与短信](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#7-语音和短信) · [12 月 8 日轮次](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9225-复位后不再恢复与-commcenter-的复位来源) |

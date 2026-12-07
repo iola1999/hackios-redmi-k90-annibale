@@ -2,7 +2,7 @@
 
 本文由 `tools/bootargs.py` 从 `hackios-xnu-kernel` 的 `xnu/files/`、`xnu26/files/` 与 `xnu26/patches/` 生成，不要手工修改。参数的取值与作用见「读取位置」列出的源文件。运行时拼出的参数名和经由其他封装函数读取的参数不在表内。
 
-共 214 个参数。
+共 215 个参数。
 
 | 参数 | 读取位置 |
 |---|---|
@@ -67,6 +67,7 @@
 | `battery` | `bsd/dev/annibale/annibale_battery.c` |
 | `battery_trace` | `bsd/dev/annibale/annibale_battery_trace.inc` |
 | `bb` | `bsd/dev/annibale/annibale_modem.c`、`iokit/Kernel/AnnibaleBasebandClients.inc` |
+| `bb_sim_activation` | `iokit/Kernel/AnnibaleBasebandClients.inc` |
 | `boot_epoch` | `bsd/dev/annibale/annibale_ufs_rw.inc` |
 | `bootcpu` | `osfmk/arm64/loader_return.c` |
 | `bt` | `bsd/dev/annibale/annibale_bt_hci.c`、`bsd/dev/mhi/mhi_pcie.c` |
@@ -131,7 +132,7 @@
 | `modem_nas_subscription` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_nas_system_info` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_nas_trace` | `bsd/dev/annibale/annibale_modem.c` |
-| `modem_nas_usage` | `bsd/dev/annibale/annibale_modem.c` |
+| `modem_nas_usage` | `bsd/dev/annibale/annibale_modem.c`、`iokit/Kernel/AnnibaleBasebandClients.inc` |
 | `modem_no_wds` | `bsd/dev/annibale/annibale_modem.c`、`iokit/Kernel/AnnibaleBasebandClients.inc` |
 | `modem_pin_verify` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_uim_config` | `bsd/dev/annibale/annibale_modem.c` |

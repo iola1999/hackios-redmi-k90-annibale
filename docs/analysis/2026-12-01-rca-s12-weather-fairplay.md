@@ -95,3 +95,11 @@ Apple 公开的 [WeatherKit REST API](https://developer.apple.com/documentation/
 - 同一载荷的前台及活进程后台回调也通过。测试应用均已卸载，Wi-Fi 默认路由复查通过。
 
 从真机读回 `weatherd` 作业 plist 和 launchd 缓存，两处均有以 `com.apple.weatherd` 为 `ClientIdentifier` 的原版 `LaunchOnDemand` 声明。自动唤起实测覆盖普通应用的 UIKit 回调。仍需在 `weatherd` 未运行时取得一笔由它提交的后台下载，核对完成事件、进程启动和任务交付。本轮未改变天气签名或预报加载时间。
+
+## 17. 本机 sapd 签名服务
+
+12 月 8 日在用户态仓库加入 [`userland/src/sapd`](../../hackios-xnu-userland/userland/src/sapd/README.md)，签名引擎为 ipatool v2.7.0 的 `internal/sap` 加 Unicorn 2.1.4，服务结构参考 HakiOS `tools/sapd`（第 11 节），源码为本仓自行编写。
+
+- `k36` 轮把构建产物推送到 `/private/var/annibale-sapd` 并前台启动，日志为 `listening on 127.0.0.1:8099` 和 `SAP session ready in 4.262s`，与 Apple 端点的 SAP 握手在设备上完成。
+- 用 Go 1.26 构建的版本启动即退出，信号为 `SIGILL`，出错指令是 `runtime.procyieldAsm` 中的 `mrs x1, cntfrq_el0`：本机内核在 EL0 拦截该寄存器。构建脚本默认改用 go1.25.5，它的自旋只用 `YIELD`。iPhone 内核是否允许 EL0 读取 `CNTFRQ_EL0`、`CNTVCT_EL0`，本机是否需要对齐，待核。
+- 未完成：设备上还没有发出过 `POST /sign` 请求；天气主程序、组件与 WeatherKit 认证服务把 Mescal 签名转给 `sapd` 的部分未实现，首版转发草稿按 AMS 的 Swift async 符号做 dyld interpose，未构建验证，没有入库；`sapd` 未纳入开机自启。同轮桌面的天气组件仍显示「天气不可用」。

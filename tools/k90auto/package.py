@@ -827,7 +827,6 @@ def main():
                             "userland/src/services/input26_service.entitlements",
                             "userland/src/inject/inject_app.c",
                             "userland/src/inject/inject_app_network.inc",
-                            "userland/src/inject/inject_cellular.inc",
                             "userland/src/tests/torch_test.c",
                             "userland/src/tests/sound_test.c",
                             "userland/src/tests/record_test.c",

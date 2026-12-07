@@ -98,6 +98,7 @@ Refs: P8
 
 - **严禁表象绕过（Workaround）与硬编码掩盖。** 遇到功能异常、权限重复弹窗、UI 黑底／白框、图标空白、守护进程退出、主线程卡死或文件操作失败时，必须通过反汇编与反编译（`dsc.py` 与 `idalib-mcp` 入口见第 7 节）、内核／驱动源码与日志查明苹果 iOS 原生框架期望的底层契约（VFS 属性与 vnode 操作、IOKit 服务树与属性、BSD／Mach 系统调用语义、launchd 守护进程与 XPC 服务、系统 Bundle／字体／本地化资源、GPU 着色器 IR 与寄存器语义），在内核、驱动或构建层补齐对应底层能力。
 - **明确禁止的做法。** 不得用方法交换（swizzling）强改 UI 视图背景色或伪造通知／权限授权返回值；不得在渲染管线编译失败时回退为固定纯色管线掩盖着色器错误；不得针对单个应用硬编码环境变量绕过通用容器目录初始化；不得用用户态定时轮询打包脚本代替内核块设备直写持久化。
+- **原版基带接管的例外。** 2026-12-07 起，用户授权按 [Coachz 的做法](docs/analysis/2026-11-12-upstream-review.md#8-12-月-7-日补查蜂窝网络)推进原版 CommCenter 路径：先用反汇编定位 CommCenter、BBUpdater 等原版组件阻断接管的具体检查，再只改写必要的条件分支或在该检查处替换返回值。改写对象使用系统二进制的副本，其余逻辑保持原样；副本 ad hoc 重签、经信任缓存载入，系统卷保持只读。每处改写记录原文件哈希、地址、原指令与理由，写入 [P13 分析](docs/analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md)。
 - **存储、分区与设备节点对齐 iPhone 真机拓扑。** 双系统部署采用 UFS LUN 0 独立分区，见[双系统分区与持久化部署手册](docs/plan/dual-boot-setup.md)。
   - `darwin`（默认 16 GiB，`/dev/ufs_darwin`）承载只读 APFS 系统卷与 Cryptex，支持原版未裁剪 `os.dmg + systemos.dmg + appos.dmg` 或 `system26.apfs`。
   - `darwin_var`（`/dev/ufs_darwin_var`）为可写 APFS 容器并挂载其中的 Data 卷；旧版 `ANNFS001` 内核与 `init` 挂载路径已移除，早期安装需先经 `annfs-to-apfs.py` 迁移。

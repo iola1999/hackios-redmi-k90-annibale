@@ -167,7 +167,7 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - 厂商 `gsi_register_device()` 在硬件 `enabled` 为假时仍可完成注册。[GSI 注册](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/gsi/gsi.c#L1738-L1764)
 - 已验证的只读入口仍缺当前 AP EE 启用状态及通道与事件环的关联。`gsi_status_enabled()` 直接读取硬件。验收仍需把同次启动的 AP EE、实际通道和对应事件环关联到完成通知。[GSI 状态读取](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/gsi/gsi.c#L3200-L3213)
 - 独立 `modem=3`、`bb` 未启用时，内核缓存 WDS 返回的 IPv4 参数并更新 MTU 和链路标志，尚未给 `pdp_ip0` 安装 BSD 地址或路由。`SIOCSIFADDR` 回调只更新接口标志，`ANNIBALE_MODEM_IOC_DATA_CALL` 只控制 WDS 请求。[WDS 参数处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L374) · [接口回调](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L325) · [数据呼叫 ioctl](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
-- 用户态蜂窝状态注入读取内核状态，现有 DHCP 示例配置 `en0`。所查生产入口尚无负责安装和撤销 `pdp_ip0` 地址及路由的调用方。[蜂窝状态读取](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc#L35) · [DHCP 示例](../../hackios-xnu-userland/userland/jobs/rc.jobs.net#L5)
+- 用户态蜂窝状态注入读取内核状态，现有 DHCP 示例配置 `en0`。所查生产入口尚无负责安装和撤销 `pdp_ip0` 地址及路由的调用方。[蜂窝状态读取](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/userland/src/inject/inject_cellular.inc#L35) · [DHCP 示例](../../hackios-xnu-userland/userland/jobs/rc.jobs.net#L5)
 - 受控 IPv4 生命周期终版候选已通过宿主检查。接口作用域路由只覆盖指定目的地址的 `/32`，归属以实际安装的 `pdp_ip0` 地址对象为准，源地址选择优先使用常规 IPv4 地址。测试路由限独立模式下获专门授权的控制面使用，默认路由及全局 DNS 仍由常规网络配置管理。
 - 宿主检查覆盖 Stop、WDS 端点丢失和 MPSS SSR 后撤销该会话创建的对象，也覆盖参数变化和会话失效后拒绝迟到配置。真机仍须核对实际新增和撤销的蜂窝侧路由及受控对端双向收发。
 - 数据路径可用、同一 MPSS 会话内确认 USIM `READY` 和 NAS 已注册，并取得移动数据业务授权后，再验收 WDS Start、当前网络参数、双向收发及 Stop 清理。双向流量须用 `pdp_ip0` 的接口捕获与受控对端记录核对同一测试流的请求和应答。接口计数和目的地址的路由查询只作旁证。[同会话注册判据](#9-插卡状态nas-解析与后续验收)
@@ -252,7 +252,7 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - QMUX 的普通异步读在结束时释放唤醒端口引用，入队前返回错误的请求由 MIG 清理。正常完成、取消、关闭、完成发送失败和重入已通过宿主回归及 ARM64 链接。WMS 真机目前只验了独立客户端的注册应答，QMUX 宿主夹具只交付过通知元数据。原版短信先核对原版客户端取得当前 WMS CID、收到匹配的 `SET_EVENT_REPORT` 成功应答，再确认同一通道读到 `0x0001` 通知。正文、按 transfer 标志所需的 ACK 和系统「信息」交付仍待验收。[异步读回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-read.py) · [完成处理](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp#L481)
 - Raw Read 和按 transfer 应答标志发送所需 ACK 都缺获授权的生产消费者。现设备节点也供只读状态消费者使用。待确定授权消费者后，验收单条短信正文读取和所需 ACK。
 - iOS 26.6.2（23G90）的 `SMSServiceSession` 按 `CTMessage` ID 调用 `acknowledgeIncomingMessageWithId:`，确认 CoreTelephony 交付。WMS `Send Ack`（`0x0037`）使用 transfer 的事务 ID，由当前 WMS 客户端按通知要求向基带确认。验收同一条获准的测试短信时，核对当前 CID 的通知和正文来源（transfer PDU 或匹配的 `Raw Read` 应答）。若通知要求 ACK，核对匹配应答，再确认「信息」显示正文。记录只留脱敏结果。[QMI WMS 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-wms.json)
-- 现有用户态注入代码读取内核状态以供部分 CoreTelephony 和 SystemStatus 调用。它没有接替 CommCenter 的基带启动、呼叫或短信会话。独立 QMI 接口可以验证 MPSS 的能力，原版拨号和短信应用仍依赖 CommCenter 的兼容传输。[蜂窝状态注入](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc)
+- 现有用户态注入代码读取内核状态以供部分 CoreTelephony 和 SystemStatus 调用。它没有接替 CommCenter 的基带启动、呼叫或短信会话。独立 QMI 接口可以验证 MPSS 的能力，原版拨号和短信应用仍依赖 CommCenter 的兼容传输。[蜂窝状态注入](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/userland/src/inject/inject_cellular.inc)
 
 - P13 语音与短信的首个宿主阶段覆盖选定 VOICE 端点撤销或更换时清除 `call_state`，以及 VOICE 和 WMS 接收只接受当前在线端点。短信计数仍累计。顶层 `5bc08a5` 记录当时的宿主回归及含 WLAN 的隔离 ARM64 整核链接。后续 Raw Send 宿主回归覆盖重复应答，也确认 WMS 端点撤销并以同一地址重新公告后，迟到的旧应答不计数。K90 上的端点同址重用、真实通话和短信交付仍待验收。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 
@@ -309,7 +309,7 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - 选定 NAS 端点撤销或更换后，立即清除并发布注册、运营商、制式及信号缓存。宿主对照复现了新端点省略可选字段时继续显示旧运营商和制式的问题。有效的非注册状态会退出 `REGISTERED`；此改动不终止已连接的数据会话。SSR 同时清除运营商代码。NAS、SSR、UIM 和 WDS 宿主回归通过，未重复采集真机状态。
 - 所选 UIM 端点撤销或更换时清除只读快照中的旧 SIM 状态。接收路径拒绝来自离线端点的迟到应答和通知。同端点重复公告保留 SIM 状态及在途查询，端点变化和 SSR 后的查询见 §9.7。[UIM 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-uim.py) · [UIM 查询时序](#97-dms-上线后的-uim-重查)
 - 独立 MPSS 注册诊断可在启动前显式设置 `modem=3 modem_no_wds=1`，不传 `bb=1`。该选项禁止独立 WDS 客户端发出启动、停止或运行参数请求，保留原有 NAS 查询。未设置时，WDS 默认行为和通用 `poll` 语义不变。宿主对照确认启用后通用 `poll` 仍查询 NAS，但不发送 WDS；原始 QRTR 客户端、原版基带桥及固件内动作不受此选项约束。12 月 4 日的 `p13-pin-verify` 已使用该诊断选项启动。[候选真机记录](#94-12-月-4-日的实体卡与注册读数)
-- 独立模式的 SystemStatus 服务显示不再把 QMI 服务上线当作有服务。它复用两秒刷新窗口内的只读快照；取不到有效快照，或快照报告归属无法确认的 `OFF`，则调用系统原方法。宿主回归覆盖缓存过期后收到网络拒绝或 SSR 后状态的情况。该显示只用于界面，不用于验收同会话注册。[用户态回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
+- 独立模式的 SystemStatus 服务显示不再把 QMI 服务上线当作有服务。它复用两秒刷新窗口内的只读快照；取不到有效快照，或快照报告归属无法确认的 `OFF`，则调用系统原方法。宿主回归覆盖缓存过期后收到网络拒绝或 SSR 后状态的情况。该显示只用于界面，不用于验收同会话注册。[用户态回归](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/tools/tests/test-cellular-service-state.py)
 - 基带桥限制当前打开者提交读请求，关闭或中止时同锁取消旧读。已取出帧的回调继续完成，队列中残留的帧仍可交给新打开者。与原版 close、abort 和 flush 的对照待做。宿主回归通过，尚未在真机验证 BBUpdater 或 CommCenter 接管。[读取生命周期回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-read.py)
 - C4 开启轮和 C4 关闭的 P14 诊断轮均提前返回启动菜单，末次快照都记录 MPSS `dlw_open failed`。P14 轮的第九次 PAS_SHUTDOWN 成功，第二次 DTB 和 modem PAS 成功，之后未见新的 FATAL 上升沿、READY 或 GLINK 重新接入。两轮都缺本次复位原因。先在已验证的静默基线观察自然事件，再决定是否需要单独关闭 modem 做对照。
 - 原版接管的阶段判据：先在 `sahara` 的 selector 3 路径看到真实端点交付 Hello，再确认主机响应、BBUpdater 结束、QMUX 客户端创建和节点 0 QMI 往返。旧记录里的 0 B 无法验收该链路。静默 A/B 仅切换 `bb=1` 后，候选观察到 16 次成功打开后关闭，探针未收到 selector 3；受理、拒绝、完成及通知均未覆盖。两臂 MPSS 和 GLINK 均上线，未观测到 `execenv=1` 或 BBUpdater 启动。基带桥设备端实现后，Hello 由桥在通道打开时投递，链路改按 bb=1 modem=3 轮验证清单核对。
@@ -357,8 +357,8 @@ macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类�
 - `inject.conf` 包含一条将该库注入 `systemstatusd` 的规则。辅助盘内的 launchd 缓存有该作业。
 - K90 真机载入轮采用 `7c947233` 对应构建，在 MPSS 关闭的静默条件下运行。读回辅助盘 747 个条目，只有目标库的内容及压缩属性变化，原注入配置一致。
 - 真机上唯一的 `systemstatusd` 进程映射了 `/annibale/lib/libannibale-app.dylib`。从映射指向的路径读回 88,000 字节，SHA-256 为 `d55f6bd226f78ab69deb665d9d4d4159b1b8ef4de3fa489c05c9f13583fa5a1a`，与 `01028a4` 的发布库逐字节一致，ad hoc 签名核验通过。设备保持健康桌面。
-- 后续宿主复现了运营商缓存问题。sysctl 读取失败或先读到旧值时，旧实现忽略有效二进制快照中的空 `operator_name`，继续显示上一运营商。修复后空字段也更新缓存，`CTCarrier.carrierName` 回退到系统原方法。宿主回归和隔离 arm64e 链接通过。[运营商缓存回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
-- 两秒缓存到期后，宿主复现了设备与 sysctl 读取失败时仍显示旧信号格的问题。候选每次刷新只使用本轮读到的值，缺失字段回退到系统原方法。宿主覆盖两秒内复用、有效 sysctl 降级和信号格为零，标准 arm64e 构建通过。显示恢复仍待真机验证。[显示回退回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
+- 后续宿主复现了运营商缓存问题。sysctl 读取失败或先读到旧值时，旧实现忽略有效二进制快照中的空 `operator_name`，继续显示上一运营商。修复后空字段也更新缓存，`CTCarrier.carrierName` 回退到系统原方法。宿主回归和隔离 arm64e 链接通过。[运营商缓存回归](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/tools/tests/test-cellular-service-state.py)
+- 两秒缓存到期后，宿主复现了设备与 sysctl 读取失败时仍显示旧信号格的问题。候选每次刷新只使用本轮读到的值，缺失字段回退到系统原方法。宿主覆盖两秒内复用、有效 sysctl 降级和信号格为零，标准 arm64e 构建通过。显示恢复仍待真机验证。[显示回退回归](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/tools/tests/test-cellular-service-state.py)
 - 真机使用 `aee5369` 辅助盘留机 99.7 秒。唯一 `systemstatusd` 进程映射候选库，读回摘要一致，严格签名检查通过。同次 Wi-Fi 扫描、`en0` IPv4 和默认路由均通过。主 GW 已选、USIM 为 `PIN_REQUIRED`，PIN1 剩余 3 次。NAS 仍在搜索，未建立 `READY` 区间。过期刷新读失败后的显示回退由宿主验证。
 - 同一开机检查原生 PIN 界面时，第一种办法在返回主屏并唤醒后超时，未完成唤醒后的截图采样。第二种办法未确认原版设置图标的位置，也未取得设置进入前台的记录。后续恢复轮的设置前台复核见 [§3.1](#31-设置中的蜂窝网络入口)。
 - 用 `SHARE=1` 离线合成 `c8f0b97` 的本地试验发布版本 `v0.0.0`。发布归档与辅助盘读回的 arm64e 库均为 88,000 字节，SHA-256 为 `f542a7bf72c3c51b5a6f9f7da29747df20190a3fe52d8d2d6bc09d60f699677e`。两份读回与隔离构建逐字节一致，ad hoc 签名、`systemstatusd` 作业和注入规则均已核对。
@@ -494,7 +494,7 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 
 本次快照由 `ANNIBALE_MODEM_IOC_OBSERVATION` 在真机读回，探针退出为 0。宿主的 arm64e 探针通过严格签名检查，设备读回的 SHA-256 与宿主产物一致。临时文件清理通过，设备在同一次开机继续运行。[只读 ABI](../../hackios-xnu-kernel/xnu/files/bsd/sys/annibale_modem_observation.h)
 
-当前独立模式的原版设置与桌面留存未观察到原生 SIM PIN 输入入口。CoreTelephony 和 SystemStatus 注入路径读取状态，原版 CommCenter 接管仍待验收。现有 `anntouch` 通过命令行参数接收动作。原生 PIN 验证仍待确认对应界面及私密输入路径。[蜂窝状态读取](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc) · [触摸命令入口](../../hackios-xnu-userland/userland/src/apps/anntouch.c)
+当前独立模式的原版设置与桌面留存未观察到原生 SIM PIN 输入入口。CoreTelephony 和 SystemStatus 注入路径读取状态，原版 CommCenter 接管仍待验收。现有 `anntouch` 通过命令行参数接收动作。原生 PIN 验证仍待确认对应界面及私密输入路径。[蜂窝状态读取](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/userland/src/inject/inject_cellular.inc) · [触摸命令入口](../../hackios-xnu-userland/userland/src/apps/anntouch.c)
 
 后续 `ipa-ap-smr` 轮在 700 毫秒记录 MPSS `READY`。日志先记录 `10004003`，随后 `backboardd` 中止。第二个 SpringBoard 出现后，健康检查在 14.2 秒结束本轮，软件恢复后读到 `xnuloader`、`idle` 及空常驻区。本轮未取得运行态 Wi-Fi 读数。
 
@@ -751,10 +751,10 @@ GLINK 接收修订版让 QRTR 在同步回调期间直接读取 worker 的重组
 ### 9.8 NAS 制式与 CoreTelephony 显示
 
 - 旧内核会把未知制式映射为 LTE，Signal Info 也能覆盖 Serving System 的制式。修复后，内核仅从通过校验的 Serving System 应答或通知发布制式，分别记录 `Unknown` 和 `None`。信号消息继续独立更新测量值和格数。[NAS 接收路径](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_nas.inc)
-- 旧 CoreTelephony 路径在基带仍搜索时即可返回 NR。仅当同一内核快照确认 USIM 为 `READY`、网络已注册且制式可映射时，适配才提供项目制式值。[用户态回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
+- 旧 CoreTelephony 路径在基带仍搜索时即可返回 NR。仅当同一内核快照确认 USIM 为 `READY`、网络已注册且制式可映射时，适配才提供项目制式值。[用户态回归](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/tools/tests/test-cellular-service-state.py)
   - `currentRadioAccessTechnology` 优先采用快照中的合格制式，取不到时调用系统原方法。
   - `serviceCurrentRadioAccessTechnology` 优先返回系统原方法的非 `nil` 字典。原值为 `nil` 时才尝试用合格快照生成字典。
-- `CTCarrier.allowsVOIP` 描述运营商是否允许在其网络使用 VoIP，用户态修订保留系统原 getter。主 USIM 已选、等待 PIN1、QMI 就绪且 NAS 搜索的宿主回放确认原方法的 `false` 和 `true` 均可读回。宿主回归及隔离 arm64e 库构建和严格签名检查通过。真机尚待只更换该库复核载入和 getter 返回。普通电话仍按 §7 的 QMI、受控对端和双向音频判据验收。[用户态实现](../../hackios-xnu-userland/userland/src/inject/inject_cellular.inc) · [宿主回归](../../hackios-xnu-userland/tools/tests/test-cellular-service-state.py)
+- `CTCarrier.allowsVOIP` 描述运营商是否允许在其网络使用 VoIP，用户态修订保留系统原 getter。主 USIM 已选、等待 PIN1、QMI 就绪且 NAS 搜索的宿主回放确认原方法的 `false` 和 `true` 均可读回。宿主回归及隔离 arm64e 库构建和严格签名检查通过。真机尚待只更换该库复核载入和 getter 返回。普通电话仍按 §7 的 QMI、受控对端和双向音频判据验收。[用户态实现](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/userland/src/inject/inject_cellular.inc) · [宿主回归](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/tools/tests/test-cellular-service-state.py)
 - 10 项宿主检查、91 项 QMI 检查和 ARM64 整核链接均通过。用户态候选为 arm64e，ad hoc 签名通过。以 `c8f0b97` 发布辅助盘为基线，比对除卷根目录外的 738 个条目，只有 `libannibale-app.dylib` 被替换。
 - `189d036` 的真机载入轮只更换辅助盘。同次开机的唯一 `systemstatusd` 进程已映射该库。读回映射路径指向的文件，其 SHA-256 与候选一致，严格签名检查通过。
 - 该载入轮早期读到主、辅 GW 均未分配，NAS 为 `reg=2`。实机 CoreTelephony 方法返回值仍待验证，设备保持在健康的 iOS 桌面。
@@ -1001,6 +1001,126 @@ Android 16 的 `PhoneSwitcher` 在 RadioConfig 支持首选数据基带命令时
 - 内核 SHA-256 前缀 `a115e88c5fa9`，诊断载荷模板 `9109ef039f31`。450 行额度覆盖前五次退出，后 11 次只有内核计数。末次记录 16 次打开、32 次启动、0 次读写请求、1 个待取 Hello，实体基带状态为 `0`。
 - 退出记录见 `run/s013.log`、`s021.log`、`s023.log`，末次计数见 `run/sahara-final.txt`。原始日志仅存本机；诊断时未改 ABM 偏好。
 - `sahara-bbu-desktop` 使用相同内核，去掉探针后恢复日常桌面。Wi-Fi 默认路由复查通过，四个系统进程在两次采样中 PID 未变，实体基带仍关闭。本轮未修改卡槽或建立移动数据会话。
+
+#### 9.22.1 APTicket 的两个来源
+
+用户 12 月 7 日同意按 Coachz 的做法推进原版路径。23G90 `libBBUpdaterDynamic` 的 FDR 配置函数先记录 `FDR factory data directory`，再经 `MSUDataAccessor` 取得 APTicket 路径。
+
+- `0x20e13348c` 检查更新选项是否带有 APTicket 数据。带有时记录 `Using the APTicket that is passed in as an option` 和 `Is performManFlow?`，不读取文件。
+- 未带时记录 `Using the APTicket in the FS to create the FDR option`，在 `0x20e133580` 初始化 `BBUFileDataSource`。初始化失败即记录 `APTicket FileDataSource class init failed`，返回 `0x6e`（110），与 9.22 的真机记录一致。
+- 同一库引用 `bbcl`、`bbpv`、`bbpc` 三类 FDR 数据，并分别创建 CAL、PROV、PAC 的 FDR 字典。K90 没有 Apple 的出厂 FDR 数据；票据的签名检查和缺少 FDR 数据时的处理仍待逐段分析，再决定由 CommCenter 选项传入票据，还是在检查处改写。
+
+#### 9.22.2 放入 APTicket 后进入 AMSS
+
+[`mkbbfw.py`](../../hackios-xnu-userland/userland/mkbbfw.py) 现在在启动卷的同一清单目录写入 `System/Library/Caches/apticket.der`。内容是不带签名的 IM4M，只列出 loader 的模拟身份（芯片 `0x8150`、主板 `0x08` 和 ECID）。
+
+`bbu-apticket`（内核 `1e9e658859bd`，启动卷 `02eb9dc0a9ae`，`modem=0 bb=1 modem_no_wds=1`，实体基带关闭）的结果：
+
+- PBL 接收 1,404,956 字节镜像后进入 SBL。Sahara 依次完成 Hello、4096 字节镜像读取和结束指令，桥随后报告 `AMSS entered (bootstage 2)`。9.22 记录的 110 退出没有再出现。
+- CommCenter 打开 `qmux1`、`qmux2` 和 `refs`，为 NAS、DMS、VOICE、WDS、UIM、DSD、PDC 等标准服务及 `0xe1`、`0xe2`、`0xe4`、`0xe5`、`0xe7`～`0xea` 私有服务申请客户端。桥对私有服务的请求一律回复不支持，例如 `0xe2` 的 `0xb001`、`0xb00c`、`0xe000`。
+- CommCenter 进程未更换 PID，但随后再次执行 PBL、Sahara 和 AMSS 流程，说明它在反复重启基带。主屏状态栏出现一格蜂窝信号，Wi-Fi 图标不再显示，没有运营商名。
+- 下一步参照 Coachz：开启实体基带，标准服务转发到 MPSS，并为 BSP 等私有服务给出最小应答，让 CommCenter 停止重启基带。恢复的日常载荷 `7add2b410ed0` 通过 Wi-Fi 默认路由检查，实体基带为 `0`。
+
+#### 9.22.3 BSP 最小应答与实体基带接入
+
+桥按 Coachz 的做法应答 BSP（服务 `0xe2`）的芯片信息 `0xb001`、激活登记 `0xb00c`（附激活指示）、配置下发 `0xe00d` 和运营商文件分段 `0xa000`。三版内核均用 `modem_no_wds=1`，桥拒绝 CommCenter 的 WDS 客户端。
+
+| 内核 | 启动参数 | 结果 |
+| --- | --- | --- |
+| `12377-k8-bsp-count` | `modem=0 bb=1` | 开机 panic：`string operation caused an overflow`。激活指示的五个 TLV 共 20 字节，超出 16 字节的状态缓冲区。 |
+| `12377-k9-bsp-fix`（`52dbf760f4e8`，缓冲区 32 字节） | `modem=0 bb=1` | 8 次基带启动周期内，`0xb001` 应答 16 次，`0xb00c` 应答并发出指示 8 次。另有 9 类私有请求每周期各回复一次不支持，CommCenter 仍反复重启基带。 |
+| 同一内核，`cellular-native/mpss-bridge` 轮 | `modem=3 bb=1` | 约 8 分钟内只完成一次 Sahara 和 AMSS 启动，ABM 记录 `Baseband bootup succeeded`（总启动 299 ms）。CommCenter 未再重启基带。 |
+
+`modem=0` 时 MPSS 未运行，CommCenter 的标准 QMI 请求得不到应答，这是此前反复重启基带的主要来源。实体基带接入后的状态：
+
+- 设置的「蜂窝网络」页出现「中国移动」分组，含本机号码和 SIM 卡 PIN 码入口；状态栏只有空信号点，没有运营商名。
+- CommCenter 记录卡 1 为 `kSimStateInactive`、卡 2 为 `kSimStateNoSim`，射频模式为 `kOffline`。它发出的 UIM 请求有 `0x20`、`0x21`、`0x24`、`0x2a`、`0x2e`、`0x2f`、`0x5559`、`0x555f`，没有发送 `0x38`（Change Provisioning Session）。卡 1 的主 GW 会话因此仍未分配，`0x24` 返回 `NOT_PROVISIONED`。
+- 高通基带拒绝 Apple 扩展的 NAS（`0x5556`、`0x5557`、`0x5562` 等）、UIM（`0x5559`、`0x555f`，`INVALID_QMI_COMMAND`）和 DMS（`0x555c`）请求。标准 NAS `0x03`、`0x45`、`0x4f`、`0x6c` 也返回错误码 `0x05`，原因待查。
+- 新出现的私有请求：`0xe1/0x3a`，`0xe2` 的 `0xe00f`、`0xe018`、`0xe029`、`0xe02a`，`0xe4/0x1000`，`0xe7` 的 `0x1`、`0x4`，以及 `0xea/0x2202`。
+
+同一内核的 `radio-why` 轮把 CommCenter 日志限定在 SIM、射频和注册相关类别，记录到完整的接管过程：
+
+- CommCenter 记录 `Radio (kOnline), SIMs are settled` 和 `Baseband booted in online mode`。基带自行建立了 USIM 会话，UIM `0x32` 指示随之到达，CommCenter 没有发送 `0x38`。
+- 卡 1 依次经过 `kSimStateInactive`、`kSimStateDetected`，最后进入 `kSimStateReady`（`kUSim`）。CommCenter 随后记录 `RegisteredNetworkInfo [kRatLTE, kLTE, kRegisteredHome]`，并发出 `kRegistrationDisplayStatusNotification`。
+- 状态栏仍只有空信号点。原因在用户态：`libannibale-app.dylib` 在 `systemstatusd` 等进程内交换了 `STTelephonyStatusDomainSIMInfo` 的 `signalStrengthBars`、`serviceState` 及 `CTCarrier`、`CTTelephonyNetworkInfo` 的方法，按内核独立客户端的快照返回值。`bb=1` 时独立客户端不注册网络，快照有效但不在服务区，交换后的方法因此一直返回「无服务」。
+
+这段方法交换已从用户态删除（`inject_cellular.inc` 及其宿主回归）。内核的 `kern.annibale.modem_state` 和 `cellular_*` 改为只读，用户态写回信号格的路径一并删除。`native-bars` 轮用同一内核和参数复测：状态栏显示 3 格信号，控制中心显示「中国移动」和信号格，设置的「蜂窝网络」页显示中国移动分组。
+
+剩余事项：
+
+- `mobileactivationd` 报 `Unbrick failed`，CommCenter 的数据设置记录 `kDataNotSupported{ActivationStatus failed in DataSettings}`，移动数据先被激活状态拦下。
+- 桥用 `modem_no_wds=1` 拒绝 CommCenter 的 WDS 客户端，IPA 数据通路也未接入。
+- 本机 MPSS 的 NAS 服务最多同时接受 10 个客户端。CommCenter 开了 19 个 NAS 客户端，桥给每个客户端单独分配一个 QRTR 端口。`native-bars` 轮中 cid 1～10 的请求全部成功，cid 11～19 全部返回 `0x05`（`QMI_ERR_CLIENT_IDS_EXHAUSTED`）；同一份请求字节在低 cid 上成功，原因在客户端上限，与 TLV 无关。
+- 上限按同时打开的客户端计算。`daily-default` 轮（内核 `42ca4b33f5de`，日常默认参数）中 cid 11～16 全部返回 `0x05`，部分客户端关闭后创建的 cid 17～19 正常应答。
+- 该轮请求最多的 cid 16 有 10 次请求失败，状态栏只显示空信号点；`native-bars` 轮的信号驱动落在 cid 7，显示 3 格。信号能否显示取决于开机时序，修复前不能稳定显示。
+- 修复与复测见 [9.22.4](#9224-nas-共用端口与基带的承载切换崩溃)。
+- 此前看到的 Apple 扩展 NAS 请求（`0x5556`、`0x5557` 等，属小区监控）返回 `0x05`，原因同样是客户端上限；`0x5569`、`0x5578`、`0x557c` 返回 `0x5e`，基带确实不支持，只影响诊断信息。这些请求都不影响注册和信号显示，桥不需要合成应答。
+
+#### 9.22.4 NAS 共用端口与基带的承载切换崩溃
+
+桥把 CommCenter 的全部 NAS 客户端（两个通道合计约 18 个）放到同一个 QRTR 端口上。请求离开时换成桥自己的事务号，应答按事务号还给发起的客户端，指示按各自的 cid 复制给每个 NAS 客户端。WDS 和 QOS 仍是一个客户端一个端口。四轮均用 `modem=3 bb=1 modem_no_wds=1`，CommCenter 的 os_log 经 `OSLOG` 转进内核日志。
+
+| 轮次（内核） | 改动 | 结果 |
+| --- | --- | --- |
+| `mux`（`12377-cc-k11-mux`） | NAS 共用端口 | NAS 应答不再出现 `0x05`。桥的客户端表只有 64 格，CommCenter 共申请 82 个客户端，18 个在 CTL 分配时被拒。NAS 的服务状态 `0x24`、系统信息 `0x4e`、信号 `0x51` 指示全部消失，状态栏一格，CommCenter 记录 `Not CS attached, reporting one bar`。 |
+| `cap`（`12377-cc-k12-cap`） | 客户端表 128 格，QRTR 端口表 160 格 | 82 个客户端全部分配。崩溃前 CommCenter 记录 `Signal bars: 3`，随后 CS 附着由真变假。 |
+| `ind`（`12377-cc-k14-ind`） | 共用端口上的 NAS Register Indications 不关闭任何指示 | `0x24`、`0x4e`、`0x51` 指示恢复，CommCenter 记录 `CS attached is changing from false to true`。 |
+
+- 指示消失的原因：模块端为共用端口只保存一份指示订阅，CommCenter 的部分 NAS 客户端在 Register Indications（`0x0003`）里关掉了其他客户端需要的指示，最后一次请求对所有客户端生效。`ind` 轮起，桥把共用端口上这条请求的每个单字节开关改为 1，8 个客户端的请求被改写。代价是 CommCenter 关掉的指示在模块端保持打开，锁屏时的指示数量未测量。
+- `cap` 与 `ind` 两轮及更早的 `daily-default` 轮都在开机后约 1～1.5 分钟出现 MPSS 崩溃，SMEM 421 记录 `lte_rrc_llc.c:8583:Assert 0 failed: DS_3GPP_BEARER_SWITCH_COMPLETE_IND not rcvd from DS in 2600ms`。`radio-why`、`native-bars`、`mux` 三轮在观察窗口内未崩溃。
+- 崩溃后的重启没有完成：内核记录 `PAS_SHUTDOWN modem=(4291821496,0)`、`left off: PAS transaction not settled (restart 0 of 3)`，QRTR 上的模块服务全部撤回，CommCenter 此后的客户端申请都得到 `QMI_ERR_INVALID_SERVICE_TYPE`，直到下次开机。PAS 4 关闭返回 `0xffcfffb8` 与第 9 节前文的停机记录相同。
+- 崩溃与来电无关：`pdc` 轮没有拨入，同样在注册后约 1.5 分钟崩溃。独立驱动的 `cmcc-auto-diag` 轮记录过同一时刻：基带按语音优先工作，取不到 IMS 语音时约 90 秒后离开 5G（见[开机自动激活](#开机自动激活)）。推测这次制式切换要迁移数据承载，AP 侧 IPA 未初始化，DS 无法完成，断言在 2.6 秒后触发。桥的对应改动与复测见 [9.22.5](#9225-复位后不再恢复与-commcenter-的复位来源)。
+
+#### 9.22.5 复位后不再恢复与 CommCenter 的复位来源
+
+12 月 8 日的 k17～k36 轮均用 `modem=3 bb=1 modem_no_wds=1`，CommCenter 的 os_log 经 `OSLOG` 转进内核日志。k17 起连续几轮开机后状态栏一直在搜索，定位到的原因是 CommCenter 复位基带后模块不再回到在线。
+
+- 复位后不恢复：CommCenter 用 DMS Set Operating Mode `4` 复位基带，模块应答后不再响应 NAS 请求，直到下次开机。iPhone 的基带会自行重启，本机的 MPSS 重启尚未打通（见 9.22.4）。因此本次开机内任何一次复位都会让蜂窝网络失效。
+- 复位来源一，ATCS 超时：COEX（`0x22`）的 Apple 扩展消息 `0x55` 偶尔得不到模块应答，CommCenter 等 25 秒后硬复位，日志为 `ATCS_TIMEOUT on message for svc=34 client=1 (txid=9 msgid=0x55)`。
+- 复位来源二，附着 APN 下发失败：CommCenter 匹配中国移动运营商包后，AttachAPN 用 WDS `0x00c8` 下发 3GPP 附着 APN。`modem_no_wds=1` 时桥回 `NOT_SUPPORTED`，CommCenter 记录 `settings push failed!`，随后以 `Resetting baseband after Failure to Push` 软复位。运营商包的匹配结果在开机间保留，k15 首次匹配后每次开机都会走到这一步。
+- COEX 的另外四条 Apple 扩展 `0x4b`、`0x4d`、`0x4e`、`0x58` 模块同样答 `NOT_SUPPORTED`，CommCenter 的 coex 模块记录错误。`k23` 轮这些错误消失后软复位仍然发生，日志中复位前的推送失败来自附着 APN。
+
+桥的对应改动：
+
+- 20 秒内模块没有应答的请求由桥代答 `NOT_SUPPORTED`，迟到的应答丢弃（`AnnibaleBasebandPolicy.inc`）。
+- 五条 COEX Apple 扩展由桥应答成功，不再发给模块（`bb_coex_local`）。它们配置 Apple 基带与 Apple Wi-Fi、蓝牙芯片的共存，本机不适用。
+- WDS `0x00c8` 在 `modem_no_wds=1` 时由桥应答成功，不下发，模块沿用自带的运营商配置（11 月 15 日的决定）。
+- 每次 NAS 服务状态（`0x24`）变化记一行日志；`modem_nas_usage=2` 时，每次注册后由桥发出数据优先的选网设置，持续到基带下次上电，与独立驱动相同。
+- MPSS 停止时打印最近 128 条 QMI 消息的方向、服务、消息号和距停止的毫秒数，用于判断断言前的请求。
+- 共用 NAS 端口上，CommCenter 绑定到卡 2 的 Bind Subscription（`0x45`）以及这些客户端的选网设置（`0x33`）由桥应答，不下发，模块侧的共用客户端始终留在卡 1。
+- 只带 Apple 扩展 TLV（类型 `0xa0` 及以上）的选网设置（`0x33`）由桥应答成功，不下发（`k36` 起）。本机模块不识别这些 TLV，下发后不改变任何设置，却要等模块的呼叫管理器处理完才应答。
+
+`k27`～`k30` 时而注册、时而不注册，原因在共用端口。CommCenter 的每个 NAS 客户端各自绑定订阅（`0x45`，TLV `0x01`：`0` 卡 1，`1` 卡 2），在共用端口上它们是模块的同一个客户端，最后一条绑定决定这个客户端属于哪张卡。卡 2 的绑定最后到达时，卡 1 收不到服务状态指示，也不注册；卡刷新后 CommCenter 重新绑定，同样可能落到卡 2，这就是 `k26`、`k29` 刷新后不再恢复的原因。
+
+| 轮次 | 内核 | 改动 | 结果 |
+| --- | --- | --- | --- |
+| `nodata` | `12377-cc-k17-nodata` | 拒绝 WDA 与 DSD 客户端 | CommCenter 停在启动早期，没有发出 ActivationRegister，未注册。已撤回。 |
+| `k18c` | `12377-cc-k18` | 23G90 激活附加项改为 `bb_sim_activation=1` 时才发送 | 每 20～30 秒一次 ATCS 超时硬复位，未注册。 |
+| `k19` | `12377-cc-k19` | 未应答请求由桥代答 | ATCS 复位消失；仍拒绝 WDA 与 DSD，未注册。 |
+| `k20` | `12377-cc-k20` | 撤回 WDA 与 DSD 拒绝 | 开机约 1 分钟时附着 APN 下发失败并软复位，此后 NAS 无应答。 |
+| `k22` | `12377-cc-k22`，`modem_nas_usage=2` | 服务状态日志、数据优先 | 同 `k20`，复位前没有收到服务状态指示。 |
+| `k23` | `12377-cc-k23`，`modem_nas_usage=2` | COEX 扩展由桥应答 | COEX 错误消失，附着 APN 下发失败仍触发软复位。 |
+| `k24` | `12377-cc-k24`，`modem_nas_usage=2` | 附着 APN 由桥应答 | 不再软复位。注册到 5G（无线接口 `12`，仅分组域），状态栏出现信号格。桥在共用端口上发出数据优先设置并得到成功应答；随后模块不再应答 CommCenter 的 NAS 请求，第一条未应答的是 CommCenter 的 `0x33`，约 3 分钟后状态栏回到搜索。未崩溃。 |
+| `k25` | `12377-cc-k25` | 不发数据优先设置，记录 CommCenter 的 `0x33` 内容 | 先搜索 5G，随后注册到 LTE（无线接口 `8`，CS 与 PS 均附着）。注册后约 78 秒 MPSS 以同一断言崩溃。停止前 53 秒内的 QMI 往来只有信号指示、COEX、一条短信到达指示及其确认，最后 7 秒没有消息。 |
+| `k26` | `12377-cc-k26`，`modem_nas_usage=2` | 数据优先设置改从桥自己的 QRTR 端口发出 | 注册到 LTE（CS 与 PS 均附着）后立即设为数据优先，应答成功。之后 10 分钟没有崩溃，CommCenter 的 NAS 请求都有应答。注册约 117 秒时 UIM 报告卡状态由就绪变为检测到、未知、再检测到，5 秒后注销，此后只有紧急服务，卡没有回到就绪。 |
+| `k27`、`k28` | `12377-cc-k27`、`k28`，`bb_uim_provisioning=1`（`cycle.py` 只取最后一个 `--boot-args`，`modem_nas_usage=2` 未生效） | 放行 CommCenter 的 UIM Change Provisioning Session | 卡就绪后没有任何 NAS 服务状态指示，始终未注册。`k27` 的卡刷新后 5 秒回到就绪，仍未注册。原因见下文共用端口一节，该开关已删除。 |
+| `k29` | `12377-cc-k28`，`modem_nas_usage=2` | 与 `k26` 相同的参数 | 复现 `k26`：卡就绪 2 秒后注册 LTE，116 秒后卡刷新，此后只有紧急服务。 |
+| `k30` | `12377-cc-k30`，`modem_nas_usage=2` | 卡刷新后由桥重新激活主 GW 会话 | 卡就绪后没有服务状态指示，未注册；重新激活没有触发。`k31` 起卡刷新后模块自行恢复，这段代码已删除。 |
+| `k31` | `12377-cc-k31`，`modem_nas_usage=2` | 共用端口上绑定卡 2 的请求由桥应答 | 卡就绪 1 秒后注册到 5G（仅分组域）。约 2 分钟时卡刷新，6 秒后注销，随后重新注册到 5G，CommCenter 回到 `kRegisteredHome`，没有崩溃，模块应答正常。发往 10086 的短信显示「尚未送达」，同期没有看到 WMS 发送请求。 |
+| `k33` | `12377-cc-k33`，`bb_no_nr=1`（未带 `modem_nas_usage=2`） | 注册后由桥把选网模式限制为 LTE | 先注册到 5G（仅分组域），转到 LTE 后只有紧急服务，随后注销，未再注册。 |
+| `k34` | `12377-cc-k33`，`bb_no_nr=1 modem_nas_usage=2` | 同 `k33`，加数据优先 | 注册到 5G 后设为数据优先，转到 LTE，CS 与 PS 均附着。发往 10086 的短信仍显示「尚未送达」。随后注销，回到 LTE 后只有紧急服务，没有恢复。`bb_no_nr` 已删除。 |
+| `k35` | `12377-cc-k35`，默认参数（含 `modem_nas_usage=2`） | 提交版本 | 卡就绪后，模块对共用端口的 NAS 请求逐渐不再应答，第一条无应答的是 CommCenter 卡 1 客户端的 `0x33`（带 Apple 扩展 TLV `0xa5`、`0xa4`、`0xa6`），此后连 Register Indications 也无应答，未注册。DMS 等其他服务的请求都有应答。`k34` 中同一条请求有应答。留机时结束 CommCenter 进程，桥随之关闭共用端口并开新端口：新端口先应答约 60 条请求，CommCenter 卡 1 客户端再次发出同样的 `0x33` 后，又不再应答。 |
+| `k36` | `12377-cc-k36`，默认参数 | 只带 Apple 扩展 TLV 的 `0x33` 由桥应答 | 桥应答了卡 1 客户端的三条此类请求（首个 TLV 分别为 `0xa8`、`0xa5`、`0xa7`），卡就绪后注册到 5G（仅分组域），数据优先设置应答成功。开机后 8 分钟内保持注册，模块应答正常，没有崩溃。发往 10086 的短信仍显示「尚未送达」，这次桥上没有出现任何 WMS 发送请求。 |
+| `k36b` | `12377-cc-k36`，默认参数 | 同 `k36` 再开机一次 | 同样由桥应答三条只带 Apple 扩展 TLV 的 `0x33`，注册到 5G（仅分组域），数据优先设置应答成功。与 `k36` 相同，状态栏信号格为灰色空格。 |
+| `k36c` | `12377-cc-k36`，默认参数，CommCenter 的 os_log 经 `OSLOG` 转进内核日志 | 只加日志 | 注册到 5G（仅分组域）。CommCenter 记录 `Data-only attached, reporting zero bars`：只有分组域附着、没有 CS 也没有 IMS 时信号格固定为 0。短信控制器读到服务中心地址，WMS 报 `k3GPPReady`，同时记录 `baseband activated: false`；点发送后记录 `Cannot compose SMS [ready: false, ecbm for text: false, bb activated: false]` 和 `Sending SMS not allowed`，请求没有发往基带。 |
+| `k36d` | `12377-cc-k36`，默认参数加 `bb_sim_activation=1`，CommCenter 日志 | 激活指示带 23G90 附加项与卡的 ICCID、IMSI | 注册到 5G（仅分组域），没有出现 9.22.4 记录的注册丢失。CommCenter 记录 `Activation state changing from kNotProvisioned to kActivated`，短信控制器的 `baseband activated` 为真。点发送后 CommCenter 发出 WMS Raw Send（`0x20`）三次，模块均答错误 `0x35`（`QMI_ERR_NETWORK_NOT_READY`）：只有 5G 分组域注册、没有 CS 与 IMS 时网络不承载短信。 |
+
+12 月 8 日结束时的状态：
+
+- 默认参数为 `modem=3 bb=1 modem_no_wds=1 modem_nas_usage=2`（`tools/k90auto/make-payload.py` 与 `xnuloader/mkstandalone.py`）。`k26`、`k29`、`k31`、`k34`、`k35`、`k36` 均未再出现承载切换断言。
+- 注册：`k35` 一开始就因 NAS 无应答而未注册，`k24` 的无应答与之相同，两次都从同一条只带 Apple 扩展 TLV 的 `0x33` 开始。`k36` 起这类请求由桥应答，`k36`、`k36b` 两次开机均注册到 5G。`k31` 卡刷新后自行恢复到 5G，`k36` 起的卡刷新恢复尚未观察到。
+- 短信：`k31`、`k36`（5G）与 `k34`（LTE，CS 已附着）发往 10086 均显示「尚未送达」，桥上没有出现 WMS 发送请求。`k36c` 的 CommCenter 日志显示发送在组包前被拒，条件为 `ready: false` 与 `bb activated: false`。`k36d` 加 `bb_sim_activation=1` 后 CommCenter 发出 WMS Raw Send，模块答 `QMI_ERR_NETWORK_NOT_READY`。短信还需要 LTE 下的 CS 附着或 IMS 注册；`bb_sim_activation=1` 只有这一轮记录，暂不改为默认。
+- 状态栏在 LTE 下显示 `LTE`，按 iPhone 国行习惯应显示 `4G`；`k36`、`k36b` 注册 5G（仅分组域）时信号格为灰色空格，没有制式文字；`k36c` 的 CommCenter 日志说明原因是只有数据附着（`Data-only attached, reporting zero bars`），要显示信号格须有 CS 附着或 IMS 注册。来电在 12 月 8 日凌晨的手动测试中立即挂断，之后未再测。两项都未处理。
 
 ### 9.23 卡 2 的服务状态与网络拒绝通知
 

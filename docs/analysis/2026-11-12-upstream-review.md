@@ -206,6 +206,9 @@ UniXNU 还核对了 ArmCpu、ArmDTPlatform、DarwinBoot、ShengHidInput、AppleK
 
 原版设置借鉴 Coachz 的服务契约和初始化顺序，需逐项对照 23G90。数据口配置还可参考 [ModemManager QMI](https://github.com/linux-mobile-broadband/ModemManager/blob/main/src/mm-port-qmi.c) 和 [Linux IPA](https://github.com/torvalds/linux/tree/master/drivers/net/ipa)；IPA 寄存器、端点和 SMMU 配置用 SM8750 原厂资料。
 
+- [Coachz 集成说明](https://github.com/UniXNU/QcomBaseband/blob/dd0199cf3300764ed52b23f4a47761f91fab21a2/platform/coachz/README.md) 把 Apple Mav16 固件写入数据卷，再挂到 ABM 的 standalone 和个性化固件路径。BBUpdater 的 Sahara 交换由桥接层消费，基带运行高通固件。
+- 同一说明提到，iPadOS 17 的 CommCenter 在缺少 Apple 延期票据时阻止上网上下文。Coachz 改写其中一处条件分支并另建信任缓存。用户 12 月 7 日授权 K90 按同样做法改写系统二进制副本，范围与记录要求见 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守)；改写前先确认 23G90 对 APTicket 和该票据的实际要求。
+
 HakiOS 的 [POCO X5 Pro 第 37 轮](https://github.com/oosexgang/hackios-xnu-kernel/blob/2631f5d7d4f9d7322aca60991b34ba465dec343b/docs/ru/cellular.md#L282-L292) 实测逻辑槽 1 有卡、USIM 为 `DETECTED`、主 GW 未分配。上游随后把 `DETECTED` 加入[主 GW 预配](https://github.com/oosexgang/hackios-xnu-kernel/blob/2631f5d7d4f9d7322aca60991b34ba465dec343b/drivers/modem/hakios.mpss.c#L5821-L5865)的候选条件。K90 的[同卡换槽对照](2026-12-01-rca-p13-baseband-sahara-sbl.md#925-同一张中国移动-sim-换到卡-1)已确认物理槽到逻辑槽的映射，卡 1 最后一次读数同样停在 `DETECTED`。当前优先对照预配，不调整槽映射。
 
 ## 9. 12 月 7 日补查：待机与视频
