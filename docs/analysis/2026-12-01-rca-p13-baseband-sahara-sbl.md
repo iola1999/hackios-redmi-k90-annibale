@@ -1114,12 +1114,18 @@ Android 16 的 `PhoneSwitcher` 在 RadioConfig 支持首选数据基带命令时
 | `k36b` | `12377-cc-k36`，默认参数 | 同 `k36` 再开机一次 | 同样由桥应答三条只带 Apple 扩展 TLV 的 `0x33`，注册到 5G（仅分组域），数据优先设置应答成功。与 `k36` 相同，状态栏信号格为灰色空格。 |
 | `k36c` | `12377-cc-k36`，默认参数，CommCenter 的 os_log 经 `OSLOG` 转进内核日志 | 只加日志 | 注册到 5G（仅分组域）。CommCenter 记录 `Data-only attached, reporting zero bars`：只有分组域附着、没有 CS 也没有 IMS 时信号格固定为 0。短信控制器读到服务中心地址，WMS 报 `k3GPPReady`，同时记录 `baseband activated: false`；点发送后记录 `Cannot compose SMS [ready: false, ecbm for text: false, bb activated: false]` 和 `Sending SMS not allowed`，请求没有发往基带。 |
 | `k36d` | `12377-cc-k36`，默认参数加 `bb_sim_activation=1`，CommCenter 日志 | 激活指示带 23G90 附加项与卡的 ICCID、IMSI | 注册到 5G（仅分组域），没有出现 9.22.4 记录的注册丢失。CommCenter 记录 `Activation state changing from kNotProvisioned to kActivated`，短信控制器的 `baseband activated` 为真。点发送后 CommCenter 发出 WMS Raw Send（`0x20`）三次，模块均答错误 `0x35`（`QMI_ERR_NETWORK_NOT_READY`）：只有 5G 分组域注册、没有 CS 与 IMS 时网络不承载短信。 |
+| `k36e` | `12377-cc-k36`，`bb_sim_activation=1` | 在设置的「语音与数据」中选 `4G` | CommCenter 只发出只带 Apple 扩展 TLV 的 `0x33`，`0xa5` 由开机时的 `1` 变为 `0`（`0xa4`、`0xa6` 同时变化），桥按 `k36` 规则代答。模块短暂注销后重新注册到 5G。 |
+| `k37` | `12377-cc-k37`，`bb_sim_activation=1` | 把 `0xa5` 转成模块的模式偏好（TLV `0x11`，`0xa5=0` 时去掉 NR5G 位） | CommCenter 在 BSP 激活应答后停住，没有设置工作模式，也没有 NAS 请求；结束 CommCenter 进程后仍停在同一步，未注册。`k36d` 用同样的参数注册正常，这一轮停住的原因未查。 |
+| `k37b`、`k38` | `12377-cc-k37`、`k38`，默认参数 | `k38` 在发送遇到 `EAGAIN` 时下一周期重发 | 设置保持 `4G` 时 CommCenter 开机即发 `0xa5=0`。`k37b` 的模式偏好发送得到 `EAGAIN`；`k38` 发出后模块答成功，仍注册到 5G。改回「自动 5G」后桥发出带 NR5G 的模式偏好，模块答成功。改动未达到切到 4G 的目的，已撤回，补丁留在本地证据目录。 |
+| `daily-k36b` | `12377-cc-k36`，默认参数 | 收尾前的日常开机 | 只带 Apple 扩展 TLV 的三条 `0x33` 由桥应答，卡 1 客户端随后发出的 `0x33`（标准 TLV `0x31` 加 Apple TLV `0xa0`）没有应答，此后共用端口上的 NAS 请求都无应答，未注册。 |
+| `daily-k36c` | `12377-cc-k36`，默认参数 | 收尾时留机 | 注册到 5G（仅分组域），设备留在 iOS。 |
 
 12 月 8 日结束时的状态：
 
 - 默认参数为 `modem=3 bb=1 modem_no_wds=1 modem_nas_usage=2`（`tools/k90auto/make-payload.py` 与 `xnuloader/mkstandalone.py`）。`k26`、`k29`、`k31`、`k34`、`k35`、`k36` 均未再出现承载切换断言。
-- 注册：`k35` 一开始就因 NAS 无应答而未注册，`k24` 的无应答与之相同，两次都从同一条只带 Apple 扩展 TLV 的 `0x33` 开始。`k36` 起这类请求由桥应答，`k36`、`k36b` 两次开机均注册到 5G。`k31` 卡刷新后自行恢复到 5G，`k36` 起的卡刷新恢复尚未观察到。
-- 短信：`k31`、`k36`（5G）与 `k34`（LTE，CS 已附着）发往 10086 均显示「尚未送达」，桥上没有出现 WMS 发送请求。`k36c` 的 CommCenter 日志显示发送在组包前被拒，条件为 `ready: false` 与 `bb activated: false`。`k36d` 加 `bb_sim_activation=1` 后 CommCenter 发出 WMS Raw Send，模块答 `QMI_ERR_NETWORK_NOT_READY`。短信还需要 LTE 下的 CS 附着或 IMS 注册；`bb_sim_activation=1` 只有这一轮记录，暂不改为默认。
+- 注册：`k35` 一开始就因 NAS 无应答而未注册，`k24` 的无应答与之相同，两次都从同一条只带 Apple 扩展 TLV 的 `0x33` 开始。`k36` 起这类请求由桥应答。带这条规则、进入 NAS 阶段的 9 次开机中，`k36`～`k36e`、`k37b`、`k38`、`daily-k36c` 共 8 次注册到 5G（`k37` 停在激活之后，不计入）；`daily-k36b` 的无应答从一条同时带标准 TLV 与 Apple TLV 的 `0x33` 开始，说明只代答纯 Apple TLV 的请求不能消除停顿。下一步可试：转发 `0x33` 前去掉 Apple TLV，或在共用端口 NAS 无应答时重开端口并重放卡 1 的绑定与指示订阅。`k31` 卡刷新后自行恢复到 5G，`k36` 起的卡刷新恢复尚未观察到。
+- 短信：`k31`、`k36`（5G）与 `k34`（LTE，CS 已附着）发往 10086 均显示「尚未送达」，桥上没有出现 WMS 发送请求。`k36c` 的 CommCenter 日志显示发送在组包前被拒，条件为 `ready: false` 与 `bb activated: false`。`k36d` 加 `bb_sim_activation=1` 后 CommCenter 发出 WMS Raw Send，模块答 `QMI_ERR_NETWORK_NOT_READY`。短信还需要 LTE 下的 CS 附着或 IMS 注册；`bb_sim_activation=1` 在 `k36d` 注册正常，在 `k37` 停在激活之后，暂不改为默认。
+- 设置里的「4G」选项没有效果：Apple 用 `0x33` 的扩展 TLV `0xa5` 表示 5G 开关，本机模块不识别；按模式偏好转发后模块仍留在 5G（`k38`）。设备的设置已改回「自动 5G」。
 - 状态栏在 LTE 下显示 `LTE`，按 iPhone 国行习惯应显示 `4G`；`k36`、`k36b` 注册 5G（仅分组域）时信号格为灰色空格，没有制式文字；`k36c` 的 CommCenter 日志说明原因是只有数据附着（`Data-only attached, reporting zero bars`），要显示信号格须有 CS 附着或 IMS 注册。来电在 12 月 8 日凌晨的手动测试中立即挂断，之后未再测。两项都未处理。
 
 ### 9.23 卡 2 的服务状态与网络拒绝通知
