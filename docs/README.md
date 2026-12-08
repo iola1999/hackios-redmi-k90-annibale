@@ -239,6 +239,7 @@
 - [11-28 批 28 多线验收、帧缓存 YUV 合成与驱动修复（b5r83 活机 + b5r84～b5r86）](progress/2026-11-28-batch28-results.md)：`b5r83` 活机验收 `G6` 可清除纹理全过与 `G14` 地图四模式全彩渲染；`b5r84` 合入 `0x7c` `host_bytes` 直用使 `backboardd` `0xf1` 清零（`107.1 fps`）；`b5r85` 修复 `AnnibaleBattery` `TimeAtHighSoc` 过 `432.50 s` 零崩溃并打通 `ADSP` `ROOT_PD` 延迟续发；`b5r86` 解析 `Actuator HAL ID 51` 并通过 `MiniFramebufferYuv.inc` 实现 Safari `'420v'` 带音频彩条播放。
 - [v0.2.5 发布记录（2026-11-28）](progress/2026-11-28-release-v0.2.5.md)：批 20～批 28 与提交历史规范整理后的里程碑发布归档，包含四仓基线提交、干净克隆八阶段全量构建校验、macOS 合成实刷 `boot_a` 上机验证与新发现差异说明。
 - [v0.2.6 发布记录（2026-11-30）](progress/2026-11-30-release-v0.2.6.md)：批 29 触觉、充电、显示、相机与传感器进展的发布归档，包含新克隆构建、内核比对、macOS 合成与刷入 `boot_a` 后的启动确认。
+- [v0.2.7 发布记录（2026-12-09）](progress/2026-12-09-release-v0.2.7.md)：GPU 12 GiB 地址窗口与灵动岛行缓冲（120 fps）、AIR 引用泄漏与 PVRTC 解码、真实基带单 NAS 端口与原生信号格、USB-A 2.5 A 限流、后摄实时调度、音频 M3/M20 及远控/帧率工具的发布归档，包含干净克隆八步构建、四平台校验与真机刷写 `boot_a` 开机确认。
 
 ## 10. 代码仓库中的说明
 
