@@ -8,7 +8,9 @@ struct K90RemoteApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("K90 Remote") {
+        // One window, one op chain: a WindowGroup would let ⌘N open a second
+        // window polling the device in parallel. Closing it quits the app.
+        Window("K90 Remote", id: "main") {
             ContentView()
         }
         .windowResizability(.contentMinSize)

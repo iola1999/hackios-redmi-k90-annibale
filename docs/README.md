@@ -88,6 +88,8 @@
 - [ir3 磁盘缓存跨开机实测与根因修复](analysis/2026-11-09-ir3-disk-cache.md)。
 - [性能日志核查：持久化、缓存、显示计时与调频（2026-11-13）](analysis/2026-11-13-performance-log-review.md)。
 - [瞬态渲染回归、桌面图标与服务阻塞定位修复（2026-11-17）](analysis/2026-11-17-transient-render-and-icon-fixes.md)。
+- [G37：王者荣耀对局的地面缺失、闪退与渲染异常（2026-12-08）](analysis/2026-12-08-rca-g37-honor-of-kings-rendering.md)：32 位 GPU 地址与 KVA 限制、AIR 顶点缓冲引用计数泄漏、灵动岛遮罩写合并回读掉帧与 PVRTC 纹理支持。
+- [桌面、资源库、通知栏与控制中心 120 Hz 实测基线（2026-12-09）](analysis/2026-12-09-ui-gestures-120hz-baseline.md)。
 
 相关轮次记录：
 

@@ -74,7 +74,7 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             package = fixture(checkout / "tools/k90auto/package.py", b"package source")
             sources = {f"userland/src/inject/{name}": fixture(
                 checkout / "hackios-xnu-userland/userland/src/inject" / name, name.encode())
-                for name in ("inject_app.c", "inject_app_network.inc", "inject_cellular.inc")}
+                for name in ("inject_app.c", "inject_app_network.inc")}
             for name in ("input26_service.c", "input26_service.entitlements"):
                 rel = f"userland/src/services/{name}"
                 sources[rel] = fixture(checkout / "hackios-xnu-userland" / rel, name.encode())
@@ -97,11 +97,11 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
 
             record()
             BR.verify_app_pack(packed, checkout)
-            cellular = sources["userland/src/inject/inject_cellular.inc"]
-            cellular.write_bytes(b"current OFF fallback source")
+            app_net = sources["userland/src/inject/inject_app_network.inc"]
+            app_net.write_bytes(b"current network hook source")
             # Old root and root image still agree; the previous release root check accepts it.
             BR.verify_release_root(packed / "root")
-            with self.assertRaisesRegex(SystemExit, "inject_cellular.inc"):
+            with self.assertRaisesRegex(SystemExit, "inject_app_network.inc"):
                 BR.verify_app_pack(packed, checkout)
 
             app.write_bytes(b"current dylib")

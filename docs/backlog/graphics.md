@@ -6,7 +6,7 @@
 
 | 编号 | 事项 | 状态与已知条件 | 下一步与验收 | 来源 |
 |---|---|---|---|---|
-| G37 | 王者荣耀对局渲染异常与帧率 | 12-08 `codec4` 轮用户截图：小兵呈白色或淡黄色碎块，英雄正常；地面左下出现天空云层纹理的矩形，其下为白色区域。镜头移到元素少的地方为 60 fps，高刷 119 fps；元素多时 47 fps。驱动日志没有管线编译失败。游戏设置分类栏空白但可点击（早先反馈，未复测）。 | 找出异常绘制对应的管线与着色器（顶点阶段纹理或缓冲读取、实例化绘制是候选），与 Mac 上同一着色器的输出对照后修复；帧率在渲染正确后再测。 | [M20 分析](../analysis/2026-12-08-rca-m20-play-and-record-route.md) |
+| G37 | 王者荣耀对局渲染异常与帧率 | 内核 `218e9383` 将用户 GPU 地址扩至 12 GiB（`0x1_0000_0000`–`0x4_0000_0000`）、改用 `TASK_NULL` 可分页内存并修复灵动岛遮罩写合并回读；用户态 `3de9c7b` 修复 AIR 顶点缓冲引用计数泄漏并加入 PVRTC 格式 160–167 CPU 解码。`g37g` 实测地面完整恢复、全图达到 120 fps；小兵白块消除。 | 排查岩壁随机黑块、龙发白发粉与英雄升级偶发闪黑，并完成长时对局无闪退验收。 | [G37 分析](../analysis/2026-12-08-rca-g37-honor-of-kings-rendering.md) |
 | G2 | framebuffer fetch 与多附件 | sRGB、2048×1536 双附件和 4× MSAA 逐样本读回已通过。日常驱动修复单级线性采样后，格式 94 原材质超差从 13/256 降到 0/256，18 项寻址回归全部通过。 | 按实际消费者验收 memoryless 与整数附件。已覆盖的格式与采样条件保留为回归。[系统驱动实测](../analysis/2026-12-01-rca-g2-fbfetch.md#14-日常驱动的单级线性采样修复) | [双附件参考 §9](../analysis/2026-11-12-rendering-runtime.md#9-g2-双附件-framebuffer-fetch)、[批 17 记录 §3](../progress/2026-11-27-batch17-results.md#3-b5r52s6-格式-94eng-09g3-像素对比与-s7g31-采样)、[批 18～19 记录 §3](../progress/2026-11-28-batch18-results.md#3-b5r55flipwd29相机切换恢复eng-09-1818-与天气稀疏-argbuf-实测705706)、[12 月复核](../analysis/2026-12-01-rca-g2-fbfetch.md) |
 | G7（条件项） | AIR 隐式 `imageblock` 与新增片元模块 | 余下 13 个 QuartzCore 模块均需 Apple4+ tile 路径；现行 profile 对外报 Apple3，已有真机轮没有调用该路径。同一语料新增通过的两个片元模块已有 NIR 输出。 | 任务等 GPU family 上调并接入 Tile RenderPipeline。届时核对真实 `imageblock` 消费者和新增片元模块的 GPU 输出。 | [12 月复核](../analysis/2026-12-01-rca-g7-tile-kernels.md) |
 | G4（条件项） | ir3／A8xx 新消费者及 Mesa 升级 | 现行 AIR 的布尔 shuffle 和资源范围已核，见第 3 节。 | 新着色器生成 `fquantize2f16`、使用超大 SSBO 或升级 Mesa 后，按对应数值和尺寸边界复核。 | [上游对照 §5](../analysis/2026-11-12-upstream-review.md#5-mesa) |

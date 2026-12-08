@@ -2,9 +2,9 @@
  * The window is the phone screen, edge to edge: the window's content aspect
  * ratio is locked to the scanout (1156×2510) so resizing scales proportionally
  * and letterboxing never appears. Controls live in the native toolbar —
- * gestures on the leading side, device buttons plus the console popover on the
- * trailing side. The console is a fixed-size dark panel, so command output and
- * status text never resize the layout.
+ * gestures and device menus on the leading side, the pause button, the console
+ * popover and the status dot on the trailing side. The console is a fixed-size
+ * dark panel, so command output and status text never resize the layout.
  */
 import ScreenCaptureKit
 import SwiftUI
@@ -27,18 +27,19 @@ struct ContentView: View {
                    onTap: model.tap,
                    onSwipe: model.swipe,
                    onHold: model.hold,
-                   onInteract: { down in down ? model.beginInteraction() : model.endInteraction() })
+                   onInteract: { down in down ? model.beginInteraction() : model.endInteraction() },
+                   onWindow: configureWindow)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .toolbar {
-                // The window is narrow by design (phone aspect), so only the two
+                // The window is narrow by design (phone aspect), so only the
                 // most frequent actions get direct toolbar buttons; everything
                 // else sits in the two menus, which never overflow.
                 ToolbarItemGroup(placement: .navigation) {
                     toolButton("lock.open", "解锁上滑", action: model.swipeUp)
                     toolButton("house", "回桌面") { model.button("home") }
                     // Landscape apps arrive rotated inside the always-portrait
-                    // scanout; this flips the presentation. No automatic
-                    // detection exists — see README.
+                    // scanout. orientprobe flips the presentation every third
+                    // frame; this flips it by hand until the next probe answers.
                     toolButton(model.rotated ? "rectangle.landscape.rotate" : "rectangle.portrait.rotate",
                                model.rotated ? "转回竖屏" : "转为横屏") { model.rotateTo(rotated: !model.rotated, mirrored: false) }
                     Menu {
@@ -64,19 +65,33 @@ struct ContentView: View {
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
                     ProgressView().controlSize(.small).opacity(model.busy ? 1 : 0)
+                    toolButton(model.pauseNote == nil ? "pause.circle" : "play.circle",
+                               model.pauseNote == nil ? "暂停自动刷新" : "恢复自动刷新",
+                               action: model.togglePause)
                     Button { consoleShown.toggle() } label: { Image(systemName: "terminal") }
                         .help("命令台")
                         .popover(isPresented: $consoleShown, arrowEdge: .bottom) {
                             ConsoleView(model: model)
                         }
                     Circle()
-                        .fill(model.lastError == nil ? Color.green : Color.red)
+                        .fill(model.shotError != nil || model.commandError != nil ? Color.red
+                              : model.probeError != nil ? Color.yellow : Color.green)
                         .frame(width: 9, height: 9)
-                        .help(model.status)
+                        .help(model.statusDetail)
+                }
+            }
+            .overlay(alignment: .top) {
+                if let note = model.pauseNote {
+                    Text(note)
+                        .font(.caption)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.top, 8)
+                        .allowsHitTesting(false)
                 }
             }
             .onAppear { model.start() }
-            .onAppear { configureWindow() }
             .onAppear { snapshotIfAsked() }
             .onChange(of: model.animatedRatio) { _, new in aspect.ratio = new }
     }
@@ -84,9 +99,11 @@ struct ContentView: View {
     /// Pin the window to the scanout aspect so every resize is proportional.
     /// Frame restoration is off: past sessions remember whatever cramped
     /// geometry they had, while the aspect lock only governs live resizes.
-    private func configureWindow() {
+    /// The window comes from PadView, not NSApp.windows.first: a closed window
+    /// stays first in that list, and a window opened after it never got the
+    /// lock, so orientation flips resized the hidden one.
+    private func configureWindow(_ window: NSWindow) {
         Task { @MainActor in
-            guard let window = NSApp.windows.first else { return }
             window.isRestorable = false
             window.titleVisibility = .hidden
             aspect.attach(window)
@@ -176,8 +193,8 @@ struct ContentView: View {
     }
 }
 
-/// The popover console: annsh input, a dark scrollback, refresh controls and
-/// the status line. Everything has a fixed frame, so arriving output scrolls
+/// The popover console: annsh input, a dark scrollback, the refresh interval
+/// and the status line. Everything has a fixed frame, so arriving output scrolls
 /// inside its box instead of pushing siblings around.
 struct ConsoleView: View {
     @ObservedObject var model: RemoteModel
@@ -212,7 +229,6 @@ struct ConsoleView: View {
             }
 
             HStack {
-                Toggle("自动刷新", isOn: $model.autoRefresh).controlSize(.small)
                 Spacer()
                 Stepper(value: $model.interval, in: 0.5...10, step: 0.5) {
                     Text("间隔 \(model.interval, specifier: "%.1f") s").font(.callout)

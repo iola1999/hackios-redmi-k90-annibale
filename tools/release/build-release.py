@@ -308,7 +308,7 @@ def verify_app_pack(packed, source_root):
     require(packed / "root/lib/libannibale-app.dylib", record, "app_dylib_sha256")
     require(packed / "root/etc/inject.conf", record, "inject_conf_sha256")
     require(source_root / "tools/k90auto/package.py", record, "package_script_sha256")
-    for name in ("inject_app.c", "inject_app_network.inc", "inject_cellular.inc"):
+    for name in ("inject_app.c", "inject_app_network.inc"):
         rel = f"userland/src/inject/{name}"
         require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
     require(packed / "root/bin/input26-service", record, "input26_sha256")

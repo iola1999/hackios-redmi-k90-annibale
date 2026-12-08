@@ -125,6 +125,8 @@ python3 tools/k90auto/push-tree.py - 本机目录 /private/var/annibale/baseband
 - 与 `touch_lat=1` 同时指定 `fb_src_tl=1` 可记录 `showLayers()` 前后的时刻。`hitch.py` 用 swap ID 关联这条锁外日志和既有完成记录，分别报告一拍和三拍以上间隔的匹配数，并按表面位掩码给出源帧前、`showLayers()` 和提交三段中位数。缺少探针记录时仍统计锁存间隔。用同一内核和镜像比较 `fb_src_tl=0/1`，先核对探针有没有改变锁存分布。
 - 单独的第 0 层为 CPU 绘制的 RGB 表面时，源帧行末还记录 `dirtyBand()`、行绘制和候选面板行数。`hitch.py` 按手势标签和间隔组分别报告匹配数与耗时中位数。`unchanged` 表示检测后跳过绘制；缺少分段的帧仍计入锁存分布。`dirtyBand()` 含跳过哈希的分支及 helper 等待。行绘制含 helper 派工及等待。候选面板行数可含绘制循环跳过的行。 `mode dpu` 表示此帧由 DPU 缩放。它的行数按源图计，检测与复制时间分别来自 `dirty` 和 `draw`。
 - 抬手后的转场另用已标定的动画窗口，直接核对连续 `tl: l`、`tl: s` 和 `tl: v`。`gestures.py` 和 `frame-split.py` 默认的动画统计筛掉 90 ms 及以上的间隔，不能用它们的帧率判定该窗口的长帧。没有连续的显示记录或缺少输入覆盖的窗口需标为样本不足。
+- `ui-fps.py` 在已运行 `touch_lat=1` 的设备上免重启复测桌面翻页（`desktop`）、App 资源库分组滚动（`applib`）、通知栏下拉收起（`nc`）与控制中心下拉收起（`cc`）。每个场景开始前取当前日志最大 `tl: p` 时间戳作基线，切分日志时仅丢弃旧触摸行并保留完整 `tl: l/s/b/v/Q` 上下文。
+- `ui-fps.py` 同时输出两套 120 Hz 锁存指标：跟手阶段直接调用 `hitch.py`（保留 90 ms 以上间隔与 `P/G/C` 归因），松手后动画与全过程则在抬手后遇到首个不小于 90 ms 的静止间隙时截断；支持 `--out DIR` 保存分场景日志与核验截图、`--analyze DIR` 离线复算、`--json` 输出结构化结果与 `--no-shots` 跳过截图，默认使用临时目录并在结束后自动清理。离线测试为 `python3 tools/k90auto/tests/test-ui-fps.py`，基线读数见[四场景 120 Hz 实测基线](../../docs/analysis/2026-12-09-ui-gestures-120hz-baseline.md)。
 - 现有异常截图计数针对 GMEM 分 bin 边界下方的状态栏蓝色块（2026-10-25 的 framebuffer fetch 缓存问题）。每个图形批次还需实际打开截图，检查桌面组件、多任务卡片及转场画面；采样、原图审阅和缺样判定见[真机调试手册 §7.1](../../docs/plan/device-test-playbook.md#71-图像审阅与短暂异常)。
 - 温度和 CPU 档位来自 `cpufreq=1` 或 `2` 时内核每 30 s 写的日志。`N by temperature, M without a reading` 区分限频由读数触发还是没有读数触发；判断限频是否守住看紧跟的 `hot ticks` 一行。
 - backboardd 的 GPU 时间按 pass 拆分：`JOB_ENV` 加 `com.apple.backboardd.plist:ANNIBALE_PASS_TIMES=1` 和 `com.apple.backboardd.plist:FD_GPU_TRACEPOINT=-all,+render_pass,+draw_ib,+compute,+blit,+nondraw,+tile_loads,+tile_stores`，日志每 5 秒打印一组 `pass times`。AIR 库要带 `tools/mesa/rebase-26/0008`，读法见[GPU 提频后的 120 Hz](../../docs/analysis/2026-11-02-120hz-after-gpu-clock.md) §6；带 `0018` 时还会为不低于 2 ms 的 draw 打印 `draw gpu slow`，每个进程每 5 秒最多 4 行。
@@ -263,6 +265,7 @@ python3 tools/k90auto/respin.py docs/progress/evidence/k90auto/kernel-NAME-LABEL
   - `--env` 把 `kern.annibale.env` 设为给出的词（`进程名:变量=值` 或 `进程名:-变量`），超过 119 字符时拆成一条 `setenv` 和若干条 `addenv`；不带词时清空。
   - `--restart` 向同名进程发 SIGKILL，由 launchd 重新启动；驱动在进程加载时把本进程名下的设置写进环境变量，覆盖 plist 里的同名变量，每条打印 `kern.annibale.env: 词`。
   - `--wait` 是重启后等待的秒数（默认 30），`--until` 改为等日志出现指定文字，`--tour` 接着执行 `tour.py` 的步骤。
+  - 驱动的 `ANNIBALE_THUMB_MATCH`、`ANNIBALE_SYNC_MATCHED_DRAWS` 与 `ANNIBALE_DUMP_AIR` 除函数名外也匹配管线标签（Unity 的函数都叫 `xlatMtlMain`，标签才是着色器名）。`ANNIBALE_THUMB_ARM=1` 让同步与缩略图预算保持为零，到出问题的画面时由 annsh 执行 `notify com.annibale.thumbs.arm` 再生效。内核单行日志约 270 字节，`ANNIBALE_THUMB_SIZE` 取 48 以内。正在运行的留机轮（无 run-auto）可直接用 `rsh.py - 'setenv 进程名:变量=值 ...'` 与 `addenv` 设置，进程下次启动时生效。
 - `render-health.py` 合并 `s*.log` 后，把驱动、AIR 库、QuartzCore 的 Metal 日志、MiniIOSurface 与 GPU 驱动里的失败行按类别计数，每类写明屏幕上的后果，未归类的列在 unclassified 下；`--baseline` 给出另一轮的计数并标出只在一侧出现的行。驱动的部分拒绝只在首次或 2 的幂次打印，计数 1 或 2 的幂可能代表更多次。
 - `tour.py` 的每一步是 `标签=命令@等待秒数*截图张数`，命令经 `rsh.py` 发给 annsh；同一步拍两张以上时比较前后两张，状态栏以下的变化写进 `run/tour.json`，用于发现闪烁。全部截图缩成 `run/tour-sheet.png`，编号与 `tour.json` 一致。
 - GPU 挂起后，12377-cmd4 起的内核打印 RBBM 与 CP 状态和各级 IB 在 CP 位置前后的命令字；`python3 tools/k90auto/cp-words.py ROUND_DIR` 把它们按 type 7／type 4 包头解成包名并标出 CP 位置。CP 会预取，停住的包可能在标记之前一两个。

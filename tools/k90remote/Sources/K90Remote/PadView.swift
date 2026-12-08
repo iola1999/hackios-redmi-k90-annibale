@@ -25,8 +25,15 @@ final class PadView: NSView {
     var onSwipe: ((Double, Double, Double, Double, Int) -> Void)?
     var onHold: ((Double, Double, Int) -> Void)?
     var onInteract: ((Bool) -> Void)?
+    /// The window this view lands in — the one the aspect lock must govern.
+    var onWindow: ((NSWindow) -> Void)?
 
     override var acceptsFirstResponder: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window { onWindow?(window) }
+    }
 
     private var down: (at: CGPoint, time: Date)?
     private var dragging = false
@@ -124,6 +131,7 @@ struct ScreenView: NSViewRepresentable {
     let onSwipe: (Double, Double, Double, Double, Int) -> Void
     let onHold: (Double, Double, Int) -> Void
     let onInteract: (Bool) -> Void
+    let onWindow: (NSWindow) -> Void
 
     func makeNSView(context: Context) -> PadView {
         let view = PadView()
@@ -131,6 +139,7 @@ struct ScreenView: NSViewRepresentable {
         view.onSwipe = onSwipe
         view.onHold = onHold
         view.onInteract = onInteract
+        view.onWindow = onWindow
         return view
     }
 
