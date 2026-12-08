@@ -34,7 +34,7 @@ struct ContentView: View {
                 // most frequent actions get direct toolbar buttons; everything
                 // else sits in the two menus, which never overflow.
                 ToolbarItemGroup(placement: .navigation) {
-                    toolButton("arrow.up", "解锁上滑", action: model.swipeUp)
+                    toolButton("lock.open", "解锁上滑", action: model.swipeUp)
                     toolButton("house", "回桌面") { model.button("home") }
                     // Landscape apps arrive rotated inside the always-portrait
                     // scanout; this flips the presentation. No automatic

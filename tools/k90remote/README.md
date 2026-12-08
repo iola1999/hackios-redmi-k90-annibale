@@ -5,9 +5,11 @@
 ## 1. 构建与启动
 
 ```sh
-tools/k90remote/build.sh        # swift build -c release，二进制装进 out/K90Remote.app
-open out/K90Remote.app
+tools/k90remote/build.sh        # swift build -c release，装进 out/K90Remote.app 并同步进 /Applications
+open /Applications/K90Remote.app
 ```
+
+构建末尾用 rsync --delete 把 bundle 同步进 `/Applications/K90Remote.app` 替换旧版，并强制 `lsregister -f` 重新注册——LaunchServices 按注册缓存图标，早期无图标版本留下的空白缓存不刷新不会消失。
 
 SwiftPM 包在 `tools/k90remote/`：`Package.swift` + `Sources/K90Remote/`（`Fastboot.swift` 通道、`Scanout.swift` 解码、`RemoteModel.swift` 模型、`PadView.swift` 触屏、`ContentView.swift` 界面、`K90RemoteApp.swift` 入口）。子进程调用用官方 [swift-subprocess](https://github.com/swiftlang/swift-subprocess)（1.0.3），`FilePath` 来自 apple/swift-system。
 
@@ -17,7 +19,7 @@ fastboot 解析顺序：`FASTBOOT` 环境变量 → `ANDROID_HOME`／`ANDROID_SD
 
 ## 2. 窗口与操作
 
-窗口内容区就是画面本身，尺寸由 `WindowAspect`（`NSWindowDelegate`）实时校正：缩放动作在 `windowWillResize` 里被吸附到手机比例，度量基准是 SwiftUI 布局区（内容区减去工具栏重叠的 38 pt）——直接用 `NSWindow.contentAspectRatio` 锁的是含工具栏的整个内容区，布局区实际比例会偏，两侧黑边就是这么来的。设备进横屏（比如游戏）时扫描输出宽高互换，窗口跟着自动横过来，翻转时窗口面积不变、宽度不超出屏幕。控件全在原生工具栏里，窗口窄（手机比例）所以只有高频直放按钮，其余收进菜单：
+窗口内容区就是画面本身，尺寸由 `WindowAspect`（`NSWindowDelegate`）实时校正：缩放动作在 `windowWillResize` 里被吸附到手机比例，度量基准是 SwiftUI 布局区（内容区减去工具栏重叠的 38 pt）——直接用 `NSWindow.contentAspectRatio` 锁的是含工具栏的整个内容区，布局区实际比例会偏，两侧黑边就是这么来的。窗口比例跟随设备方向（检测原理见第 5 节），翻转时画面旋转与窗口变形在同一个 60 fps 时钟下锁步推进：角度做 cubic 缓动，宽高比按对数插值（中点恰好过正方形），旋转中段画面按 cover 放大裁边而不是留出黑三角，0.42 秒完成，观感与 iPhone 本机旋转一致。翻转时窗口面积不变、宽度不超出屏幕。应用失焦或窗口被完全遮挡时轮询间隔放大 6 倍（下限 9 秒），回到前台恢复——后台不看画面时不白耗 USB 与电量。控件全在原生工具栏里，窗口窄（手机比例）所以只有高频直放按钮，其余收进菜单：
 
 - 直放：解锁上滑、回桌面（`button home`）。
 - 「手势」菜单：多任务（上滑停住）、通知中心、控制中心（取值与 `cycle.py` 巡屏一致）。
@@ -47,7 +49,12 @@ K90_SNAPSHOT=/tmp/k90ui.png timeout 14 out/K90Remote.app/Contents/MacOS/K90Remot
 
 orientprobe 的部署（设备重启后 /private/var/tmp 会清空，需要重推）：
 
-    xcrun clang -arch arm64 -isysroot $(xcrun --sdk iphoneos --show-sdk-path) \ -miphoneos-version-min=15.0 -O2 orientprobe.c -o orientprobe python3 tools/k90auto/push-tree.py - 所在目录 /private/var/tmp/orientpush
+```sh
+xcrun clang -arch arm64 -isysroot $(xcrun --sdk iphoneos --show-sdk-path) \
+    -miphoneos-version-min=15.0 -O2 orientprobe.c -o orientprobe
+mkdir -p /tmp/orientpush && cp orientprobe /tmp/orientpush/
+python3 tools/k90auto/push-tree.py - /tmp/orientpush /private/var/tmp/orientpush
+```
 
-源码在 `orientprobe.c`，触摸坐标总是面板原生竖屏空间（实测 anntouch 输入与界面方向无关）。
+源码在 `orientprobe.c`，触摸坐标总是面板原生竖屏空间（实测 anntouch 输入与界面方向无关）。探测节奏为每三帧一次，前台进横屏应用有几秒感知延迟属正常；probe 缺失或调用失败时静默退回不旋转，工具栏的旋转按钮仍可手动切换。
 

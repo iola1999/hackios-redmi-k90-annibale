@@ -7,6 +7,7 @@
 - [体验与性能问题清单](backlog/experience-and-performance.md)汇总原场景验收、剩余条件、关闭记录与仓库问题编号。阶段验收范围与清单行数见[清单 §7](backlog/experience-and-performance.md#7-近期研究的归属与验收范围)。
 - [K90 已知问题修复与验收计划](plan/2026-12-03-issue-fix-sweep.md)：现行优先级、分工和真机验收安排。
 - [进度表](plan/2026-10-23-tracking.md)：项目状态与已完成阶段。
+- [蜂窝网络与天气的遗留问题和后续方向（2026-12-08）](plan/2026-12-08-cellular-weather-followup.md)：当前基带接入方式、注册停顿、短信、信号格、4G 选项、移动数据、sapd 与 Mescal 转发的现状和候选方向。
 - [待办与候选](backlog/README.md)：按系统、图形、多媒体、外设、工程查找技术细节和候选。
 - [12 月 2 日真机复测](progress/2026-12-02-device-fixes.md)：接近传感器、手电温控、照片后台任务，以及 USB 启动期间的桌面重启。
 - [11-29 批 29 用户可感知问题](progress/2026-11-29-batch29-results.md)：触觉 FIFO 流式播放、后摄对焦马达双向驱动、GPU 地址空间回收、开机管线预热的优先级反转、充电判据与浮充电压、传感器 listener 与基带设备树节点（s1a～s2d）。
@@ -26,6 +27,7 @@
 - [Release 执行清单](plan/release-checklist.md)：每次发版的步骤、检查点和历次发版遇到的问题。
 - [容器环境](../docker/README.md)：容器承担的构建步骤和环境要求。
 - [k90auto 工具说明](../tools/k90auto/README.md)：主机工具的参数、产物与运行方法。
+- [K90Remote 远控小窗](../tools/k90remote/README.md)：macOS 远控应用的构建、操作、自检与横竖屏检测原理（orientprobe 部署与 MIG 方向查询）。
 - [分区备份与恢复](backup/README.md)。
 - [双系统分区与持久化部署](plan/dual-boot-setup.md)。
 - [引导目标切换 SOP](plan/device-boot-target-sop.md)。
