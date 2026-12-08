@@ -47,7 +47,7 @@ K90_SNAPSHOT=/tmp/k90ui.png timeout 14 out/K90Remote.app/Contents/MacOS/K90Remot
 
 扫描输出缓冲永远保持面板原生竖屏几何（1156×2510），横屏应用的内容由合成器旋转 90° 排进竖屏缓冲，`getvar screen` 与帧尺寸都不变，几何检测不可用（已实测证伪）。真正的方向信号来自 SpringBoard：设备上的 `orientprobe` 调用 SpringBoardServices 私有框架的 `SBGetInterfaceOrientation`（MIG 例程，需要 `com.apple.springboard.services` 服务端口，反编译确认签名），返回 1 竖屏 / 3 landscapeRight / 4 landscapeLeft。应用每三帧查询一次，按结果自动翻转窗口比例、旋转画面校正方向并换算触摸坐标；landscapeLeft 是镜像旋转，两个方向都支持。
 
-orientprobe 的部署（设备重启后 /private/var/tmp 会清空，需要重推）：
+orientprobe 由应用自愈部署：build.sh 把它编进 bundle 的 Resources，探测失败（典型场景是设备重刷重启清空了 /private/var/tmp，而 Mac 上的应用实例一直在跑）时应用自动把它打成 ustar 归档经内核 inbox 推送、untar 恢复 755 权限并验证，60 秒节流。无 probe 时它不执行任何重试循环之外的逻辑；设备上它只是一个 50 KB 静态文件，不常驻、零开销，不投屏时没有任何成本。手工部署（应用外的场景）：
 
 ```sh
 xcrun clang -arch arm64 -isysroot $(xcrun --sdk iphoneos --show-sdk-path) \
@@ -56,5 +56,5 @@ mkdir -p /tmp/orientpush && cp orientprobe /tmp/orientpush/
 python3 tools/k90auto/push-tree.py - /tmp/orientpush /private/var/tmp/orientpush
 ```
 
-源码在 `orientprobe.c`，触摸坐标总是面板原生竖屏空间（实测 anntouch 输入与界面方向无关）。探测节奏为每三帧一次，前台进横屏应用有几秒感知延迟属正常；probe 缺失或调用失败时静默退回不旋转，工具栏的旋转按钮仍可手动切换。
+源码在 `orientprobe.c`，触摸坐标总是面板原生竖屏空间（实测 anntouch 输入与界面方向无关）。探测节奏为每三帧一次，前台进横屏应用有几秒感知延迟属正常；自动部署失败时静默退回不旋转，工具栏的旋转按钮仍可手动切换。
 

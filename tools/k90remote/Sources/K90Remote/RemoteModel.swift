@@ -161,12 +161,99 @@ final class RemoteModel: ObservableObject {
                     }
                     return
                 }
+                // annsh answers a missing probe with an error line, not a channel
+                // failure: no exception fires, the parse simply finds nothing.
+                self.probeAvailable = false
+                self.lastError = "orientprobe 无有效输出"
+                self.ensureProbe()
             } catch {
-                // A missing or crashing probe must not spam every frame.
+                // The probe is gone — most often because /private/var/tmp is
+                // wiped by the reboot the user just flashed, while this app
+                // instance kept running. Deploy it again, throttled so a
+                // phone that cannot take it does not cost a push every probe.
                 self.probeAvailable = false
                 self.lastError = "orientprobe: \(error)"
+                self.ensureProbe()
             }
         }
+    }
+
+    private var deployInFlight = false
+    private var lastDeployAttempt = Date.distantPast
+
+    /// orientprobe as one ustar archive (mode 755, root): untar on the phone
+    /// restores the executable bit, which a raw inbox pull would not. Only
+    /// the failure path leads here — a working probe costs one command reply
+    /// per app run, and a phone never screencast at carries a 50 KB file in
+    /// tmp and nothing else: no daemon, no boot cost.
+    func ensureProbe() {
+        // No probeInFlight guard: the failure path that leads here runs inside
+        // the probe's own enqueued task, where the flag only clears at its end.
+        guard !deployInFlight,
+              Date().timeIntervalSince(lastDeployAttempt) > 60,
+              let probeURL = Bundle.main.url(forResource: "orientprobe", withExtension: nil),
+              let probe = try? Data(contentsOf: probeURL) else { return }
+        deployInFlight = true
+        lastDeployAttempt = Date()
+        enqueue {
+            defer { self.deployInFlight = false }
+            do {
+                // Fast path: the probe answers "0 <orient>", nothing to do.
+                if let (lines, _) = try? await self.fb.command("/private/var/tmp/orientpush/orientprobe"),
+                   lines.contains(where: { $0.hasPrefix("0 ") }) {
+                    self.probeAvailable = true
+                    return
+                }
+                let tar = Self.ustar(name: "orientprobe", data: probe)
+                try await self.fb.pushInbox(tar)
+                _ = try await self.fb.command("pull /private/var/tmp/annibale-tree.tar")
+                _ = try await self.fb.command("untar /private/var/tmp/annibale-tree.tar /private/var/tmp/orientpush")
+                let (lines, _) = try await self.fb.command("/private/var/tmp/orientpush/orientprobe")
+                if lines.contains(where: { $0.hasPrefix("0 ") }) {
+                    self.probeAvailable = true
+                    self.status = "orientprobe deployed"
+                } else {
+                    self.lastError = "orientprobe 部署后仍无输出"
+                }
+            } catch {
+                self.lastError = "orientprobe deploy: \(error)"
+            }
+        }
+    }
+
+    /// Single-entry ustar archive: 512-byte header, data padded to 512, two
+    /// zero blocks. Octal fields are zero-padded and NUL-terminated, chksum
+    /// with its field taken as spaces.
+    private static func ustar(name: String, data: Data) -> Data {
+        func octal(_ value: Int, _ width: Int) -> [UInt8] {
+            let text = String(value, radix: 8)
+            let padded = String(repeating: "0", count: width - 1 - text.count) + text
+            return Array(padded.utf8) + [0]
+        }
+        var header = [UInt8](repeating: 0, count: 512)
+        func put(_ bytes: [UInt8], at offset: Int) {
+            header.replaceSubrange(offset..<offset + bytes.count, with: bytes)
+        }
+        put(Array(name.utf8), at: 0)
+        put(octal(0o755, 8), at: 100)
+        put(octal(0, 8), at: 108)
+        put(octal(0, 8), at: 116)
+        put(octal(data.count, 12), at: 124)
+        put(octal(Int(Date().timeIntervalSince1970), 12), at: 136)
+        header[156] = UInt8(ascii: "0")
+        put(Array("ustar".utf8) + [0], at: 257)
+        put(Array("00".utf8), at: 263)
+        for i in 148..<156 { header[i] = UInt8(ascii: " ") }
+        let checksum = header.reduce(0) { $0 + Int($1) }
+        let chkText = String(checksum, radix: 8)
+        let chkPadded = String(repeating: "0", count: max(0, 6 - chkText.count)) + chkText
+        put(Array(chkPadded.utf8) + [0, UInt8(ascii: " ")], at: 148)
+        var tar = Data(header)
+        tar.append(data)
+        let remainder = tar.count % 512
+        if remainder != 0 { tar.append(Data(count: 512 - remainder)) }
+        tar.append(Data(count: 1024))
+        return tar
     }
 
     /// A single annsh command with its output read back from the loader log.

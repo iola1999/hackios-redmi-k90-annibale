@@ -117,6 +117,18 @@ final class Fastboot: Sendable {
         try await run(["oem", "sh \(line)"], timeout: .seconds(8))
     }
 
+    /// One piece into the kernel's 16 MB inbox, the way devpush.py does it:
+    /// "oem push" arms the loader, "stage" then carries the bytes. annsh pull
+    /// on the phone writes the inbox into a file.
+    func pushInbox(_ data: Data) async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("k90remote-\(UUID().uuidString).piece")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try data.write(to: url)
+        try await run(["oem", "push"], timeout: .seconds(8))
+        try await run(["stage", url.path], timeout: .seconds(30))
+    }
+
     /// One scanout sample → decoded image and its geometry.
     func screenshot() async throws -> (CGImage, Geometry) {
         try await run(["oem", "screenshot"], timeout: .seconds(8))

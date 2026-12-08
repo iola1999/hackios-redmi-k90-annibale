@@ -14,8 +14,14 @@ if [ ! -f "$PKG/.build/AppIcon.icns" ] || [ "$PKG/make-icon.swift" -nt "$PKG/.bu
 	iconutil -c icns "$PKG/.build/AppIcon.iconset" -o "$PKG/.build/AppIcon.icns"
 fi
 
+# orientprobe travels inside the bundle so the app can redeploy it by itself
+# after a reflash wiped /private/var/tmp (see RemoteModel.ensureProbe).
+xcrun clang -arch arm64 -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
+	-miphoneos-version-min=15.0 -O2 "$PKG/orientprobe.c" -o "$PKG/.build/orientprobe"
+
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$PKG/.build/release/K90Remote" "$APP/Contents/MacOS/K90Remote"
+cp "$PKG/.build/orientprobe" "$APP/Contents/Resources/orientprobe"
 # macOS kills the bundled binary when the signature expects sealed resources
 # the ad-hoc link-time signature never wrote (AMSI: Invalid Page).
 # Re-signing strips the stale resource rule and embeds the plist.
