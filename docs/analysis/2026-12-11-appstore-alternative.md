@@ -6,7 +6,7 @@
 
 目标是在刷入自定义 XNU 内核的 K90 上安装一个第三方商店，作为原版 App Store 无法使用时的备选。日常操作应在 K90 上完成，APP 和 iPadn 是候选界面，TrollStore 负责侧载。
 
-- 首次使用：在第三方商店登录自己的 Apple ID，完成需要的双重验证。商店和 FairPlay 在 K90 上完成初始化，无需在原版 App Store 登录，也无需实体 Intel Mac 或 Intel macOS 虚拟机来导出账号凭据。
+- 首次使用：在第三方商店登录自己的 Apple ID，完成需要的双重验证。初始化目标是尽量在 K90 本机完成，减少对专门准备的 macOS 主机或虚拟机的依赖；目前仍未确认可在 K90 完成本地授权初始化的路径。面向原版 App Store 无法使用的场景，由第三方商店承担登录与应用获取入口。
 - 搜索和下载：在商店内搜索 Apple 目录，用同一账号下载一款本人有权获取的 iOS 应用。下载结果是完整的加密 IPA，包含该包对应的许可文件。
 - 设备端处理：在 K90 本机完成 FairPlay 处理，得到一份可侧载的明文 IPA。主程序和随包交付的可执行组件都应通过检查；仅有部分组件处理成功时，验收保持未通过。
 - 安装和启动：从第三方商店将产物交给 TrollStore，在主屏打开新装应用，并在重启后再次打开。应用自身的登录、推送、购买等功能另行验证。
@@ -17,7 +17,7 @@ Apple Silicon 宿主处理只用作对照。TrollApps 安装发布者提供的 I
 
 **现有组件无法在 K90 上只靠第三方商店登录完成整条流程。** APP 和 iPadn 的公开源码都包含登录、搜索、下载和 IPA 导出，K90 上尚未实测。iPadn 也实现了把解密结果重新打包为 IPA 的流程。该流程调用系统 FairPlay 接口，要求运行设备已有匹配授权，默认还要求可用的 App Group。K90 此前未能启动可用的原版 FairPlay 服务。
 
-NX789J 的 Wave 43 提供软件后端，接收匹配的 FairPlay 凭据后在内存中按页解密。[上游指南](https://github.com/GIT-LINCC/nx789j-hakios-ios26/blob/992e736/docs/fairplay_appstore_guide.md)仍用 Intel macOS 虚拟机完成一次初始化；当前核查未确认其他授权环境能否替代。内核模式的输出是可运行的内存映射，磁盘上的程序保持加密。
+NX789J 的 Wave 43 提供软件后端，接收匹配的 FairPlay 凭据后在内存中按页解密。[上游指南](https://github.com/GIT-LINCC/nx789j-hakios-ios26/blob/992e736/docs/fairplay_appstore_guide.md)记录了一次由 macOS 环境完成的授权初始化；当前核查未确认该环节能否在 K90 本机完成。内核模式的输出是可运行的内存映射，磁盘上的程序保持加密。
 
 **首要缺口是 K90 缺少已经验证的设备侧 FairPlay 授权和解密后端。** IPA 重新打包在 iPadn 已有实现；单独移植 NX789J 内核模式时，仍没有明文 IPA 可交给 TrollStore。TrollStore 的安装和签名已在 K90 验证，适用于可以侧载的 IPA。iPadn 的原生安装依赖本机配对通道，K90 尚未验证；即使能够安装，运行加密程序仍需要 FairPlay。
 
@@ -44,6 +44,8 @@ APP 的 README 声明 Unlicense，iPadn 公开版声明 GPL-2.0-or-later，公�
 | 明文 IPA 与安装 | iPadn 在系统解密成功后可重新打包，并将有残留加密部分的输出标为不完整。NX789J 同时保留独立的离线模式，该模式也依赖匹配的 FairPlay 凭据 | NX789J 的内核模式保留磁盘上的密文与原签名。单独移植这一路径无法给 TrollStore 提供明文 IPA。[K90 安装签名实测](2026-11-09-ipa-codesign.md) |
 
 K90 构建树此前查到 `mremap_encrypted` 入口，设备测试记录 `fairplayd.H2` 启动后即退出。现有记录尚未验证该系统调用可以在 K90 上解密 App Store IPA。[K90 FairPlay 既有实测](2026-11-27-fairplay-appstore-feasibility.md#2-k90-四层面可行性评估)
+
+APNs 与 App Store 的 FairPlay 授权属于不同链路。NX789J 的 APNs 方案需要一次外部 macOS 身份准备；设备侧取得身份后可由 `apsd` 独立连接服务。它不提供 IPA 解密所需的 FairPlay 授权，细节见 [NX789J APNs 分析](2026-12-11-nx789j-apns.md)。
 
 ### 4.1 源码核对范围
 

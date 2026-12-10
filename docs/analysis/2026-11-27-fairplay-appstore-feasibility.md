@@ -35,7 +35,7 @@ APP、iPadn 的设备侧授权要求及 NX789J Wave 43 的软件后端见 [12 �
 - **签名**：`hackios-xnu-kernel/xnu/files/libkern/amfi/miniamfi.c` 代替 AMFI kext 注册函数表，trust cache 为空且没有签名策略，进程持有其签名列出的权限。TrollStore 生成的 ad-hoc 签名应用可以长期运行，不需要苹果证书和描述文件。
 - **安装**：`TrollStore/build_k90.sh` 把 `trollstorehelper` 同时放进 `TrollStore.app` 包内与 `/annibale/bin/`。安装入口有「文件」选择器、分享菜单和 `apple-magnifier://install?url=` URL Scheme，卸载见系统待办 S4／S14 归档。
 - **缺失的系统服务**：`hackios-xnu-userland/userland/mkjobs.py` 的 `DENY` 含 `lockdown` 与 `usb`，`tools/k90auto/package.py` 对 `DENY` 的放行项不含这两项。iOS 侧没有 USB 设备模式，见[外设待办](../backlog/platform.md) S8。
-- **激活与推送**：`mkjobs.py` 注释记录 `apsd` 经 `mobileactivationd` 得到 `Device is probably unactivated`，推送服务器要求以 Secure Enclave 为根的设备身份，K90 上不可达。
+- **激活与推送**：当前 `mkjobs.py` 注释称 `apsd` 从早期配置开始就被排除，尚未试跑；同一注释提到 `Device is probably unactivated`，但没有对应的 K90 实测记录，因此不据此判定服务端连接结果。K90 尚无经验证的 APNs 身份路径。NX789J 后续公开了一种依赖一次外部 macOS 准备、再由设备侧 `apsd` 独立连接的方案；K90 尚未验证，见 [NX789J APNs 分析](2026-12-11-nx789j-apns.md)。
 - **FairPlay**：见 §2 第 1、2 行。
 
 ### 3.2 逐项结论

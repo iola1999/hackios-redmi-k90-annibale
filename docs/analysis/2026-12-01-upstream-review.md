@@ -77,6 +77,8 @@
 
 检索 HakiOS 全仓、`darwin/userland/root26-darwin.sh` 以及 UniXNU 全组织仓库与 issue／PR，均未发现 APNs 或 `apsd` 实现。`apsd` 连接 Apple 推送网关要求由苹果硬件信任链签发的有效激活记录与客户端证书。HakiOS 的 `inject_mad.c` 在本地短路 `mobileactivationd` 状态时明确不生成激活记录与证书，仅满足本地接口检查；UniXNU 即使预链接了 `FairPlayIOKit`，在 BAA 阶段仍因无真实 SEP 报 `-26275`。在没有真机合法证书体系的前提下，APNs 短期不可行。
 
+2026-12-11 补充：NX789J 后续公开的实现记录了设备侧 `apsd` 使用软件证书身份连接 APNs，身份初始化仍需要一次外部 macOS 环境准备；K90 尚未验证该路径，也没有第三方应用远程通知端到端结果。前述判断仅反映 2026-12-01 对 HakiOS 与 UniXNU 的核查范围。更新后的 NX789J 与 K90 对照见 [APNs 专题分析](2026-12-11-nx789j-apns.md)。
+
 ### 3.4 原生 USB 支持
 
 - **HakiOS 现状**：`drivers/board/` 与 `drivers/iokit/` 下无内核侧 USB 驱动，仅在 UEFI 侧新增了共享传输层（[提交 `958c7733`](https://github.com/oosexgang/hakios-xnu-kernel/commit/958c7733)），USB 控制器全程留给驻留 loader 运行 Fastboot。
