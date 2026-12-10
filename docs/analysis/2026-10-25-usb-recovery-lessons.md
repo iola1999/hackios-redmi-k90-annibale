@@ -118,7 +118,7 @@ GPU 初始化可能已经把内存交给设备或安全固件。日志 `GPU prob
   1. **启动菜单前置 USB 与显式打断**：`efi_main()` 在 `ui_boot_menu()` 之前调用 `usb_start()`，菜单倒计时设为 5 秒并在循环内轮询 `usb_poll_command()`；常规只读查询（如 `getvar`）不阻断 5 秒自动引导，仅显式发送 `fastboot -s xnuloader oem recovery` 时打断自动引导并进入 `[3] FASTBOOT USB DIAGNOSTICS`。
   2. **全状态单次强制恢复命令 `oem recovery`**：`fb_command()` 在 `lc_cmd_denied()` 之前响应 `oem recovery`（调用 `menu_enter_fastboot()`），在菜单倒计时期间进入 Fastboot 诊断循环。
   3. **独立引导异常退回自动解锁与红屏 Panic 横幅（`boot_fallback_enter()`、`ui_draw_fault_banner()`）**：`run_kernel(0, 0)` 因 panic、同步异常、五指长按退回或 50 秒心跳超时返回 `efi_main()` 时，自动调用 `boot_fallback_enter()` 置 `UI.ready = 1` 并由 `ui_draw_fault_banner()` 与 `ui_flush_splash_fb()` 向 `0xfc800000` 及 `0xfd400000` 双显示缓冲绘制红底白字 `KERNEL FAULT / HUNG - FASTBOOT RECOVERY` 横幅、故障状态、最后一条 `panic` 行和末尾 14 行内核日志，并对两个缓冲执行 `clean_dcache()`，直观区分「仍在启动」与「已退回／崩溃」。
-  4. **120 秒无主机自动冷复位与 USB 端点隔离自愈（`boot_fallback_check()`）**：进入 `BOOT FALLBACK` 后若发现 `usb_out_lost` 或 `usb_in_lost`（USB 端点因超长包等原因在本次启动周期内被隔离），立即调用 `reboot()` 冷复位恢复 USB 链路；若 120 秒内未收到主机 USB 命令，`boot_fallback_check()` 自动调用 `reboot()` 重启，防止停留在退回画面。
+  4. **120 秒无主机自动冷复位与 USB 端点隔离自愈（`boot_fallback_check()`）**：进入 `BOOT FALLBACK` 后若发现 `usb_out_lost` 或 `usb_in_lost`（USB 端点因超长包等原因在本次启动周期内被隔离），立即调用 `reboot()` 冷复位恢复 USB 链路；若 120 秒内未收到主机 USB 命令，`boot_fallback_check()` 自动调用 `reboot()` 重启，防止停留在退回画面。2026-12-11 起（内核与 loader `3cf5f17f`），没有电脑连着时返回后直接重启；五指退回停在 Fastboot 不限时，屏幕标题为 `BACK FROM IOS`，详见[引导目标切换 SOP](../plan/device-boot-target-sop.md) 第 4 节第 10 条。
 
 ### 6.6 `oem sh` 超长命令导致 `USB_EP_OUT` 端点永久隔离与五指退回问题
 

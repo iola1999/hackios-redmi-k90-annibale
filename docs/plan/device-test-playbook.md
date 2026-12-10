@@ -78,7 +78,7 @@ fastboot -s xnuloader getvar result
 
 - 先上传载荷，再执行 `oem ramdisk` 并上传启动卷。运行前核对 `ramdisk-state` 的已接收长度和总长度均等于启动卷大小。K90 的常规 iOS 26 载荷要求实际窗口至少 6 GiB、按 32 MiB 对齐，且至多为载荷指定的 `memsize`。例如 4 MiB 启动卷和 9 GiB 实际窗口对应 `ready 400000 400000 240000000`。
 - `bootcpu=7` 让内核从 MPIDR `0x10100` 的核启动，loader 留在当前 CPU 上处理 USB。
-- 结束运行用 `fastboot -s xnuloader oem stop`，或在触摸屏五指同时按住 1.5 秒（`annibale_input.c` 的 `exit_hold_elapsed()`，退回前自动同步 `/private/var` 并停止 Wi-Fi），再查询 `result`。
+- 结束运行用 `fastboot -s xnuloader oem stop`，或在触摸屏五指同时按住 1.5 秒（`annibale_input.c` 的 `exit_hold_elapsed()`，退回前自动同步 `/private/var` 并停止 Wi-Fi），再查询 `result`。五指只在插着线开机、线仍插着时生效；退回后 loader 停在 Fastboot 不自动重启。
 - 通过 `fastboot -s xnuloader oem "sh ..."` 执行命令时，命令正文长度必须 `<= 119` 字节（建议统一用 `tools/k90auto/rsh.py`），超长包（`> 511` 字节）会导致 DWC3 `USB_EP_OUT` 返回 `CompleteError` 并在本次启动周期内置 `usb_out_lost = 1` 隔离接收端点，详见 [USB 恢复经验 §6.6](../analysis/2026-10-25-usb-recovery-lessons.md#66-oem-sh-超长命令导致-usb_ep_out-端点永久隔离与五指退回问题)。
 - 带 GPU 的载荷（`make-payload.py` 默认 `adreno8=23 adreno8_keep=1 adreno8_return=0`）停止后不返回 loader，约 50 秒后 loader 报 `hung-held`，按第 5、6 节保存日志后复位，过程见[无人值守收尾](../analysis/2026-10-28-unattended-teardown.md)。`GPU_STAGE=0` 打包的载荷不启用 GPU，内核可以返回 loader。
 - `loader_return_after=N` 让内核限时返回，取消不了 GPU 资源保留；`make-payload.py` 生成的载荷禁止带这个参数。
@@ -126,6 +126,8 @@ fastboot -s xnuloader get_staged /tmp/hackios-screen.raw
 `oem log` 和 `oem screenshot` 只准备数据，`get_staged` 才把数据传回主机；没有暂存数据时 `get_staged` 得到 `FAIL no staged data`。截图为原始帧缓冲，按 `getvar screen` 的宽、高和每行字节数解码。主机 fastboot CLI 使用 `get_staged`，线上的 USB 协议命令名为 `upload`。
 
 内核返回或 loader 判定 `hung`／`hung-held` 后，loader 已把那一刻的内核日志快照组装进暂存区。顺序是先 `get_staged <名字>.log` 取快照，再 `oem log`、`get_staged <名字>-serial.log` 取 loader 串行日志，最后才 `reboot`。先执行 `oem log` 会走 `compose_logs(NULL, 0)`，清空暂存、只复制 loader 自己的日志（最多 32,767 字节），快照被覆盖。`oem screenshot` 同样会替换暂存内容。
+
+只有 loader 启动时已插着的数据线能让电脑连上手机，开机后再插线不会枚举，取日志前要插着线开机，原因与方案见[开机后插线无法连接](../analysis/2026-12-11-usb-hotplug-after-boot.md)。
 
 `oem stop` 后 `result` 迟迟不离开 `running` 时，`oem log` 读的是内核实时环形缓冲。先 `oem log` 加 `get_staged /tmp/hackios-stop1.log`，约 2～3 秒后再取一次存为 `stop2.log`，到此为止，不做循环轮询；按取回内容区分内核主动 park 与驱动卡住的三档判据见[无人值守收尾 §4](../analysis/2026-10-28-unattended-teardown.md#4-怎样区分内核主动-park与驱动卡住)。
 

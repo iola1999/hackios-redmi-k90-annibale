@@ -141,6 +141,7 @@
 - [传感器内核驱动服务只读分析（2026-11-30）](analysis/2026-11-30-ro-sensor-kernel-services.md)：kernelcache 中各传感器驱动与 personality 属性、ALS 与接近事件的内核侧处理、`ReportInterval` 原样转发给 AOP 固件，以及坐标系由固件决定。
 - [K90 原厂传感器清单与订阅参数只读分析（2026-11-30）](analysis/2026-11-30-ro-k90-sensor-inventory.md)：原厂传感器与 SSC 数据类型、内核订阅现状、陀螺仪缺口，以及 registry 写回卡在 apps_std `frename`。
 - [开发轮拔线复位线索只读分析（2026-11-30）](analysis/2026-11-30-ro-unplug-reset.md)：候选复位路径的排除与保留、s2b 复位时间窗，以及下次真机对照的四组判据。
+- [开机后插线无法连接 xnuloader（2026-12-11）](analysis/2026-12-11-usb-hotplug-after-boot.md)：只有开机时已插着的线能枚举，固件插线检测靠定时事件，loader 屏蔽中断后停走；loader 侧方案与待核风险。
 - [亮度上限与 EDR／HBM 只读分析（2026-11-30）](analysis/2026-11-30-ro-brightness-edr-hbm.md)：亮度上限的三层来源、EDR 余量公式、V57AP 背光节点数值、K90 正常与 HBM 的 DBV 分界，以及项目需要补发的 EDR 属性。
 - [CoreBrightness 能力字典只读分析（2026-11-30）](analysis/2026-11-30-ro-brightness-capabilities.md)：BrightnessControl 组装能力字典的路径、`MaxNitsEDR` 与 headroom 缺键时写入的值、本项目运行时的字典内容，以及开关 EDR 的最少键。
 - [亮度属性内核侧只读分析（2026-11-30）](analysis/2026-11-30-ro-backlight-kernel.md)：AppleARMBacklight 发布 IODisplayParameters、`brightness-nits-cap` 两级钳制、V57 背光服务不直接写硬件，以及项目未实现的键。

@@ -81,7 +81,7 @@ ABM 启动基带前先检查固件目录是否存在，目录不存在时以 `mo
 - 从 iOS 卷启动时，init 把内存里的启动卷移到 `/private/preboot`（`init_mount.inc` 的 `kern.annibale_switch_root`），所以目录要放进启动卷镜像。
 - iPhone 上这个目录由恢复流程从 `Mav25.Release.bbfw` 解出（`BBUEUR25UpdateSource::saveImages`）。BBUpdater 引导前要求 23 个镜像全部就位（见下一条），合计约 204 MB，放不进常驻内存的启动卷。
 - 镜像检查：`bootupInternal`（`libBBUpdaterDynamic` `0x20e037410`）先问 `BBUEUR25UpdateSource`（`0x20e067068`）各镜像是否已加载，缺任何一个就以 `Miss images for bootupInternal` 失败；此时引导阶段还没开始，结束阶段时触发 `Assertion failure ( fPhases.size() )`，ABM 收到的是这条断言。镜像由 `0x20e069adc` 从目录逐个 `fopen`（跟随符号链接，`0x20e07f0a8`）。EFS 镜像与 `mdmddr.mbn` 缺失时由 BBUpdater 自己生成。
-- 存放：`mkbbfw.py` 在启动卷目录里放 `Info.plist`、`Options.plist` 两个文件和 23 个指向 `/private/var/annibale/baseband/Mav25/` 的符号链接（约 4 KiB），镜像本体放在数据卷上。ABM 的目录检查用 `stat`，BBUpdater 用 `fopen`，都跟随链接。数据卷上的镜像需要另行写入一次，`mkbbfw.py --out DIR` 给出这 23 个文件。
+- 存放：`mkbbfw.py` 在启动卷目录里放 `Info.plist`、`Options.plist` 两个文件和 23 个指向 `/private/var/annibale/baseband/Mav25/` 的符号链接（约 4 KiB），镜像本体放在数据卷上。ABM 的目录检查用 `stat`，BBUpdater 用 `fopen`，都跟随链接。数据卷上的镜像由 init 在启动 launchd 前从系统卷的同一个 zip 解出，新装和升级的数据卷都不需要另外写入，见第 7.7 节。
 - 日志里的 `Creating models with personality kMav20` 是信号强度模型按厂商 1 选的族名（`capabilities::ct::getSignalStrengthPersonalityForVendor`），与射频型号 MAV25 不矛盾。
 
 ## 3. 桥接设计
@@ -140,6 +140,7 @@ ABM 启动基带前先检查固件目录是否存在，目录不存在时以 `mo
 | [AnnibaleBasebandClients.inc](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc) | 18 个通道服务与 user client、Control、AppleBaseband、PDP 管理器类链、`AppleIPAppender`（方法全部返回不支持并记录调用形状）、`annibale_bb_start()`（启动参数 `bb=1` 才发布）、`/baseband` 设备树节点 | 589 |
 | [test-annibale-bb-bridge.py](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-bridge.py) | 宿主测试，C11 与 C++17 各编一次，开 ASan/UBSan；另查节点属性与创建位置 | 327 |
 | [mkbbfw.py](../../hackios-xnu-userland/userland/mkbbfw.py)、[test_mkbbfw.py](../../hackios-xnu-userland/userland/test_mkbbfw.py) | 从系统卷的 `Mav25.Release.bbfw` 取文件，放到启动卷的 `<boot-manifest-hash>/usr/local/standalone/firmware/Baseband/Mav25`；测试检查目录名与 loader 的哈希一致、默认文件、`all` 与芯片 ID 校验 | 72 |
+| [bbfw_extract.c](../../hackios-xnu-userland/userland/src/boot/bbfw_extract.c)、[test_bbfw_extract.py](../../hackios-xnu-userland/userland/test_bbfw_extract.py) | init 每次开机在 launchd 之前运行，把数据卷缺失或大小不符的镜像从 `Mav25.Release.bbfw` 解出；测试在宿主编译同一份源码，检查只补写缺失项、CRC-32 不符时不留文件，以及 init 与 `mkbbfw.py` 的路径一致 | 334 |
 | [mkjobs.py](../../hackios-xnu-userland/userland/mkjobs.py)、[test_mkjobs.py](../../hackios-xnu-userland/userland/test_mkjobs.py) | rest 路径打包两份 CommCenter 任务；测试检查两份都在、各自保留设备树条件、`OSLOG` 按文件名生效 | — |
 
 验证：
@@ -154,7 +155,7 @@ ABM 启动基带前先检查固件目录是否存在，目录不存在时以 `mo
 - ✅ `annibale_bb_start()` 的调用点在 `annibale_modem_init()`，`bsd_init` 线程上同步执行。第一轮载荷中它在 modem 工作线程里，与 `bsd_init` 并行，没有早于 1 号进程的保证。
 - ✅ mkjobs 不再跳过 `com.apple.CommCenter.plist`。
 - ✅ 启动卷构建已在 `build.sh` 两处 `FLASHBOOT` 段调用 `mkbbfw.py`。
-- ❌ 数据卷上还没有 `/private/var/annibale/baseband/Mav25/` 的 23 个镜像，需要一次性写入（`mkbbfw.py --out` 生成，约 204 MB）。
+- ✅ 数据卷的 `/private/var/annibale/baseband/Mav25/` 由 init 在启动 launchd 前补齐（`bbfw_extract`，第 7.7 节）。
 
 ## 7. 真机验证
 
@@ -207,6 +208,32 @@ ABM 启动基带前先检查固件目录是否存在，目录不存在时以 `mo
 - 启动卷：`mkbbfw.py` 现在把包内除两份 plist 外的全部 25 个文件做成链接（按恢复流程的目录内容，新增 `restorexbl_sc.elf`、`pt.mbn`）；数据卷补推这两个文件到 `/private/var/annibale/baseband/Mav25/`。
 - BBUpdater 日志：ABM 以 CurrentUser 加 CurrentHost 读取偏好（libBasebandManager `0x2a25dd710`），实际路径是 `/private/var/wireless/Library/Preferences/ByHost/com.apple.AppleBasebandManager..plist`（iOS 主机标识为空，故两个点），放在 `Preferences/` 下不会被读。`build.sh` 调 `mkbbfw.py --prefs root/etc` 生成文件，`var.skel.extra` 由 init 以 25:25、600 拷贝到上述路径，只在目标不存在时拷贝。BBUpdater 的行要靠 `libannibale-oslog.dylib` 在 CommCenter 里注册 `BBUpdaterRegisterGlobalLogSink` 才能进内核日志，OSLOG 须写可执行文件名 `CommCenter`。
 - 判读：控制台出现 `Baseband fw path that is used:`、`File not present:`、`Loaded …` 或 `… image missing` 行，据此确定缺失的文件或失败的步骤；通过标准仍是 `pbl opened` 与 `register 4/3/0 read`。
+
+### 7.7 开机时解出镜像（Issue #10）
+
+发布版安装流程不写数据卷上的镜像，用户的数据卷没有 `/private/var/annibale/baseband/Mav25/`。BBUpdater 因此以 `Miss images for bootupInternal` 失败，「关于本机」的调制解调器固件为空，`annibale-bb` 报告 `images 0`、`ctl accepted 0`。2026-12-10 在 v0.2.8 上把数据卷的 `Mav25` 改名后复现。
+
+修复改由 init 补齐镜像，新装与升级的用户都不需要额外步骤：
+
+- 时机：init 在 `test_dynamic` 之后、执行 launchd 之前运行 `/annibale/bin/bbfw_extract`，参数是系统卷的 `/usr/standalone/update/Mav25.Release.bbfw` 和 `/private/var/annibale/baseband/Mav25`。只在 iOS 卷作根且数据卷为 APFS 时运行，因为只有这种启动卷里有指向数据卷的链接。
+- 实现：init 是不链接 libSystem 的静态程序（libmini），没有 zlib；zip 的 27 个条目中只有空的 `Options.plist` 不压缩，其余都是 deflate。`bbfw_extract` 是动态程序，用共享缓存的 `libz.1.dylib` 解压。
+- 判据：镜像名是普通文件且大小等于 zip 中央目录记录的解压大小，即视为就位。镜像齐全时每次开机只做 25 次 `lstat`。
+- 写入：缺失或大小不符的镜像先写入同目录的 `.名字.partial`，与 zip 记录的大小和 CRC-32 比对，`F_FULLFSYNC` 后再改名。断电最多留下一个 `.partial`，下次开机覆盖重写；正式文件名下不会出现残缺镜像。
+- 空间：数据卷可用空间小于缺失镜像总大小加 256 MiB 时不写入，init 的检查项记为失败，下次开机重试。256 MiB 余量是本次选定的值。
+- 属主与权限：文件 0644、目录 0755，属主 root，与此前 `push-tree.py` 写入的结果相同。
+- UFS：`darwin_var` 的写入只受分区边界限制（`annibale_ufs_rw.inc` 的 `ufs_write_allowed`），没有单次写入量的限制。
+
+真机结果（内核 `12377-island1`，loader v0.2.8，启动参数 `modem=3 bb=1`）：
+
+| 轮次 | 开机前的数据卷 | init 输出 | 基带 |
+|---|---|---|---|
+| `mav25init1` | `Mav25` 改名为 `Mav25.hidden` | 25 个镜像全部写入，206,355,055 字节，用时 3069 ms | `pbl opened`、`AMSS entered`，`images 1`、`ctl accepted 2` |
+| `mav25init2` | 第一轮解出的目录 | 25 个已就位，未写入，用时 4 ms；文件清单与时间戳同第一轮 | `pbl opened`、`AMSS entered`，`images 1`、`ctl accepted 2`，留机后读到 `nas_reg=1` |
+
+- 第一轮解出的 25 个文件与 `Mav25.hidden` 的文件名、大小逐项相同，`qdsp6sw.mbn` 和 `bbcfg.mbn` 两边的 FNV-1a 哈希一致，目录里没有遗留的 `.partial`。
+- 「关于本机」的调制解调器固件显示 `MPSS.DE.7.0.c5-00042-PAKALA_GEN_PACK-1.119719.40`，运营商一栏为「中国移动 70.0」。
+- 首次开机在 launchd 之前多用约 3 s，之后每次开机的检查用时 4 ms。
+- 宿主测试 [test_bbfw_extract.py](../../hackios-xnu-userland/userland/test_bbfw_extract.py) 编译同一份源码，覆盖首次写入、重复运行不写、只补缺失与被截短的镜像、CRC-32 不符时不留文件，以及 init 与 `mkbbfw.py` 的路径一致。
 
 ## 8. 与参考实现的关系
 
