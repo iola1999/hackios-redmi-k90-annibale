@@ -15,6 +15,36 @@ def digest(path):
 
 
 class BootClockCases:
+    def test_usb_accepts_and_records_smaller_memory_window(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = self.prepare(root, memsize="340000000")
+            result = self.invoke(root, base, FB_WINDOW="240000000", FB_AFTER_STOP="returned")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            staged = json.loads((base / "run/staged-payload.json").read_text())
+            self.assertEqual(staged["requested_window_bytes"], 13 << 30)
+            self.assertEqual(staged["actual_window_bytes"], 9 << 30)
+            self.assertIn(["oem", "run"], self.sent(root))
+
+    def test_invalid_loader_window_stops_before_kernel(self):
+        for window in ("0", "17e000000", "240000001", "380000000"):
+            with self.subTest(window=window), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                base = self.prepare(root, memsize="340000000")
+                result = self.invoke(root, base, FB_WINDOW=window)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("invalid memory window", result.stderr)
+                self.assertNotIn(["oem", "run"], self.sent(root))
+
+    def test_preallocated_different_window_stops_before_upload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = self.prepare(root, memsize="340000000")
+            result = self.invoke(root, base, FB_INITIAL_RAMDISK="idle 0 0 300000000")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("different memory window allocated", result.stderr)
+            self.assertFalse(any(call[0] == "stage" or call == ["oem", "run"] for call in self.sent(root)))
+
     def test_reuse_restores_wifi_and_keeps_non_command_entries(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

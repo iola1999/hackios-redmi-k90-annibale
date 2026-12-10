@@ -76,7 +76,7 @@ fastboot -s xnuloader oem run
 fastboot -s xnuloader getvar result
 ```
 
-- 先上传 payload，再执行 `oem ramdisk` 并上传启动卷，使 loader 按本轮 payload 分配内存窗口。运行前核对 `ramdisk-state` 的已接收长度、总长度与启动卷大小一致，窗口与 payload 的 `memsize` 一致；本轮 4 MiB 启动卷和 12 GiB 窗口对应 `ready 400000 400000 300000000`。任一项不符就停止。
+- 先上传载荷，再执行 `oem ramdisk` 并上传启动卷。运行前核对 `ramdisk-state` 的已接收长度和总长度均等于启动卷大小。K90 的常规 iOS 26 载荷要求实际窗口至少 6 GiB、按 32 MiB 对齐，且至多为载荷指定的 `memsize`。例如 4 MiB 启动卷和 9 GiB 实际窗口对应 `ready 400000 400000 240000000`。
 - `bootcpu=7` 让内核从 MPIDR `0x10100` 的核启动，loader 留在当前 CPU 上处理 USB。
 - 结束运行用 `fastboot -s xnuloader oem stop`，或在触摸屏五指同时按住 1.5 秒（`annibale_input.c` 的 `exit_hold_elapsed()`，退回前自动同步 `/private/var` 并停止 Wi-Fi），再查询 `result`。
 - 通过 `fastboot -s xnuloader oem "sh ..."` 执行命令时，命令正文长度必须 `<= 119` 字节（建议统一用 `tools/k90auto/rsh.py`），超长包（`> 511` 字节）会导致 DWC3 `USB_EP_OUT` 返回 `CompleteError` 并在本次启动周期内置 `usb_out_lost = 1` 隔离接收端点，详见 [USB 恢复经验 §6.6](../analysis/2026-10-25-usb-recovery-lessons.md#66-oem-sh-超长命令导致-usb_ep_out-端点永久隔离与五指退回问题)。
@@ -203,6 +203,6 @@ python3 tools/release/assemble.py wifi-mac --serial "$ANDROID_SERIAL" -o hackios
 
 - 启动卷上限为 64 MiB；完整 XNUP 容器上限为 `0x03700000` 字节（55 MiB），以未压缩长度校验。
 - `getvar ramdisk-protocol` 应返回 `1`；`getvar ramdisk-state` 返回状态、已接收长度、总长度和窗口长度，三个长度均为十六进制。
-- 自动流程先检查 loader idle 且常驻区为空，再按第 4 节顺序上传；接收长度与窗口不匹配即停止。
+- 自动流程先检查 loader idle 且启动卷常驻区为空，再按第 4 节顺序上传。若上次操作已分配不同大小的窗口，先复位清除该分配。
 - 独立启动由 `mkstandalone.py --boot-image ...` 将启动卷写入 `rdimage` 条目，loader 校验布局后复制到常驻区。
 - `ufs_native=1` 请求原生 UFS 读取；验收需记录实际读取方式、切根结果与可用内存，详见[根文件系统说明](../analysis/rootfs-strategy.md)。当前完整原版系统已通过真机切根与重启验证。

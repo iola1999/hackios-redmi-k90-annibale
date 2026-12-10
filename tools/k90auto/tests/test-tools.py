@@ -1123,20 +1123,6 @@ class RunAutoTests(BootClockCases, unittest.TestCase):
         self.assertIn("root_apfs", result.stderr)
         self.assertEqual(sent, [])
 
-    def test_loader_window_mismatch_stops_before_kernel(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            base = self.prepare(root, memsize="300000000")
-            result = self.invoke(root, base, FB_WINDOW="180000000")
-            sent = self.sent(root)
-            staged_path, staged_bytes = (root / "stage.log").read_text().split()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("ramdisk-state: ready", result.stderr)
-        self.assertEqual(Path(staged_path).name, "flashboot.apfs")
-        self.assertEqual(int(staged_bytes), 4096)
-        self.assertNotIn(["oem", "run"], sent)
-
-
     def test_idle_state_after_oem_run_fails_immediately_without_retry(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

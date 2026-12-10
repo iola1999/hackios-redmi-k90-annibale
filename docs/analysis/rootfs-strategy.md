@@ -29,7 +29,7 @@
 
 在 `hackios-xnu-kernel/` 执行 `FLASHBOOT=1 FLASHBOOT_ONLY=1 CRYPTEXES=flash bash userland/build.sh`，只编译 `stage0` 并生成 `userland/flashboot.apfs`。该卷有一个文件与七个目录，本轮构建为 4 MiB；驱动固件由辅助盘或 `modem_a` 提供。
 
-- 自动测试轮：`make-payload.py` 记录启动卷的路径、大小和 SHA-256。`run-auto.py` 先校验载荷实际启动参数与 manifest，再确认 loader idle 且常驻区为空；随后先上传 payload，使 loader 按本轮参数分配窗口，再上传启动卷。实际接收长度与窗口均匹配才启动内核。
+- 自动测试轮由 `make-payload.py` 记录启动卷的路径、大小和 SHA-256。`run-auto.py` 校验载荷后确认 loader idle 且常驻区为空，再依次上传载荷和启动卷。启动前按[真机手册](../plan/device-test-playbook.md#9-启动卷与内存窗口检查)核对接收长度和实际窗口。
 - 独立启动：`mkstandalone.py --boot-image ...` 将启动卷放入 `rdimage` 条目；loader 校验内存布局后复制它。系统卷的部署按[双系统手册](../plan/dual-boot-setup.md)执行。
 
 ## 4. 内存与载荷限制
@@ -39,7 +39,7 @@
 | 启动卷 | 主机工具与 loader 限制为 64 MiB，位于 `win_base + 128 MiB` |
 | 内核与辅助盘 | 位于常驻区之前，打包前检查二者合计的内存布局 |
 | XNUP 完整容器 | `0x03700000` 字节，即 55 MiB；`mkpayload.py` 在写文件前检查，压缩后的大小不改变该限制 |
-| iOS 26 内存窗口 | payload 使用 `memsize=300000000`，即 12 GiB；运行器核对 loader 实际分配的窗口 |
+| iOS 26 内存窗口 | 日常构建默认请求最多 13 GiB，loader 按本机可分配的连续区间取值。见 [K90 内存窗口实测](2026-12-10-k90-memory-window.md) |
 | 系统卷 | 位于 `darwin`，容量和文件读取由 UFS/APFS 管理 |
 
 K90 loader 在 USB 单次/分块接收和 DSU 接收入口检查启动卷上限，并拒绝 `rdfile` 系统卷预读；布局检查仍覆盖 `rdimage` 与 `rdres`。其他平台沿用内存窗口边界，QEMU 的完整系统镜像启动用例通过离线检查。

@@ -33,7 +33,7 @@
 ## 3. 排队方式运行测试轮
 
 ```sh
-MEMSIZE=300000000 IDENTITY=v57 python3 tools/k90auto/make-payload.py NAME LABEL out/ROOT.apfs "EXTRA BOOT-ARGS"
+MEMSIZE=340000000 IDENTITY=v57 python3 tools/k90auto/make-payload.py NAME LABEL out/ROOT.apfs "EXTRA BOOT-ARGS"
 bash tools/k90auto/run-queue.sh docs/progress/evidence/k90auto/kernel-NAME-LABEL ...
 bash tools/k90auto/sheets.sh docs/progress/evidence/k90auto/kernel-NAME-LABEL/run    # 生成 PNG、缩略图和拼图，单帧转换成功后清理对应原图；cycle.py 在每轮结束时自动执行
 python3 tools/k90auto/summary.py --markdown docs/progress/evidence/k90auto/kernel-NAME-LABEL ...
@@ -50,9 +50,9 @@ python3 tools/k90auto/frame-split.py docs/progress/evidence/k90auto/kernel-NAME-
 | `GPU_SPEED` | `3` | GPU 档位上限 `adreno8_speed` |
 | `GPU_STAGE` | `23` | `adreno8=`；`0` 不起 GPU，内核可以返回 loader |
 | `BOOT_IMAGE` | `hackios-xnu-userland/userland/flashboot.apfs` | 启动卷，大小上限 64 MiB（工作区相对路径） |
-| `MEMSIZE`、`IDENTITY` | 必填，无默认值 | 传给 `mkpayload.py` 的 `--memsize`、`--identity`；缺省时拒绝打包 |
+| `MEMSIZE`、`IDENTITY` | 直接运行 `make-payload.py` 时必填 | 分别指定窗口请求上限和设备身份，也可用 `--memsize`、`--identity` |
 
-iOS 26 用 `MEMSIZE=300000000 IDENTITY=v57`。缺 memsize 的载荷只有 6 GiB 内存窗口（iOS 26 需要 12 GiB）；缺 identity 的载荷按 loader 内置的 iPhone X（d22）身份启动，每个 UIKit 进程启动各弹一次 Misconfigured Device 告警（批 3 事故，见[批 4 记录](../../docs/progress/2026-11-25-batch4-identity.md)）。`cycle.py` 另把 `CPU_ARGS` 设为 `cpus=4 bootcpu=7 small_cores_after=0`。
+`cycle.py` 新建载荷时默认用 `MEMSIZE=340000000 IDENTITY=v57`，并将 `CPU_ARGS` 设为 `cpus=4 bootcpu=7 small_cores_after=0`。可通过 `MEMSIZE` 指定对照轮的请求上限，`--reuse` 沿用来源载荷。loader 在缺少 memsize 时按 6 GiB 请求，缺少 identity 时使用 iPhone X（d22）身份，曾导致 UIKit 进程弹出 Misconfigured Device。[批 4 记录](../../docs/progress/2026-11-25-batch4-identity.md)
 
 GPU 档位：`1` 固定 160 MHz；`2`～`N` 时内核按负载和触摸在下限（`adreno8_floor`，默认第 3 档）与第 N 档之间切换。第 3～7 档为 342、389、443、525、607 MHz，8～10 档为 660、734、832 MHz，K90 这颗芯片（speed bin 232）另有 11～14 档 900、967、1050、1100 MHz（`adreno8_cx.c` 的 `adreno8_boot_speeds`，`12377-rate5` 起）。超过本芯片档位数的取值截到最高档（`12377-rate6` 起）；`34209c1` 之前的内核只支持 1。`make-payload.py` 默认 3、`cycle.py` 默认 14，对比轮次时要显式写档位。
 
@@ -71,7 +71,7 @@ K90_FREEZE_OFF=1 python3 tools/k90auto/run-auto.py ROUND_DIR 0 0,0,5
 
 - USB 启动默认在上传前用主机 UTC 刷新 `boot_epoch`。模板及其授权摘要不变，`run/staged-payload.json` 记录当次上传的载荷摘要、启动参数和采样至启动的间隔。每次重试重新取时。验证设备自身 RTC 时用 `K90_BOOT_CLOCK=rtc`，载荷模板须不含 `boot_epoch`。
 
-- 启动卷：先上传 payload，使 loader 按本轮 `memsize` 分配窗口；再通过 `oem ramdisk` 上传小型 `flashboot.apfs` 启动卷，核对 loader 报告的实际长度与窗口。该卷只提供 `stage0` 和挂载目录，系统卷由内核从 `darwin` 分区按需读取，`/private/var` 由 `darwin_var` 直接持久化。
+- 先上传载荷，再通过 `oem ramdisk` 让 loader 分配内存窗口并接收小型 `flashboot.apfs` 启动卷。运行器核对启动卷长度，接受在请求上限以内、通过下限和对齐检查的实际窗口，并把两个字节数记入 `run/staged-payload.json`。该卷只提供 `stage0` 和挂载目录，系统卷由内核从 `darwin` 分区按需读取，`/private/var` 由 `darwin_var` 直接持久化。
 - 亮屏时帧停止达到 `K90_FREEZE_SECONDS`（默认 20）秒，工具提前收尾。背光日志确认熄屏时，冻结检查改看运行时间和 SpringBoard／backboardd 的 Metal 心跳，两者都停止达到同一时限时收尾。唤醒后重新计时。`K90_FREEZE_OFF=1` 关闭这项检查，运行时长由时长参数决定。
 - `run/shot-request` 出现时拍一张（`shot-now.py` 写这个文件，`SHOT_ON_ACTION=0` 忽略）；`run/stop-request` 出现时提前收尾。
 - `rsh.py ROUND_DIR COMMAND...` 把一行命令（最多 119 UTF-8 字节）交给 `run-auto.py`，经 `oem sh` 发给设备上的 `annsh`，输出从日志取回；内建命令见 `hackios-xnu-userland/userland/src/apps/annsh.c`。输出等待默认为 40 秒，慢原生调用可通过 `RSH_OUTPUT_TIMEOUT` 延长，调用方的子进程期限也要相应放宽。`rsh.py - COMMAND...` 不经过 `run-auto.py`，自行用 `fastboot oem sh` 发送并读取 loader 日志直到命令结束；`run/reboot.json` 中 `left` 为 `running-held` 的留机轮次也走这条路径，已退回 loader 的轮次直接拒绝。直连期间不要让其他进程操作设备。

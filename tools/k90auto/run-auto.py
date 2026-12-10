@@ -48,6 +48,11 @@ from frame_watchdog import FrameWatchdog, frame_progress  # noqa: E402
 import shotraw  # noqa: E402
 from boot_profile import boot_options, check_firmware, factory_wifi, needs_factory_wifi  # noqa: E402
 screenrec_mtime = Path(screenrec.__file__).stat().st_mtime
+MEMSIZE_ALIGN = 0x02000000
+MEMSIZE_FALLBACK = 0x180000000
+MEMSIZE_MAX = 0x380000000
+
+
 def digest(path):
     result = hashlib.sha256()
     with path.open("rb") as source:
@@ -333,8 +338,8 @@ for key, value in (("rootdev", "md0"), ("root_apfs", "ufs_darwin"), ("ufs", "2")
         raise SystemExit(f"refusing to run: payload requires exactly one {key}={value}")
 if any(arg.split("=", 1)[0] == "rd" for arg in cmdline.split()):
     raise SystemExit("refusing to run: rd= makes launchd boot as a restore environment")
-window_bytes = int(entries.get("memsize", {}).get("text", "180000000"), 16)
-if window_bytes <= 0 or window_bytes % 0x2000000 or window_bytes > 0x380000000:
+requested_window = int(entries.get("memsize", {}).get("text", f"{MEMSIZE_FALLBACK:x}"), 16)
+if not 0 < requested_window <= MEMSIZE_MAX or requested_window % MEMSIZE_ALIGN:
     raise SystemExit("refusing to run: invalid payload memory window")
 print(f"GUARD payload={expected['payload'][:16]} root={expected['root'][:16]} dir={base.name}")
 run = base / "run"
@@ -371,11 +376,15 @@ def state():
     return variable("result", check=False).split()[0]
 
 
-def fresh_loader():
+def fresh_loader(requested_window=None):
     """Idle over an empty RAM disk: the state a run starts from, and the state a reset ends in."""
-    return (variable("product", check=False) == "xnuloader" and
-            re.fullmatch(r"idle(?: 0 0)?", variable("result", check=False)) is not None and
-            re.fullmatch(r"idle 0 0 [0-9a-fA-F]+", variable("ramdisk-state", check=False)) is not None)
+    if (variable("product", check=False) != "xnuloader" or
+            not re.fullmatch(r"idle(?: 0 0)?", variable("result", check=False))):
+        return False
+    idle = re.fullmatch(r"idle 0 0 ([0-9a-fA-F]+)", variable("ramdisk-state", check=False))
+    if idle and requested_window is not None and int(idle[1], 16) not in (0, requested_window):
+        raise SystemExit("loader has a different memory window allocated; reboot before starting this round")
+    return idle is not None
 
 
 def variable(key, check=True):
@@ -408,7 +417,7 @@ def hold_boot_menu():
 loader_build_id = variable("build-id")
 assert variable("ramdisk-protocol") == "1", "the loader does not offer the RAM disk protocol"
 assert hold_boot_menu() is not False, "the loader's boot menu did not end on oem recovery; refusing to stage"
-assert fresh_loader(), "loader is not idle over an empty RAM disk; refusing to overwrite resident data"
+assert fresh_loader(requested_window), "loader is not idle over an empty RAM disk; refusing to overwrite resident data"
 
 clock_mode = os.environ.get("K90_BOOT_CLOCK", "host")
 clock_sample = time.monotonic()
@@ -425,16 +434,25 @@ else:
               "sha256": expected["payload"]}
 # Preserve the input manifest for reuse; record the bytes selected for this attempt separately.
 staged.update(template_sha256=expected["payload"], clock_source=clock_mode, boot_epoch=boot_epoch,
-              cmdline=clock_cmdline(expected_cmdline, clock_mode, boot_epoch))
+              cmdline=clock_cmdline(expected_cmdline, clock_mode, boot_epoch),
+              requested_window_bytes=requested_window)
 staged_record = run / "staged-payload.json"
 staged_record.write_text(json.dumps(staged, indent=2) + "\n")
 call(["stage", payload], 25)
 call(["oem", "ramdisk"])
 call(["stage", boot_image], 120)
-ready = call(["getvar", "ramdisk-state"])["output"]
-match = re.search(r"ramdisk-state:\s*ready\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)", ready)
-assert match and int(match.group(1), 16) == resident_boot["bytes"] and \
-    int(match.group(2), 16) == resident_boot["bytes"] and int(match.group(3), 16) == window_bytes, ready
+ready = variable("ramdisk-state")
+match = re.fullmatch(r"ready ([0-9a-fA-F]+) ([0-9a-fA-F]+) ([0-9a-fA-F]+)", ready)
+if match is None:
+    raise SystemExit(f"invalid ramdisk-state: {ready}")
+received, total, actual_window = (int(value, 16) for value in match.groups())
+if received != total or total != resident_boot["bytes"]:
+    raise SystemExit(f"boot volume length mismatch in ramdisk-state: {ready}")
+minimum_window = min(requested_window, MEMSIZE_FALLBACK)
+if not minimum_window <= actual_window <= requested_window or actual_window % MEMSIZE_ALIGN:
+    raise SystemExit(f"invalid memory window for request {requested_window:#x} in ramdisk-state: {ready}")
+staged["actual_window_bytes"] = actual_window
+staged_record.write_text(json.dumps(staged, indent=2) + "\n")
 start = time.monotonic()
 launch = call(["oem", "run"])
 if boot_epoch is not None:

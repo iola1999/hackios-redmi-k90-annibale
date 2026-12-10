@@ -13,8 +13,8 @@ env: K90_EVIDENCE (default docs/progress/evidence/k90auto), CPU_ARGS (default
 "cpus=2 bootcpu=7 small_cores_after=0"), GPU_SPEED (adreno8_speed, default 3: up to 342 MHz with load;
 kernels before 34209c1 need 1), GPU_STAGE (adreno8, default 23; 0 boots without the GPU),
 BOOT_IMAGE (workspace-relative flashboot APFS image, default hackios-xnu-kernel/userland/flashboot.apfs),
-MEMSIZE and IDENTITY (required via env or --memsize/--identity, passed to mkpayload.py; the payloads
-made here are all iOS 26 ones, which need 300000000 and v57).
+MEMSIZE and IDENTITY (required via env or --memsize/--identity, passed to mkpayload.py; the usual
+K90 iOS 26 values are a 13 GiB request cap and the v57 identity).
 """
 from pathlib import Path
 import hashlib
@@ -58,7 +58,7 @@ def parse_cli(argv, env):
             continue
         if arg == "--memsize":
             if idx + 1 >= len(argv):
-                sys.exit("--memsize requires a hex value (e.g. 300000000)")
+                sys.exit("--memsize requires a hex value (e.g. 340000000)")
             cli_memsize = argv[idx + 1]
             idx += 2
             continue
@@ -105,15 +105,14 @@ def validate_runtime_params(memsize, identity):
     # always sets both; an experiment that wants other values still has to set them explicitly.
     missing = [var for var, value in (("MEMSIZE", memsize), ("IDENTITY", identity)) if not value]
     if missing:
-        effect = {"MEMSIZE": "without the memsize entry the loader gives the kernel a 6 GiB memory window "
-                             "instead of the 12 GiB iOS 26 runs in",
+        effect = {"MEMSIZE": "the loader caps the window at 6 GiB when the payload omits memsize",
                   "IDENTITY": "without the identity entry the loader boots its built-in iPhone X (d22) identity, "
                               "so every UIKit process raises \"Misconfigured Device\" at startup"}
         sys.exit(f"missing {' and '.join(missing)}: {'; '.join(effect[var] for var in missing)} "
                  "(batch 3's manual packs had neither, see docs/progress/2026-11-25-batch4-identity.md). "
                  "Pack the way cycle.py does:\n"
                  "\n"
-                 "    MEMSIZE=300000000 IDENTITY=v57 python3 tools/k90auto/make-payload.py NAME LABEL RAMDISK \"EXTRA BOOT-ARGS\"\n")
+                 "    MEMSIZE=340000000 IDENTITY=v57 python3 tools/k90auto/make-payload.py NAME LABEL RAMDISK \"EXTRA BOOT-ARGS\"\n")
 
     if identity not in VALID_IDENTITIES:
         sys.exit(f"invalid IDENTITY {identity!r}: must be one of {', '.join(VALID_IDENTITIES)} "
@@ -121,7 +120,7 @@ def validate_runtime_params(memsize, identity):
 
     if not re.fullmatch(r"[0-9a-fA-F]+", memsize):
         sys.exit(f"invalid MEMSIZE {memsize!r}: expected bare hex bytes without 0x prefix "
-                 "(e.g. 300000000 for 12 GiB)")
+                 "(e.g. 340000000 for 13 GiB)")
     mem_bytes = int(memsize, 16)
     if mem_bytes < MEMSIZE_MIN or mem_bytes > MEMSIZE_MAX:
         sys.exit(f"invalid MEMSIZE {memsize!r} ({mem_bytes:#x}): must be within "

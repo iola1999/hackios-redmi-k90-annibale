@@ -214,20 +214,20 @@ class MakePayloadValidationTests(unittest.TestCase):
 
             r_env = self.invoke(
                 ["12377-test", "r-env", "out/pack/root.apfs", "gpu_tl=1"],
-                {"K90_EVIDENCE": str(evidence), "MEMSIZE": "300000000", "IDENTITY": "v57"},
+                {"K90_EVIDENCE": str(evidence), "MEMSIZE": "340000000", "IDENTITY": "v57"},
                 cwd=root,
             )
             self.assertEqual(r_env.returncode, 0, r_env.stderr)
             manifest_env = json.loads((evidence / "kernel-12377-test-r-env/manifest.json").read_text())
-            self.assertEqual(manifest_env["memsize"], "300000000")
+            self.assertEqual(manifest_env["memsize"], "340000000")
             self.assertEqual(manifest_env["identity"], "v57")
             entries_env = parse_xnup_entries((root / manifest_env["payload"]["path"]).read_bytes())
-            self.assertEqual(entries_env["memsize"], b"300000000\0")
+            self.assertEqual(entries_env["memsize"], b"340000000\0")
             self.assertEqual(entries_env["identity"], b"v57\0")
             cmdline = entries_env["cmdline"].rstrip(b"\0").decode()
             self.assertTrue({"pcie=10", "wifi_station=1", "wifi_mac=" + FACTORY, "bt=4", "cam=5",
                              "touchscreen=2", "buttons=1", "battery=1", "ufs_write=1", "metal=1",
-                             "modem=0", "bb=1", "modem_no_wds=1"}
+                             "modem=3", "bb=1", "modem_no_wds=1"}
                             <= set(cmdline.split()))
             self.assertNotIn(FACTORY, str(manifest_env))
             self.assertEqual(manifest_env["factory_wifi_cmdline_sha256"], hashlib.sha256(cmdline.encode()).hexdigest())
