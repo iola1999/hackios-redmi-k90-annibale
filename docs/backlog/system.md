@@ -29,6 +29,8 @@ S3 温度上报和 S8 原生 USB 见[外设与电源](platform.md)，S6／S7 见
 
 Weather 的 Mescal 依赖继续按原调研记录；原生 `FairPlayIOKit`、`fairplayd.H2` 与 `AppStore` 直接安装不列入当前目标，离线下载解密后经 `TrollStore` 安装的可行性路线见[FairPlay 与 App Store 可行性调研](../analysis/2026-11-27-fairplay-appstore-feasibility.md)。
 
+Apple 商店目录的备选前端见 [APP 与 iPadn 评估](../analysis/2026-12-11-appstore-alternative.md)。可独立验证 iPadn 的启动、搜索、账号登录及下载导出；全程在 K90 处理加密包仍缺设备侧 FairPlay 授权和解密后端。S21 继续验收发布者提供的 IPA 源。
+
 ## 3. 已解决归档
 
 | 编号 | 事项 | 解决结论与验证范围 | 来源 |

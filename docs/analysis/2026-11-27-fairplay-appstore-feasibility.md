@@ -4,6 +4,8 @@
 
 §3 为 2026-11-29 补充的第三方应用商店与侧载工具评估。
 
+APP、iPadn 的设备侧授权要求及 NX789J Wave 43 的软件后端见 [12 月 11 日备选方案](2026-12-11-appstore-alternative.md)。下文关于原生 FairPlay 的结论适用于 K90 当时的苹果原版服务，软件后端另行评估。
+
 ## 1. 外部目标仓库源码核查
 
 - **`Re13orn/IPA-Decrypt`（下载与模拟执行层，对应看雪 `thread-293705`）**：`apps/ios/Tools/ipatool/{main.go,transfer.patch}`、`apps/ios/Tools/build-ipatool.sh` 与 `AppleAuth` 基于 `majd/ipatool` 实现 App Store / TestFlight 登录、版本选择及带 `SC_Info/*.sinf`/`.supf` 原包下载。iOS 端内嵌 `unicorn-2.1.4`（`unicorn-ios.patch`）模拟客户端 SAP，运行期需 `mmap` + `mprotect(PROT_READ|PROT_EXEC)` 动态执行页权限（`ipalab_can_execute_dynamic_code`）。

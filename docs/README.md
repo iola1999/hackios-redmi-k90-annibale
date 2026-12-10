@@ -120,6 +120,7 @@
 - [Safari 下载与「我的 iPhone」：FileProvider 对文件系统的要求](analysis/2026-11-09-safari-download-fileprovider.md)。
 - [持久化、温度与应用管理核查（2026-11-12）](analysis/2026-11-12-system-contracts.md)。
 - [FairPlay 与 App Store 可行性及第三方仓库调研（2026-11-27）](analysis/2026-11-27-fairplay-appstore-feasibility.md)：含 11-29 补充的爱思助手、AltStore、SideStore 与 TrollApps 评估。
+- [K90 自定义应用商店备选方案（2026-12-11）](analysis/2026-12-11-appstore-alternative.md)：APP、iPadn 与 NX789J Wave 43 的适用范围，以及全程在 K90 完成的授权缺口。
 
 ## 7. 硬件、网络与多媒体
 
