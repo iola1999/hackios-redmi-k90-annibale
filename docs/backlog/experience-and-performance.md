@@ -55,7 +55,7 @@
 | [M18（相机停止计数）](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启) | 工作线程退出后读取计数，双向切换与重复停止记录均通过 | 已验收 |
 | [M20](multimedia.md#3-已解决归档) | 王者荣耀大厅声音停止、开局卡死。插件 Codec 改为 4 声道后，大厅声音与训练营开局通过 | 已验收 |
 | [M19](multimedia.md#3-已解决归档) | 奇数尺寸的 10 位相机缓冲区漏写色度边缘。三个格式均已在 K90 按完整色度平面验证 | 已归档 |
-| [M3](multimedia.md) | 扬声器实际出声与音量控制 | 待验收 |
+| [M3](multimedia.md) | 扬声器实际出声与音量控制。本机已验证按键作用对象随最近会话变化（播放中与停后短时窗作用于媒体音量、静置后不作用）及内核分贝下发的两种模式（见 [UX-02 分析 §5](../analysis/2026-12-12-ux02-speaker-playback.md)）；[#9 音量停在最高档](../analysis/2026-12-12-ux02-speaker-playback.md)待故障机偏好值确认 | 待验收 |
 | [M16](multimedia.md) | `s2d` 已验切入、切换无咔嗒。仅余近远点按对焦听感与 OIS 来源 | 待验收 |
 | [M6](multimedia.md) | 相机画质调校（人像模式属外部边界） | 待验收 |
 | [M7](multimedia.md) | 板级核对、条纹及 TFE2 单帧 RAW 已有记录。ISP 持续输出待重建旧诊断输入后验收 | 条件待办 |
@@ -159,7 +159,7 @@
 | U11 | 内核 `7e5a3cee` 修复 `444f` 转换后，清缓存并重启，TrollStore 桌面图标显示正常 | [原场景与验收](../progress/2026-11-21-user-test-issues.md#81-trollstore-图标u11) | 已归档 |
 | U12 | 所检红果安装包缺少声明的 iPhone 图标资源；按该包的输入约束归档 | [原包核查](../progress/2026-11-21-user-test-issues.md#82-红果短剧图标u12) | 已归档 |
 | UX-01 | 拖动主屏图标跨页时断触，观察连续触点和最终落点 | [来源](../analysis/2026-11-08-issue-reassessment.md) | 待验收 |
-| UX-02 | Spotify 冷启显示播放但无声，记录系统音频路由与交付 | [来源](../analysis/2026-11-08-issue-reassessment.md) | 待验收 |
+| [UX-02](multimedia.md) | Spotify 冷启显示播放但无声，重启后仍可复现 | [原反馈](../analysis/2026-11-08-issue-reassessment.md) · [#9 日志与固件对照](../analysis/2026-12-12-ux02-speaker-playback.md) | 待排查 |
 | UX-03 | 小文件交付失败已修复；仅跟踪约 685 MB 下载末写后的 9.529 秒停帧 | [原修复与大文件记录](../analysis/2026-11-09-safari-download-fileprovider.md) | 待验收 |
 | UX-04 | USB 引导苹果标志后转圈并重复充电提示，采集同一窗口的进程退出、充电状态和复位来源 | [来源](../progress/2026-12-02-device-fixes.md) | 待验收 |
 | UX-05 | 备忘录与股票组件占位按用户原决定暂缓 | [搁置记录](../plan/2026-11-16-followup.md#1-当前基线与搁置边界) | 暂缓 |

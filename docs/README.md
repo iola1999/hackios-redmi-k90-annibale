@@ -157,6 +157,7 @@
 - [MiCode K90 官方内核源码调研（2026-10-24）](analysis/2026-10-25-micode-annibale-reference.md)。
 - [K90 Wi-Fi：Android cnss2 的上电与 WLFW 顺序（2026-11-01 实测）](analysis/2026-11-01-android-cnss2-wlan-bringup.md)。
 - [K90 音量与声音输出调研（2026-11-02）](analysis/2026-11-02-audio-and-volume.md)。
+- [UX-02 与 M3：v0.2.8 播放无声、音量停在最高档与澎湃 OS 4 固件对照（2026-12-12）](analysis/2026-12-12-ux02-speaker-playback.md)。
 - [K90 蓝牙接入调研（2026-11-02）](analysis/2026-11-02-bluetooth-bringup.md)。
 - [K90 屏幕亮度调节调研（2026-11-02）](analysis/2026-11-02-brightness-control.md)。
 - [蓝牙 3 Mbaud 切换与内置应用退出根因及修复](analysis/2026-11-05-app-exits-root-cause-and-fixes.md)。
