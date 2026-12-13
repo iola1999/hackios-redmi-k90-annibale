@@ -72,6 +72,9 @@ CAMERA_TUNINGS = {"camera-ov20b40.isp": ("com.qti.tuned.annibale_sunny_ov20b40_f
 # directories of the root image holding iOS property lists with the project's edits, other than the
 # jobs: root directory -> the iOS directory (userland/mkcameraresources.py)
 PLIST_SOURCES = {"lib/CMCaptureResources/V57/": "os:System/Library/PrivateFrameworks/CMCapture.framework/V57/"}
+# patched Apple binaries recreated locally from the user's IPSW rather than shipped in the release
+COMM_CENTER_ROOT = "lib/CommCenter"
+COMM_CENTER_REF = "os:System/Library/Frameworks/CoreTelephony.framework/Support/CommCenter"
 # fw/ files a release may carry: the GPU firmware of firmware-gen8/ (Qualcomm's redistribution
 # licence beside it) and package.py's own InterfaceNamer preference
 RELEASE_FIRMWARE = {"gen80000_aqe.fw", "gen80000_gmu.bin", "gen80000_sqe.fw", "LICENSE.qcom.txt", "NOTICE.qcom.txt",
@@ -88,6 +91,7 @@ BUNDLED_TOOLS = ["tools/release/assemble.py", "tools/release/localfiles.py",
                  "hackios-xnu-kernel/tools/camsensor_v5.py", "hackios-xnu-kernel/tools/camtuning.py",
                  "hackios-xnu-kernel/tools/userdata-dual-carve.py",
                  "hackios-xnu-userland/tools/apfs/mkapfs.py", "hackios-xnu-userland/ios26/full-system.py",
+                 "hackios-xnu-userland/userland/mkcommcenter.py",
                  "hackios-xnu-kernel/prebuilt/avb/avbtool.py",
                  "hackios-xnu-userland/tools/apfs/annfs-to-apfs.py", "hackios-xnu-userland/tools/apfs/build-apfsck.sh",
                  "hackios-xnu-userland/tools/apfs/apfsprogs-host.patch"]
@@ -207,6 +211,8 @@ def split(root):
             recipes[rel] = {"kind": "cache", "from": "os:System/Library/xpc/launchd.plist"}
         elif rel == "etc/var.skel":
             recipes[rel] = {"kind": "skeleton"}
+        elif rel == COMM_CENTER_ROOT:
+            recipes[rel] = {"kind": "commcenter", "from": COMM_CENTER_REF}
         elif any(rel.startswith(d) for d in PLIST_SOURCES):
             d = next(d for d in PLIST_SOURCES if rel.startswith(d))
             recipes[rel] = {"kind": "plist", "from": PLIST_SOURCES[d] + rel[len(d):]}
@@ -222,9 +228,19 @@ def split(root):
     return recipes, review
 
 
+def commcenter_patcher():
+    import importlib.util
+    script = REPO / "hackios-xnu-userland/userland/mkcommcenter.py"
+    spec = importlib.util.spec_from_file_location("mkcommcenter", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return lambda raw: mod.patch_commcenter_bytes(raw)[0]
+
+
 def fill_edits(root, recipes, skeleton_text):
     """The edit lists, then every recipe made again and compared with the root tree."""
     jobs = {p.name: p.read_bytes() for p in sorted((root / "LaunchDaemons").glob("*.plist"))}
+    patch_cc = commcenter_patcher() if any(r["kind"] == "commcenter" for r in recipes.values()) else None
     for rel, recipe in recipes.items():
         wanted = (root / rel).read_bytes()
         recipe["path"] = rel
@@ -237,7 +253,8 @@ def fill_edits(root, recipes, skeleton_text):
         elif recipe["kind"] == "skeleton":
             recipe["edits"] = localfiles.skeleton_edits(skeleton_text, wanted.decode())
     for rel, recipe in recipes.items():
-        made = localfiles.make(recipe, read_ios, skeleton_text, jobs, lambda name: (root / "fw" / name).read_bytes())
+        made = localfiles.make(recipe, read_ios, skeleton_text, jobs,
+                               lambda name: (root / "fw" / name).read_bytes(), patch_cc)
         if made != (root / rel).read_bytes():
             raise SystemExit(f"{rel}: the recipe does not make the file back")
 
@@ -319,9 +336,11 @@ def verify_app_pack(packed, source_root):
 
 
 def private(bundle):
-    """Refuse a bundle with an ssh key (userland/build.sh without SHARE=1) or this machine's home path."""
+    """Refuse a bundle with an ssh key (userland/build.sh without SHARE=1), Apple binaries, or this machine's home path."""
     home = str(Path.home()).encode()
     verify_release_root(bundle / "root")
+    if (bundle / "root" / COMM_CENTER_ROOT).exists():
+        raise SystemExit(f"{bundle / 'root' / COMM_CENTER_ROOT}: patched Apple binary must come from a commcenter recipe")
     for path in bundle.rglob("*"):
         if ".ssh" in path.parts or path.name.startswith("ssh_host_"):
             raise SystemExit(f"{path}: an ssh key; build the userland with SHARE=1")

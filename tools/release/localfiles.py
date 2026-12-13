@@ -3,13 +3,14 @@
 A release holds what this project wrote. The rest of the root image comes from the user's own
 IPSW and phone, and is described here as recipes (local-files.plist in the release):
 
-  copy      an iOS file as it is (iOS path)
-  plist     an iOS property list with this project's edits applied (iOS path, edit list)
-  cache     iOS's launchd cache with its LaunchDaemons replaced by the image's LaunchDaemons/,
-            each under the key iOS's cache gives that name, then the edit list
-  skeleton  the /private/var template: ios26/full-system.py skeleton of the root volume listing,
-            with this project's lines inserted
-  firmware  a file read out of the phone's partitions
+  copy       an iOS file as it is (iOS path)
+  plist      an iOS property list with this project's edits applied (iOS path, edit list)
+  cache      iOS's launchd cache with its LaunchDaemons replaced by the image's LaunchDaemons/,
+             each under the key iOS's cache gives that name, then the edit list
+  skeleton   the /private/var template: ios26/full-system.py skeleton of the root volume listing,
+             with this project's lines inserted
+  commcenter the stock iOS CommCenter binary patched and rehashed locally (userland/mkcommcenter.py)
+  firmware   a file read out of the phone's partitions
 
 An edit list holds only the project's changes: ["del", keys], ["set", keys, value] and
 ["insert", keys, index, value] (an element added to the array at keys), keys being the path of
@@ -23,7 +24,7 @@ import plistlib
 import stat
 from pathlib import Path
 
-FORMAT = 2
+FORMAT = 3
 CACHE_JOB_PREFIX = "/System/Library/LaunchDaemons/"
 CACHE_ANGEL_PREFIX = "/System/Library/LaunchAngels/"
 
@@ -123,13 +124,14 @@ def apply_skeleton(base_text, edits):
     return "".join("".join(base[e[1]:e[2]]) if e[0] == "copy" else e[1] for e in edits)
 
 
-def make(recipe, ios_file, skeleton_text, jobs, firmware_file):
+def make(recipe, ios_file, skeleton_text, jobs, firmware_file, commcenter_patch=None):
     """The bytes of one recipe's file.
 
     ios_file(path) reads an iOS file ("os:", "systemos:" or "appos:" and the path in that volume),
     skeleton_text is full-system.py's skeleton of the root volume, jobs maps every LaunchDaemons/
     name of the image to its bytes (needed by "cache" only), firmware_file(name) reads a firmware
-    file. Raises ValueError when the result is not the file the release was made with.
+    file, commcenter_patch(data) patches and rehashes CommCenter bytes in memory. Raises ValueError
+    when the result is not the file the release was made with.
     """
     kind = recipe["kind"]
     if kind == "copy":
@@ -140,6 +142,10 @@ def make(recipe, ios_file, skeleton_text, jobs, firmware_file):
         data = dump_plist(apply_edits(cache_base(ios_file(recipe["from"]), jobs), recipe["edits"]))
     elif kind == "skeleton":
         data = apply_skeleton(skeleton_text, recipe["edits"]).encode()
+    elif kind == "commcenter":
+        if commcenter_patch is None:
+            raise ValueError(f"{recipe['path']}: commcenter recipe requires commcenter_patch")
+        data = commcenter_patch(ios_file(recipe["from"]))
     elif kind == "firmware":
         data = firmware_file(recipe["name"])
         return data  # the phone's own firmware may be another version than the release's

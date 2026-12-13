@@ -155,6 +155,15 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 BR.verify_release_root(root)
 
+    def test_commcenter_bundled_tool_and_refused_in_bundle_root(self):
+        self.assertIn("hackios-xnu-userland/userland/mkcommcenter.py", BR.BUNDLED_TOOLS)
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            (bundle / "root/lib").mkdir(parents=True)
+            (bundle / "root/lib/CommCenter").write_bytes(b"apple-binary")
+            with self.assertRaisesRegex(SystemExit, "commcenter recipe"):
+                BR.private(bundle)
+
 
 if __name__ == "__main__":
     unittest.main()
