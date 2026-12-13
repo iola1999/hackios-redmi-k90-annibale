@@ -91,6 +91,7 @@
 - [性能日志核查：持久化、缓存、显示计时与调频（2026-11-13）](analysis/2026-11-13-performance-log-review.md)。
 - [瞬态渲染回归、桌面图标与服务阻塞定位修复（2026-11-17）](analysis/2026-11-17-transient-render-and-icon-fixes.md)。
 - [G37：王者荣耀对局的地面缺失、闪退与渲染异常（2026-12-08）](analysis/2026-12-08-rca-g37-honor-of-kings-rendering.md)：32 位 GPU 地址与 KVA 限制、AIR 顶点缓冲引用计数泄漏、灵动岛遮罩写合并回读掉帧与 PVRTC 纹理支持。
+- [G39：PiliPlus 文字与图标空白（2026-12-14）](analysis/2026-12-14-rca-g39-impeller-binning.md)：Flutter Impeller 字形绘制、Adreno 分箱阶段的位置寄存器查找与像素回归。
 - [桌面、资源库、通知栏与控制中心 120 Hz 实测基线（2026-12-09）](analysis/2026-12-09-ui-gestures-120hz-baseline.md)。
 
 相关轮次记录：
