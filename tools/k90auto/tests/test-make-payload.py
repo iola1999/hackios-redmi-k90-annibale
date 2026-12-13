@@ -225,6 +225,7 @@ class MakePayloadValidationTests(unittest.TestCase):
             self.assertEqual(entries_env["memsize"], b"340000000\0")
             self.assertEqual(entries_env["identity"], b"v57\0")
             cmdline = entries_env["cmdline"].rstrip(b"\0").decode()
+            self.assertEqual([arg for arg in cmdline.split() if arg.startswith("wifi_awdl=")], ["wifi_awdl=1"])
             self.assertTrue({"pcie=10", "wifi_station=1", "wifi_mac=" + FACTORY, "bt=4", "cam=5",
                              "touchscreen=2", "buttons=1", "battery=1", "ufs_write=1", "metal=1",
                              "modem=3", "bb=1", "ipa_data=1", "modem_no_wds=0",
@@ -235,7 +236,7 @@ class MakePayloadValidationTests(unittest.TestCase):
 
             r_cli = self.invoke(
                 ["--memsize", "300000000", "--identity=v57", "12377-test", "r-cli", "out/pack/root.apfs",
-                 "-v modem=3 modem_no_wds=1"],
+                 "-v modem=3 modem_no_wds=1 wifi_awdl=0"],
                 {"K90_EVIDENCE": str(evidence)},
                 cwd=root,
             )
@@ -247,6 +248,9 @@ class MakePayloadValidationTests(unittest.TestCase):
             self.assertIn("modem=3", manifest_cli["cmdline"].split())
             self.assertNotIn("bb=1", manifest_cli["cmdline"].split())
             entries_cli = parse_xnup_entries((root / manifest_cli["payload"]["path"]).read_bytes())
+            args = entries_cli["cmdline"].rstrip(b"\0").decode().split()
+            self.assertEqual([arg for arg in args if arg.startswith("wifi_awdl=")], ["wifi_awdl=0"])
+            self.assertIn("wifi_station=1", args)
             self.assertEqual(entries_cli["memsize"], b"300000000\0")
             self.assertEqual(entries_cli["identity"], b"v57\0")
 

@@ -43,6 +43,8 @@ python3 tools/k90auto/frame-split.py docs/progress/evidence/k90auto/kernel-NAME-
 
 `make-payload.py` 把内核、辅助盘和启动参数打成载荷，打印本轮目录。默认使用 [`boot_profile.py`](boot_profile.py) 的桌面配置；第四个参数覆盖配置中同名键。`--minimal` 只保留必需参数和显式传入的参数，供底层诊断。常规测试直接使用 [`cycle.py`](cycle.py)。
 
+桌面配置和独立启动镜像默认带 `wifi_station=1 wifi_awdl=1`。接收范围沿用系统设置。对照测试可给 `cycle.py` 传 `--boot-args wifi_awdl=0`，保留普通 Wi-Fi。隔空投送验收前先确认 `kern.annibale.bt_ready=1`，再检查 `awdl0`、发送完成状态和收件内容。
+
 | 变量 | 默认值 | 作用 |
 |---|---|---|
 | `CPU_ARGS` | `cpus=2 bootcpu=7 small_cores_after=0` | CPU 部分的启动参数 |

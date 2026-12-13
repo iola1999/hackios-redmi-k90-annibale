@@ -4,6 +4,31 @@
 #include <stdio.h>
 #include <sys/stat.h>
 
+/* These SystemConfiguration exports are private on iOS 26. */
+typedef const struct __SCDynamicStore *SCDynamicStoreRef;
+extern CFStringRef SCDynamicStoreKeyCreateComputerName(CFAllocatorRef);
+extern CFPropertyListRef SCDynamicStoreCopyValue(SCDynamicStoreRef, CFStringRef);
+extern CFStringRef SCDynamicStoreCopyComputerName(SCDynamicStoreRef, CFStringEncoding *);
+extern int SCError(void);
+
+static void checkComputerName(NSString *deviceName)
+{
+    CFStringRef key = SCDynamicStoreKeyCreateComputerName(NULL);
+    CFPropertyListRef entry = key ? SCDynamicStoreCopyValue(NULL, key) : NULL;
+    int entryError = entry ? 0 : SCError();
+    CFStringRef computer = SCDynamicStoreCopyComputerName(NULL, NULL);
+    int nameError = computer ? 0 : SCError();
+
+    /* Report the caller's view without printing either name. */
+    printf("store=%s error=%d computer=%s error=%d\n",
+           entry ? "readable" : "unavailable", entryError,
+           !computer ? "unavailable" : [deviceName isEqual:(__bridge NSString *)computer] ? "match" : "different",
+           nameError);
+    if (computer) CFRelease(computer);
+    if (entry) CFRelease(entry);
+    if (key) CFRelease(key);
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -16,6 +41,7 @@ int main(void)
         }
         id name = deviceName();
         BOOL hasName = [name isKindOfClass:NSString.class] && [(NSString *)name length] > 0;
+        checkComputerName(hasName ? name : nil);
         printf("getter=present nonempty=%d ", hasName);
 
         struct stat info;
