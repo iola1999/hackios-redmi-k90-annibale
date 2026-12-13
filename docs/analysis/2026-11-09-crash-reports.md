@@ -38,7 +38,7 @@
 | 进程 | 退出方式 | 位置与线索 |
 |---|---|---|
 | nearbyd | SIGABRT | 断言 `ConstructRegulatoryTxPowerTableMap`（`roseRegulatoryCompliancePowerTables.cpp` 第 1073 行）失败，下面单独说明 |
-| MessagesBlastDoorService | SIGTRAP | Swift `assertionFailure`，调用方是 BlastDoor 的 `Sandbox.initialize(sandboxID:)`。这个函数有两处致命检查：进程没有沙盒时报「BlastDoor cannot run unsandboxed.」，进不了 `blastdoor-post-launch` 状态时报「BlastDoor failed to enter post launch sandbox state」。报告没有带出消息文本，但 `sandboxProfileName` 为空，按这一项判断是第一处 |
+| MessagesBlastDoorService | SIGTRAP | 已修复（2026-12-13，`12377-p13-ipa26`）。原因为 `BlastDoor` 的 `Sandbox.initialize(sandboxID:)` 调用 `sandbox_check(getpid(), NULL, SANDBOX_FILTER_NONE)`（`SANDBOX_SYSCALL_CHECK = 2`，`operation == NULL`）校验进程是否处于沙盒，而 `MiniSandbox` 直接返回 `0` 未写回结果，触发 `BlastDoor cannot run unsandboxed.` 断言并导致 `imagent` 在 `defuseSMSDictionary:error:` 同步 XPC 等待中卡死、`MobileSMS` 白屏。`kern_minimac.c` 补齐 `SANDBOX_SYSCALL_CHECK` 状态查询（容器标签或 `com.apple.private.sandbox.profile:embedded`/`com.apple.private.sandbox.profile`/`seatbelt-profiles` 权限返回 `1`，具体操作检查保持返回 `0` 放行）后，`MessagesBlastDoorService` 常驻零崩溃，`MobileSMS` 首次打开正常渲染。 |
 | cloudd | SIGTRAP | CloudKitDaemon 在 `dispatch_once` 里初始化时，CloudKit 的 `CKSQLiteDatabase.m` 第 1074 行断言「Exception during database transaction: %@」，即数据库事务里抛出了异常。用 `OSLOG=com.apple.cloudd` 打包后日志给出异常：`-[NSPlaceholderString initWithUTF8String:]: NULL cString`，某个返回 C 字符串的调用返回了 NULL，是哪个调用待查。发起这次事务的是 CloudKit 的建库函数，它先执行 `pragma journal_mode = WAL` 与 `pragma encoding = 'UTF-16'`，再以一个 block 开事务，异常出在这个 block 里。同一进程还打印 `volume does not support data protection, stripping SQLITE_OPEN_FILEPROTECTION_* flags` |
 | airplayd | SIGSEGV | 读地址 `0x18` 时 `KERN_INVALID_ADDRESS`，只在验证镜像那次开机看过 |
 
