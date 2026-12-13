@@ -12,16 +12,16 @@
 | 亮度与手电筒 | 亮度滑块、跨重启亮度记忆与手电筒档位调节可用 |
 | 触摸与按键 | 触控、电源键、音量键及自动锁屏计时可用 |
 | 声音与触感 | 双扬声器外放、音量调节、内置麦克风录音及系统触觉反馈（多任务、长按、开关、键盘轻重层次对齐 iPhone）可用；充电振动偏弱，蓝牙音频仍在完善 |
-| 网络与无线 | Wi-Fi 可正常联网并自动重连；插入实体 SIM 卡后自动注册中国移动 5G SA/LTE，支持纯蜂窝 IPv4/IPv6 双栈移动数据、5G SA VoNR 双向通话与短信收发，状态栏与设置正常显示运营商和信号格；蓝牙配对与音频、卫星定位仍在开发中 |
+| 网络与无线 | Wi-Fi 可正常联网并自动重连；插入实体 SIM 卡后支持 5G SA/LTE 驻网、IPv4/IPv6 双栈移动数据、VoNR 双向通话与短信收发，状态栏与设置正常显示运营商和信号格；蓝牙配对与音频、卫星定位仍在开发中 |
 | 相机 | 前后摄实时预览、前后切换、常规拍照、闪光灯、后摄自动对焦、曝光调节与连拍保存可用；前摄人像模式暂不可用，复杂光线成像仍在调优 |
 | 视频与网页 | 支持 H.264 与 HEVC 10-bit 硬件解码，Safari 可正常浏览网页并播放带音频的在线视频 |
 | 安装应用 | 预装 TrollStore，可直接安装解密后的 `.ipa`／`.tipa` 应用 |
 | 传感器 | 接近传感器底层已初步接入；自动旋转、步数、自动亮度与通话贴耳灭屏仍在开发中 |
 | 电池与温控 | 支持电量与充电状态即时显示（连电脑 USB-A 口也能正常充电）、处理器与图形动态调频及过热降频；锁屏静置时机身可保持室温、无明显温热；连续高负载下仍会触发温控限频 |
 
-最新版本为 [v0.2.8](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.2.8)（2026-12-09），在 [v0.2.7](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.2.7) 性能、功耗与基带进展（王者荣耀 120 fps，桌面与资源库滚动 110～112 fps，锁屏静置无明显温热、实体 SIM 卡驻网及 macOS 远控小窗）的基础上，修复大体积基带分段一次映射触发的 `kmem_alloc` 开机崩溃。
+最新版本为 [v0.3.0](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.0)（2026-12-13），在 [v0.2.8](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.2.8) 基础上打通 5G SA/LTE 双栈移动数据（IPA 5.5 + 原生蜂窝接口与 Skywalk 委托）、VoNR 双向通话、原生短信收发及高通 QTEE Smart Transmit 许可校验，将独立启动容器上限扩大至 128 MiB，并修复控制中心 Wi-Fi 切换竞态与多项基带稳定性问题。
 
-从 `v0.2.3`～`v0.2.7` 升级只需重新合成并刷入 `boot-ios.img`，从 `v0.2.0`～`v0.2.2` 升级需补采 `wifi-mac` 并重新合成刷入，更早版本需先按 `v0.2.0` 发布说明迁移数据盘，完整更新日志见 [Releases](https://github.com/iola1999/hackios-redmi-k90-annibale/releases)。
+从 `v0.2.3`～`v0.2.8` 升级只需重新合成并刷入 `boot-ios.img`，从 `v0.2.0`～`v0.2.2` 升级需补采 `wifi-mac` 并重新合成刷入，更早版本需先按 `v0.2.0` 发布说明迁移数据盘，完整更新日志见 [Releases](https://github.com/iola1999/hackios-redmi-k90-annibale/releases)。
 
 详细开发追踪与实测记录见[进度表](docs/plan/2026-10-23-tracking.md)、[待办目录](docs/backlog/README.md)、[架构总览](docs/plan/architecture.md)与[路线图](docs/plan/2026-10-26-roadmap.md)。原生 FairPlay 与 App Store 不列入项目目标，离线解密后经 `TrollStore` 安装的可行性评估见[FairPlay 与 App Store 可行性调研](docs/analysis/2026-11-27-fairplay-appstore-feasibility.md)。
 

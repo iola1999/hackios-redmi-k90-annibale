@@ -247,6 +247,7 @@
 - [v0.2.6 发布记录（2026-11-30）](progress/2026-11-30-release-v0.2.6.md)：批 29 触觉、充电、显示、相机与传感器进展的发布归档，包含新克隆构建、内核比对、macOS 合成与刷入 `boot_a` 后的启动确认。
 - [v0.2.7 发布记录（2026-12-09）](progress/2026-12-09-release-v0.2.7.md)：GPU 12 GiB 地址窗口与灵动岛行缓冲（120 fps）、AIR 引用泄漏与 PVRTC 解码、真实基带单 NAS 端口与原生信号格、USB-A 2.5 A 限流、后摄实时调度、音频 M3/M20 及远控/帧率工具的发布归档，包含干净克隆八步构建、四平台校验与真机刷写 `boot_a` 开机确认。
 - [v0.2.8 发布记录（2026-12-09）](progress/2026-12-09-release-v0.2.8.md)：针对 Issue #4 的 `kmem_alloc` 开机崩溃修复发布归档，将 `modem.mdt` 与 `adsp` UFS 固件改为 4 MiB 流式映射并将 MHI `lowdma` 改为常驻 `io_map`，包含干净克隆八阶段构建、内核宿主回归、`assemble.py` 复核与真机刷写 `boot_a` 开机确认。
+- [v0.3.0 发布记录（2026-12-13）](progress/2026-12-13-release-v0.3.0.md)：5G SA/LTE 双栈移动数据、VoNR 双向通话、原生短信收发、QTEE/RPMB `qteels` 许可校验、128 MiB 启动容器与纯 Python `CommCenter` 发布配方的里程碑发布归档，包含干净克隆八阶段构建、macOS 与 Linux 双平台 `assemble.py` 验证及真机刷写 `boot_a` 冷启动验收。
 
 ## 10. 代码仓库中的说明
 

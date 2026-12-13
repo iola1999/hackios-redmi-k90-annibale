@@ -3,7 +3,7 @@
 # (docs/development.md §10). The inputs that are not in the repositories have to be in place first:
 #   hackios-xnu-kernel/out/ipsw/v57/26/{os,systemos,appos}.dmg   the IPSW's images (§3)
 #   hackios-xnu-userland/fw-gpu, fw-camera, hackios-xnu-kernel/out/fw-{wifi,bt,iris}   the phone's (§4)
-#   $LOADER_IMAGE (default hackios-xnu-kernel/out/handoff-loader-v19.img)   the reference loader image
+#   $LOADER_IMAGE (default hackios-xnu-kernel/out/handoff-loader-limit.img)   the reference loader image
 #   the hackios-dev Docker image (docker/build.sh) and the host tools of the Mesa build
 # The kernel builds in the background while the userland and the AIR library do. Each phase writes
 # out/release-build/<phase>.log and prints its time. RELEASE_VERSION=vX.Y.Z makes the loader show that
@@ -15,7 +15,7 @@ cd "$(dirname "$0")/../.."
 R=$PWD
 K=$R/hackios-xnu-kernel
 U=$R/hackios-xnu-userland
-LOADER_IMAGE=${LOADER_IMAGE:-hackios-xnu-kernel/out/handoff-loader-v19.img}
+LOADER_IMAGE=${LOADER_IMAGE:-hackios-xnu-kernel/out/handoff-loader-limit.img}
 LOGS=$R/out/release-build
 mkdir -p "$LOGS"
 

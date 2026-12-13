@@ -160,7 +160,7 @@ python3 hackios-xnu-kernel/tools/reseal-loader-img.py \
 Release 只放本项目的文件。根盘里来自 IPSW 的文件（launchd 任务与缓存、`/private/var` 模板和少量原样复制的系统文件）和手机厂商固件不进 Release，改为记录生成方法，由用户在本地用 `tools/release/assemble.py` 从自己的 IPSW 和手机重新生成。
 
 1. 三个仓库的改动都已提交并推送，然后在本机重新克隆一份，目录不限。`xnu26/build-macos.sh` 与 `tools/mk-ath12k.sh` 用 `-ffile-prefix-map` 把内核里 `__FILE__` 的路径改成相对源码目录的路径，产物里不再有本机目录；`build-release.py` 仍会检查，发现本机用户目录时拒绝生成 Release 包。已有构建树里旧的目标文件不会因为参数变化自动重新编译，所以要用新克隆。
-2. 准备仓库之外的输入：第 3 节的 IPSW 镜像与提取结果、第 4 节的手机固件、参考 loader 镜像 `hackios-xnu-kernel/out/handoff-loader-v19.img`（UEFI 没有改动时沿用上一版的，否则按第 8 节重建）。日常工作区已有这些输入时，在新克隆根目录执行下面的命令复用，不用重新下载和提取。镜像用硬链接，提取结果用 APFS 克隆（`cp -c`），都不占额外空间，构建对提取结果的改动也不会影响日常工作区。
+2. 准备仓库之外的输入：第 3 节的 IPSW 镜像与提取结果、第 4 节的手机固件、参考 loader 镜像 `hackios-xnu-kernel/out/handoff-loader-limit.img`（UEFI 没有改动时沿用上一版的，否则按第 8 节重建）。日常工作区已有这些输入时，在新克隆根目录执行下面的命令复用，不用重新下载和提取。镜像用硬链接，提取结果用 APFS 克隆（`cp -c`），都不占额外空间，构建对提取结果的改动也不会影响日常工作区。
 
 ```sh
 W=<日常工作区>
@@ -171,7 +171,7 @@ for f in rootfs cryptex cryptex-app '23G90__iPhone18,3' cryptex-app.dmg rootfs.s
 done
 touch hackios-xnu-userland/ios26/rootfs/.file && chmod 000 hackios-xnu-userland/ios26/rootfs/.file   # 权限 000，cp 读不了
 cp -R "$W"/hackios-xnu-userland/{fw-gpu,fw-camera} hackios-xnu-userland/
-cp -R "$W"/hackios-xnu-kernel/out/{fw-wifi,fw-bt,fw-iris,fw-camera,handoff-loader-v19.img} hackios-xnu-kernel/out/   # fw-camera：用户态仓库里同名的是指向这里的链接
+cp -R "$W"/hackios-xnu-kernel/out/{fw-wifi,fw-bt,fw-iris,fw-camera,handoff-loader-limit.img} hackios-xnu-kernel/out/   # fw-camera：用户态仓库里同名的是指向这里的链接
 ```
 
 3. 在新克隆根目录执行 `RELEASE_VERSION=vX.Y.Z tools/release/build-all.sh`，按第 3～8 节构建全部产物，loader 步骤把 `RELEASE_VERSION` 作为 `LOADER_VERSION` 传给 `build.sh`：内核在后台构建，同时构建用户态、启动卷和 AIR 库，再打包根盘、封装 loader，最后编译安卓端分区工具和数据盘迁移用的 `apfs-tool`。`apfs-tool` 的 macOS 版（arm64 与 x86_64，最低 macOS 13）在本机编译，Linux 版在 `ubuntu:24.04` 容器里静态链接，产物在 `out/apfs-tool/`。每一步的日志在 `out/release-build/`，失败时脚本停下并打印日志末尾。只重跑某几步时把步骤名作为参数，例如 `tools/release/build-all.sh package loader`。
@@ -180,7 +180,7 @@ cp -R "$W"/hackios-xnu-kernel/out/{fw-wifi,fw-bt,fw-iris,fw-camera,handoff-loade
 ```sh
 python3 tools/release/build-release.py vX.Y.Z \
   --kernel hackios-xnu-kernel/out/xnu12377-local.bin \
-  --loader-image hackios-xnu-kernel/out/handoff-loader-v19.img \
+  --loader-image hackios-xnu-kernel/out/handoff-loader-limit.img \
   --expect-boot hackios-xnu-kernel/out/boot-a-ios.img
 ```
 
