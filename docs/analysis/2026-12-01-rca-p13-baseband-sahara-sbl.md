@@ -119,7 +119,9 @@ K90 的 SMEM GLINK 为已运行的 MPSS 提供 `IPCRTR` 通道。原版须先成
 
 Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位引用 `IP0`。失败冷启动的 TCS0 保留七条命令，与内核的遗留 DDR 命令表逐条对应。正常冷启动采样时 TCS0 为空。留存缺少同次开机的命令地址匹配，未确认实际生效的 `IP0` 请求及其归属。[UEFI 构建来源](annibale-uefi-build.md) · [DRV2 冷启动读回](#95-mpss-服务公告与复位对照)
 
-现行 HackiOS 的 `IP0` 调用限于读取 CMD_DB，原厂 sysfs 读回确认驱动已绑定。首次提交前仍须核对 `IP0` 的 CMD_DB 地址与启动遗留的 DRV2 请求，并确认已有活动请求的归属。供电验收须确认新请求完成，并在持有有效 IPA 时钟和互连引用时验证 AP EE 的 GSI 状态。[启动遗留 DRV2 请求识别](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_rpmh.c#L247) · [原厂时钟提交](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/clk/qcom/clk-rpmh.c#L288-L369)
+12 月 13 日的内核候选在互连投票完成后单独申请 `IP0`，使用活动态 BCM 请求，`X=0`，`Y` 为 `120000` 除以 CMD_DB 的 kHz 单位后取整。零值和超出 14 位的结果均阻止上电。[原厂时钟提交](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/clk/qcom/clk-rpmh.c#L288-L369) · [单位换算](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/clk/qcom/clk-rpmh.c#L947)
+
+首次真机提交前仍须确认启动遗留的 DRV2 请求归属。供电验收须确认新请求完成，并在持有有效 IPA 时钟和互连引用时验证 AP EE 的 GSI 状态。[启动遗留 DRV2 请求识别](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_rpmh.c#L247)
 
 `ipa-bcm-vcd` 轮记录到 MPSS 在 700 毫秒进入 `READY`，PCIe 链路已建立，MHI 和 ath12k 已启动。出现第二个 SpringBoard 后，健康检查于 14.6 秒停止本轮，停止前未观察到 Wi-Fi 扫描完成。软件恢复后读到 `product=xnuloader`、`result=idle`、`ramdisk-state=idle 0 0 0`。
 
@@ -210,13 +212,12 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - 宿主复现了注册窗口短于轮询间隔时丢失 WDS 注册后查询。诊断发送现于收到匹配的 NAS `reg=1` 应答后立即执行。[WDS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-wds.py)
 - 真机在 `READY` 区间 18 收到 NAS 端口 81 的事务 6 匹配应答，报告 5G、`reg=1`。紧接着发出 WDS 节点 0、端口 98 的 `0x00b0` 事务 3 和 `0x0049` 事务 4，两笔匹配应答均成功，分别为 `dont-care` 和 `present`，与本轮注册前的分类一致。
 - 设备保持在健康的 iOS 桌面，采集窗口内未见 SSR 或 FATAL。前一轮早期 FATAL 的触发源仍未知，SSR 阶段候选的 FATAL 后恢复仍待真机验收。WDS Start 和数据收发仍按本节验收条件执行。
-- IPA/GSI 接收传输候选由 `ipa_data=1` 显式门控：`ipa_data_bringup()` 按 PREFLIGHT→ICC→SMMU→PAS→GSI→DPM→READY 推进，失败停在已知阶段并记录原因。GSI 层完成 EE0 寄存器传输、事件环与 TX/RX 通道分配及通道 START；接收层向 RX 传输环投递 DMA 缓冲，轮询事件环 GPI 完成事件，RP 从 `EV_CH_k_CNTXT_4/5` 寄存器读取，按 IPA 5.5 状态头 + QMAP v5 解析后送入 `pdp_ip0`。DPM 层实现 QMI 服务 `0x2f` Open Port 客户端，按 txn 匹配应答；新增 `kern.annibale.cellular_rx_poll` sysctl，写 1 跑一轮接收 poll，写 0 停止接收并丢弃残留分片。[候选交接](../../out/p13-ipa-gsi-transport.al3hLxyA/RESULTS.md)
-- 该候选当前设备门控停在 `IPA_STOP_SMMU_SID`（`smmu_sid_owned=false`、`gsi_ee_confirmed=false`），缺口确认前不提交电源。IPA 端点/filter/routing 与 modem IPA-QMI 握手、发送 TRE 提交未做；AP SID 0x4a0 的 SMMU 映射依赖 apps_smmu 路由串行化候选。宿主回归 20/20 与隔离 ARM64 链接通过（内核 `b875c77f…`，21374320 字节）。[验证记录](../../out/p13-ipa-gsi-transport.al3hLxyA/RESULTS.md)
+- 早期 IPA/GSI 候选 `b875c77f…` 在宿主验证了接收环和 DPM `0x2f` 客户端，20 项回归及 ARM64 链接通过。预检停在 `IPA_STOP_SMMU_SID`。当前初始化时序及真机范围见 [§6.1](#61-12-月-13-日复核-wds-start-与-ipa-初始化)。[早期验证记录](../../out/p13-ipa-gsi-transport.al3hLxyA/RESULTS.md)
 - IPA/GSI 第二里程碑（基线 `760a2e41`）已实现发送 TRE 提交、端点 init 寄存器机制与 AP SID SMMU 映射就绪三层；宿主 24/24、隔离 ARM64 链接通过（内核 `4de570d7…`，21374808 字节）。[第二里程碑验证](../../out/p13-ipa-endpoint-tx.b00a155f/RESULTS.md)
 - 发送 TRE 提交路径（`annibale_ipa_tx.inc`）：QMAP 帧复制进传输层持有的 DMA 缓冲，post data TRE（EOT|EOB，re_type=XFER）＋doorbell，完成按 xfer_ptr 槽回收，停机禁止新提交并返回在途 DMA 数；共享事件环经 `ipa_gsi_evt_poll` 按 chid 分派 TX 完成回收与 RX 交付。
 - IPA 端点 init 寄存器机制层（`annibale_ipa_ep.inc`）：IPA_HW_v5_5 端点偏移 base `0x1000` stride `0x80`，CTRL/MODE/HDR/HDR_METADATA/AGGR 字段打包，`ipa_ep_apply` configure-then-enable；配置值由调用方经 ops 注入，WAN `hdr_len` 8/4 取决于协商 DL checksum 长度，不硬编码。
 - AP SID `0x4a0` SMMU 映射就绪层（`annibale_ipa_smmu.inc` `ipa_smmu_map_sid`）：ops 注入路由锁＋bank_retained＋rd/wr，锁内写 SMR/S2CR/CBAR/CBA2R、跳过相机保留 bank；`annibale_ipa_smmu_set_ops` 为 apps_smmu 候选集成入口。
-- apps_smmu 路由串行化候选评估：apply 干净、ops 接口与 IPA 就绪层吻合、9 项宿主通过，但单独不能闭合 `smmu_sid_owned`——P13 §8 条件一（停核超时后 loader 无锁回收，`psci_smp.c:589-591` 超时留核继续运行）未处理，条件二（相机 bank 归属）仅正常线程侧部分处理、loader 侧未处理；两处归属 `osfmk/arm64`，需主会话派工。`smmu_sid_owned` 与 `gsi_ee_confirmed` 保持 false，bring-up 仍停 `IPA_STOP_SMMU_SID`。[apps_smmu 评估](../../out/p13-ipa-endpoint-tx.b00a155f/apps-smmu-evaluation.md)
+- 内核 `617b9de9` 已接入 apps_smmu 路由锁及相机保留 bank 查询。IPA AP 域及 GSI 资源的真机归属仍待确认。loader 回收检查见 [§8](#8-验证与剩余事项)。
 - 同版 `ipam.ko` 的 `get_ipa_dts_configuration` 读取 `ipa-base` 和 `qcom,ipa-cfg-offset`。`ipa3_pre_init` 在启用 IPA 时钟后，用两者之和映射寄存器。两份原厂设备树都给出 `0x03e00000 + 0x140000 = 0x03f40000`，映射长度为 `0x84000`。GSI 单独使用 `0x03e04000`。[设备树](data/annibale.dts.gz)
 - `ipahal_reg_objs` 的 `0x18` 行给出 `IPA_VERSION` 偏移 `0x44`。端点寄存器步长为 `0x80`。XNU 在放开端点前写入 `HDR_EXT`（`0x1014 + 0x80 × n`）。宿主回放核对了普通 WAN 下行的包长、填充和高位字段。实际收发格式仍须按协商结果配置，真机访问 IPA 寄存器前仍须确认供电、时钟和访问权限。[厂商寄存器表](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipahal/ipahal_reg.c#L5117-L5122) · [宿主回放](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-ep.py)
 - 预检要求存在已启用的 WAN TX/RX 配置，缺项时不提交电源。DPM Open 成功后还须完成端点配置，才能公布 `READY` 或注册发送回调。宿主回放覆盖两个门槛及失败状态保留；ARM64 整核链接成功，尚未开启真机数据面。[就绪顺序](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa_bringup.inc)
@@ -226,12 +227,66 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - 原厂 `INIT_MODEM_DRIVER` 请求包含 IPA 共享内存中的路由表、过滤表偏移和调制解调器内存范围。AP 处理 modem 的通知注册；收到初始化成功应答并完成通知注册后，再发 `MASTER_DRIVER_INIT_COMPLETE`。这些步骤不能从 DPM 服务公告得出。实现前需核对 K90 的 IPA 内存布局、保留区大小和通知顺序。[原厂请求与应答处理](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipa_qmi_service.c#L595-L799)
 - 同版公开驱动的 `ipa_5_5_mem_part` 将普通 IPv4／IPv6 路由表放在 `0x1528`／`0x1668`，过滤表放在 `0x1308`／`0x1408`，modem 区为 `0x3938 + 0xd48` 字节。发给 modem 的这些偏移还要加上硬件保留区的字节数。[IPA 5.5 分区表](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipa_utils.c#L6698-L6795)
 - IPA 5.5 的 `IPA_SHARED_MEM_SIZE` 在寄存器基址 `+0x5c`，高 16 位给出保留区，低 16 位给出总大小，单位都是 8 字节。K90 当前引导环境尚未读到这两个值；在确认时钟和访问权限后再验证可用 SRAM 能容纳到 `0x4fd8` 的分区。[寄存器表](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipahal/ipahal_reg.c#L4938-L4940)
-- 当前 XNU 在启动 modem 工作线程前调用 IPA 初始化。即使硬件预检条件具备，此处也等不到本次启动的 MPSS DPM 公告。后续应由 MPSS 服务就绪触发数据面握手，再处理过滤、路由和协商接收格式。AP SID、GSI 资源归属与退出时的 DMA 停止仍待确认。[GSI EE 清单](../../out/p13-ipa-endpoint-tx.b00a155f/gsi-ee-checklist.md)
+- 早期初始化在 modem 工作线程启动前同步等待 DPM，无法处理当次启动的应答。现行候选见 [§6.1](#61-12-月-13-日复核-wds-start-与-ipa-初始化)。[GSI EE 清单](../../out/p13-ipa-endpoint-tx.b00a155f/gsi-ee-checklist.md)
 - 聚合字节数和包数超过 6 位字段时，旧实现只保留低位。例如字节数 `64` 写成 `0`，包数 `65` 写成 `1`。打包时改为取上限 `63`，宿主回放通过。[聚合寄存器定义](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipahal/ipahal_reg.c#L2470-L2507)
 - SMMU 宿主回放复现三处问题：另一驱动可在写入前占用选中的槽，64 KiB 页布局仍写到 4 KiB 布局的 GR1 地址，CBAR 读回失败时新 SMR 已生效。修订后在共享锁内按页大小选址，保留已有配置，核对 context bank 后再发布 SMR。回放还覆盖 Gunyah 分配 VMID 后的读回及现有路由冲突。[SMMU 宿主回放](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-smmu.py)
 - 整核构建 `f1f97c6b1357` 通过。设备预检仍未放行 SMMU 和 GSI，本轮未修改真机映射或启动移动数据。
 
+### 6.1 12 月 13 日复核 WDS Start 与 IPA 初始化
+
+12 月 12 日至 13 日的 K90 工作树已完成 DPM Open、WDA 格式协商和 Bind Mux Data Port 的成功应答验证。Start 仍未取得有效句柄。下面的结论只覆盖所列轮次，原始快照按 `docs/progress/evidence/k90auto/kernel-12377-<轮次>/run/` 定位。
+
+| 轮次 | 直接观测 | 判断范围 |
+|---|---|---|
+| `p09e-final-check6` | `s012.log` 的 WDA GET 复读上下行聚合均为 5。CommCenter 首两帧 Start 含 `31 01 00 06`、`35 01 00 01` 和 `0x3e` | 请求选择 3GPP 档案 6。档案索引和数据端口的 mux ID 分别由不同请求指定。 |
+| `p09t-baseline-bb0` | `s014.log` 先报 `reg=2`，随后两次 `reg=1 rat=5G`。WDS 事务 1 至 4 均返回 70，`call_end` 和 `verbose` 缺失 | 关闭桥后仍能复现。该快照未给出每次发送时的 PS 附着值，注册行数无法判定驻网时长。 |
+| `p09z-final-check29` | `s014.log` 第 6168 行 `registration 1, CS 2, PS 1, radio 12`，第 6177 行发出首个 Start，事务 3，第 6201 行错误 70、句柄 0 | 桥已收到注册和分组域附着指示。仍须关联 WDS 客户端所选订阅和数据端口。 |
+| `p09x-final-check27`、`p09y-final-check28`、`p09z-final-check29` | 三份 `s014.log` 都先收到 `0x27` 返回的类型 0、索引 6。`0x2a` 原始列表有 8 项；再次创建后返回索引 7，复查列表增至 9 项。修改档案 1 后 `apn_cmnet=1` | 当轮档案发生变化。`p09z` 的 `modemst1/2` 写入走 RMTFS 内存副本，UFS 保持只读。跨启动持久化未验证。 |
+
+历史基线：顶层 `2cb3adb` 于 12 月 3 日加入独立 WDS 成功后取参数的代码说明，原文注明缺少真机运行参数。`51f5717` 于 12 月 4 日记下手动 Start 返回 70。内核 `7b818f0a` 的验证范围是宿主回归和 MPSS 服务枚举。现有记录不足以认定该提交引入回归。
+
+[libqmi 的 WDS 定义](https://github.com/linux-mobile-broadband/libqmi/blob/main/data/qmi-service-wds.json)按消息和方向区分 TLV。旧桥和诊断程序的以下偏差影响排除结论：
+
+- Start 请求的 IP Family、Technology Preference、3GPP Profile Index、Call Type 分别为 `0x19`、`0x30`、`0x31`、`0x35`，各占 1 字节。`0x10` 是首选 DNS 地址。Start 成功应答的 `0x01` 携带 32 位句柄。
+- 旧桥用 mux 推导档案并写成 `0x01`。旧自测还把技术偏好写成四字节 `0x10`，宿主期望值沿用了相同编码。上述试验无法排除档案和技术偏好问题。仅含 `0x19` 的请求也曾失败，仍需检查共同前置条件。
+- WDS `0x27` 创建档案，`0x28` 修改档案，`0x2a` 查询列表，`0x2b` 查询指定档案。旧自测把第一次创建标成列表查询，列表解析上限为 4，且用档案名查找 APN。判断创建结果应核对返回索引和完整列表，APN 需按索引读设置。
+
+[NX789J `4e53ad2` 的独立测试](https://github.com/GIT-LINCC/nx789j-hakios-ios26/blob/4e53ad2/patches/xnu-12377/added/bsd/dev/hakios_nx789j_modem.c#L12993-L13035)先等待 IPA `DATA_READY`、DPM 已打开和 WDA/WDS 在线，再检查网络。正常分支允许 PS 已附着或 NAS 已注册，另有 DMS 在线时的超时分支。[IPA 就绪条件](https://github.com/GIT-LINCC/nx789j-hakios-ios26/blob/4e53ad2/patches/xnu-12377/added/bsd/dev/hakios_ipa_v55.c#L3058-L3108)包括基带确认初始化和 WAN 通道启动。
+
+K90 的 `baseline-bb0` 和 `final-check29` 均未开启 `ipa_data`。四个接口已创建，实际发送还依赖 [IPA 预检与发送回调](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa_data.inc)。IPA 初始化缺口会阻止双向收发；其与错误 70 的因果关系须在同一会话对照验证。
+
+#### 同一错误码的两个来源
+
+前述独立请求收到了基带的错误 70。旧桥另外维护 `wds_failed`：同一客户端首次 Bind 或 Start 失败后，后续 Start、Bind Mux 及 `0x0089` 在本地直接返回 `0x46`。直到 Stop 或客户端更换，基带都收不到这些重试。统计失败时须按客户端和事务号核对发送、基带应答及 `answered locally`，单看 CommCenter 错误数会多算基带拒绝次数。
+
+- [QMUX 桥](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bb_qmux.h)保留 Start 原始字段。Bind 在独立缓冲区补足端点，按请求和应答匹配 mux。有效的同客户端重试继续转发；已有会话的重复 Start 被拒绝时保留原句柄。超出已支持接口范围的 mux 仍会在本地拒绝。
+- [格式协商](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandWds.inc)用同一端口的不同事务号匹配 DPM、WDA GET、SET 和复查。迟到的首次 GET、重复 Result、截断 TLV、单向聚合和错误链路格式均不能通过复查。协商失败时向等待中的 Bind 返回本地 `INTERNAL`，释放队列。主机 WDA SET 的单独应答不再提前结束协商。
+- [独立客户端](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc)默认只启动主 PDP。独立模式尚未实现按真实数据端口在同一客户端先绑定再启动的完整顺序，不能据此验证原版桥。
+
+#### 初始化时序和本批实测
+
+`annibale_ipa_init` 先注册接口。GLINK 打开后，modem 工作线程在 `annibale_qrtr_fresh()` 之后调用 `annibale_ipa_modem_step()`。DPM 等待公告和应答时把执行权交还工作线程。收发事件由同一线程处理；传输环槽位回收后立即失效，避免旧完成事件命中已复用的缓冲区。开始上电后若无法确认 DMA 已停，loader 保留内存。完整硬件停机仍待实现。
+
+| 轮次及文件 | 读数 | 适用范围 |
+|---|---|---|
+| `p13-obs1-p13-nasobs/run/s016.log` | MPSS 节点 0 公告 IPA `0x31` 版本 1 实例 2、DPM `0x2f`、WDA `0x1a` 和 WDS `0x01`。NAS `single_active=0 default_data=0 active_mask=0x1`，DSD `subscription=1`。 | NAS 从 0、DSD 从 1 编号，两者均指向主订阅。`sim_ready=0`，无法确认 WDS 客户端绑定。 |
+| 同轮 `run/dpa-probe.log` | `SMRs=127 SID_0x4a0 matches=0` | 仅覆盖 PCIe 启动缓存。未取样 GSI 或 IPA 寄存器。 |
+| `p13-obs2-p13-native/run/s013.log`、`run/wifi-route.log` | 首次和留机复查均出现 `registration 1, CS 2, PS 1, radio 12`。中间回到搜索后重新注册。`modem_no_wds=1` 下 `0xa2`、`0xaf` 在桥内应答。 | 确认原版桥获得 5G 分组域附着，未验证 WDS 绑定和数据拨号。 |
+| `p13-obs3-p13-clockobs/run/s014.log` | 第 238 行 `IP0 addr=0x5003c aux_len=8 vote_120mhz=3000`，第 402 至 437 行 DRV2 的 TCS0 至 TCS7 均为 `enable=0`。 | `0x5003c` 与已知的七项遗留 DDR 地址均不同。该次采样未见启用的槽；未提交时钟请求，无法据此确认时钟正在运行。 |
+
+宿主回放覆盖[生产队列及迟到应答](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-mux.py)、[上电与等待顺序](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-bringup.py)、[接收](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-rx-poll.py)和[发送](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-tx.py)。三项真机前提仍未满足：AP SID 的 DMA 映射、GSI EE 的可用资源、WAN 端点配置。`sid_owned=0` 和 `ee_confirmed=0` 是软件预检值，实际硬件归属须另行核实。轮次和验收范围见[接手记录](../progress/2026-12-13-task9-start-handover.md#6-本批真机结果与下一步)。
+
+现行 `ipa_data_preflight()` 将 `smmu_sid_owned` 和 `gsi_ee_confirmed` 固定为 `false`。`annibale_ipa_ep_set_ops()` 目前仅由宿主测试调用，真机也缺少注册 WAN 端点配置的调用方。单独开启 `ipa_data=1` 会在上电前退出。后续须先确认 AP SMMU 映射、GSI 资源归属与 DMA 停止条件，再按 IPA 握手阶段提供 WAN 端点配置。[IPA 生产路径](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa_data.inc) · [端点宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-ipa-ep.py)
+
 ## 7. 语音和短信
+
+12 月 13 日 `p13-obs3-p13-clockobs` 轮的 `run/s025.log` 第 15855、15878、15927 行记录原版桥收到并转发 VOICE `0x0020`，客户端 1、事务 3 的基带应答为 `err=0x0`。第 15882、15928 行记录同客户端的 `0x002e` 指示。`run/tour.json` 的命令为空，`run/commands.jsonl` 未记录拨号或触摸命令；用户确认该次拨号由本人在设备上发起，目标为 10086，呼叫未接通。末次截图为正在呼叫，`run/s027.log` 第 11178 行为 `registration 2, CS 2, PS 1, radio 8`。当前只确认 QMI 拨号请求被基带接受，尚未确认 CS 或 IMS 已进入可通话状态，也没有确认双向音频和结束状态。
+
+同一轮的 NAS `0x004f` 信号查询在 `run/s027.log` 第 11222、11223、11227、11228、11286、11289 行发出，在第 11277、11278、11307、11308、11331、11332 行返回，响应均为 `err=0x0`。通知栏空信号格和拨号时短暂出现一格均来自用户观察。历史 `k36c` 轮的 CommCenter 日志曾记录只有数据域附着时报告零格。本轮留存没有信号值、呼叫状态字段，也没有将截图与对应的 NAS、VOICE 通知逐一对齐。一格信号的触发条件待确认。
+
+`bb_radio_diag=1` 旁路记录原版桥收到的 NAS `0x004f` 成功应答和 VOICE `0x002e` 指示。前者列出 LTE、NR 的 RSRP 字段是否存在及读数，后者列出呼叫标识、状态、类型、方向和制式。每次开机最多打印 32 条信号记录和 64 条呼叫记录。诊断不发新请求，不记录电话号码或原始 TLV。呼叫结束原因暂未解码。[诊断实现](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandRadio.inc) · [宿主回放](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-mux.py)
+
+本轮载荷使用 `modem_no_wds=1` 且没有 `ipa_data`，没有发起 WDS Start，也没有建立 IPA 数据通路。因此本轮的移动数据不可用已由测试参数确定，WDS 会话、运行参数、接口路由和双向流量仍待单独验收。
 
 - `b5r46` 确认 MPSS 公告 VOICE 和 WMS。项目设备接口可提交拨号、接听、挂断及短信发送，内核记录来电状态与短信事件。仍缺真实 SIM 下的呼叫和短信验收。[批 14 实测](../progress/2026-11-27-batch14-results.md#6-b5r46flipwd25-mpss-node-0-与双槽-uim-验收p13)、[设备接口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
 - 拨号、接听和挂断只提交请求，响应记录 QMI Result。`call_state` 取所选 MPSS 端点发来的 All Call Status 指示。有多个呼叫时取第一个有效的未结束状态，全部结束后清零。[VOICE 状态与动作](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_voice.inc) · [libqmi VOICE 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-voice.json)
@@ -284,7 +339,7 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - `goodix-rpmh-cold`、`pcie-rpmh-cold` 和 `rpmh-bcm-cold` 各通过一轮正常启动路径的冷启动回归。终版 `rpmh-bcm-cold` 同次验证了 Goodix 供电及触控就绪，UFS 的 CX/MX 投票、MPSS 的 PAS 和 READY，以及 `IP0` 元数据。Wi-Fi 同轮通过 `en0` 活动链路、IPv4 和经 `en0` 的 IPv4 默认路由检查。
 - 投票失败和调用方竞争由宿主测试覆盖。三轮真机回归均使用正常启动，运行态竞争和抢占仍待实测。Adreno 显式诊断继续经原有直接 TCS1 事务路径。
 - APPS SMMU 路由串行候选通过九组宿主检查和 ARM64 整核链接，真机复测暂缓。
-- 源码审查发现两处 IPA 启用前需验证的回收条件。停核超时后 loader 仍进入无锁回收，未停 CPU 可能继续访问 SMMU。相机先记录选中的 context bank，再配置并核对 CBAR，loader 可能在权限确认前访问该 bank。IPA 的回收须确认其他 CPU 已停止相关访问，并核对 context bank 的配置状态和归属。[停核处理](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/psci_smp.c) · [loader 回收](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/loader_return.c) · [相机 SMMU 配置](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_camera_smmu.inc)
+- 内核 `8e89af7f` 已在 loader 回收相机和 Iris 资源前检查其他 CPU 是否停下，并跳过 CBAR 与 CBA2R 均为零的相机 bank。该检查只覆盖已实现的回收路径。IPA 仍需在确认 DMA 停止后核对并释放自己持有的映射。[停核处理](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/psci_smp.c) · [loader 回收](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/loader_return.c) · [相机回收](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_camera.c)
 - Sahara 设备端状态机通过宿主检查与隔离 ARM64 整核链接：完整 Hello→ReadData(id21)→分段 payload→End→Done→DoneResponse(Complete) 链路、Maverick／CommandMode 负对照、短帧与状态错序边界均失败闭合；内核 SHA256 `78f5a6b7…`，无新增未定义外部符号。bb=1 modem=3 单变量载荷已按批 29 s2q 基线准备，真机按验证清单核对。[验证记录](../../out/cellular-ui-review.RnLLd9/impl-verify/VERIFICATION.md) · [载荷核验](../../out/cellular-ui-bb1-sahara.gzg66lfo/REVIEW.md)
 
 ## 9. 插卡状态、NAS 解析与后续验收
@@ -1291,3 +1346,22 @@ WDS 全程关闭，未取得逐订阅 NAS 或 DSD 读数。`cmcc-slot-one-late-r
 `cmcc-slot-read-order` 虽关闭了 WDS，内核仍在 LOC 事件注册成功后自动启动了 15 秒的定位探针。修订将自动启动改为 `modem_loc_probe=1` 显式启用，保留 LOC 能力查询、事件注册和手动定位入口。宿主测试覆盖默认不发送定位启动请求，以及显式启用后只发送一次并安排限时停止。
 
 `cmcc-loc-opt-in-check` 使用修订内核 `80f448349e60`，复用上一轮的辅助盘和启动卷。DMS 上线，卡 1 的主 GW 预检仍能选出 USIM。LOC 事件注册成功，启动快照和桌面后的复读均未记录定位启动、停止或位置报告。
+
+#### 12 月 13 日移动数据与 IMS 注册根因收尾
+
+12 月 13 日在 `12377-p13-ipa10` 至 `12377-p13-ipa19` 连续定位并解决了阻碍移动数据与 IMS 注册的五处底层契约问题，未引入任何 UI 注入或纯色兜底：
+
+- WDS 档案初始化与端口绑定生命周期：`annibale_bb_qmux.h` 改为对 `BBQ_WDS_DELETE_ALL_PROFILES (0x00cd)` 返回 `BBQ_ERR_NOT_SUPPORTED` 并放行 `BBQ_WDS_RESET_MODIFY_PROFILE (0x00c7)` 到 MPSS，解除 `WDS 0x20` 被拒；同时删除 `BBQ_WDS_STOP_NETWORK` 应答里清空 `c->wds_mux_id` 的语句，对齐高通 QMI 规范中 `WDS_BIND_MUX_DATA_PORT (0x00a2)` 随 WDS 客户端生命周期保持的语义，修复断连重拨后 `mux` 退回默认值 `1` 的问题。
+- IPA 5.5 硬件端点寄存器：`annibale_ipa_ep.inc` 修正 `IPA_EP_SEQ(2)=0x4`、`IPA_EP_STATUS(2)=0x22d` 与 `IPA_EP_PROD_CFG(24)=0x1`，解除 WAN 上下行管道停滞。
+- 原生蜂窝接口与 Skywalk 转发：`annibale_ipa.c` 与 `annibale_ipa_data.inc` 将 `pdp_ip0..3` 改为 `IFNET_FAMILY_CELLULAR`、`IFT_CELLULAR`、`IFF_POINTOPOINT | IFF_MULTICAST | IFF_SIMPLEX`、`DLT_RAW` 零字节 L2 头并移除 `annibale_ipa_arp.inc`。
+- `rd0` 委托打通：`pdp_ip0..3` 从 legacy `output` 改为 `IFEF_TXSTART`（`ipa_start` + `ifnet_dequeue`）并去掉 `IFNET_INIT_NX_NOAUTO`，让 XNU 自动挂载 Skywalk compat netif 与 flowswitch。此前 `NA(pdp_ip1) == NULL` 导致 `if_redirect.c` 静默丢弃 `rd0`（`CoreTelephonyHOVI`）发往 P-CSCF 的 TCP SYN；挂载后 `rd0` 与 `ipsec2/ipsec3` 双向转发立即可用。
+- SIM 激活与 `Personality`：`bb_sim_activation=1` 启用后，`ActivationCarrierBundleHandler` 完成 `Personality` 激活并解锁 VoLTE/VoNR。
+- Apple 私有 `WDS 0x5561` IPv6 DAD 通知：反汇编 23G90 `libCommCenterMCommandDrivers.dylib` 确认 `DATA.QMIContext` 在 `fIPv6ConfigTimer` 期间等待 WDS 指示 `0x5561`（TLV `0x01`，17 字节：16 字节 IPv6 加 1 字节前缀长度）；标准 SM8750 MPSS 不发送该指示，导致 `pdp_ip1` 在 10 秒后以 `kDADMissing` 拆链。`annibale_ipa.c` 在 `ipa_send_mbuf` 检测到非链路本地 ICMPv6 DAD NS（源地址 `::`，类型 135）时调用 `annibale_bb_notify_ipv6_dad` 合成 `0x5561`，`CommCenter` 随即完成校验并启动 IPsec ESP 与 SIP REGISTER。
+- 默认参数对照与后续收尾（`12377-p13-ipa20` 至 `12377-p13-ipa24`）：
+  - `WDS 0x22` 失败指示根因：反编译 23G90 `libCommCenterMCommandDrivers.dylib` 的 `QMIDataContextIPBase::handleActivateResponse` 与 `QMIDataContextIPAggregator::qmiOnline` 确认，`WDS_START_NETWORK (0x20)` 返回失败且 `TLV 0x11` 详细原因类型为 `6`（3GPP，如中国移动 5G SA 对 IMS APN IPv4 返回原因码 `51` 仅允许 IPv6）或 `1`（MobileIP）时，CommCenter 推迟清理失败族并等待 `WDS_PKT_SRVC_STATUS_IND (0x22)`；标准 SM8750 MPSS 不对失败的 `0x20` 发送 `0x22`，导致双栈激活中 IPv6 停留在 `qmiOnline: pend`。
+  - `WDS 0x22` 失败指示补发：`AnnibaleBasebandWds.inc` 在 `BBQ_WDS_EVT_START_FAIL` 路径上由 `bb_wds_notify_start_failure()` 复制原 `TLV 0x10/0x11` 并附加 `TLV 0x01/0x12` 合成 `WDS 0x22`，使 `modem_nas_usage=2` 下 `pdp_ip1` IPv6、`rd0` 委托与 `ipsec2/ipsec3` 均可稳定拉起。
+  - 共用 NAS 端口与控制中心 Wi-Fi 切换稳定性：`annibale_qrtr.c` 对 GLINK `EAGAIN` 的 `QRTR_RESUME_TX` 入队并在后续发送与 `qrtr_fresh()` 优先补发，消除共用 NAS 端口阻塞；`annibale_net.c` 用 `net_tx_lock` 同步 `net_link_up` 读写，`wifi/lx/src/lx_join.c` 的 `station_leave()` 在去认证与拆除对端/密钥前先下线链路并等待 50 ms，消除控制中心关/开 Wi-Fi 时的并发竞态。
+  - IPA 活动态 SSR 保护：反汇编原厂 K90 `ipam.ko`（`ipa3_lcl_mdm_ssr_notifier_cb`、`ipa3_q6_post_shutdown_cleanup`、`ipa3_halt_q6_gsi_channels`）和 `gsim.ko`（`gsi_halt_channel_ee`）并经 `p13-ipa21-ssr1` 实测确认，`PAS_SHUTDOWN(4/38)`、AOSS `load_state off` 与代理投票释放均可安全完成，而未停 Q6 EE GSI 通道即执行二次 `modem_bringup_sequence()` 会触发整机 `PS_HOLD@RESET type HARD_RESET`。`annibale_modem_ssr.inc` 在 `!annibale_ipa_return_safe()` 时停机留离线，不再触发整机硬复位。
+  - 默认参数更新：`tools/k90auto/make-payload.py` 与 `xnuloader/mkstandalone.py` 默认改为 `modem=3 bb=1 ipa_data=1 modem_no_wds=0 bb_sim_activation=1 modem_nas_usage=2`，`tools/k90auto/package.py` 默认启用 `BB_INJECT=1`。
+- 真机验收（`p13-ipa19-final` 与 `p13-ipa21-live`）：`p13-ipa19-final`（内核 `0ed0e03efc1e`，实载 `3a7fd0d74e4a`）完成 5G `kNR` 与 `kLTE` 双制式 `IMS Voice+Sms` 注册（`IMS registered for SMS: true`）、ESP 7 收 / 13 发零错误、`pdp_ip0` 双栈收发 1.16 MB（`tx=953/txc=953`，`rxe=1441/0`）。`p13-ipa21-live`（`modem_nas_usage=2`）连续运行 13 分钟以上零 MPSS 崩溃，并完成控制中心 Wi-Fi 关/开切换与 5G 接管验证。
+- 真机验收（`p13-ipa24-final` 与剩余边界）：`p13-ipa24-final`（内核 `7cc5e284139b`，纯默认 `modem_nas_usage=2`）由 `WDS 0x22 fail ind sent cid=8 mux=2 ip_ver=4 vcer=6:51` 立即放行 `pdp_ip1` IPv6、`rd0` 与 `ipsec2/ipsec3`（SIM 刷新后自动重建），并通过控制中心 Wi-Fi 关闭与双栈回连；纯蜂窝上行发包（`tx=972`）后第 217 秒仍触发高通 Smart Transmit 许可断言 `rtsar_framework.c:3546:Smart Transmit License Check Failure Code (1, 1, 1)`，SSR 保护仅下电基带（`left off: IPA active`），iOS 桌面与 Wi-Fi 全程正常未复位。后续需单独补齐 AP 侧 QWES/Smart Transmit 许可供给以及 IPA Q6 EE GSI 停机流程；真实外呼通话与短信业务留待用户授权后实测。

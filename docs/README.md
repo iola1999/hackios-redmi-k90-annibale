@@ -7,6 +7,7 @@
 - [体验与性能问题清单](backlog/experience-and-performance.md)汇总原场景验收、剩余条件、关闭记录与仓库问题编号。阶段验收范围与清单行数见[清单 §7](backlog/experience-and-performance.md#7-近期研究的归属与验收范围)。
 - [K90 已知问题修复与验收计划](plan/2026-12-03-issue-fix-sweep.md)：现行优先级、分工和真机验收安排。
 - [进度表](plan/2026-10-23-tracking.md)：项目状态与已完成阶段。
+- [P13 蜂窝数据接手记录（2026-12-13）](progress/2026-12-13-task9-start-handover.md)：WDS Start 拒绝、档案读写复核、IPA 初始化差异及验收范围。
 - [蜂窝网络与天气的遗留问题和后续方向（2026-12-08）](plan/2026-12-08-cellular-weather-followup.md)：当前基带接入方式、注册停顿、短信、信号格、4G 选项、移动数据、sapd 与 Mescal 转发的现状和候选方向。
 - [待办与候选](backlog/README.md)：按系统、图形、多媒体、外设、工程查找技术细节和候选。
 - [12 月 2 日真机复测](progress/2026-12-02-device-fixes.md)：接近传感器、手电温控、照片后台任务，以及 USB 启动期间的桌面重启。

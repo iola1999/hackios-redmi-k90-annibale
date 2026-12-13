@@ -173,8 +173,7 @@ INJECT = (
     (" com.apple.WebKit.GPU" if "com.apple.WebKit.GPU" in EXT_ENV else "") + "\n" +
     "".join(f"/annibale/lib/{p.filename} {' '.join(p.processes)}\n" for p in LOG_PROBES) +
     ("/annibale/lib/libannibale-ax.dylib " + " ".join(AX_PROCESSES) + "\n" if AX_PROCESSES else "") +
-    ("/annibale/lib/libannibale-statusbar.dylib " + " ".join(STATUSBAR_PROCESSES) + "\n" if STATUSBAR_PROCESSES else "")
-)
+    ("/annibale/lib/libannibale-statusbar.dylib " + " ".join(STATUSBAR_PROCESSES) + "\n" if STATUSBAR_PROCESSES else "") + ("/annibale/lib/libannibale-bb.dylib CommCenter\n" if os.environ.get("BB_INJECT", "1") == "1" else ""))
 JOBS = "etc/rc.jobs"
 # JOBS_SOURCE=... runs a different touch script than the acceptance one. A diagnostic that has
 # to catch the screen mid-drag needs its own timing, and the acceptance script stays as it is.
@@ -321,18 +320,18 @@ AUDIO_PLUGIN = "/lib/AnnibaleAudio.driver/AnnibaleAudio"
 # BLUETOOTH=1 (on by default when BT_FW carries the WCN7850 firmware, or when REST_ALLOW names bluetooth)
 # builds userland/src/services/bluetool.c into /bin/bluetool, points com.apple.BlueTool at it, lets the bluetooth
 # jobs through mkjobs.py's DENY, and sets KeepAlive and BT_HCI_TRANSPORT/BT_CHIP on com.apple.bluetoothd.
-BLUETOOTH = (os.environ.get("BLUETOOTH", "1" if BT_FW else "0") == "1"
-             or "bluetooth" in os.environ.get("REST_ALLOW", "").split())
+BLUETOOTH = (os.environ.get("BLUETOOTH", "1" if BT_FW else "0") == "1" or "bluetooth" in os.environ.get("REST_ALLOW", "").split())
 BLUETOOL_SOURCES = ["userland/src/services/bluetool.c"]
 BLUETOOL_FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror", "-fblocks"]
-REST_TRIAL = (os.environ.get("REST_ALLOW", "").split()
-              + (["audio"] if AUDIO else [])
-              + (["bluetooth"] if BLUETOOTH else []))
+REST_TRIAL = (os.environ.get("REST_ALLOW", "").split() + (["audio"] if AUDIO else []) + (["bluetooth"] if BLUETOOTH else []))
 REST_ALLOW = ["com.apple.dmd"] + REST_TRIAL
 REST_DENY = ["com.apple.PerfPowerServices", "com.apple.syncdefaultsd"]
+# BB_PATCH_COMM_CENTER stages the mkcommcenter.py copy of the stock CommCenter at lib/CommCenter and points both
+# com.apple.CommCenter jobs at it in add_rest_jobs. Default on (device-verified 2026-12-12); BB_PATCH_COMM_CENTER=0 keeps the stock binary.
+BB_PATCH_COMM_CENTER = os.environ.get("BB_PATCH_COMM_CENTER", "1") == "1"
+COMM_CENTER_SOURCE = WORKSPACE / "ios26/rootfs/System/Library/Frameworks/CoreTelephony.framework/Support/CommCenter"
 SDK = ["/usr/bin/xcrun", "-sdk", "iphoneos", "clang", "-arch", "arm64e", "-miphoneos-version-min=26.0",
-       "-Iuserland/src/boot", "-Iuserland/src/inject", "-Iuserland/src/gfx",
-       "-Iuserland/src/services", "-Iuserland/src/apps", "-Iuserland/src/tests"]
+       "-Iuserland/src/boot", "-Iuserland/src/inject", "-Iuserland/src/gfx", "-Iuserland/src/services", "-Iuserland/src/apps", "-Iuserland/src/tests"]
 
 # SHIM_FLAGS are build.sh's flags for the same library.
 SHIM_SOURCES = ["userland/src/inject/sb_metal_experiment.m"]
@@ -659,6 +658,10 @@ def add_rest_jobs(root, cache):
             env.setdefault("BT_CHIP", "ACI BT")
             env.setdefault("OS_ACTIVITY_DT_MODE", "YES")
             data = plistlib.dumps(job, fmt=plistlib.FMT_BINARY)
+        elif BB_PATCH_COMM_CENTER and path.name in ("com.apple.CommCenter.plist", "com.apple.CommCenter-noncellular.plist"):
+            job["ProgramArguments"] = ["/annibale/lib/CommCenter"]
+            job.pop("Program", None)
+            data = plistlib.dumps(job, fmt=plistlib.FMT_BINARY)
         (root / "LaunchDaemons" / path.name).write_bytes(data)
         jobs[cache_key(path.name)] = job
         labels.add(job["Label"])
@@ -812,7 +815,7 @@ def main():
                             *(AX_SOURCES if AX_PROCESSES else []),
                             *(STATUSBAR_SOURCES if STATUSBAR_PROCESSES else []),
                             *(AUDIO_SOURCES + ["userland/src/services/audio_plugin_actuator.inc"] if AUDIO else []),
-                            *(BLUETOOL_SOURCES if BLUETOOTH else []),
+                            *(BLUETOOL_SOURCES if BLUETOOTH else []), *(["userland/mkcommcenter.py"] if BB_PATCH_COMM_CENTER else []),
                             "userland/src/inject/inject_sb26_airdrop.inc",
                             "userland/src/inject/inject_sb26_loc.inc", "userland/src/inject/inject_sb26_layers_extra.inc",
                             "userland/src/inject/sb_metal_registration_sequence.inc",
@@ -830,12 +833,9 @@ def main():
                             "userland/src/tests/torch_test.c",
                             "userland/src/tests/sound_test.c",
                             "userland/src/tests/record_test.c",
-                            *VT_SOURCES,
-                            *VDEC_TEST_SOURCES,
-                            *VPLAY_TEST_SOURCES,
-                            *VCOMB_TEST_SOURCES,
-                            *REFLECTION_TEST_SOURCES,
-                            "tools/mesa/air/air_metal.c", "tools/mesa/air/air_to_nir.c",
+                            *VT_SOURCES, *VDEC_TEST_SOURCES,
+                            *VPLAY_TEST_SOURCES, *VCOMB_TEST_SOURCES,
+                            *REFLECTION_TEST_SOURCES, "tools/mesa/air/air_metal.c", "tools/mesa/air/air_to_nir.c",
                             "tools/mesa/air/air_metal_yuv.h", "tools/mesa/air/air_metal_yuv.inc",
                             *(PROBE_SOURCES if PROBE else [])]}
     # The probe goes first, not last. init runs a job file one line at a time and waits for each, so a
@@ -919,6 +919,10 @@ def main():
     if BLUETOOTH:
         shutil.copy2(bluetool, dest / "bin/bluetool")
         shutil.copy2(WORKSPACE / "ios26/rootfs/usr/sbin/bluetoothd", dest / "bin/bluetoothd")
+    if BB_PATCH_COMM_CENTER:
+        with (OUT / "mkcommcenter.log").open("w") as log:
+            subprocess.run([sys.executable, str(SRC_ROOT / "userland/mkcommcenter.py"), str(COMM_CENTER_SOURCE), str(OUT / "CommCenter.bbpatched")], stdout=log, stderr=log, check=True, cwd=SRC_ROOT)
+        shutil.copy2(OUT / "CommCenter.bbpatched", dest / "lib/CommCenter")
     shutil.copy2(userland, dest / "lib/libannibale.dylib")
     shutil.copy2(media, dest / "lib/libannibale-media.dylib")
     shutil.copy2(vt, dest / "lib/libannibale-vt.dylib")
@@ -1029,9 +1033,8 @@ def main():
         assert after[name]["sha256"] == sha(product), \
             f"{name} in root.apfs is not what this pack built"
     added = ({"/LaunchDaemons/" + name for name in EXTRA_JOBS if name not in JOBS_DROP}
-             | ({"/bin/input26-service", "/bin/annsh"} - set(before))
-             | ({"/bin/lsprobe"} if PROBE and "/bin/lsprobe" not in before else set())
-             | ({"/bin/bluetool", "/bin/bluetoothd"} - set(before) if BLUETOOTH else set())
+             | ({"/bin/input26-service", "/bin/annsh"} - set(before)) | ({"/bin/lsprobe"} if PROBE and "/bin/lsprobe" not in before else set())
+             | ({"/bin/bluetool", "/bin/bluetoothd"} - set(before) if BLUETOOTH else set()) | ({"/lib/CommCenter"} - set(before) if BB_PATCH_COMM_CENTER else set())
              | (({"/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test", "/bin/metal_reflection_test"} | ({"/share/av-test-4s.mp4"} if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else set())) - set(before))
              | ({"/fw"} - set(before) if (WIFI_FW or BT_FW or IRIS_FW) else set())
              | ({"/fw/" + name for name in [*WIFI_FW_FILES, WIFI_CONTROL]} - set(before) if WIFI_FW else set())
@@ -1039,8 +1042,7 @@ def main():
              | ({"/fw/" + IRIS_FW_FILE} - set(before) if IRIS_FW else set())
              | {"/bin/" + program.name for program in EXTRA_PROGRAMS if "/bin/" + program.name not in before}
              | ({"/lib/" + p.filename for p in LOG_PROBES} - set(before))
-             | ({"/lib/libannibale-ax.dylib"} if AX_PROCESSES else set())
-             | ({"/lib/libannibale-statusbar.dylib"} if STATUSBAR_PROCESSES else set())
+             | ({"/lib/libannibale-ax.dylib"} if AX_PROCESSES else set()) | ({"/lib/libannibale-statusbar.dylib"} if STATUSBAR_PROCESSES else set())
              | ({"/lib/libannibale-vt.dylib"} - set(before))
              | {"/LaunchDaemons/" + name for name in rest_added}
              | ({"/etc/env"} | {"/etc/env/" + name for name in EXT_ENV} if EXT_ENV else set())
@@ -1060,10 +1062,9 @@ def main():
                 "/bin/input26-service", "/bin/annsh", "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
                 "/bin/metal_reflection_test", *(["/share", "/share/av-test-4s.mp4"] if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else []),
                 *("/lib/" + p.filename for p in LOG_PROBES),
-                *(["/lib", "/lib/libannibale-ax.dylib"] if AX_PROCESSES else []),
-                *(["/lib", "/lib/libannibale-statusbar.dylib"] if STATUSBAR_PROCESSES else []),
+                *(["/lib", "/lib/libannibale-ax.dylib"] if AX_PROCESSES else []), *(["/lib", "/lib/libannibale-statusbar.dylib"] if STATUSBAR_PROCESSES else []),
                 *([AUDIO_PLUGIN] if AUDIO else []),
-                *(["/bin/bluetool", "/bin/bluetoothd"] if BLUETOOTH else []),
+                *(["/bin/bluetool", "/bin/bluetoothd"] if BLUETOOTH else []), *(["/lib/CommCenter"] if BB_PATCH_COMM_CENTER else []),
                 "/etc/inject.conf",
                 "/etc/rc.jobs", "/" + JOB, *(["/" + ICON_JOB] if ICON_METAL else []),
                 "/xpc/launchd.plist", *["/bin/" + program.name for program in EXTRA_PROGRAMS],
@@ -1158,7 +1159,7 @@ def main():
         "ext_env": [f"{n}:{s}" for n, settings in EXT_ENV.items() for s in settings],
         "jobs_effective": jobs_effective, "jobs_effective_count": len(jobs_effective),
         "rest": REST, "rest_added_count": len(rest_added), "rest_allow": REST_ALLOW, "rest_deny": REST_DENY,
-        "annibale_diag": ANNIBALE_DIAG,
+        "annibale_diag": ANNIBALE_DIAG, **({"bb_patch_comm_center": True} if BB_PATCH_COMM_CENTER else {}), **({"bb_inject": True} if os.environ.get("BB_INJECT", "1") == "1" else {}),
         "wifi_fw": {name: sha(WIFI_FW_DIR / name) for name in WIFI_FW_FILES}
                    if WIFI_FW else None,
         "bt_fw": {name: sha(BT_FW_DIR / name) for name in BT_FW_FILES} if BT_FW else None,

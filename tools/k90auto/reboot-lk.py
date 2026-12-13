@@ -61,7 +61,7 @@ def workflow(args, base, result):
             digest.update(chunk)
     result["payload"] = {"path": str(payload), "bytes": payload.stat().st_size, "sha256": digest.hexdigest()}
     require(digest.hexdigest() == args.sha256.lower(), "Payload SHA256 mismatch; no device command sent")
-    require(0 < payload.stat().st_size <= 0x03700000, "Payload exceeds the loader download buffer")
+    require(0 < payload.stat().st_size <= 0x08000000, "Payload exceeds the loader download buffer")
     discover_serial = args.serial is None
     serial_config = base / "device.json"
     if discover_serial:
@@ -163,7 +163,7 @@ def workflow(args, base, result):
                 require(build_id == result["loader_build_id"], "Returned loader build-id changed")
                 require(getvar("xnuloader", "ramdisk-protocol") == "1", "Returned loader RAM protocol changed")
                 require(re.fullmatch(r"idle(?: 0 0)?", loader_ready()), "Returned loader is not fresh idle")
-                require(getvar("xnuloader", "max-download-size") == "0x03700000",
+                require(getvar("xnuloader", "max-download-size") in ("0x03700000", "0x08000000"),
                         "Returned loader download target is not its payload buffer")
                 result.update(loader_returned=True, returned_loader_build_id=build_id)
                 return
@@ -181,7 +181,7 @@ def workflow(args, base, result):
     require(getvar("xnuloader", "ramdisk-protocol") == "1", "Loader cannot report resident RAM state")
     result["initial_state"] = loader_ready()
     # Legacy oem ramdisk can arm the next download while resident length is still zero.
-    require(getvar("xnuloader", "max-download-size") == "0x03700000",
+    require(getvar("xnuloader", "max-download-size") in ("0x03700000", "0x08000000"),
             f"Loader download target is not its payload buffer. Preserve state and follow {PLAYBOOK}.")
     call(["fastboot", "-s", "xnuloader", "stage", str(payload)], limit=60)
     call(["fastboot", "-s", "xnuloader", "oem", "run"])

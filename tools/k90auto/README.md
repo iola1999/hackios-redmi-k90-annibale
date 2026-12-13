@@ -150,7 +150,7 @@ python3 tools/k90auto/reboot-lk.py docs/progress/evidence/k90auto/reboot-lk-RUN 
 - `--serial` 缺省时读 `ANDROID_SERIAL`。输出目录必须尚未存在。载荷变更后重新核对完整哈希。
 - `--payload` 必须是这份准备载荷；误传轮次载荷时内核会再起一次并停在 `hung-held`，工具报 `Probe return timed out; reboot not sent`。
 - 每条命令的 stdout、stderr、退出码、时限和耗时写入 `commands.jsonl`，准备日志与最终状态写入 `prepared.log`、`result.json`。哈希、状态或 prepared 校验失败时不发送 reboot；复位应答丢失后仍有界检查枚举，成功条件是实际读到 LK。
-- `--return-loader` 往返回到 loader，用于恢复 A 槽重试次数：在 LK 要求 `slot-successful:b=yes`、`slot-unbootable:b=no`，执行 `set_active a`，读回 `slot-retry-count:a=7`、`slot-unbootable:a=no` 才发回程 reboot；回程要求重新读到同一 build-id 的 xnuloader、`result=idle`、空的启动卷常驻区、协议 1 和下载窗口 `0x03700000`。任一条件不满足就停下并保留现场。只改活动槽位与启动元数据，不刷写镜像，实测往返约 26 秒。
+- `--return-loader` 往返回到 loader，用于恢复 A 槽重试次数：在 LK 要求 `slot-successful:b=yes`、`slot-unbootable:b=no`，执行 `set_active a`，读回 `slot-retry-count:a=7`、`slot-unbootable:a=no` 才发回程 reboot；回程要求重新读到同一 build-id 的 xnuloader、`result=idle`、空的启动卷常驻区、协议 1 和下载窗口 `0x08000000`（旧 loader 构建为 `0x03700000`）。任一条件不满足就停下并保留现场。只改活动槽位与启动元数据，不刷写镜像，实测往返约 26 秒。
 
 离线检查为 `python3 tools/k90auto/test-reboot-lk.py`，用 fastboot 替身跑 19 项测试，不操作设备。
 

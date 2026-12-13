@@ -153,10 +153,10 @@ def stage_boot_payload(source_path, destination, entries, source_sha, cmdline):
         if len(old_header) != 8:
             raise SystemExit("refusing to run: XNUP template changed before staging")
         magic, size = struct.unpack("<II", old_header)
-        if magic != 0x50554E58 or not entry_end - 8 <= size <= 0x03700000 - 8:
+        if magic != 0x50554E58 or not entry_end - 8 <= size <= 0x08000000 - 8:
             raise SystemExit("refusing to run: XNUP template changed before staging")
         new_size = size + len(entry) - (entry_end - entry_start)
-        if not 0 < new_size <= 0x03700000 - 8:
+        if not 0 < new_size <= 0x08000000 - 8:
             raise SystemExit("refusing to run: refreshed payload exceeds loader container limit")
         original_hash.update(old_header)
 

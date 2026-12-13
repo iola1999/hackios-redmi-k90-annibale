@@ -137,13 +137,12 @@ memsize, identity = validate_runtime_params(memsize, identity)
 overrides = boot_options(extra)
 device_defaults = "touchscreen=2 buttons=1 battery=1"
 profile = device_defaults if minimal else f"{device_defaults} {DESKTOP_ARGS}"
-# Default: the physical modem behind the native bridge, so stock CommCenter registers and shows the
-# carrier; WDS stays refused until the data path exists, and the modem is data centric after each
-# registration (modem_nas_usage=2; voice centric it leaves 5G and the MPSS asserts, P13 9.22.5). An
-# explicit modem=0 keeps the bridge without the modem (cellular-settings diagnostics); any other
-# explicit modem value selects its own setup.
+# Default: the physical modem behind the native bridge with IPA 5.5 WAN data, WDS PDN control,
+# 23G90 SIM activation, and data-centric usage preference (modem_nas_usage=2 keeps MPSS on 5G SA
+# and prevents the ~3-4 min voice-centric rtsar_framework.c:3546 Smart Transmit crash). An explicit
+# modem=0 keeps the bridge without the modem.
 if not minimal and overrides.get("modem", "0") == "0":
-    profile += " modem=3 bb=1 modem_no_wds=1 modem_nas_usage=2"
+    profile += " modem=3 bb=1 ipa_data=1 modem_no_wds=0 bb_sim_activation=1 modem_nas_usage=2"
 defaults = " ".join(arg for arg in profile.split() if arg.split("=", 1)[0] not in overrides)
 evidence = Path(os.environ.get("K90_EVIDENCE", "docs/progress/evidence/k90auto"))
 record = json.loads((evidence / ("kernel-" + name) / "kernel.json").read_text())

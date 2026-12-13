@@ -227,7 +227,8 @@ class MakePayloadValidationTests(unittest.TestCase):
             cmdline = entries_env["cmdline"].rstrip(b"\0").decode()
             self.assertTrue({"pcie=10", "wifi_station=1", "wifi_mac=" + FACTORY, "bt=4", "cam=5",
                              "touchscreen=2", "buttons=1", "battery=1", "ufs_write=1", "metal=1",
-                             "modem=3", "bb=1", "modem_no_wds=1"}
+                             "modem=3", "bb=1", "ipa_data=1", "modem_no_wds=0",
+                             "bb_sim_activation=1", "modem_nas_usage=2"}
                             <= set(cmdline.split()))
             self.assertNotIn(FACTORY, str(manifest_env))
             self.assertEqual(manifest_env["factory_wifi_cmdline_sha256"], hashlib.sha256(cmdline.encode()).hexdigest())

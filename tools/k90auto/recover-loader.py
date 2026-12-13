@@ -115,7 +115,9 @@ def native_to_loader(from_start=False):
     assert value(call(pre+["getvar","slot-retry-count:a"]),"slot-retry-count:a")=="7"
     assert value(call(pre+["getvar","slot-unbootable:a"]),"slot-unbootable:a")=="no"
     if os.environ.get("LOADER_IMAGE"):
-        call(pre+["boot",os.environ["LOADER_IMAGE"]],60)
+        # LK drops USB as it jumps to the image, so the client often reports a read failure for a boot that
+        # proceeded; the enumeration poll below, not this return code, decides whether the loader came up.
+        call(pre+["boot",os.environ["LOADER_IMAGE"]],60,False)
     else:
         call(pre+["reboot"])
     deadline=time.monotonic()+60

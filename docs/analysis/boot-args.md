@@ -2,7 +2,7 @@
 
 本文由 `tools/bootargs.py` 从 `hackios-xnu-kernel` 的 `xnu/files/`、`xnu26/files/` 与 `xnu26/patches/` 生成，不要手工修改。参数的取值与作用见「读取位置」列出的源文件。运行时拼出的参数名和经由其他封装函数读取的参数不在表内。
 
-共 215 个参数。
+共 219 个参数。
 
 | 参数 | 读取位置 |
 |---|---|
@@ -67,7 +67,9 @@
 | `battery` | `bsd/dev/annibale/annibale_battery.c` |
 | `battery_trace` | `bsd/dev/annibale/annibale_battery_trace.inc` |
 | `bb` | `bsd/dev/annibale/annibale_modem.c`、`iokit/Kernel/AnnibaleBasebandClients.inc` |
+| `bb_radio_diag` | `iokit/Kernel/AnnibaleBasebandClients.inc` |
 | `bb_sim_activation` | `iokit/Kernel/AnnibaleBasebandClients.inc` |
+| `bb_wds_selftest` | `iokit/Kernel/AnnibaleBasebandClients.inc` |
 | `boot_epoch` | `bsd/dev/annibale/annibale_ufs_rw.inc` |
 | `bootcpu` | `osfmk/arm64/loader_return.c` |
 | `bt` | `bsd/dev/annibale/annibale_bt_hci.c`、`bsd/dev/mhi/mhi_pcie.c` |
@@ -108,11 +110,13 @@
 | `haptic_vmax_mv` | `bsd/dev/annibale/annibale_haptic.c` |
 | `hv_haptic` | `bsd/dev/annibale/annibale_haptic.c` |
 | `hv_wdt_pet` | `osfmk/arm64/loader_return.c` |
-| `ipa_data` | `bsd/dev/annibale/annibale_ipa.c` |
+| `ipa_data` | `bsd/dev/annibale/annibale_ipa_data.inc` |
+| `ipa_hold` | `bsd/dev/annibale/annibale_ipa_data.inc` |
+| `ipa_stage` | `bsd/dev/annibale/annibale_ipa_data.inc` |
 | `iris_hw` | `bsd/dev/annibale/annibale_iris_hw.c` |
 | `loader_return_after` | `osfmk/arm64/loader_return.c` |
-| `lowdma` | `bsd/dev/annibale/annibale_adsp_fastrpc_rpc.inc`、`bsd/dev/annibale/annibale_audio_reach.c`、`bsd/dev/annibale/annibale_ipa.c`、`bsd/dev/annibale/annibale_modem_svc.inc`、`bsd/dev/mhi/mhi_pcie_fw.c`、`bsd/dev/mhi/mhi_pcie_wlfw.c` |
-| `lowdma_mb` | `bsd/dev/annibale/annibale_adsp_fastrpc_rpc.inc`、`bsd/dev/annibale/annibale_audio_reach.c`、`bsd/dev/annibale/annibale_ipa.c`、`bsd/dev/annibale/annibale_modem_svc.inc`、`bsd/dev/mhi/mhi_pcie_fw.c`、`bsd/dev/mhi/mhi_pcie_wlfw.c` |
+| `lowdma` | `bsd/dev/annibale/annibale_adsp_fastrpc_rpc.inc`、`bsd/dev/annibale/annibale_audio_reach.c`、`bsd/dev/annibale/annibale_ipa.c`、`bsd/dev/annibale/annibale_ipa_smem_cmd.inc`、`bsd/dev/annibale/annibale_modem_svc.inc`、`bsd/dev/mhi/mhi_pcie_fw.c`、`bsd/dev/mhi/mhi_pcie_wlfw.c` |
+| `lowdma_mb` | `bsd/dev/annibale/annibale_adsp_fastrpc_rpc.inc`、`bsd/dev/annibale/annibale_audio_reach.c`、`bsd/dev/annibale/annibale_ipa.c`、`bsd/dev/annibale/annibale_ipa_smem_cmd.inc`、`bsd/dev/annibale/annibale_modem_svc.inc`、`bsd/dev/mhi/mhi_pcie_fw.c`、`bsd/dev/mhi/mhi_pcie_wlfw.c` |
 | `m2_log` | `iokit/Kernel/MiniM2Scaler.cpp` |
 | `machine_name` | `iokit/Kernel/GenericARMPE.cpp` |
 | `metal` | `iokit/Kernel/MiniFramebufferUserClient.inc` |
@@ -138,7 +142,7 @@
 | `modem_uim_config` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_uim_extended` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_wds_manual` | `bsd/dev/annibale/annibale_modem.c` |
-| `mpss_diag` | `bsd/dev/annibale/annibale_ipa.c`、`bsd/dev/annibale/annibale_modem.c` |
+| `mpss_diag` | `bsd/dev/annibale/annibale_ipa_data.inc`、`bsd/dev/annibale/annibale_modem.c` |
 | `net_names` | `bsd/dev/annibale/annibale_net.c` |
 | `net_trace` | `bsd/dev/annibale/annibale_net.c` |
 | `net_wireless` | `bsd/dev/annibale/annibale_net.c` |
