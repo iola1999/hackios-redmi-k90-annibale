@@ -181,7 +181,7 @@ python3 tools/k90auto/ui-health.py docs/progress/evidence/k90auto/RUN/device-*.l
 |---|---|---|
 | `JOBS_SOURCE` | `tools/k90auto/jobs/rc.jobs.interactive`，文件不存在时用 `tools/k90auto/rc.jobs.desktop` | 换掉根盘里的 `etc/rc.jobs`；选择逻辑见 [`package.py`](package.py) 的 `DEFAULT_JOBS` |
 | `JOBS_DROP` | 空 | 不打包列出的 `jobs/*.plist` |
-| `OPENH264_ARCHIVE` | 空 | 指定本地 OpenH264 2.7.0 源码包，在 `libannibale-vt.dylib` 中加入实验 AVC 编码器。仅限本地测试，发布前清除此变量并重新打包。 |
+| `OPENH264_ARCHIVE` | 空 | 默认使用 Iris 硬件编码。指定本地 OpenH264 2.7.0 源码包时改用软件编码，仅用于本地对照。发布前清除此变量并重新打包。 |
 | `REST` | `1` | 登记其余 iOS 26 任务（`userland/mkjobs.py --rest`），有人查其 Mach 服务时才启动；`REST_ALLOW` 额外放行 DENY 表里的项 |
 | `ICON_METAL` | `1` | iconservicesagent 用 Metal 设备；`0` 时软件渲染，设置页图标是灰块 |
 | `POSTER_METAL` | `1` | MercuryPosterExtension 插入 Metal 设备登记库；`0` 时壁纸为黑色，见[锁屏壁纸](../../docs/analysis/2026-10-31-mercury-wallpaper.md) |
@@ -216,9 +216,11 @@ python3 tools/k90auto/ui-health.py docs/progress/evidence/k90auto/RUN/device-*.l
 
 ### 配件与视频编码检查
 
-默认配置保留无线 CarPlay 配件任务和原有 HEVC 编码器。H.264 实验使用 [OpenH264 v2.7.0 源码包](https://github.com/cisco/openh264/archive/refs/tags/v2.7.0.tar.gz)，[构建脚本](package_video.py)核对 SHA-256，调用 `make` 为 iOS 26 的 arm64e 编译静态库。需要支持 `tarfile` 的 `data` 过滤器的 Python、Xcode 和 iPhoneOS SDK。实验包不进入发布流程。结果见 [P26](../../docs/analysis/2026-12-14-p26-carplay.md) 与 [M10](../../docs/analysis/2026-12-01-rca-m10-video-encode.md#11-12-月-14-日跨进程-avc-实验)。
+默认配置保留无线 CarPlay 配件任务和原有 HEVC 编码器。H.264 使用 [Iris 硬件编码](../../docs/analysis/2026-12-01-rca-m10-video-encode.md#12-iris-硬件编码2026-12-14)。内核与视频插件需配套构建，检查 `video_encode_test` 返回 `encoder=org.hackios.avc.iris` 和 `hardware=yes`。
 
-在工作区根目录执行。将 `OPENH264_ARCHIVE` 设为源码包路径，仅在打包或执行 `cycle.py` 时传入。按 §3 启动对应载荷后，以下命令适用于留机状态。`BATCH_DIR` 指向本轮独占的临时目录，设备输出路径须尚未使用。
+如需软件编码对照，仅在打包或执行 `cycle.py` 时将 `OPENH264_ARCHIVE` 设为 [OpenH264 v2.7.0 源码包](https://github.com/cisco/openh264/archive/refs/tags/v2.7.0.tar.gz)路径。[构建脚本](package_video.py)核对 SHA-256，调用 `make` 为 iOS 26 的 arm64e 编译静态库。需要支持 `tarfile` 的 `data` 过滤器的 Python、Xcode 和 iPhoneOS SDK。实验包不进入发布流程。
+
+按 §3 启动对应载荷后，在工作区根目录执行以下命令。`BATCH_DIR` 指向本轮独占的临时目录，设备输出路径须尚未使用。
 
 ```bash
 python3 tools/k90auto/rsh.py - /annibale/bin/video_encode_test avc1 1280 720 300 /private/var/tmp/p26.h264
@@ -241,9 +243,13 @@ python3 tools/k90auto/rsh.py - /private/var/tmp/p26-probe/carplay_probe transpor
 
 ### 屏幕镜像检查
 
-默认包可检查设备列表和虚拟显示服务。验证实际画面时使用上节的 `OPENH264_ARCHIVE` 实验包，核对辅助盘 `etc/inject.conf` 中 `libannibale-vt.dylib` 的目标包含 `airplayd`。接收端与手机接入同一局域网。
+日常打包默认启用 Iris 投屏。核对辅助盘 `etc/inject.conf` 中 `libannibale-vt.dylib` 的目标包含 `airplayd`。接收端与手机接入同一局域网。
 
 Mac 原版接收器在「系统设置 → 通用 → 隔空投送与连续互通」中开启。若选择「当前用户」，只有登录同一 Apple 账户的设备可以看到它，详见[苹果的接收范围说明](https://support.apple.com/zh-cn/guide/mac-help/mchl6a407f99/mac)。原版接收器会占用全屏。
+
+在 Mac 上及时接受来自测试机的请求。连接前可用 `log stream --level debug --style compact --predicate 'subsystem == "com.apple.airplay" OR (process == "ControlCenter" AND (eventMessage CONTAINS[c] "frames decoded" OR eventMessage CONTAINS[c] "recent frames: enqueued"))'` 观察接收端。日志可能含设备信息，只在本机保存。
+
+`APReceiverScreenSessionUDP` 表示走 AVConference，默认走 TCP 的 `APReceiverScreenSession`。记录连续翻页的起止时间，用完整落在区间内的 `displayed` 计数和对应时长计算显示帧率。停止镜像后核对 `finished frame processing` 中的接收帧数和手机端 `iris: close done`。实测见 [P17](../../docs/analysis/2026-12-01-rca-p17-airdrop-awdl.md#165-iris-编码与画面转换)。
 
 窗口测试可使用 [UxPlay](https://github.com/FDH2/UxPlay)，需要提供 `vtdec` 和 `glimagesink` 的 GStreamer。下例只接收视频，`AIRPLAY_DEVICE_ID` 是已核对的发送端标识。测试所用版本及短帧兼容问题见 [P17](../../docs/analysis/2026-12-01-rca-p17-airdrop-awdl.md#163-接收端结果)。
 

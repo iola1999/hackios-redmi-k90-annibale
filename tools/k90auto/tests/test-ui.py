@@ -235,7 +235,6 @@ class PackageInjectSplitTests(unittest.TestCase):
                     if isinstance(node, ast.Assign)
                     and any(isinstance(t, ast.Name) and t.id in wanted for t in node.targets)]
         ns = {"os": types.SimpleNamespace(environ={**env_overrides}),
-              "package_video": types.SimpleNamespace(ARCHIVE=env_overrides.get("OPENH264_ARCHIVE")),
               "enabled_probes": enabled_probes, "extension_environment": extension_environment}
         exec(compile(ast.Module(body=selected, type_ignores=[]), str(PACKAGE), "exec"), ns)
         return ns
@@ -249,13 +248,10 @@ class PackageInjectSplitTests(unittest.TestCase):
         self.assertIn("/annibale/lib/libannibale-ax.dylib SpringBoard ", inject)
         self.assertIn("/annibale/lib/libannibale-statusbar.dylib SpringBoard ", inject)
 
-    def test_airplay_encoder_is_limited_to_avc_builds(self):
-        def vt_targets(env):
-            return next(line.split()[1:] for line in self.eval_inject_config(env)["INJECT"].splitlines()
-                        if line.startswith("/annibale/lib/libannibale-vt.dylib "))
-        default = vt_targets({})
-        self.assertNotIn("airplayd", default)
-        self.assertEqual(vt_targets({"OPENH264_ARCHIVE": "source.tar.gz"}), default + ["airplayd"])
+    def test_airplay_uses_in_process_video_encoder(self):
+        inject = self.eval_inject_config({})["INJECT"]
+        self.assertEqual([line.split()[0] for line in inject.splitlines() if "airplayd" in line.split()[1:]],
+                         ["/annibale/lib/libannibale-vt.dylib"])
 
     def test_gpu_app_library_is_limited_to_diagnostic_runs(self):
         def app_targets(env):

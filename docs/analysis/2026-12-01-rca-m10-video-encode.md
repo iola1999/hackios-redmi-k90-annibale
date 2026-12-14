@@ -1,10 +1,10 @@
 # M10 录像与多摄根因排查（2026-12-01）
 
-跟进：docs/backlog/multimedia.md M10。适用版本：分支 k90-port 当前工作树。分析范围：静态。逐条出处见 `out/rca-2026-12-01/m10/notes.md` M10 节（已确认 19/推测 9/缺口 10）。
+跟进：docs/backlog/multimedia.md M10。适用版本：分支 k90-port，iOS 26.6.2（23G90）。早期静态分析见 `out/rca-2026-12-01/m10/notes.md` M10 节，硬件编码实测见第 12 节。
 
 ## 1. 结论（部分定因）
 
-23G90 的 AppleVideoEncoder AVC/HEVC 硬件插件需要 AppleAVE2Driver。项目缺少已验证的 Iris 录像编码会话。项目代码还会尝试注册 VCPHEVC 软件编码器供 HEIC 使用，g28v2 的注册调用返回 0，录像客户端实际选择的工厂、输出样本和持续帧率仍待验证。
+23G90 的 AppleVideoEncoder AVC/HEVC 硬件插件需要 AppleAVE2Driver。K90 现在通过 VideoToolbox 使用高通 Iris 编码 H.264，已验证跨进程合成视频和屏幕镜像。HEVC 仍使用 VCPHEVC。系统相机选择的编码器、MOV 文件和持续帧率还需单独验证。
 
 ## 2. 现象与已有记录
 
@@ -92,4 +92,24 @@ K90 单变量验证仅替换日常 ramdisk 中的 `libannibale-vt.dylib` 与 `li
 
 - 四组均为 `accepted=300 frames=300 errors=0 drain=0`。Mac 的 FFmpeg 独立解出 1,200 帧，287,500 个亮度采样点均正确。H.264 关键帧序号为 0、30、90、150、210、270，HEVC 为 0、30。
 - CPU 取同一 PID 两次 `ps` 的用户态与系统态累计时间差，包含组间取回文件的时间。连续五次采样的电池温度均为 26 °C，未测芯片温度。短时方格测试不能确定导航画面长时间运行的帧率和功耗。
-- `OPENH264_ARCHIVE` 仅用于本地实验。`AVAssetWriter`、系统相机录像、真实 CarPlay 的属性选择、硬件编码与长时间负载仍待验证。[构建与复测](../../tools/k90auto/README.md#配件与视频编码检查)
+- `OPENH264_ARCHIVE` 仅用于本地对照。[构建与复测](../../tools/k90auto/README.md#配件与视频编码检查)
+
+本地 AVC 构建从源码编译并静态链接 OpenH264，已用于 [Mac 原版屏幕镜像](2026-12-01-rca-p17-airdrop-awdl.md#164-macos-原版接收器黑屏2026-12-14)。[Cisco FAQ](https://www.openh264.org/faq) 区分了源码的 BSD 两条款许可和 Cisco 分发的二进制模块适用的 AVC 专利许可安排。自行编译和分发的版本需另行核对适用条件。[发布检查](../../tools/release/build-release.py)会拒绝含实验编码器的打包记录。
+
+## 12. Iris 硬件编码（2026-12-14）
+
+日常打包默认注册 `org.hackios.avc.iris`。`videocodecd` 处理跨进程压缩请求，`airplayd` 在进程内调用同一插件。插件接收双平面 `420v`，通过 [Iris 接口](../../hackios-xnu-kernel/xnu/files/bsd/sys/annibale_iris.h) 逐帧提交给 SM8750 的 VPU，取回 Annex B 数据。它用 SPS 和 PPS 创建格式描述，把图像数据转为带长度前缀的 `CMSampleBuffer`，沿用调用方的时间戳。
+
+[编码会话](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_iris_encode.inc)使用 HFI Gen2 的 AVC 编码类型，关闭 B 帧。每帧等原始图像和码流缓冲区都归还后才复用。固件按 IDR 之间的 P 帧数设置间隔，例如 VideoToolbox 的 60 帧对应固件的 59 帧。
+
+VPU35 对两个编码端口的 `STOP` 都可能回复最后一次 `START` 的包编号。驱动在编码会话内接受这两种编号，仍逐项核对会话、命令、端口和成功标志。只有两个端口都停止且 `CLOSE` 得到确认后才能释放 DMA 映射。五次不同尺寸的测试连续复用同一个槽位，固件会话号依次为 1～5。
+
+`m10-clean` 按每秒 30 帧提交移动方格，客户端查询均返回 `hardware=yes`。以下耗时从提交前算到回调入口。Mac 用 FFmpeg 解出全部 510 帧，197,238 个亮度采样点均正确。
+
+| 尺寸 | 帧数 | 回调中位数 / P95（毫秒） | 关键帧序号 |
+|---|---:|---:|---|
+| 884×1920 | 120 | 4.95 / 8.26 | 0、30、90 |
+| 498×1080 | 90 | 2.80 / 3.96 | 0、30 |
+| 1280×720 | 300 | 3.62 / 5.05 | 0、30、90、150、210、270 |
+
+将 720p 输出封装成 MP4 后，K90 强制硬解前 90 帧，回调 90 次，丢帧和像素错误均为 0。原有 HEVC 会话也完成了 12 帧。屏幕镜像的缩放开销和接收端表现见 [P17 §16.5](2026-12-01-rca-p17-airdrop-awdl.md#165-iris-编码与画面转换)。

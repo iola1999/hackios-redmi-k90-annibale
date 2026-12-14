@@ -170,8 +170,7 @@ INJECT = (
     "/annibale/lib/libannibale-sb26.dylib SpringBoard PosterBoard MercuryPosterExtension WidgetRenderer_Default SharingUIService Preferences lsd wifid" + (" " + " ".join(SB26_EXTRA) if SB26_EXTRA else "") + "\n" +
     "/annibale/lib/libannibale-media.dylib cameracaptured mediaserverd deferredmediad\n"
     # Mirroring creates its compression session inside airplayd.
-    "/annibale/lib/libannibale-vt.dylib videocodecd mediaserverd com.apple.WebKit.GPU video_decode_test video_player_test" +
-    (" airplayd" if package_video.ARCHIVE else "") + "\n" +
+    "/annibale/lib/libannibale-vt.dylib videocodecd mediaserverd com.apple.WebKit.GPU video_decode_test video_player_test airplayd\n" +
     "/annibale/lib/libannibale-app.dylib Calculator MobileNotes Reminders MobileCal Preferences MobileSMS systemstatusd Weather weatherd Maps geod MobileSafari com.apple.WebKit.Networking com.apple.WebKit.WebContent nsurlsessiond chronod" +
     (" com.apple.WebKit.GPU" if "com.apple.WebKit.GPU" in EXT_ENV else "") + "\n" +
     "".join(f"/annibale/lib/{p.filename} {' '.join(p.processes)}\n" for p in LOG_PROBES) +
@@ -834,7 +833,7 @@ def main():
                             "userland/src/tests/torch_test.c",
                             "userland/src/tests/sound_test.c",
                             "userland/src/tests/record_test.c",
-                            *package_video.SOURCES, "userland/src/inject/vcphevc_register.inc", *VDEC_TEST_SOURCES,
+                            *package_video.SOURCES, *package_video.HEADERS, "userland/src/inject/vcphevc_register.inc", *VDEC_TEST_SOURCES,
                             *VPLAY_TEST_SOURCES, *VCOMB_TEST_SOURCES,
                             *REFLECTION_TEST_SOURCES, "tools/mesa/air/air_metal.c", "tools/mesa/air/air_to_nir.c",
                             "tools/mesa/air/air_metal_yuv.h", "tools/mesa/air/air_metal_yuv.inc",
