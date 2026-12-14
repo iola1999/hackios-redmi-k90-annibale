@@ -141,3 +141,33 @@ K90 旧载荷在一次 HTTPS 请求前后均返回 54 Mbit/s。只更换内核�
 | `reuse-p27-scan` | `wifid` 先请求单信道扫描。固件同时启动 802.11d，5,738 ms 后驱动报告 9 个接入点。随后 `wifid` 请求关联，解锁前已连上。 | 9 / 9 |
 
 两轮 `en0` 均获得 IPv4 地址和默认路由，设置页显示了附近网络。关闭驱动主动重连后，iOS 仍会使用保存的网络。两轮都未覆盖无已保存网络时的首次加入，也未观察到宿主测试中扫描排队后又收到关联请求的顺序。两分钟延迟的原因仍待查。
+
+## 16. P28 输入密码后提示无法加入网络
+
+[社区反馈](https://www.bilibili.com/video/BV1RnCbzYETU)记录了 v0.2.8 和 v0.3.1 的同一现象：驱动拿到了出厂 Wi-Fi 地址，能扫描到接入点，输入密码后提示无法加入网络。反馈者未在日志中找到 `set 20 (ASSOCIATE)`。目前缺少故障机的原始记录和接入点的安全配置。
+
+### 16.1 23G90 的请求名与成功对照
+
+`IO80211` 的 `_convertApple80211IOCTLToString`（`0x25d4958ac`）按请求号读取 `0x279fe6b68` 开始的指针表。表内有空项，不能按字符串出现的顺序编号。下表取 `reuse-p27-scan` 停机时的 `apple80211: in this run:` 汇总，计数范围为主接口。
+
+| 请求 | `APPLE80211_IOC_` 后的名称 | 调用 / 成功 | 观察 |
+|---|---|---|---|
+| get 12 | `CARD_CAPABILITIES` | 13 / 13 | 每次请求 21 字节。 |
+| get 115 | `POWER_DEBUG_INFO` | 24 / 0 | 电源调试信息，缓冲区 2152 字节。关联前已出现拒绝。 |
+| get 423 | `COUNTRY_BAND_SUPPORT` | 4 / 0 | 国家或地区的频段支持情况。内核记录的数据区长度为 0，关联前已出现拒绝。 |
+| set 20 | `ASSOCIATE` | 1 / 1 | `wifid` 提交 908 字节，随后驱动报告 `a join is over, 0`。 |
+| set 482 | `INTERFACE_SETTING` | 2 / 0 | 接口设置，数据区 1 字节。两次均在连接成功后出现，具体设置项待查。 |
+
+[驱动能力位](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_apple80211.c)在 v0.2.8 和 v0.3.1 都包含 2、3、6、9、10、14、17、19。v0.3.1 将缓冲区从 13 字节扩到 21 字节，有 AWDL 地址时另设第 32 位。对照轮使用 `wifi_rejoin=0`，这组能力位足以让 `wifid` 为已保存的 WPA2 网络发出关联请求。手动首次加入的失败原因待查。
+
+### 16.2 故障机需要核对的记录
+
+- v0.2.8 和 v0.3.1 的[逐条日志](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_apple80211.c)只打印前 800 次请求。[站点线程](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_sta.c)在挂接时打印的 `asked_join` 只描述当时是否有待处理的关联。
+- 优先查[退出到 loader](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/loader_return.c)时的 `apple80211: in this run:` 汇总。旧版最多记录 96 种请求与方向组合。缺少汇总或已达到上限时，无法据此判断是否提交了 `set 20`。`reuse-p27-scan` 记录了 71 种。
+- 若完整汇总中未见 `set 20` 且未达到上限，核对点击加入前后 `wifid` 的候选网络选择与错误码。若请求被拒绝，核对请求长度和返回值。若已受理，继续找 `a join is over` 及[站点安全参数检查](../../hackios-xnu-kernel/wifi/lx/src/lx_join.c)的 `IT CANNOT BE JOINED`、接入点应答和握手结果。
+- 当前实现要求 WPA2-PSK、组播和单播均可用 CCMP，且接入点未强制要求保护管理帧。记录频段、信道、安全模式、是否隐藏网络和 PMF 设置即可，无需提供网络名、地址或密码。
+- 同一反馈中的蓝牙启动提示见[固件下载与地址回读](2026-12-01-rca-p5-bluetooth-transport.md#24-固件分片与地址回读)。
+
+### 16.3 关联计数的宿主复现
+
+先提交 1,000 种不同的查询，再提交两次 `set 20`，一次返回 `EINVAL`，一次成功。旧版汇总保留前 96 种查询，遗漏两次关联。修改后单独预留主接口的 `set 20` 计数，原有 96 种查询仍在。宿主复测显示两次请求、一次受理、最后一次拒绝为 `EINVAL`。未提交关联的对照显示零次。计数覆盖整次运行，受理后仍需核对关联完成结果。

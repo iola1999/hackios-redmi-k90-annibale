@@ -135,6 +135,7 @@ x4p5r1 轮（kernel-12377-x4p5rx1，2026-12-02 凌晨真机，bt=4、cpus=4、�
 review1202 与 reviewg27 的 manifest 中，内核、启动载荷、ramdisk 的 SHA-256 和启动参数相同。两轮在同一设备上都进入了 iOS 桌面，蓝牙 ROM 握手结果不同。
 
 - review1202 在第一条 ROM 命令前记录 185 字节已进入接收缓冲，随后多次发出 `bt: uart tx deadline`。第 8 份周期快照已有 `bt: stop: rom: no version answer at oversampling 16 or 32` 和 `bt: end after step 2`。
+- 12 月 14 日 [P23 锁屏对照](2026-12-01-rca-p23-idle-power-gap.md#1125-gpu-与无线芯片的锁屏对照12-月-14-日)的 `radio0` 轮再次出现 ROM 版本查询无应答，发生在下载固件之前。`normal`、`ifpc` 和 `restore` 轮均完成复位并交给 `bluetoothd`。尚未确定此次超时原因。
 - reviewg27 的同序号快照记录 115200 baud、16 倍采样，随后收到 `bt: version from ROM` 并开始传输固件。两份日志来自各轮的 `run/s008.log`。
 
 这组对照再次显示同一载荷可以出现两种结果，配置差异不能解释这两次启动的分叉。首条命令前的接收字节与后续超时同现，尚缺蓝牙芯片启动状态和流控引脚的同时读数来确定因果方向。两次读数只用于握手分析。
@@ -269,6 +270,14 @@ WCN7850 的原厂驱动在切速命令发完后换主机时钟，随后恢复流
 12 月 6 日对照一次正常启动和一次失败启动，两次供电配置与 BT_EN 拉高后的状态读数相同。成功轮在首个 ROM 查询前 CTS 为 1，接收缓冲为空。失败轮此时 CTS 为 0，已有 185 字节。两轮 S6 时钟进入配置前分别为关闭与开启，随后都配到 7.3728 MHz。[成功启动](../../out/eng27-origin-results/clean/device/bluetooth-startup.log) · [失败启动](../../out/eng27-origin-results/clean/restore/bluetooth-startup.log)
 
 后摄帧时钟实拍及该轮恢复日常内核时又出现相同的 ROM 查询失败。随后完成测光对照，再次恢复同一日常载荷，蓝牙已就绪。启动失败的触发原因待查。[帧时钟测试后](../../out/g28-csid-timing/device/restore/final-health.json) · [测光测试后](../../out/g28-meter-work/after/restore/final-health.json)
+
+## 24. 固件分片与地址回读
+
+[P28 的反馈](2026-12-01-rca-p3-wifi-stability.md#16-p28-输入密码后提示无法加入网络)提到 `hmtbtfw20.tlv` 分 1138 片、`unanswered`，以及 `marconi-bt: Not a valid MAC address (all 00s)`。[下载函数](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bt_hci.c)在发送第一片之前读取补丁头 `data[14]`，据此打印下载模式。`unanswered` 表示发送时不逐片等应答。NVM 分片仍逐一检查应答。
+
+12 月 14 日 `reuse-p27-scan` 使用的补丁分 1133 片。下载期间也出现过全零地址提示，随后记录了 `bt: reset: done`，`Read_BD_ADDR` 读回非零地址，控制器交给 `bluetoothd`。[系统交接函数](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bt_ios.c)只在地址非零时更新地址属性。故障机需分别核对 `bt: stop:`、复位结果、地址是否非零及串口开始服务的记录。分享日志时隐去地址原值。
+
+下载模式日志已改为 `no per-piece reply expected` 或 `waiting for a reply per piece`，分别说明发送前的应答预期。实际发送和应答检查沿用原逻辑。
 
 [geni-source-1]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L4344-L4357
 

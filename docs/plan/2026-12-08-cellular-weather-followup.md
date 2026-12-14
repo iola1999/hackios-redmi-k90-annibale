@@ -106,8 +106,7 @@
 
 ## 4. 功耗
 
-- Wi-Fi 数据环改由 LPI 唤醒的补丁未并入主树，保存在内核仓库忽略的 `out/wifi-lpi-candidate/wifi-lpi.patch`。温返回后 ITS 初始化失败，原因待读 `kern.annibale.gic_lpi` 确认；单轮整机负载差 0.06 W，在波动范围内（[P23 §11.21](../analysis/2026-12-01-rca-p23-idle-power-gap.md#1121-wi-fi-数据环改由-lpi-唤醒)）。
-- 锁屏时四核仍只进入最浅的等待状态，`psci_idle`、`psci_cl5`、C4 计数为 0，每秒约 1,450～1,620 次定时唤醒。方向：先减少定时唤醒，再开 C4 复测 LPI 的收益。
+- 12 月 14 日修正 ITS 物理页对齐，完成 LPI 和 C4 的锁屏对照。LPI 候选保存在内核仓库忽略的 `out/wifi-lpi-candidate/wifi-lpi-aligned.patch`。尚需验证保留硬件状态的温返回和长时间待机，见 [P23 §11.23～§11.24](../analysis/2026-12-01-rca-p23-idle-power-gap.md#1123-its-表的物理对齐与-wi-fi-工作队列12-月-14-日)。
 - 实体基带开启后的锁屏读数只测过 LTE 注册（1.543 W，与关闭时相当）。5G 数据优先下的锁屏功耗未测。
 
 ## 5. 内核与工具

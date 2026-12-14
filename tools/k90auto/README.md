@@ -379,7 +379,8 @@ python3 tools/k90auto/screenrec.py docs/progress/evidence/k90auto/kernel-NAME-LA
 
 - 解释器：通过安装了 NumPy 和 Pillow 的 Python 环境运行 `tools/k90auto/*.py`。
 - `--kernel` 不带 `kernel-` 前缀：`cycle.py --kernel 12377-say16`。写成 `kernel-12377-say16` 会按 `kernel-kernel-12377-say16/kernel.json` 找登记文件，或生成双前缀轮次目录。
-- `--boot-args` 只放本轮要变更的参数，每个键写一次。需要离线对照时用 `pcie=0 bt=0`；验证蜂窝注册用 `--nas-read-only`。脚本检查桌面载荷所需的 Wi-Fi 地址和固件。
+- `--boot-args` 只放本轮要变更的参数，每个键写一次。验证蜂窝注册用 `--nas-read-only`。脚本检查桌面载荷所需的 Wi-Fi 地址和固件。
+- 需要保留实体基带做离线对照时，沿用日常 `pcie=10`，只覆盖 `pcie_power=0`，省略 `--require-wifi`。核对启动日志中的根端口状态、链路断开和 MPSS 就绪。`pcie=0 bt=0` 会跳过 `lowdma` 预留，曾导致基带设备树加载失败，详见 [P23 离线对照](../../docs/analysis/2026-12-01-rca-p23-idle-power-gap.md#1125-gpu-与无线芯片的锁屏对照12-月-14-日)。
 - 标签一次性：`make-payload.py` 断言 `kernel-<内核>-<标签>/` 不存在，失败的轮次也占住标签，重跑换下一个标签。
 - `register-kernel.py` 只登记当前 `mach.development.bcm2837`，不知道构建是否刚失败过：构建失败的输出树里留着上一次成功的产物，`&&` 链接里 `tail` 永远成功会继续登记旧内核。构建失败修复后重登记同一名会被拒绝（同名记录已存在），删掉 `out/xnu12377-<名>.bin` 和 `docs/progress/evidence/k90auto/kernel-12377-<名>/` 再登记；登记后用 `kernel.json` 的 `sha256` 对照 `BUILD/obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837` 的 `shasum -a 256` 确认一致。
 - `rsh.py` 两种走法：`rsh.py ROUND_DIR 命令` 经 `run-auto.py` 转发；`rsh.py - 命令` 对 `reboot.json` 里 `left: running-held` 的留机轮直连 `fastboot oem sh`。命令正文 ≤119 UTF-8 字节。输出经日志通道取回，有数秒延迟；`rsh: exit 3` 加 `no end of the output in cmd-N.log` 时去 `run/cmd-N.log` 或后续 `s*.log` 找输出。`rsh: exit 127` 表示设备侧命令不存在，通道本身正常。

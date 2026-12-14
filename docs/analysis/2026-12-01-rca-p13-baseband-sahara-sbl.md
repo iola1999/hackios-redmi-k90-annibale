@@ -96,6 +96,8 @@ K90 的 SMEM GLINK 为已运行的 MPSS 提供 `IPCRTR` 通道。原版须先成
 - HackiOS 的 `ipa-ap-smr` 轮沿用正常 PCIe 启动时的 SMR 读取。该轮 AP 可见的 127 个 SMR 均可读，SID 为 15 位，未发现 SID `0x4a0` 的精确或掩码匹配。读数限于本次 PCIe 启动时的 AP 可见范围，IPA AP 域归属和 DMA 映射仍待验收。
 - 在 A 槽空闲 loader 的一次内存图读回中，低端 Type 7（`EfiConventionalMemory`）描述符内有 11 处候选，避开了已核对的 47 个板级保留区、`lowdma` 和 loader 载荷保留区。其中至少一处可提供按 16 KiB 对齐的 64 KiB 槽。现有内存图输出只列至少 1 MiB 的描述符，动态保留区仍待核实。[内存图输出](../../hackios-xnu-kernel/xnuloader/loader_05_layout_run_kernel.inc#L63) · [EFI 类型](../../hackios-xnu-kernel/xnuloader/efi.h)
 - 现有 `lowdma` 供 PCIe WLAN、AudioReach、FastRPC 和基带路径使用。此前实测的 `lowdma` 位置与 loader 默认配置不同，并与这次输出中的 Type 7 区域重叠。IPA 的 64 KiB 候选已排除这两个窗口。[loader 分配规则](../../hackios-xnu-kernel/xnuloader/loader_05_layout_run_kernel.inc) · [PAS 元数据缓冲](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c)
+- 12 月 14 日 P23 离线对照发现，loader 只在 `pcie=7`～`10` 时为 `lowdma` 预留 128 MiB。`pcie=0 bt=0 modem=3` 下，`ipa_ensure_tz_hdr_pages()` 在 4 GiB 以下分配失败后改用不限地址的连续内存。基带设备树的元数据首地址为 `0x8cc16c000`，`PAS_INIT_IMAGE(modem_dtb, pas=38)` 返回 `-3145797`，`modem_state` 停在 `BOOTING`。
+- 同一内核保留 `pcie=10`，只设 `pcie_power=0`。PCIe 根端口未上电或未开时钟，驱动跳过网卡启动。`lowdma` 内的元数据首地址为 `0xcf6f2000`，PAS 初始化成功，MPSS 在 700 ms 后报告 `READY`，基带进入 `QMI_READY`。后续应按低地址内存的实际使用者决定预留条件，并在提交元数据前检查整段地址范围。
 - HackiOS 在 `ipa-ip0-combined` 冷启动后读到 CMD_DB 中存在 `IP0`，辅助数据长 8 字节。`ipa-ip0-qualification` 在独立冷启动中确认该条目属于 BCM，量化单位非零，120 MHz 可按该单位量化。两轮均在各自同一次开机内完成读回和健康检查。
 - K90 设备树的 `qcom,ipa-hw-ver = <0x18>` 对应厂商枚举 `IPA_HW_v5_5`。[版本枚举](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/include/uapi/linux/msm_ipa.h#L1060)
 
@@ -343,6 +345,8 @@ K90 的 `baseline-bb0` 和 `final-check29` 均未开启 `ipa_data`。四个接�
 - Sahara 设备端状态机通过宿主检查与隔离 ARM64 整核链接：完整 Hello→ReadData(id21)→分段 payload→End→Done→DoneResponse(Complete) 链路、Maverick／CommandMode 负对照、短帧与状态错序边界均失败闭合；内核 SHA256 `78f5a6b7…`，无新增未定义外部符号。bb=1 modem=3 单变量载荷已按批 29 s2q 基线准备，真机按验证清单核对。[验证记录](../../out/cellular-ui-review.RnLLd9/impl-verify/VERIFICATION.md) · [载荷核验](../../out/cellular-ui-bb1-sahara.gzg66lfo/REVIEW.md)
 
 ## 9. 插卡状态、NAS 解析与后续验收
+
+12 月 14 日无卡实测见 [P23 §11.22](2026-12-01-rca-p23-idle-power-gap.md#1122-无-sim-卡时的状态栏和锁屏功耗)，包括 CommCenter 接管时的查询范围、状态栏和锁屏期间的 NAS 消息。
 
 以下按较早轮次记录各次实测。12 月 4 日已有同一 `READY` 区间内的 NAS 查询、应答及注册通知。[§9.4 的当日读数](#94-12-月-4-日的实体卡与注册读数)
 
