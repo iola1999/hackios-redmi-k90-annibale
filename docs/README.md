@@ -75,6 +75,7 @@
 
 ## 5. 图形、显示与性能
 
+- [P23 第二阶段研究计划（2026-12-14，待评审）](plan/2026-12-14-p23-power-and-frame-pacing.md)：同机息屏与亮屏静置功耗、后摄附近温升、两页主屏横滑的帧间隔和跟手延迟。
 - [A830 GPU 启动参考](analysis/2026-10-24-a830-command-startup.md)。
 - [IOMobileFramebuffer 的 selector 名字与 iOS 26.6 完整表](analysis/2026-10-28-iomfb-selector-names.md)。
 - [iOS 26 QuartzCore 静态分析：窗口服务器虚表、槽位与刷新周期（2026-10-29）](analysis/2026-10-29-quartzcore-vtable-26.md)。
