@@ -8,7 +8,7 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`、`v0.3.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
@@ -16,6 +16,11 @@
 若升级期间更新过 Android，刷入前先按[槽位轮换说明](docs/plan/dual-boot-setup.md#6-android-系统内更新ota与槽位轮换)确认当前闲置槽位。
 
 ## 2. v0.3.x
+
+### v0.3.2（待发布）
+
+- 控制中心的「屏幕镜像」可以直接投到同一局域网内的 Mac。打开 Mac 自带的隔空播放接收器，在手机上选中这台 Mac，然后在 Mac 上接受请求。[使用方法](docs/user-guide.md#11-日常使用与切换)
+- H.264 编码改用骁龙 SM8750 的 Iris 视频硬件，优化桌面缩放和色彩转换。一台 K90 在开发测试中连续翻页，Mac 在 12.019 秒内显示 681 帧，约 56.7 fps。开始和停止镜像时仍有丢帧。[投屏实测](docs/analysis/2026-12-01-rca-p17-airdrop-awdl.md#165-iris-编码与画面转换)
 
 ### [v0.3.1](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.1)（2026-12-14）
 
