@@ -83,3 +83,11 @@ fastboot -s xnuloader get_staged audio-test.log
 分贝控制的两种模式仍未确定触发条件。12 月各轮中，VirtualAudio 只在会话激活时把 HAL 音量控制设为满档，内核下发值恒为 `0.000 dB`，档位变化出现在软件缩放上。11 月 `b5r63` 与 `b5r64` 在新建轮次数据卷上观察到播放中按键使内核值从 `1.000` 降到 `0.457`。插件头注释已按两次观察的适用条件更新，内核增益在 12 月轮次中恒为控制值再加 3 dB 的软件衰减。
 
 仍未测的段落是 Spotify 本体（主机没有可用的 IPA）与故障机数据卷上的偏好实测值。下一步在故障机保留原数据卷，用 `tools/k90auto/fetch.py` 取 `/private/var/mobile/Library/Preferences/com.apple.mediaexperience.plist`，与 §2 的两份附件和本机快照逐键对照，再用同一播放应用复测。
+
+## 6. 音量归零仍出声与音量条延迟
+
+2026-12-14 在 [#9](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/9#issuecomment-7689488056) 关联 [#10](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10) 的两项反馈：音量归零仍出声、[进入桌面约 10 秒后才显示音量条](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10#issuecomment-7608078041)。两项都缺少发生时的音频会话记录。
+
+- 媒体播放中先确认输出为扬声器，记录控制中心媒体音量、实际路由音量和听到的声音类型。区分媒体声、铃声和通知声。
+- [音频插件](../../hackios-xnu-userland/userland/src/services/audio_plugin.c)在收到显式静音或音量小于等于零时下发静音标记。[AudioReach](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_reach.c) 的 `fill_period_slot` 在静音时将左右声道样本写零。若走 §5 的软件缩放路径，还需看进入驱动的 PCM 峰值。
+- 音量条单独计时，分别记录桌面可交互、首次按键事件、首次出现音量条和首个播放会话的时刻。原设备已经重建数据卷，现有记录无法还原当时的偏好值。

@@ -153,7 +153,7 @@ K90 原生 USB 仍需补齐固件交接、SM8750 DWC3 接管、23G90 arm64e/PAC 
 
 | 编号与问题 | 实际任务及验收条件 |
 |---|---|
-| P20、S1、S2、S18 重启、卸载与 APFS 一致性 | P20 先确定卸载预清理中的等待对象。S1 在测试卷区分 drain 超时、checkpoint 错误及最终提交失败，逐项核对挂载状态、失败返回和重试。S2 专项验证 FUA 与写回超时。S18 先验证 23G90 原生目录续读和写代数，核对 E5RT 缓存及 K90 的 unlink、rename 替换与清理。掉电测试依设备恢复条件安排。[重启](../analysis/2026-12-01-rca-p20-shutdown-restart.md) · [系统待办](../backlog/system.md) |
+| P20、S1、S2、S18 重启、卸载与 APFS 一致性 | P20 验证从菜单启动后，原生重启能自动复位并再次进入桌面。S1 在测试卷区分 drain 超时、checkpoint 错误及最终提交失败，逐项核对挂载状态、失败返回和重试。S2 专项验证 FUA 与写回超时。S18 先验证 23G90 原生目录续读和写代数，核对 E5RT 缓存及 K90 的 unlink、rename 替换与清理。掉电测试依设备恢复条件安排。[重启](../analysis/2026-12-01-rca-p20-shutdown-restart.md) · [系统待办](../backlog/system.md) |
 | S5、S11 后台切回与照片分析 | S5 分开核对原应用启动签名、原 PID 复用和 scene 恢复。S11 已恢复四项后台任务声明，继续验证从导入到人脸或场景分析完成、以及 E5RT／ANE 路径；蓝牙守护进程随 P5 回归。[后台切回](../analysis/2026-12-01-rca-s5-background-resume.md) · [照片分析](../analysis/2026-12-01-rca-s11-mediaanalysis-bluetooth.md) |
 | S17、S21、UX-11 容器、应用安装及商店浏览 | LiveContainer 用指定应用验证安装、启动与目标功能。TrollApps 用可达的受控源验证列表、测试应用安装、主屏启动与 Safari 交接。原生 App Store 浏览单独记录结果；账户登录和原生加密包安装受现有 FairPlay 条件限制。[系统待办](../backlog/system.md) · [应用安装调研](../analysis/2026-11-27-fairplay-appstore-feasibility.md) |
 | P3、P5、P7、P17 Wi-Fi、蓝牙及 AirDrop／投屏 | 除扫描队列回归，分开做 Wi-Fi 长连、断开重连与可用环境下的漫游。蓝牙按第 3 节继续，并分别验证发现、配对、重连和音频。AWDL 先核对固件能力和接口前提，有可用对端再验实际发现与双向传输。[外设待办](../backlog/platform.md) |

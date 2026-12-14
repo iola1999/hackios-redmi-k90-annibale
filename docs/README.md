@@ -113,6 +113,7 @@
 
 ## 6. 启动服务、应用与系统契约
 
+- [S32 还原所有设置后进度条停滞（2026-12-14）](analysis/2026-12-14-s32-reset-settings.md)。
 - [桌面只有 2 个图标：启动参数丢了 launchd 缓存（2026-10-28）](analysis/2026-10-28-ios26-icon-model-and-launchd-cache.md)。
 - [iOS 26 镜像里「job 在、程序不在」的全量对照](analysis/2026-10-28-launchd-programs-audit.md)。
 - [inheritance port 失败的来源：16.5 launchd 与 26 内核的线上格式错配（2026-10-29）](analysis/2026-10-29-inheritance-port-16v26.md)。

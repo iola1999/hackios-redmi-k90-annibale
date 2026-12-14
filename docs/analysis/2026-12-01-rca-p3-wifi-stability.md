@@ -111,3 +111,33 @@ K90 旧载荷在一次 HTTPS 请求前后均返回 54 Mbit/s。只更换内核�
 用共享桌面配置新打包后再跑 `reuse-cmcc-desktop-sop`。开机解锁后第 16.26 秒，`en0` 的链路、IPv4 和默认路由三项都通过。设备再次保留在 iOS 桌面。
 
 日常载荷默认启用 Wi-Fi。打包会检查出厂地址和固件，已有载荷缺少地址时由 `cycle.py --reuse` 重新生成。具体用法见[真机调试手册 §4](../plan/device-test-playbook.md#4-启动测试轮)。
+
+## 15. P27 首次搜索与已保存网络重连
+
+跟踪：[GitHub #15](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/15)。
+
+2026-12-14 复核 [#10 的 v0.2.8 反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10#issuecomment-7608078041)。用户首次搜索并加入网络约等了两分钟，之后约 10 秒能看到列表。两份附件来自不同开机，无法用第二份的扫描耗时解释第一轮的等待。
+
+| 附件 | 能确认的阶段 |
+|---|---|
+| [首次搜索日志](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10#issuecomment-7580825628) | 第 8020 行 `wifid` 请求被动扫描 3 个信道，每个 110 ms，网络名长度为 0。第 8072 至 8076 行固件开始扫描，同时启动 802.11d。日志结束前未见完成事件。 |
+| [连接成功日志](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10#issuecomment-7583762588) | 第 3058 行 `loaded standing network`，第 3080 行按名称扫描 98 个信道，第 4636 行报告 12,407 ms。第 4862 行关联完成，随后一次单信道扫描才在第 4913 至 4914 行报告 `a scan for the kernel` 和 `a scan is over`。 |
+
+[站点线程](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_sta.c)读到已保存网络后可主动发起关联。[关联代码](../../hackios-xnu-kernel/wifi/lx/src/lx_join.c)在缓存里找不到目标时会按名称扫描。设置页的 `SCAN_REQ` 经 `boundary_scan` 执行，完成后由站点线程发布结果和 `ANNIBALE_STA_SCAN_DONE`。802.11d 与两轮扫描同时开始，额外耗时还需单独测量。
+
+宿主复现了另一处漏报：先接受扫描 A，再收到关联请求，随后接受扫描 B。`annibale_sta_ask_join` 清空尚未执行的队列，只有 B 得到完成事件。v0.2.8 和 v0.3.1 均有这处清空操作。首份日志中的三信道扫描已经开始，不能由这次清空直接解释。
+
+内核 `840f0631` 保留队列，仍优先处理关联。[队列回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-scan-queue.py)在修改前失败，修改后 A、B 按序完成。满队列重试、关联重试与取消、Apple80211 事件回归均成功。真机验收条件见[外设待办 P27](../backlog/platform.md#1-已有实现的验收与连接问题)。
+
+### 15.1 K90 重连对照（2026-12-14）
+
+`v0.3.2` 发布内核仍会在关联时清空排队扫描。发布验收的 `first.log` 显示，驱动按名称先扫 98 个信道（12,390 ms），再扫 26 个信道（6,550 ms），随后连接成功。两次扫描都来自关联流程。[关联代码](../../hackios-xnu-kernel/wifi/lx/src/lx_join.c)在缓存中找不到目标时最多扫描三次。
+
+临时内核 `12377-p27q1` 保留排队请求。两轮复用同一份载荷，仅第二轮增加 `wifi_rejoin=0`。下表的请求数和完成数取自运行器采样期间合并的日志，两轮均无采样缺口。
+
+| 轮次 | 关联过程 | `wifid` 的 `SCAN_REQ` / 成功完成 |
+|---|---|---|
+| `p27-saved` | 内核主动重连，按名称扫 98、26 个信道，分别耗时 12,393 和 6,546 ms。其间收到的单信道请求在关联后执行，耗时 56 ms。 | 5 / 5 |
+| `reuse-p27-scan` | `wifid` 先请求单信道扫描。固件同时启动 802.11d，5,738 ms 后驱动报告 9 个接入点。随后 `wifid` 请求关联，解锁前已连上。 | 9 / 9 |
+
+两轮 `en0` 均获得 IPv4 地址和默认路由，设置页显示了附近网络。关闭驱动主动重连后，iOS 仍会使用保存的网络。两轮都未覆盖无已保存网络时的首次加入，也未观察到宿主测试中扫描排队后又收到关联请求的顺序。两分钟延迟的原因仍待查。

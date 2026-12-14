@@ -141,13 +141,14 @@ fastboot -s "$ANDROID_SERIAL" reboot
 ## 11. 日常使用与切换
 
 - 开机进 iOS 26：按电源键开机，开机菜单倒计时 5 秒后自动进入 iOS 26。
-- 从 iOS 退回 `xnuloader`：五指同时按住屏幕 1.5 秒，内核会将 `/private/var` 脏块与元数据落盘、停止 Wi-Fi 并直接退回驻留 `xnuloader`（USB 枚举为 `xnuloader`）。
+- 从 iOS 退回 `xnuloader`：从 v0.3.0 起，开机前用数据线连接电脑并保持连接。五指同时按住屏幕 1.5 秒，内核会将 `/private/var` 脏块与元数据落盘、停止 Wi-Fi 并退回 `xnuloader`。此时 Fastboot 会一直等待，结束后用 `fastboot -s xnuloader reboot` 重启。未连接电脑时五指手势无效。
 - 从 iOS 切回 Android：重启后在倒计时内选「[2] BOOT ANDROID」并按电源键确认，loader 会切换活动槽位并重启进入 Android。
 - 从 Android 切回 iOS：在 root 终端或 `adb shell` 里把活动槽位切到 loader 所在的槽位（`0` 对应 `a`，`1` 对应 `b`）并重启，例如 `su -c 'bootctl set-active-boot-slot 0 && reboot'`。
+- 若 `bootctl` 报 `Error getting bootctrl v1.0 module.`，先确认 loader 所在槽位。[HyperOS 4.0.6 用户](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10#issuecomment-7608078041)使用已安装的 TWRP，在「重启 → 切换槽位」中选中 loader 所在槽位后成功进入 iOS。
 - 联网：在「设置 → Wi-Fi」中加入网络，重启后自动保留。
 - 隔空投送：从 `v0.3.1` 起默认开启。打开 Wi-Fi 和蓝牙，从照片的分享菜单选择「隔空投送」。若对方看不到手机，可在控制中心临时选择「所有人（10 分钟）」。收到的图片可在「照片 → 图库」中查看。
 - 屏幕镜像：从 `v0.3.2` 起，手机和 Mac 接入同一局域网后，在 Mac 的「系统设置 → 通用 → 隔空投送与连续互通」中打开「隔空播放接收器」。若两端使用不同的 Apple 账户，可在可信网络中[允许同一网络中的用户连接](https://support.apple.com/zh-cn/guide/mac-help/mchl6a407f99/mac)。打开手机「控制中心 → 屏幕镜像」，选择 Mac，在 Mac 上接受请求。结束时在手机的同一面板点「停止镜像」。
-- 蜂窝：「设置 → 蜂窝网络」可打开。当前移动数据不可用，联网请使用 Wi-Fi。
+- 蜂窝：[v0.3.0](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.0) 已在测试机验证移动数据、VoNR 双向通话和短信。[v0.3.1](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.1) 验收时首次启动基带失败，重启后就绪。系统报告无 SIM 卡，该轮未复测蜂窝业务。
 - 安装应用：用 Safari 下载已解密的 `.ipa`／`.tipa`，文件保存在「文件」App 的「我的 iPhone > 下载」。打开主屏的「TrollStore」，点击右上角 `+` 并选择「Install IPA File」，通过文件选择器安装；也可在「文件」App 的共享菜单中用 TrollStore 打开，或通过 URL Scheme 安装。
 - 应用管理：「TrollStore」的「Apps」列表可打开或彻底卸载应用，可调试应用还提供「Open with JIT」。已安装应用跨正常重启保留，命令行安装与管理见[k90auto 说明](../tools/k90auto/README.md#7-payload-打包)。
 - 图标缓存：在「TrollStore」的「Settings」中选择「Rebuild Icon Cache」重建。
@@ -173,5 +174,6 @@ Android 系统更新对双系统的影响分三种情况。
 
 ## 14. 已知问题
 
+- 请暂时避开「还原所有设置」。[v0.2.8 用户反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10#issuecomment-7608078041)操作后手机停在苹果标志和进度条超过 20 分钟。若已遇到，请保留原数据卷，记录是否看到开机菜单重新出现，并在 Issue 中反馈。
 - 只在一台测试机上验证过；屏幕、存储容量或 HyperOS 版本不同的机器可能无法显示或启动，先按第 7 步检查。
 - 功能完成情况见 [README](../README.md) 的进展表，排查方法见[排查与协作手册](plan/debugging-and-collaboration.md)。
