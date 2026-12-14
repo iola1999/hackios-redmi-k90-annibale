@@ -17,12 +17,14 @@
 
 ## 2. v0.3.x
 
-### v0.3.1（待发布）
+### [v0.3.1](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.1)（2026-12-14）
 
 - 隔空投送默认开启。在「照片」里可以向 Mac 发送图片，Mac 发来的图片会存入图库。已用 PNG 验证双向传输，首次接收偶尔超时，大文件传输较慢。[真机记录](docs/analysis/2026-12-01-rca-p17-airdrop-awdl.md#15-默认配置验收)
 - 修复 PiliPlus 只有页面布局、文字和图标空白的问题。已在 2.2.1 上验证首页、搜索页和重新启动后的显示。[Issue #14](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/14)
 - 控制中心的「屏幕镜像」可以列出同一局域网内的接收设备。发布包未包含实验性 H.264 编码器，实时画面仅在本地实验包与 Mac 上修改过的 UxPlay 之间验证通过。[接收端测试](docs/analysis/2026-12-01-rca-p17-airdrop-awdl.md#163-接收端结果)
 - 恢复无线 CarPlay 所需的配件服务。可在「设置 → 通用 → CarPlay 车载」搜索车辆，尚未连接车机验证。[测试范围](docs/analysis/2026-12-14-p26-carplay.md#7-12-月-14-日无车实测)
+
+测试机首次开机时基带启动失败，重启后恢复。系统报告无 SIM 卡，本轮未复测移动数据、通话和短信。[发布验证记录](docs/progress/2026-12-14-release-v0.3.1.md)
 
 ### [v0.3.0](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.0)（2026-12-13）
 

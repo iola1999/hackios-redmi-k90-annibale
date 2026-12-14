@@ -61,6 +61,7 @@
 - 体验说明里新增或改动的命令，在测试机的 Android 下原样执行一遍，再用读出的文件合成刷机用的镜像。
 - 按本版的进展逐项抽查，至少覆盖需要用户操作的部分（v0.2.0 为 APFS 数据卷、NVRAM 与背光、panic 日志保存）。功能结论看用户最终看到的状态：背光要看开机完成后的亮度，不能只看驱动启动时的值。
 - 核对独立启动载荷的实际 cmdline 保留日常功能开关，检查 `pcie=10`、`wifi=1` 与 `wifi_station=1`。用默认镜像打开「设置 → 无线局域网」，确认能扫描并加入受控热点。
+- 从 `v0.3.1` 起同时核对 `wifi_awdl=1`、`awdl0` 的 IPv6 链路本地地址和「照片」分享页的设备发现。若基带停在 `modem_state=2`，记录两次 PAS 调用的实际返回值或未执行阶段，保留首次启动日志，再用同一镜像重启复测。将基带就绪、SIM 状态和驻网结果分开记录，见 [v0.3.1 验收](../progress/2026-12-14-release-v0.3.1.md#3-真机验收)。
 - 验证结束后设备留在 iOS 桌面。
 
 ## 7. 发布说明
@@ -104,3 +105,4 @@
 | v0.2.6 | 最后一次真机验证的 `12377-s2s` 在暂存根里构建，`__cstring` 里的源码路径带工作区绝对前缀，比发布内核大 16,632 B，SHA-256 无法直接比 | 比 `otool -l` 各节大小与 `nm` 符号名集合，`__cstring` 去掉路径前缀后比字符串集合 |
 | v0.2.7 | `build-release.py` 仍要求已删除的 `inject_cellular.inc`；macOS 清理 `/tmp/mesa-rebase/venv/bin/meson`；`deps-macos.sh` 从 GitHub 拉取 `theo-xnu` 停顿 | 在 `6657a009` 修复 `build-release.py` 来源清单与单测；通过 `AIR_VENV` 指定含 `meson` 的环境；复用同提交本地干净 `theo-xnu` 副本完成 `kernel` 构建 |
 | v0.3.0 | `package.py` 新增 `lib/CommCenter` 无本地合成配方且 `flashboot.apfs` 携带 `Info.plist`；`xnu26/patches/series` 将 `netinet6` 误写为 `netinet`；独立载荷达 60.05 MiB 超过 `handoff-loader-v19.img` 的 55 MiB BootShim 上限 | 在 `bd79f16`/`b613d1e` 将 `mkcommcenter.py` 改为纯 Python 原地重算 CodeDirectory 哈希并新增 `commcenter` 配方（`FORMAT=3`），`mkbbfw.py`/`bbfw_extract.c` 改为全符号链接提取；在 `1f184a6d` 修正 `series`；改用 128 MiB 的 `handoff-loader-limit.img` 封装并更新 `build-all.sh` 默认值 |
+| v0.3.1 | macOS 在 `umask 077` 下解包并合成时，文件树一致但根盘字节与参考不同，两端 zlib 版本相同 | 在仅当前用户可访问的目录里用 `umask 022` 重新解包并合成，核对根盘和通用引导镜像均匹配。设备专用镜像仍按 `0600` 保存 |

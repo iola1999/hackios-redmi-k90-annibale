@@ -5,6 +5,7 @@
 ## 1. 当前进展、任务与决策
 
 - [更新日志与升级说明](../CHANGELOG.md)：按版本查看改动、下载发布包，按已安装的版本选择升级步骤。
+- [v0.3.1 发布记录（2026-12-14）](progress/2026-12-14-release-v0.3.1.md)：构建与下载校验、隔空投送发现、PiliPlus 显示、镜像列表和基带重启复测。
 - [体验与性能问题清单](backlog/experience-and-performance.md)汇总原场景验收、剩余条件、关闭记录与仓库问题编号。阶段验收范围与清单行数见[清单 §7](backlog/experience-and-performance.md#7-近期研究的归属与验收范围)。
 - [K90 已知问题修复与验收计划](plan/2026-12-03-issue-fix-sweep.md)：现行优先级、分工和真机验收安排。
 - [进度表](plan/2026-10-23-tracking.md)：项目状态与已完成阶段。
