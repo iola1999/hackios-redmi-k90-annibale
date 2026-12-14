@@ -23,7 +23,7 @@
 | sb26 | `SBPowerDownViewController`、`SBRestartManager`、`FBSystemService` 的关机方法 | 关机改走本项目的关机路径 | 待评估：关机应由内核 reboot 路径对齐 |
 | sb26 | `-[SBLockdownManager _setupActivationState]` | 改写激活状态 | 待评估：改写系统状态 |
 | sb26 | `-[SBIconImageView shouldForceBitmapImages]` | 没有 Metal 设备时强制位图图标 | 待评估：渲染层的替代路径 |
-| sb26 | `SFAirDropDiscoveryController`、`AVOutputDeviceDiscoverySession`、`MRUMirroringController` | `awdl0` 缺失时返回离线结果 | 待评估：审查 §17 已列出 |
+| sb26 | `SFAirDropDiscoveryController` | `awdl0` 缺失时返回离线结果 | 待评估：审查 §17 已列出。屏幕镜像已恢复[原版设备发现](2026-12-01-rca-p17-airdrop-awdl.md#16-控制中心屏幕镜像) |
 | sb26 | 日历图标 `iconLayerWithInfo:traitCollection:options:` | 图标图层取不到时的替代图层 | 待评估：渲染层的替代路径 |
 | sb26 | `SBApplication`、`SBIcon`、`FBSBundleInfo`、`LSBundleRecord`、`LSApplicationProxy` 的显示名，`CFBundleCopyBundleLocalizations` | 从 `InfoPlist.loctable` 取中文名 | 待评估：审查 §12.4 的语言问题 |
 | sb26 | `MGCopyAnswer` | 设置与 SpringBoard 查询 `airdrop`、`airdrop-p2p` 时返回真 | 待评估：替换了 MobileGestalt 的回答，与上面的 `awdl0` 一项一起处理 |

@@ -1,10 +1,10 @@
 # P17 AirDrop 与投屏根因排查（2026-12-01）
 
-跟进：[平台待办 P17](../backlog/platform.md)。12 月 1 日静态核查，12 月 13 日补查 K90 的 iOS 26.6.2（23G90）真机日志。场景是从相册分享照片，点开隔空投送后看不到当前 Mac。投屏未复测。
+跟进：[平台待办 P17](../backlog/platform.md)。12 月 1 日静态核查，12 月 13 日补查 K90 的 iOS 26.6.2（23G90）真机日志。两个场景分别是相册分享时看不到当前 Mac，以及控制中心的屏幕镜像列表为空。
 
 ## 1. 结论
 
-12 月 14 日，K90 在 `wifi_awdl=1` 诊断载荷上完成原版隔空投送配对。Mac 发来的测试 PNG 已存入图库，从相册回传到 Mac 下载目录后，三份文件逐字节一致，详见第 13 节。投屏尚未验证。
+12 月 14 日，K90 在 `wifi_awdl=1` 诊断载荷上完成原版隔空投送配对。Mac 发来的测试 PNG 已存入图库，从相册回传到 Mac 下载目录后，三份文件逐字节一致，详见第 13 节。实验载荷可向 Mac 上的 UxPlay 实时镜像桌面，原版 Mac 接收器仍黑屏，详见第 16 节。
 
 转换本地服务记录后，Mac 的 AWDL 解析错误消失。改用 XNU 发送队列并调整每次驻留的发送量后，`p17fq4` 连续三次从图库回传成功。1,144,689 字节的 PNG 经 `awdl0` 上传耗时 77.071 秒，仍有丢包。首次配对成功率、接收超时和 Wi-Fi 信号波动仍待复测，详见第 14 节。当前源码生成的桌面和独立启动载荷默认启用 AWDL，默认配置的验收见第 15 节。
 
@@ -404,3 +404,37 @@ Mac 发往手机后，普通 Wi-Fi 的 HTTPS 请求返回 200，默认路由仍�
 `p17-normal` 使用 `12377-p17fq4`，未传 `--boot-args`。日常和独立启动载荷的 `cmdline` 各含一项 `wifi_awdl=1`。独立启动载荷仅在宿主上完成打包和参数核对。真机运行日常载荷，辅助盘 753 个条目与基线一致，`kern.bootargs` 包含两项无线参数，`bt_ready=1`。
 
 04:08:51 从图库选择已配对的 Mac。04:09:09 Mac 下载目录中的 PNG 与 160,663 字节的原图逐字节一致，手机显示「已发送」。Mac 的 `sharingd` 接口记录只有 `awdl0`，两个 POST 均返回 200，上传请求用时 6.477 秒。手机的 `awdl0` 出站错误保持 3，投送期间及退出后普通 Wi-Fi 的 HTTPS 请求均返回 200，默认路由仍为 `en0`。
+
+## 16. 控制中心屏幕镜像
+
+### 16.1 发现与连接
+
+手机在 `en0` 浏览到两个 `_airplay._tcp` 服务，`AVRouteDetector.multipleRoutesDetected=1`。原有 SpringBoard 注入代码给 `AVOutputDeviceDiscoverySession` 和 `MRUMirroringController` 的 `availableOutputDevices` 固定返回空数组，还忽略了 `setDiscoveryMode:`。移除这两处拦截后，`p17-cast` 在控制中心显示小米电视。关闭面板再打开，1 秒后和随后 4 秒的截图中均有电视。`awdl0` 缺失时的 AirDrop 离线处理保留。
+
+点电视后，`airplayd` 两次采样都在 `APEndpointStreamScreenCreate` → `FigVirtualDisplaySessionCreateWithComponents` → `FigXPCRemoteClientCreate` 等待回复。23G90 的 MediaToolbox 在 `0x1976d0418` 选用 `com.apple.backboardd.virtualframebuffer`。启动缓存已列出该服务，`backboardd` 却读到了旧版预置的 `wirelessdisplay_max_count=0`。`p17-vfb` 记录的虚拟屏数量上限为 0，本地调用 `FVDUtilsCopyFramebufDescriptions` 也在 6 秒后超时。
+
+`init` 只在文件缺失时复制初始偏好。新安装沿用系统默认值；旧数据卷由 `backboardd` 在首次打开显示设备前清除 `com.apple.coremedia` 中数值为 0 的旧键，保留其他键和非零值。`p17-vfbon` 读到系统默认上限 5，原版服务启动，本地探针拿到回复并在 45 毫秒内退出。再次启动后探针用时 37 毫秒。
+
+### 16.2 画面发送
+
+`p17-vfbon` 点小米电视后 2 秒，控制中心显示勾选和「停止镜像」。`airplayd` 建立屏幕数据流并收到首帧，在本进程内为 `498×1080` 画面请求 `ftvc` 编码。原版 H.264 编码器报告 `-8969`、`-8972`，`fvdp_sendEncodedFrame` 返回 `-12782`，发送统计为 0 字节。点停止后 `backboardd` 记录 `unplug`。
+
+23G90 的 VideoProcessing 根据用途选择 `ftvc` 的后端。AirPlay 的用途值为 20，进入 `VCP_H264_Legacy`。`videocodecd` 中注册的 `avc1` 编码器只在该进程内可见。单独把用途改为 `standard` 后，系统请求原版 `avc1` 编码器，仍返回 `-12908`。
+
+指定 `OPENH264_ARCHIVE` 时，打包脚本额外让 `airplayd` 加载视频插件。插件在该进程只注册 AVC，成功后通过 `registerDefaults:` 为 `com.apple.coremedia` 提供 `wirelessdisplay_encoder_codec_type=avc1`。已有显式偏好优先。退出进程后默认值失效，手机偏好文件中未留下编码配置。默认包和发布包保留原版编码路径。
+
+`p17-mode` 先用跨进程编码和指定的 `420v` 验证出帧，再依次撤掉像素格式和跨进程设置。原版进程内会话按编码器声明提供 `420v`，无需更改用途。`p17-video` 从手机编码器取出连续 300 帧，Mac 用 FFmpeg 解出控制中心和两页桌面。连接初期出现过 `SinkODrops`，翻页时连续 6 秒共编码 169 帧，含 29 个空闲帧，编码队列丢 2 帧。
+
+### 16.3 接收端结果
+
+`p17-live` 使用本地 AVC 实验包，关闭调试日志和手机端视频采样。手机与接收端接入同一局域网。[接收端复测方法](../../tools/k90auto/README.md#屏幕镜像检查)按发现、连接、实际画面和重连分开检查。
+
+| 接收端 | 实测结果 |
+|---|---|
+| Mac 上的 UxPlay | ✅ 通过/已完成：接收窗口显示桌面，左右翻页后与手机一致。接收端保存的 H.264 为 498×1080，FFmpeg 解出 908 帧。停止后关闭采样，再次连接能看到桌面。 |
+| macOS 27.0 原版隔空播放接收器 | ❌ 失败/不可行：从「当前用户」改为「同一网络中的任何人」后，控制中心列出 Mac。手机显示已连接，Mac 进入全屏后持续黑屏，用户从 Mac 退出。缺少该次协商的编码格式、分辨率和首帧统计。 |
+| 小米电视 | 🔍 未验证/待确认：手机已出帧，普通 Wi-Fi 出站字节随翻页增加。尚未目视核对电视画面。 |
+
+Mac 上的 UxPlay 1.73.7 原版能显示首帧，静止一段时间再滑动时画面停住。两次接收记录分别在 235 和 187 帧后失去有效视频。该版本处理短包时会提前耗尽上一段保留的数据。本机测试版按实际收到的字节数更新余量，保留未消费部分；相同显示设置下完成了上表的翻页和重连。该改动仅在 Mac 测试程序中，未随手机载荷分发。
+
+本轮未验证声音、横屏、受保护内容和长时间功耗。重连后手机 HTTPS 返回 200，`bt_ready=1`，`SpringBoard`、`backboardd`、`airplayd`、`cameracaptured` 和 `audiomxd` 的进程号保持不变。

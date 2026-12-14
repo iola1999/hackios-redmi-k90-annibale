@@ -239,6 +239,30 @@ python3 tools/k90auto/push-tree.py - "$BATCH_DIR/probe" /private/var/tmp/p26-pro
 python3 tools/k90auto/rsh.py - /private/var/tmp/p26-probe/carplay_probe transport
 ```
 
+### 屏幕镜像检查
+
+默认包可检查设备列表和虚拟显示服务。验证实际画面时使用上节的 `OPENH264_ARCHIVE` 实验包，核对辅助盘 `etc/inject.conf` 中 `libannibale-vt.dylib` 的目标包含 `airplayd`。接收端与手机接入同一局域网。
+
+Mac 原版接收器在「系统设置 → 通用 → 隔空投送与连续互通」中开启。若选择「当前用户」，只有登录同一 Apple 账户的设备可以看到它，详见[苹果的接收范围说明](https://support.apple.com/zh-cn/guide/mac-help/mchl6a407f99/mac)。原版接收器会占用全屏。
+
+窗口测试可使用 [UxPlay](https://github.com/FDH2/UxPlay)，需要提供 `vtdec` 和 `glimagesink` 的 GStreamer。下例只接收视频，`AIRPLAY_DEVICE_ID` 是已核对的发送端标识。测试所用版本及短帧兼容问题见 [P17](../../docs/analysis/2026-12-01-rca-p17-airdrop-awdl.md#163-接收端结果)。
+
+```bash
+uxplay -n 'K90 Monitor' -nh -m -restrict -allow "${AIRPLAY_DEVICE_ID:?}" \
+  -as 0 -vd vtdec -vs glimagesink -vsync no -s 1920x1080@30
+```
+
+1. 打开控制中心的「屏幕镜像」，关闭并重新打开，核对目标仍在列表中。点选目标后检查勾选和「停止镜像」。
+2. 收起控制中心，在主屏静置后左右翻页。核对接收窗口依次显示两页桌面，再回到原页。手机端的勾选只能确认连接状态。
+3. 点「停止镜像」，检查接收窗口停止更新。重新连接并复测翻页，结束后检查手机桌面、蓝牙和普通 Wi-Fi。
+
+需要核对接收帧数时，临时给接收程序增加 `-vdmp "$BATCH_DIR/received"`。结束接收后在本地检查完整文件。录制期间只展示测试画面，录像留在本地。
+
+```bash
+ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=width,height,nb_read_frames "$BATCH_DIR/received.h264"
+ffmpeg -v error -xerror -i "$BATCH_DIR/received.h264" -f null -
+```
+
 ### 后台 URLSession 回环检查
 
 等测试轮写出 `run/boot-unlocked`，然后执行以下命令。脚本支持仍有运行器的 `cycle.py --hold` 轮次和已留机的轮次。测试只请求设备自身的 `127.0.0.1`，结束后回桌面并卸载本次安装的测试应用。
