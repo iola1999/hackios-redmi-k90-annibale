@@ -313,6 +313,8 @@ def verify_app_pack(packed, source_root):
 
     if not isinstance(record, dict) or not isinstance(record.get("sources"), dict):
         raise SystemExit(f"{manifest}: invalid app pack manifest; {rebuild}")
+    if record.get("openh264_archive_sha256"):
+        raise SystemExit(f"{manifest}: experimental OpenH264 pack; unset OPENH264_ARCHIVE and {rebuild}")
 
     def require(path, fields, key):
         expected = fields.get(key)
@@ -325,6 +327,7 @@ def verify_app_pack(packed, source_root):
     require(packed / "root/lib/libannibale-app.dylib", record, "app_dylib_sha256")
     require(packed / "root/etc/inject.conf", record, "inject_conf_sha256")
     require(source_root / "tools/k90auto/package.py", record, "package_script_sha256")
+    require(source_root / "tools/k90auto/package_video.py", record, "package_video_sha256")
     for name in ("inject_app.c", "inject_app_network.inc"):
         rel = f"userland/src/inject/{name}"
         require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)

@@ -161,6 +161,7 @@
 - [K90 音量与声音输出调研（2026-11-02）](analysis/2026-11-02-audio-and-volume.md)。
 - [UX-02 与 M3：v0.2.8 播放无声、音量停在最高档与澎湃 OS 4 固件对照（2026-12-12）](analysis/2026-12-12-ux02-speaker-playback.md)。
 - [K90 蓝牙接入调研（2026-11-02）](analysis/2026-11-02-bluetooth-bringup.md)。
+- [P26：K90 的 CarPlay 可行性与无车验证（2026-12-14）](analysis/2026-12-14-p26-carplay.md)：配件服务、蓝牙与车机热点、USB 角色切换、视频编码和桌面接收端。
 - [K90 屏幕亮度调节调研（2026-11-02）](analysis/2026-11-02-brightness-control.md)。
 - [蓝牙 3 Mbaud 切换与内置应用退出根因及修复](analysis/2026-11-05-app-exits-root-cause-and-fixes.md)。
 - [视频解码调研：H.264／HEVC／VP9 在 iOS 26 移植上的播放与 SM8750 硬件解码](analysis/2026-11-05-video-decode.md)。

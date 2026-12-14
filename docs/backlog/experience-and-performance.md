@@ -60,7 +60,7 @@
 | [M16](multimedia.md) | `s2d` 已验切入、切换无咔嗒。仅余近远点按对焦听感与 OIS 来源 | 待验收 |
 | [M6](multimedia.md) | 相机画质调校（人像模式属外部边界） | 待验收 |
 | [M7](multimedia.md) | 板级核对、条纹及 TFE2 单帧 RAW 已有记录。ISP 持续输出待重建旧诊断输入后验收 | 条件待办 |
-| [M10](multimedia.md) | 用户态 `707e95f` 在 `videocodecd` 按 23G90 契约注册 `VCPHEVC` 后，K90 默认 `video_encode_test hvc1` 经 RTVC 输出 12/12 帧零错误。`avc1` 缺软件编码导出，`AVAssetWriter` 写 MOV 与系统相机录像待续。[编码验证](../analysis/2026-12-01-rca-m10-video-encode.md#10-23g90-rtvc-与-vcphevc-编码器注册契约) | 待验收 |
+| [M10](multimedia.md) | 默认 HEVC 与实验 H.264 均通过跨进程编码和 [Mac 解码校验](../analysis/2026-12-01-rca-m10-video-encode.md#11-12-月-14-日跨进程-avc-实验)。`AVAssetWriter` 写 MOV 与系统相机录像待续。 | 待验收 |
 | [M11](multimedia.md) | 当前 SLM 建管线冷／暖耗时已实测，实际派发及历史长等待的归属待验 | 待验收 |
 | [M12](multimedia.md) | H.264 短片像素与客户端 CPU 已核对，Safari 播放 VP9 返回错误 4，零帧 | 待验收 |
 | [M4（Safari 音视频播放）](multimedia.md) | Safari 网页彩色视频和 PCM 音频在 b5r86 通过 | 已归档 |
@@ -106,6 +106,7 @@
 | [P24](platform.md) | 自动锁定与空闲定时器；真机空闲熄屏及连续交互通过 | 已归档 |
 | [P21](platform.md) | Wi-Fi 主动关联成功，断开后约 6 秒自动重连 | 已归档 |
 | [P25](platform.md) | 开机后插入的数据线无法连接 loader，取日志需插线开机 | 待研究，暂缓 |
+| [P26](platform.md) | CarPlay 连接与交互 | [无线车辆搜索和合成画面编码已实测](../analysis/2026-12-14-p26-carplay.md)，待接收端验证配对、iAP2 和交互，有线另验 |
 
 ## 4. 系统、存储与应用
 

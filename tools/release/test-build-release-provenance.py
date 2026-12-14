@@ -72,6 +72,7 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             input26 = fixture(packed / "root/bin/input26-service", b"previous input service")
             annsh = fixture(packed / "root/bin/annsh", b"command mailbox")
             package = fixture(checkout / "tools/k90auto/package.py", b"package source")
+            video = fixture(checkout / "tools/k90auto/package_video.py", b"video plugin build")
             sources = {f"userland/src/inject/{name}": fixture(
                 checkout / "hackios-xnu-userland/userland/src/inject" / name, name.encode())
                 for name in ("inject_app.c", "inject_app_network.inc")}
@@ -92,6 +93,7 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
                     "annsh_sha256": BR.digest(annsh),
                     "inject_conf_sha256": BR.digest(config),
                     "package_script_sha256": BR.digest(package),
+                    "package_video_sha256": BR.digest(video),
                     "sources": {name: BR.digest(path) for name, path in sources.items()},
                 }))
 
@@ -108,7 +110,7 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             image.write_bytes(b"current packed image fixture")
             record()
             BR.verify_app_pack(packed, checkout)
-            for path in (app, config, image, package, input26, annsh, sources[annsh_src],
+            for path in (app, config, image, package, video, input26, annsh, sources[annsh_src],
                          sources[builder], sources["userland/src/services/input26_service.c"],
                          sources["userland/src/services/input26_service.entitlements"]):
                 with self.subTest(path=path.name):
@@ -121,6 +123,7 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             for broken, message in (
                 ("{", "unreadable pack manifest"),
                 ("null", "invalid app pack manifest"),
+                (json.dumps({**valid, "openh264_archive_sha256": "a" * 64}), "experimental OpenH264 pack"),
                 (json.dumps({**valid, "sources": []}), "invalid app pack manifest"),
                 (json.dumps({**valid, "root_sha256": 123}), "invalid SHA-256 for root_sha256"),
                 (json.dumps({**valid, "sources": {}}), "invalid SHA-256 for userland/src/inject/inject_app.c"),

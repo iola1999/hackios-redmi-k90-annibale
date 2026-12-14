@@ -54,7 +54,7 @@ def main():
         checkout = Path(temp)
         src = checkout / 'tools/k90auto'
         src.mkdir(parents=True)
-        for name in ('package.py', 'package_diagnostics.py'):
+        for name in ('package.py', 'package_diagnostics.py', 'package_video.py'):
             shutil.copyfile(ROOT / 'tools/k90auto' / name, src / name)
         kernel = checkout / 'hackios-xnu-kernel'
         for path in ('userland', 'ios26', 'tools/apfs', 'tools/mesa'):

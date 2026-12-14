@@ -72,3 +72,24 @@ K90 单变量验证仅替换日常 ramdisk 中的 `libannibale-vt.dylib` 与 `li
 | `AVAssetWriter` HEVC 写 `.mov` | `startWriting` 报 `-11834` | 未进程内注册时 `startWriting` 仍报 `-11834`；进程内注册后 `startWriting` 成功，第 1 帧 `append` 报 `-11834`/`-12908` |
 
 同轮健康检查确认 `SpringBoard`、`backboardd`、`input26-service`、`cameracaptured`、`videocodecd`、`bluetoothd` 稳定，全轮零 `10004003` 超时。`AVAssetWriter` 客户端预检与追加帧失败、系统相机录像落盘 MOV 与 H.264 编码仍按 M10 继续跟踪。[K90 编码验证](../../out/m10-hevc-encode/daily/m10-results.json) · [健康检查](../../out/m10-hevc-encode/daily/final-health.json)
+
+## 11. 12 月 14 日跨进程 AVC 实验
+
+[P26](2026-12-14-p26-carplay.md) 的 `p26-avc` 轮在 K90 上使用 23G90 的 `CMBaseObject` 和 `VTVideoEncoder` v3 接口。`VCPHEVC` 的编码器方法表位于 `0x2b28e6158`，前四个方法依次为开始会话、编码、排空和查询属性。`VTEncoderSessionEmitEncodedFrame` 将输出与输入帧标识关联。[AVC 插件](../../hackios-xnu-userland/userland/src/inject/videotoolbox_avc.mm)依赖该版 arm64e 方法表布局，换系统版本需复核。
+
+实验插件在 `videocodecd` 注册 `org.hackios.avc.openh264`。输入为视频范围的双平面 NV12，编码前分离色度平面，用 OpenH264 2.7.0 编码 Constrained Baseline，默认单线程、目标码率 4 Mbps。插件把 SPS、PPS 写入格式描述，其他 NAL 单元使用四字节长度前缀。客户端调用普通 `VTCompressionSessionCreate`，未指定编码器 ID。
+
+第一次同进程测试收到 90 次成功回调，Mac 只能解出 60 帧。OpenH264 在第二个 IDR 更新了参数集编号，测试程序仅在首帧写出了参数集。插件现用 `CONSTANT_ID`，导出程序在每个同步帧前写入当前参数集。复测覆盖第 30 帧主动请求关键帧和后续周期性 IDR。
+
+扩展测试按 30 fps 提交移动方格，每组 300 帧。首版测试在逐像素循环中查询图像宽度，720p H.264 总耗时 12.09 秒。改为每 48 行计算一次图案、其余行复制后，同一编码插件和尺寸的总耗时为 9.99 秒。下表使用修改后的输入程序。耗时从准备完成后计至排空、关闭文件并统计延迟；延迟从提交前到回调入口。
+
+| 编码与尺寸 | 总耗时（秒） | 延迟中位数 / P95（毫秒） | `videocodecd` CPU 秒 |
+| --- | ---: | ---: | ---: |
+| H.264 800×480 | 9.987 | 5.75 / 15.23 | 2.23 |
+| H.264 1280×720 | 9.990 | 12.20 / 33.06 | 4.33 |
+| HEVC 800×480 | 10.087 | 29.93 / 43.23 | 21.97 |
+| HEVC 1280×720 | 10.020 | 28.61 / 38.14 | 25.19 |
+
+- 四组均为 `accepted=300 frames=300 errors=0 drain=0`。Mac 的 FFmpeg 独立解出 1,200 帧，287,500 个亮度采样点均正确。H.264 关键帧序号为 0、30、90、150、210、270，HEVC 为 0、30。
+- CPU 取同一 PID 两次 `ps` 的用户态与系统态累计时间差，包含组间取回文件的时间。连续五次采样的电池温度均为 26 °C，未测芯片温度。短时方格测试不能确定导航画面长时间运行的帧率和功耗。
+- `OPENH264_ARCHIVE` 仅用于本地实验。`AVAssetWriter`、系统相机录像、真实 CarPlay 的属性选择、硬件编码与长时间负载仍待验证。[构建与复测](../../tools/k90auto/README.md#配件与视频编码检查)

@@ -181,6 +181,7 @@ python3 tools/k90auto/ui-health.py docs/progress/evidence/k90auto/RUN/device-*.l
 |---|---|---|
 | `JOBS_SOURCE` | `tools/k90auto/jobs/rc.jobs.interactive`，文件不存在时用 `tools/k90auto/rc.jobs.desktop` | 换掉根盘里的 `etc/rc.jobs`；选择逻辑见 [`package.py`](package.py) 的 `DEFAULT_JOBS` |
 | `JOBS_DROP` | 空 | 不打包列出的 `jobs/*.plist` |
+| `OPENH264_ARCHIVE` | 空 | 指定本地 OpenH264 2.7.0 源码包，在 `libannibale-vt.dylib` 中加入实验 AVC 编码器。仅限本地测试，发布前清除此变量并重新打包。 |
 | `REST` | `1` | 登记其余 iOS 26 任务（`userland/mkjobs.py --rest`），有人查其 Mach 服务时才启动；`REST_ALLOW` 额外放行 DENY 表里的项 |
 | `ICON_METAL` | `1` | iconservicesagent 用 Metal 设备；`0` 时软件渲染，设置页图标是灰块 |
 | `POSTER_METAL` | `1` | MercuryPosterExtension 插入 Metal 设备登记库；`0` 时壁纸为黑色，见[锁屏壁纸](../../docs/analysis/2026-10-31-mercury-wallpaper.md) |
@@ -212,6 +213,31 @@ python3 tools/k90auto/ui-health.py docs/progress/evidence/k90auto/RUN/device-*.l
 - `IR3_SHADER_DEBUG=vs`／`fs`：把这一类着色器的 NIR 和 A830 机器码打进 stderr，量大，只给一个进程打开。
 
 `EXT_ENV="进程名:变量=值 ..."` 给没有 launchd 任务的进程加环境变量，目前只对 MercuryPosterExtension 生效：变量写进根盘的 `/annibale/etc/env/进程名`，插入的库设置后让进程重新执行一次（`OS_ACTIVITY_DT_MODE` 在 libSystem 初始化时就已读取）。该进程的 stdout／stderr 是 `/dev/null`，输出经 `kern.annibale.say` 进内核日志（`say PID MercuryPosterExtension: ...`）。
+
+### 配件与视频编码检查
+
+默认配置保留无线 CarPlay 配件任务和原有 HEVC 编码器。H.264 实验使用 [OpenH264 v2.7.0 源码包](https://github.com/cisco/openh264/archive/refs/tags/v2.7.0.tar.gz)，[构建脚本](package_video.py)核对 SHA-256，调用 `make` 为 iOS 26 的 arm64e 编译静态库。需要支持 `tarfile` 的 `data` 过滤器的 Python、Xcode 和 iPhoneOS SDK。实验包不进入发布流程。结果见 [P26](../../docs/analysis/2026-12-14-p26-carplay.md) 与 [M10](../../docs/analysis/2026-12-01-rca-m10-video-encode.md#11-12-月-14-日跨进程-avc-实验)。
+
+在工作区根目录执行。将 `OPENH264_ARCHIVE` 设为源码包路径，仅在打包或执行 `cycle.py` 时传入。按 §3 启动对应载荷后，以下命令适用于留机状态。`BATCH_DIR` 指向本轮独占的临时目录，设备输出路径须尚未使用。
+
+```bash
+python3 tools/k90auto/rsh.py - /annibale/bin/video_encode_test avc1 1280 720 300 /private/var/tmp/p26.h264
+python3 tools/k90auto/fetch.py - /private/var/tmp/p26.h264 "$BATCH_DIR/p26.h264"
+python3 tools/k90auto/check-encoded-video.py avc1 1280 720 300 "$BATCH_DIR/p26.h264"
+```
+
+只传 `avc1` 或 `hvc1` 时保留原有 12 帧内存测试。指定宽、高、帧数和路径后，按 30 fps 提交合成画面，最多 300 帧。`check-encoded-video.py` 调用 `ffprobe` 和 `ffmpeg` 核对尺寸、帧数、关键帧与方格位置。测 HEVC 时两条命令均用 `hvc1`，另选输出路径。
+
+配件探针单独编译，仅读取可用性和服务数。带 `transport` 时额外请求原版配件服务按需启动。`AVRouteDetector` 可能启动 `airplayd`。不改变 Siri、配对和接收设置。
+
+```bash
+mkdir "$BATCH_DIR/probe"
+xcrun -sdk iphoneos clang -O2 -arch arm64e -fobjc-arc -framework Foundation -framework AVFoundation \
+  -framework ExternalAccessory hackios-xnu-userland/userland/src/tests/carplay_probe.m -o "$BATCH_DIR/probe/carplay_probe"
+codesign -s - -f "$BATCH_DIR/probe/carplay_probe"
+python3 tools/k90auto/push-tree.py - "$BATCH_DIR/probe" /private/var/tmp/p26-probe
+python3 tools/k90auto/rsh.py - /private/var/tmp/p26-probe/carplay_probe transport
+```
 
 ### 后台 URLSession 回环检查
 
