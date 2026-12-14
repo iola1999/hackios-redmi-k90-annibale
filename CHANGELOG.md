@@ -17,10 +17,10 @@
 
 ## 2. v0.3.x
 
-### v0.3.2（待发布）
+### [v0.3.2](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.2)（2026-12-14）
 
 - 控制中心的「屏幕镜像」可以直接投到同一局域网内的 Mac。打开 Mac 自带的隔空播放接收器，在手机上选中这台 Mac，然后在 Mac 上接受请求。[使用方法](docs/user-guide.md#11-日常使用与切换)
-- H.264 编码改用骁龙 SM8750 的 Iris 视频硬件，优化桌面缩放和色彩转换。一台 K90 在开发测试中连续翻页，Mac 在 12.019 秒内显示 681 帧，约 56.7 fps。开始和停止镜像时仍有丢帧。[投屏实测](docs/analysis/2026-12-01-rca-p17-airdrop-awdl.md#165-iris-编码与画面转换)
+- H.264 编码改用骁龙 SM8750 的 Iris 视频硬件，优化桌面缩放和色彩转换。用发布包刷入一台 K90 后连续翻页，Mac 在 12.029 秒内显示 684 帧，约 56.9 fps。开始和停止镜像时仍有丢帧。[发布验证记录](docs/progress/2026-12-14-release-v0.3.2.md#3-真机验收)
 
 ### [v0.3.1](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.1)（2026-12-14）
 
