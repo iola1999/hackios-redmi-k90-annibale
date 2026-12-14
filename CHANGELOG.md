@@ -1,0 +1,86 @@
+# REDMI K90 更新日志
+
+[下载最新版](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/latest) · [首次安装](docs/user-guide.md) · [全部发布包](https://github.com/iola1999/hackios-redmi-k90-annibale/releases)
+
+## 1. 升级说明
+
+升级到 `v0.3.x` 前，先备份个人数据。按手机上已安装的版本选择步骤：
+
+| 当前版本 | 升级步骤 |
+|---|---|
+| `v0.2.3`～`v0.2.8`、`v0.3.0` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
+| `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
+| `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
+| `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
+
+若升级期间更新过 Android，刷入前先按[槽位轮换说明](docs/plan/dual-boot-setup.md#6-android-系统内更新ota与槽位轮换)确认当前闲置槽位。
+
+## 2. v0.3.x
+
+### v0.3.1（待发布）
+
+- 隔空投送默认开启。在「照片」里可以向 Mac 发送图片，Mac 发来的图片会存入图库。已用 PNG 验证双向传输，首次接收偶尔超时，大文件传输较慢。[真机记录](docs/analysis/2026-12-01-rca-p17-airdrop-awdl.md#15-默认配置验收)
+- 修复 PiliPlus 只有页面布局、文字和图标空白的问题。已在 2.2.1 上验证首页、搜索页和重新启动后的显示。[Issue #14](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/14)
+- 控制中心的「屏幕镜像」可以列出同一局域网内的接收设备。发布包未包含实验性 H.264 编码器，实时画面仅在本地实验包与 Mac 上修改过的 UxPlay 之间验证通过。[接收端测试](docs/analysis/2026-12-01-rca-p17-airdrop-awdl.md#163-接收端结果)
+- 恢复无线 CarPlay 所需的配件服务。可在「设置 → 通用 → CarPlay 车载」搜索车辆，尚未连接车机验证。[测试范围](docs/analysis/2026-12-14-p26-carplay.md#7-12-月-14-日无车实测)
+
+### [v0.3.0](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.0)（2026-12-13）
+
+- 实体 SIM 卡支持 5G SA/LTE 双栈移动数据、VoNR 双向通话和原生短信收发。
+- 修复基带启动约 217 秒后停机的问题，以及在控制中心快速开关 Wi-Fi 时的连接异常。独立启动容器上限由 55 MiB 提高到 128 MiB。
+
+## 3. v0.2.x
+
+### [v0.2.8](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.2.8)（2026-12-09）
+
+修复部分设备开机加载固件时因内核映射空间耗尽而崩溃的问题。[Issue #4](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/4)
+
+### [v0.2.7](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.2.7)（2026-12-09）
+
+支持实体 SIM 卡驻网并显示运营商和信号。改善 120 Hz 桌面滚动和电脑 USB-A 口充电，新增 macOS 远控窗口 K90Remote。
+
+### [v0.2.6](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.2.6)（2026-11-30）
+
+调整多任务、长按、开关和键盘的触觉反馈。插拔充电线后，电池图标和充电状态会在 1 秒内更新。
+
+### [v0.2.5](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.2.5)（2026-11-28）
+
+恢复天气城市卡片、预报温标和空气质量地图的显示。改进 Safari 视频播放、后摄自动对焦和媒体音量调节。
+
+### [v0.2.4](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.2.4)（2026-11-28）
+
+修复锁屏和通知中心黑屏、后摄无法打开及前摄方向问题。蓝牙可以扫描附近设备。
+
+### [v0.2.3](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.2.3)（2026-11-27）
+
+支持内置麦克风录音，修复图库缩略图空白和桌面翻页冻结。合成引导镜像时开始导入本机 Wi-Fi 出厂地址。
+
+### [v0.2.2](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.2.2)（2026-11-22）
+
+拍照后可保存到图库。修复后摄条纹和前摄偏色，支持点按对焦与曝光补偿。
+
+### [v0.2.1](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.2.1)（2026-11-18）
+
+修复蓝牙启动失败导致的设置和控制中心卡死。重启解锁后保留屏幕亮度，内核崩溃日志加入调用栈。
+
+### [v0.2.0](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.2.0)（2026-11-16）
+
+iOS 数据盘改用 APFS，新增独立的 `darwin_nvram` 分区。引导镜像带有自己的 AVB 页脚，修复刷入较大镜像后直接进入 Android 的问题。
+
+## 4. v0.1.x
+
+### [v0.1.4](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.1.4)（2026-11-16）
+
+修复 Safari、短信和相机闪退。扬声器可以播放声音，支持 H.264 硬件解码和通过 TrollStore 从「文件」安装应用。
+
+### [v0.1.3](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.1.3)（2026-11-13）
+
+Wi-Fi 开机后自动连接已保存的网络。修正亮度滑块与屏幕亮度不同步的问题，支持调节手电筒亮度。
+
+### [v0.1.2](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.1.2)（2026-11-10）
+
+引入 `ANNFS001` 数据盘、GPU 按需调频和跨重启着色器缓存。
+
+### [v0.1.1](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.1.1)（2026-11-09）
+
+替代已撤下的 `v0.1.0`。提供预构建内核、引导程序和本地合成工具，支持在 REDMI K90 上启动 iOS 26.6.2。
