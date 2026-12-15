@@ -352,37 +352,33 @@ DRIVER_FLAGS = ["-O1", "-framework", "Foundation", "-framework", "IOKit", "-fram
 # Everything the two driver sources include. The manifest used to name only annibalemetal_blit.inc, and
 # when the shipped 827045e4… had to be traced to a commit the file that differed was
 # annibalemetal_commandbuffer.inc, which no manifest recorded: the .m hashes matched and the product
-# hash did not, so the search could only end by rebuilding from candidate trees.
-DRIVER_INCLUDES = ["tools/userland-driver/annibale_drawable.h",
-                   "tools/userland-driver/air_metal_copy.h",
-                   "tools/userland-driver/air_metal_reflection.h",
-                   "tools/userland-driver/annibalemetal_archive.inc",
-                   "tools/userland-driver/annibalemetal_blit.inc",
-                   "tools/userland-driver/annibalemetal_buffer_pipeline.inc",
-                   "tools/userland-driver/annibalemetal_commandbuffer.inc",
-                   "tools/userland-driver/annibalemetal_commandbuffer_submit.inc",
-                   "tools/userland-driver/annibalemetal_completion.inc",
-                   "tools/userland-driver/annibalemetal_compute_argencoder.inc",
-                   "tools/userland-driver/annibalemetal_console.inc",
-                   "tools/userland-driver/annibalemetal_device.inc",
-                   "tools/userland-driver/annibalemetal_device_caps.inc",
-                   "tools/userland-driver/annibalemetal_diag.inc",
-                   "tools/userland-driver/annibalemetal_g32_probe.inc", "tools/userland-driver/annibalemetal_heap.inc",
-                   "tools/userland-driver/annibalemetal_mesa.inc",
-                   "tools/userland-driver/annibalemetal_pipecache.inc",
-                   "tools/userland-driver/annibalemetal_queue.inc",
-                   "tools/userland-driver/annibalemetal_reflection.inc",
-                   "tools/userland-driver/annibalemetal_residency.inc",
-                   "tools/userland-driver/annibalemetal_renderencoder.inc",
-                   "tools/userland-driver/annibalemetal_renderencoder_spi.inc",
-                   "tools/userland-driver/annibalemetal_state.inc",
-                   "tools/userland-driver/annibalemetal_stitch.inc",
-                   "tools/userland-driver/annibalemetal_texture.inc",
-                   "tools/userland-driver/annibalemetal_yuv.inc",
-                   "tools/userland-driver/annibalemetal_texture_layout.inc",
-                   "tools/userland-driver/annibalemetal_timing.inc",
-                   "tools/userland-driver/annibalemetal_work.inc",
-                   "tools/userland-driver/annibalemetal_work_private.h"]
+# hash did not, so the search could only end by rebuilding from candidate trees. The driver writes quoted
+# project includes relative to the including file, so the complete input set can be computed from the
+# sources themselves.
+def driver_include_closure():
+    quoted = re.compile(r'^\s*#\s*include\s+"([^"]+)"')
+    pending = list(DRIVER_SOURCES)
+    seen = set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        path = SRC_ROOT / name
+        if not path.is_file():
+            raise SystemExit(f"driver input {name} is missing")
+        for line in path.read_text(errors="replace").splitlines():
+            match = quoted.match(line)
+            if not match:
+                continue
+            child = os.path.normpath(os.path.join(os.path.dirname(name), match.group(1)))
+            if os.path.isabs(child) or child.startswith("../") or not (SRC_ROOT / child).is_file():
+                raise SystemExit(f"{name} includes {match.group(1)}, which is not a relative project file")
+            pending.append(child)
+    return sorted(seen - set(DRIVER_SOURCES))
+
+
+DRIVER_INCLUDES = driver_include_closure()
 
 # SpringBoard's 23G90 adaptations: the local activation state, the software icon selection, the
 # lock screen dismissal after boot (com.annibale.unlock dismisses it again) and the frame rate readback
