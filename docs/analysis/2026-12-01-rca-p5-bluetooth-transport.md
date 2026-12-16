@@ -279,6 +279,14 @@ WCN7850 的原厂驱动在切速命令发完后换主机时钟，随后恢复流
 
 下载模式日志已改为 `no per-piece reply expected` 或 `waiting for a reply per piece`，分别说明发送前的应答预期。实际发送和应答检查沿用原逻辑。
 
+## 25. ROM 超时后设置卡死
+
+12 月 15 日晚的一次开机里，蓝牙 ROM 查询超时，同一次开机中打开设置后卡死。
+
+- 过采样 16 与 32 两次 ROM 查询都以 `bt: ROM TX tx-deadline` 结束，发送前后均为 `cts=0`，与第 23 节的失败形态一致，控制器没有交给 `bluetoothd`。
+- `kern.annibale.thread_dump` 显示 `Preferences`（pid 305）共 7 个线程。主线程停在内核等待，调用方依次为 libdispatch 和连续多帧 CoreBluetooth `__text`，即设置在主线程上同步等待蓝牙服务应答。
+- 12 月 16 日 `reuse-edroff` 开机同样两次 ROM 超时，内核报告 `bring-up ended without the chip`，设置主页仍能打开和滚动。ROM 超时之后设置不一定卡死，触发条件未查明，暂随 P6 跟踪，不另立问题编号。原始日志与线程转储在本地批次目录，未入库。
+
 [geni-source-1]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L4344-L4357
 
 [geni-source-2]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L3875-L3913
