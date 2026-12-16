@@ -227,7 +227,7 @@ class MakePayloadValidationTests(unittest.TestCase):
             cmdline = entries_env["cmdline"].rstrip(b"\0").decode()
             self.assertEqual([arg for arg in cmdline.split() if arg.startswith("wifi_awdl=")], ["wifi_awdl=1"])
             self.assertTrue({"pcie=10", "wifi_station=1", "wifi_mac=" + FACTORY, "bt=4", "cam=5",
-                             "touchscreen=2", "buttons=1", "battery=1", "ufs_write=1", "metal=1",
+                             "touchscreen=2", "buttons=1", "battery=1", "metal=1",
                              "modem=3", "bb=1", "ipa_data=1", "modem_no_wds=0",
                              "bb_sim_activation=1", "modem_nas_usage=2"}
                             <= set(cmdline.split()))
@@ -253,6 +253,37 @@ class MakePayloadValidationTests(unittest.TestCase):
             self.assertIn("wifi_station=1", args)
             self.assertEqual(entries_cli["memsize"], b"300000000\0")
             self.assertEqual(entries_cli["identity"], b"v57\0")
+
+    def test_kernel_with_default_table_gets_short_cmdline(self):
+        sys.path.insert(0, str(WORKSPACE / "tools/k90auto"))
+        from boot_profile import kernel_defaults
+        table = " ".join(f"{key}={value}" for key, value in kernel_defaults().items()).encode()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            evidence = prepare_fake_workspace(root)
+            kernel = root / "hackios-xnu-kernel/out/xnu12377-test.bin"
+            kernel.write_bytes(kernel.read_bytes() + table + b"\0")
+            record_path = evidence / "kernel-12377-test/kernel.json"
+            record = json.loads(record_path.read_text())
+            record["kernel"].update(bytes=kernel.stat().st_size, sha256=hashlib.sha256(kernel.read_bytes()).hexdigest())
+            record_path.write_text(json.dumps(record))
+            env = {"K90_EVIDENCE": str(evidence), "MEMSIZE": "340000000", "IDENTITY": "v57"}
+
+            result = self.invoke(["12377-test", "short", "out/pack/root.apfs", "gpu_tl=1"], env, cwd=root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertNotIn("ANNIBALE_BOOT_DEFAULTS", result.stderr)
+            manifest = json.loads((evidence / "kernel-12377-test-short/manifest.json").read_text())
+            args = manifest["cmdline"].split()
+            for expected in ("battery=1", "pcie=10", "cam=5", "wifi_awdl=1", "dl_max=1", "modem=3", "bb=1"):
+                self.assertIn(expected, args)
+            for absent in ("touchscreen", "metal", "bt", "wifi_station", "fb_hz", "boot_defaults"):
+                self.assertNotIn(absent, [arg.split("=", 1)[0] for arg in args])
+
+            minimal = self.invoke(["--minimal", "12377-test", "min", "out/pack/root.apfs", "pcie=0"], env, cwd=root)
+            self.assertEqual(minimal.returncode, 0, minimal.stderr)
+            args = json.loads((evidence / "kernel-12377-test-min/manifest.json").read_text())["cmdline"].split()
+            self.assertIn("boot_defaults=0", args)
+            self.assertNotIn("modem", [arg.split("=", 1)[0] for arg in args])
 
     def test_missing_wifi_input_fails_before_payload_and_offline_is_explicit(self):
         with tempfile.TemporaryDirectory() as tmp:

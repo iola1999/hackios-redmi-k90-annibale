@@ -682,7 +682,7 @@ AXI、UniPro 和 PHY AUX 的分支寄存器均为 `0x08000001`，ICE 为 `0x0800
 
 #### 纳入日常载荷
 
-12 月 7 日起，日常载荷加入 `ufs_native_auto_hibern8=2`（50 ms 门槛），入口是 [boot_profile.py](../../tools/k90auto/boot_profile.py) 的 `DESKTOP_ARGS`。依据如下：
+12 月 7 日起，日常载荷加入 `ufs_native_auto_hibern8=2`（50 ms 门槛），入口是 [boot_profile.py](../../tools/k90auto/boot_profile.py) 的 `DESKTOP_ARGS`。12 月 16 日起该值移入[内核默认值](../../hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h)，独立启动载荷同样启用。依据如下：
 
 - 前述五组锁屏对照中，开启档的估算整机负载都更低，差值为 0.56～0.98 W。各组的起始温度和读写量不完全一致，差值方向一致。
 - 同版 MiCode 内核默认启用 5 ms 计时器。50 ms 门槛在连续读写时进出次数更少。

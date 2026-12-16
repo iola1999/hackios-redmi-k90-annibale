@@ -4,8 +4,10 @@
 usage: tools/k90auto/make-payload.py [--minimal] [--memsize HEX] [--identity NAME] NAME LABEL RAMDISK "EXTRA BOOT-ARGS"
 
 NAME is a registered kernel build; RAMDISK a packed root image (for an unattended run one
-whose etc/rc.jobs is rc.jobs.desktop). EXTRA BOOT-ARGS override desktop defaults.
-Use --minimal to omit the desktop profile for lower-level diagnostics. K90_WIFI_MAC_FILE (default
+whose etc/rc.jobs is rc.jobs.desktop). EXTRA BOOT-ARGS override desktop defaults, including the
+kernel's own (hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h).
+Use --minimal for lower-level diagnostics: it turns the kernel's defaults off (boot_defaults=0) and
+keeps the required arguments and EXTRA BOOT-ARGS only. K90_WIFI_MAC_FILE (default
 hackios-xnu-kernel/fw-wifi/mac) supplies the device's address when pcie=10. Prints the run directory.
 Run from the top of the workspace.
 
@@ -25,7 +27,7 @@ import struct
 import subprocess
 import sys
 
-from boot_profile import DESKTOP_ARGS, boot_options, check_firmware, factory_wifi, needs_factory_wifi
+from boot_profile import DESKTOP_ARGS, boot_options, check_firmware, factory_wifi, kernel_defaults, needs_factory_wifi
 
 VALID_IDENTITIES = ("v57", "d22")
 MEMSIZE_ALIGN = 0x02000000       # 32 MiB (xnuloader BASE_ALIGN)
@@ -135,12 +137,17 @@ name, label, ramdisk_arg, extra, memsize, identity, minimal = parse_cli(sys.argv
 assert re.fullmatch(r"[a-z0-9-]+", label) and re.fullmatch(r"[A-Za-z0-9_=.,: -]*", extra)
 memsize, identity = validate_runtime_params(memsize, identity)
 overrides = boot_options(extra)
-device_defaults = "touchscreen=2 buttons=1 battery=1"
-profile = device_defaults if minimal else f"{device_defaults} {DESKTOP_ARGS}"
+# The rest of the desktop is the kernel's default; --minimal turns those off and
+# names the GPU settings and input devices a minimal run still needs.
+if minimal:
+    profile = ("boot_defaults=0 adreno8_pause=0 adreno8_fine=0 adreno8_watch=0 adreno8_keep=1 adreno8_return=0 "
+               "adreno8_secure_preflight=4 touchscreen=2 buttons=1 battery=1")
+else:
+    profile = f"battery=1 {DESKTOP_ARGS}"
 # Default: the physical modem behind the native bridge with IPA 5.5 WAN data, WDS PDN control,
 # 23G90 SIM activation, and data-centric usage preference (modem_nas_usage=2 keeps MPSS on 5G SA
 # and prevents the ~3-4 min voice-centric rtsar_framework.c:3546 Smart Transmit crash). An explicit
-# modem=0 keeps the bridge without the modem.
+# modem=0 keeps the bridge without the modem; any other explicit modem= mode gets none of these.
 if not minimal and overrides.get("modem", "0") == "0":
     profile += " modem=3 bb=1 ipa_data=1 modem_no_wds=0 bb_sim_activation=1 modem_nas_usage=2"
 defaults = " ".join(arg for arg in profile.split() if arg.split("=", 1)[0] not in overrides)
@@ -214,9 +221,15 @@ gpu_stage = int(os.environ.get("GPU_STAGE", "23"))
 # them launchd prints "Skipping boot-task" instead of "Using unsecure cache" and no extension record
 # ever reaches it. Every run before this harness carried them; the desktop of 2026-10-27 12:40 on the
 # same root image (15 icons, two named widgets, four Dock icons) is one of those runs.
-cmdline = (f"debug=0x10e rootdev=md0 root_apfs=ufs_darwin ufs=2 ufs_native=1 launchd_unsecure_cache=1 {cpu_args} adreno8={gpu_stage} adreno8_pause=0 adreno8_fine=0 adreno8_watch=0 "
-           f"adreno8_keep=1 adreno8_return=0 adreno8_speed={gpu_speed} adreno8_secure_preflight=4 "
-           f"{extra} {defaults}").strip()
+cmdline = (f"debug=0x10e rootdev=md0 root_apfs=ufs_darwin ufs=2 ufs_native=1 launchd_unsecure_cache=1 {cpu_args} "
+           f"adreno8={gpu_stage} adreno8_speed={gpu_speed} {extra} {defaults}").strip()
+# A kernel built before the default table (or with another one) takes nothing for what the command
+# line leaves out: its payload carries this tree's defaults itself.
+table = kernel_defaults()
+if not minimal and " ".join(f"{key}={value}" for key, value in table.items()).encode() not in kernel.read_bytes():
+    named = boot_options(cmdline)
+    cmdline += "".join(f" {key}={value}" for key, value in table.items() if key not in named)
+    print(f"{kernel} has no ANNIBALE_BOOT_DEFAULTS of this tree: the command line carries them", file=sys.stderr)
 # Fail here rather than discover it 400 seconds into a run: a payload that boots into a desktop with
 # two icons looks exactly like a registration problem, and it took two days to see that the cache
 # never arrived. REQUIRED is recorded in the manifest so a later diff shows whether a run had them.

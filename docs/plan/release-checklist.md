@@ -60,7 +60,7 @@
 - `fastboot flash boot_a`、`set_active a`、`reboot`，确认 loader 的 `build-id`、内核版本与第 4 节一致，开机菜单的 `Loader` 一行和 `getvar version-bootloader` 为 `vX.Y.Z`。核对 iOS 标题的版本及构建号与已安装系统卷的 `SystemVersion.plist` 一致，确认默认镜像自动启动到锁屏和主屏。
 - 体验说明里新增或改动的命令，在测试机的 Android 下原样执行一遍，再用读出的文件合成刷机用的镜像。
 - 按本版的进展逐项抽查，至少覆盖需要用户操作的部分（v0.2.0 为 APFS 数据卷、NVRAM 与背光、panic 日志保存）。功能结论看用户最终看到的状态：背光要看开机完成后的亮度，不能只看驱动启动时的值。
-- 核对独立启动载荷的实际 cmdline 保留日常功能开关，检查 `pcie=10`、`wifi=1` 与 `wifi_station=1`。用默认镜像打开「设置 → 无线局域网」，确认能扫描并加入受控热点。
+- 核对独立启动载荷的实际 cmdline 带 `pcie=10`，且所用内核含本树的[内核默认值](../../hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h)（`mkstandalone.py` 拒绝缺少默认值的内核），其中有 `wifi_station=1`。用默认镜像打开「设置 → 无线局域网」，确认能扫描并加入受控热点。
 - 从 `v0.3.1` 起同时核对 `wifi_awdl=1`、`awdl0` 的 IPv6 链路本地地址和「照片」分享页的设备发现。若基带停在 `modem_state=2`，记录两次 PAS 调用的实际返回值或未执行阶段，保留首次启动日志，再用同一镜像重启复测。将基带就绪、SIM 状态和驻网结果分开记录，见 [v0.3.1 验收](../progress/2026-12-14-release-v0.3.1.md#3-真机验收)。
 - 从 `v0.3.2` 起，核对默认包的 `libannibale-vt.dylib` 包含 Iris AVC 编码器，`etc/inject.conf` 列出 `airplayd`。按[屏幕镜像检查](../../tools/k90auto/README.md#屏幕镜像检查)连接 macOS 原版接收器，核对桌面翻页和停止镜像。分别记录接收帧数、解码丢帧和连续操作期间的显示帧数。
 - 验证结束后设备留在 iOS 桌面。

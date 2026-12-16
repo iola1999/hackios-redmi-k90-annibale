@@ -41,9 +41,9 @@ python3 tools/k90auto/gestures.py docs/progress/evidence/k90auto/kernel-NAME-LAB
 python3 tools/k90auto/frame-split.py docs/progress/evidence/k90auto/kernel-NAME-LABEL 120   # 第二个参数是 fb_hz
 ```
 
-`make-payload.py` 把内核、辅助盘和启动参数打成载荷，打印本轮目录。默认使用 [`boot_profile.py`](boot_profile.py) 的桌面配置；第四个参数覆盖配置中同名键。`--minimal` 只保留必需参数和显式传入的参数，供底层诊断。常规测试直接使用 [`cycle.py`](cycle.py)。
+`make-payload.py` 把内核、辅助盘和启动参数打成载荷，打印本轮目录。已完成功能的启动参数是内核默认值，见 [`annibale_boot_defaults.h`](../../hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h)；命令行只带 loader、init、launchd 与注入库要读的参数（[`boot_profile.py`](boot_profile.py) 的桌面配置）和基带一组参数。第四个参数覆盖默认值和配置中的同名键。旧内核里没有这份默认值时，`make-payload.py` 把默认值写进命令行。`--minimal` 传 `boot_defaults=0` 关闭内核默认值，只保留必需参数和显式传入的参数，供底层诊断。常规测试直接使用 [`cycle.py`](cycle.py)。
 
-桌面配置和独立启动镜像默认带 `wifi_station=1 wifi_awdl=1`。接收范围沿用系统设置。对照测试可给 `cycle.py` 传 `--boot-args wifi_awdl=0`，保留普通 Wi-Fi。隔空投送验收前先确认 `kern.annibale.bt_ready=1`，再检查 `awdl0`、发送完成状态和收件内容。
+`wifi_station=1` 是内核默认值，桌面配置和独立启动镜像在命令行传 `wifi_awdl=1`。接收范围沿用系统设置。对照测试可给 `cycle.py` 传 `--boot-args wifi_awdl=0`，保留普通 Wi-Fi。隔空投送验收前先确认 `kern.annibale.bt_ready=1`，再检查 `awdl0`、发送完成状态和收件内容。
 
 | 变量 | 默认值 | 作用 |
 |---|---|---|
@@ -293,7 +293,7 @@ python3 tools/k90auto/respin.py docs/progress/evidence/k90auto/kernel-NAME-LABEL
 ```
 
 - 默认值：内核记录由 [`cycle.py`](cycle.py) 的 `KERNEL` 定义，可用 `--kernel` 选择；其余为 `--seconds 900`、`jobs/rc.jobs.interactive`、`GPU_SPEED=14`、CPU 参数 `cpus=4 bootcpu=7 small_cores_after=0`。启动测试轮后最多等 420 s 看到开机解锁，等不到就跳过操作并结束这一轮。
-- 桌面启动参数见 [`boot_profile.py`](boot_profile.py)；`cycle.py` 另启用 `gpu_log=1 touch_lat=1` 供报告使用。`--boot-args` 覆盖桌面配置中的单个键。`CYCLE_FIXED_ARGS` 整组替换桌面配置，`CYCLE_CPU_ARGS` 和 `GPU_SPEED` 分别设置 CPU 参数与 GPU 档位。`CYCLE_PROGRAMS=路径[:路径]` 往辅助盘的 `/annibale/bin` 添加程序。
+- 桌面启动参数见 [`boot_profile.py`](boot_profile.py) 与内核默认值 [`annibale_boot_defaults.h`](../../hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h)；`cycle.py` 另启用 `gpu_log=1 touch_lat=1` 供报告使用。`--boot-args` 覆盖桌面配置或内核默认值中的单个键。`CYCLE_FIXED_ARGS` 整组替换桌面配置并关闭内核默认值，`CYCLE_CPU_ARGS` 和 `GPU_SPEED` 分别设置 CPU 参数与 GPU 档位。`CYCLE_PROGRAMS=路径[:路径]` 往辅助盘的 `/annibale/bin` 添加程序。
 - 默认桌面载荷使用 `modem=0 bb=1 modem_no_wds=1`。可打开原版「设置 → 蜂窝网络」，实体基带保持关闭。对照旧版无入口的桌面时用 `--boot-args 'bb=0'`。从该日常载荷复用并显式启动实体基带时，`bb` 默认改为 `0`；测试原版 CommCenter 接管须显式指定 `bb=1`。
 - `--reuse ROUND_DIR` 从指定轮次复制载荷，只改启动参数，并按需导入出厂 Wi-Fi 地址。原内核、辅助盘和启动卷用哈希核对，重新编译或更换固件时使用 `--kernel`。
 - 打包从当前源码构建并签名 `input26-service` 和 `annsh`。清单的 `input26_sha256`、`annsh_sha256` 来自生成后的辅助盘。复用旧轮次前，先核对实际辅助盘内的程序版本。

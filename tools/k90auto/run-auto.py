@@ -46,7 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import screenrec  # noqa: E402  (tools/k90auto/screenrec.py: frames of the screen stream, read in this loop)
 from frame_watchdog import FrameWatchdog, frame_progress  # noqa: E402
 import shotraw  # noqa: E402
-from boot_profile import boot_options, check_firmware, factory_wifi, needs_factory_wifi  # noqa: E402
+from boot_profile import boot_options, check_firmware, effective_options, factory_wifi, needs_factory_wifi  # noqa: E402
 screenrec_mtime = Path(screenrec.__file__).stat().st_mtime
 MEMSIZE_ALIGN = 0x02000000
 MEMSIZE_FALLBACK = 0x180000000
@@ -234,7 +234,8 @@ def reuse_payload(source_round, destination, extra):
         raise SystemExit("reuse accepts diagnostic arguments only; root, time and factory address are managed by the tools")
     current.pop("wifi_mac", None)
     baseline_wifi = needs_factory_wifi(current)
-    if current.get("modem", "0") == "0" and current.get("bb", "0") != "0" and changes.get("modem", "0") != "0":
+    kernel_view = effective_options(current)
+    if kernel_view.get("modem", "0") == "0" and kernel_view.get("bb", "0") != "0" and changes.get("modem", "0") != "0":
         # A desktop's UI-only bridge must not silently give CommCenter a live modem.
         changes.setdefault("bb", "0")
     current.update(changes)

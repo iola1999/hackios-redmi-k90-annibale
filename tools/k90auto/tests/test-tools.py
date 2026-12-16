@@ -666,6 +666,9 @@ class RunAutoTests(BootClockCases, unittest.TestCase):
         (root / "hackios-xnu-kernel/xnuloader").mkdir()
         (root / "hackios-xnu-kernel/xnuloader/wifi_mac.py").symlink_to(
             HERE.parents[1] / "hackios-xnu-kernel/xnuloader/wifi_mac.py")
+        defaults = "hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h"
+        (root / defaults).parent.mkdir(parents=True)
+        (root / defaults).symlink_to(HERE.parents[1] / defaults)
         shutil.copy(HERE / "recover-loader.py", root / "tools/k90auto/recover-loader.py")
         shutil.copy(HERE / "round-run.py", root / "tools/k90auto/round-run.py")
         shutil.copy(HERE / "screenrec.py", root / "tools/k90auto/screenrec.py")

@@ -399,7 +399,7 @@ Mac 发往手机后，普通 Wi-Fi 的 HTTPS 请求返回 200，默认路由仍�
 
 ## 15. 默认配置验收
 
-[日常桌面配置](../../tools/k90auto/boot_profile.py)和[独立启动镜像](../../hackios-xnu-kernel/xnuloader/mkstandalone.py)都传入 `wifi_station=1 wifi_awdl=1`。本地构建和发布包的合成脚本共用独立启动入口。接收范围仍由系统设置决定。诊断时传 `wifi_awdl=0` 可单独关闭 AWDL。最小配置仍需显式选择无线功能。
+[日常桌面配置](../../tools/k90auto/boot_profile.py)和[独立启动镜像](../../hackios-xnu-kernel/xnuloader/mkstandalone.py)都开启 `wifi_station=1 wifi_awdl=1`；12 月 16 日起 `wifi_station=1` 改由[内核默认值](../../hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h)提供。本地构建和发布包的合成脚本共用独立启动入口。接收范围仍由系统设置决定。诊断时传 `wifi_awdl=0` 可单独关闭 AWDL。最小配置仍需显式选择无线功能。
 
 `p17-normal` 使用 `12377-p17fq4`，未传 `--boot-args`。日常和独立启动载荷的 `cmdline` 各含一项 `wifi_awdl=1`。独立启动载荷仅在宿主上完成打包和参数核对。真机运行日常载荷，辅助盘 753 个条目与基线一致，`kern.bootargs` 包含两项无线参数，`bt_ready=1`。
 

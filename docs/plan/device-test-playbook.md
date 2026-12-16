@@ -11,7 +11,7 @@
 - loader：以设备实际 `getvar build-id` 和本轮镜像构建记录核对。`cycle.py` 通过 [`recover-loader.py`](../../tools/k90auto/recover-loader.py) 进入已枚举的空闲 loader；显式指定 `LOADER_IMAGE=FILE` 或设置 `CYCLE_CHECKPOINT=1` 时，经 LK 执行检查点，需要 `ANDROID_SERIAL`。`LOADER_IMAGE` 指定完整调试镜像，未指定时从 A 槽启动；具体步骤见 [k90auto 说明 §8](../../tools/k90auto/README.md#8-渲染问题的无人值守检查)。Wi-Fi 需要 loader 在 4 GB 以下为 Wi-Fi 卡保留 128 MB 内存，v16 起提供这一内存区域。
 - 内核：构建后用 `register-kernel.py` 登记，再用 `cycle.py --kernel <内核名>` 选择；缺省值由 [`cycle.py`](../../tools/k90auto/cycle.py) 的 `KERNEL` 定义，新环境需先登记本地构建。`make-payload.py` 从 `kernel.json` 取内核并核对哈希，再与辅助盘打包成载荷，构建与登记见 [k90auto 说明 §1](../../tools/k90auto/README.md#1-前提与产物位置)。
 - 系统卷：部署在 UFS `darwin` 分区，由内核 APFS 驱动按需读取。`userland/flashboot.apfs` 是本轮构建为 4 MiB 的启动卷，用作 `md0`；`root.apfs` 是辅助盘 `md1`，挂载到 `/annibale`。部署见[双系统分区与持久化部署手册](dual-boot-setup.md)。
-- 启动参数：桌面配置由 [`boot_profile.py`](../../tools/k90auto/boot_profile.py) 定义，见第 8 节。需要复用上一轮的内核和启动卷时用 `cycle.py --reuse`。
+- 启动参数：已完成功能的参数是内核默认值，见 [`annibale_boot_defaults.h`](../../hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h)；命令行上的桌面配置由 [`boot_profile.py`](../../tools/k90auto/boot_profile.py) 定义，见第 8 节。需要复用上一轮的内核和启动卷时用 `cycle.py --reuse`。
 
 每轮收尾的 PSCI 复位会重新启动 `boot_a` 里的镜像，重新枚举后执行 `oem recovery` 进入 Fastboot 空闲态，开机菜单的判读见第 6 节。`cycle.py` 每轮检查 `slot-retry-count:a`，低于 3 时经 LK 重置重试次数。启动测试轮与收尾均需核验 `product=xnuloader`、`result=idle` 和空的启动卷常驻区，恢复要求见第 6 节。
 
