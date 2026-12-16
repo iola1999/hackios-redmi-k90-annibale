@@ -8,7 +8,7 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`、`v0.3.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.2` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
@@ -16,6 +16,16 @@
 若升级期间更新过 Android，刷入前先按[槽位轮换说明](docs/plan/dual-boot-setup.md#6-android-系统内更新ota与槽位轮换)确认当前闲置槽位。
 
 ## 2. v0.3.x
+
+### [v0.3.3](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.3)（2026-12-16）
+
+- 修复从桌面打开应用后画面变亮、回到桌面又变暗的问题。HDR 内容暂按普通亮度范围显示。[分析](docs/analysis/2026-12-16-rca-g42-edr-brightness.md)
+- 修复 PiliPlus 打开视频即闪退的问题。第三方应用现在可以创建 OpenGL ES 上下文，已验证 PiliPlus 播放、暂停、恢复和退出。[分析](docs/analysis/2026-12-14-rca-g40-opengles-registry.md)
+- 修复从「照片」选照片设为墙纸时，编辑界面转圈后墙纸选择器反复重新加载的问题。[分析](docs/analysis/2026-12-15-rca-g41-photo-wallpaper.md)
+- CPU 和 GPU 温控按原厂设备树调整：90 °C 开始降频，95 °C 降到最低档，电池到 42 °C 和 45 °C 时分两级限频。CPU 频率上限放开到原厂的中核 3532 MHz、大核 4320 MHz
+- 存储空闲 50 ms 后进入低功耗状态（UFS Auto-Hibern8），发布包首次默认开启。日常测试载荷的五组 USB 供电锁屏对照中，开启后整机负载低 0.56～0.98 W。[依据](docs/analysis/2026-12-01-rca-p23-idle-power-gap.md#纳入日常载荷)
+- 修复系统普通重启时停在卸载 `/dev` 的问题。USB 临时启动下 loader 已能收到重启请求，从开机菜单启动后能否自动重新进入 iOS 尚未验证。[复测](docs/analysis/2026-12-01-rca-p20-shutdown-restart.md#10-修复后复测2026-12-14)
+- 修复连接 Wi-Fi 时设置页排队的扫描请求被丢弃的问题。
 
 ### [v0.3.2](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.2)（2026-12-14）
 

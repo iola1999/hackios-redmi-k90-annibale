@@ -158,6 +158,16 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 BR.verify_release_root(root)
 
+    def test_boot_defaults_header_bundled_for_mkstandalone(self):
+        # assemble.py runs mkstandalone.py from the release tree, which reads this header there
+        spec = importlib.util.spec_from_file_location("mkstandalone", BR.K / "xnuloader/mkstandalone.py")
+        mk = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mk)
+        header = mk.BOOT_DEFAULTS_HEADER.relative_to(BR.REPO.resolve()).as_posix()
+        self.assertIn(header, BR.BUNDLED_TOOLS)
+        for rel in BR.BUNDLED_TOOLS:
+            self.assertTrue((BR.REPO / rel).exists(), f"bundled file missing: {rel}")
+
     def test_commcenter_bundled_tool_and_refused_in_bundle_root(self):
         self.assertIn("hackios-xnu-userland/userland/mkcommcenter.py", BR.BUNDLED_TOOLS)
         with tempfile.TemporaryDirectory() as tmp:

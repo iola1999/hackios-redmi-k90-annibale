@@ -152,6 +152,7 @@ fastboot -s "$ANDROID_SERIAL" reboot
 - 安装应用：用 Safari 下载已解密的 `.ipa`／`.tipa`，文件保存在「文件」App 的「我的 iPhone > 下载」。打开主屏的「TrollStore」，点击右上角 `+` 并选择「Install IPA File」，通过文件选择器安装；也可在「文件」App 的共享菜单中用 TrollStore 打开，或通过 URL Scheme 安装。
 - 应用管理：「TrollStore」的「Apps」列表可打开或彻底卸载应用，可调试应用还提供「Open with JIT」。已安装应用跨正常重启保留，命令行安装与管理见[k90auto 说明](../tools/k90auto/README.md#7-payload-打包)。
 - 图标缓存：在「TrollStore」的「Settings」中选择「Rebuild Icon Cache」重建。
+- 通知栏下拉不够流畅时，可以把锁屏墙纸换成一张照片。测试机换成照片墙纸后，通知栏下拉从约 69 fps 提到约 112 fps；这次对比同时更新了系统版本，墙纸各占多少还没有单独测。[实测记录](analysis/2026-12-09-ui-gestures-120hz-baseline.md#5-v033-发布内核复测2026-12-16)
 
 ## 12. 升级
 

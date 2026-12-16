@@ -79,10 +79,12 @@ COMM_CENTER_REF = "os:System/Library/Frameworks/CoreTelephony.framework/Support/
 # licence beside it) and package.py's own InterfaceNamer preference
 RELEASE_FIRMWARE = {"gen80000_aqe.fw", "gen80000_gmu.bin", "gen80000_sqe.fw", "LICENSE.qcom.txt", "NOTICE.qcom.txt",
                     "com.apple.InterfaceNamer.control.plist"}
-# the scripts assemble.py runs, at their workspace paths
+# the scripts assemble.py runs and the files they read, at their workspace paths; mkstandalone.py
+# reads the kernel's boot-args defaults to refuse a kernel built without them
 BUNDLED_TOOLS = ["tools/release/assemble.py", "tools/release/localfiles.py",
                  "tools/ipsw/fetch.py", "tools/ipsw/aea-key.py", "tools/ipsw/aea.py",
                  "hackios-xnu-kernel/xnuloader/mkstandalone.py", "hackios-xnu-kernel/xnuloader/mkpayload.py",
+                 "hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h",
                  "hackios-xnu-kernel/xnuloader/wifi_mac.py",
                  "hackios-xnu-kernel/xnuloader/loader-phone.efi",
                  "hackios-xnu-kernel/tools/reseal-loader-img.py", "hackios-xnu-kernel/prebuilt/uefi/mkbootimg.py",

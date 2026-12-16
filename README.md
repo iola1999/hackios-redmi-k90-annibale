@@ -6,7 +6,7 @@
 
 将 [HackiOS](https://github.com/oosexgang/hackios-xnu-kernel)（XNU + 未修改的 iOS 用户态）移植到 **REDMI K90（骁龙 8 至尊版 / SM8750，代号 `annibale`）**，保留原厂 Android 双系统切换。
 
-[![release](https://img.shields.io/badge/release-v0.3.2-blue)](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/latest) ![iOS](https://img.shields.io/badge/iOS-26.6.2%20(23G90)-lightgrey) [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![release](https://img.shields.io/badge/release-v0.3.3-blue)](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/latest) ![iOS](https://img.shields.io/badge/iOS-26.6.2%20(23G90)-lightgrey) [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [亮点](#1-亮点) · [支持状态](#2-支持状态) · [体验与安装](#3-体验与安装) · [常见问题](#4-常见问题) · [工作原理](#5-工作原理) · [开发与仓库](#6-开发与仓库) · [免责声明](#7-免责声明)
 
@@ -32,7 +32,7 @@
 | ✅ | 系统与基础应用 | 简体中文锁屏、主屏、控制中心、通知中心及设置、Safari、照片、天气、地图、备忘录、日历等基础应用可用 |
 | 🟡 | 桌面小组件 | 桌面天气小组件仍在排查 |
 | ✅ | 双系统与数据保留 | 开机菜单无需电脑自由切换 iOS 或 Android；独立 APFS 数据卷与 `darwin_nvram` 跨重启保存系统设置、已安装应用与 NVRAM |
-| 🟡 | 图形与显示 | 120 Hz 硬件渲染，桌面翻页与资源库滚动 110～112 fps，王者荣耀可达 120 fps；通知栏与控制中心下拉约 69～73 fps，Safari 多标签概览及部分 3D 场景偶现显示异常 |
+| 🟡 | 图形与显示 | 120 Hz 硬件渲染，桌面翻页约 103～112 fps，资源库滚动约 115 fps，照片墙纸下通知栏下拉约 112 fps，王者荣耀可达 120 fps；控制中心下拉约 77 fps，Safari 多标签概览及部分 3D 场景偶现显示异常 |
 | ✅ | 亮度与手电筒 | 亮度滑块、跨重启亮度记忆与手电筒档位调节可用 |
 | ✅ | 触摸与按键 | 多点触控、电源键、音量键与自动锁屏计时可用 |
 | ✅ | 声音与触感 | 双扬声器外放、音量调节、内置麦克风录音及系统触觉反馈（多任务、长按、开关、键盘轻重层次对齐 iPhone）可用 |
@@ -42,10 +42,10 @@
 | ✅ | 屏幕镜像 | 支持通过硬件编码将画面投屏到同一局域网内的 Mac，连续翻页实测约 56.9 fps |
 | 🟡 | 无线 CarPlay | 已恢复无线 CarPlay 所需配件服务，可在设置中搜索车辆；尚未连接车机实测 |
 | ✅ | 相机 | 前后摄实时预览、前后切换、常规拍照、闪光灯、后摄自动对焦、曝光调节与连拍保存可用 |
-| ✅ | 视频与网页 | 支持 H.264 与 HEVC 10-bit 硬件解码，Safari 可正常浏览网页并播放带音频的在线视频 |
+| ✅ | 视频与网页 | 支持 H.264 与 HEVC 10-bit 硬件解码，Safari 可正常浏览网页并播放带音频的在线视频；第三方应用可以创建 OpenGL ES 上下文、播放视频 |
 | ✅ | 应用安装 | 预装 TrollStore，可直接安装解密后的 `.ipa`／`.tipa` 应用 |
 | 🟡 | 传感器 | 接近传感器底层已初步接入；自动旋转、步数、自动亮度与通话贴耳灭屏仍在开发中 |
-| 🟡 | 电池与温控 | 支持电量与充电状态即时显示（连电脑 USB-A 口也能充电）、处理器与图形动态调频及过热降频，锁屏静置无明显温热；连续高负载下仍会触发温控限频 |
+| 🟡 | 电池与温控 | 支持电量与充电状态即时显示（连电脑 USB-A 口也能充电）、处理器与图形动态调频，温控按原厂设备树 90 °C 起降频，锁屏静置无明显温热；连续高负载下仍会触发温控限频 |
 | 🟡 | 蓝牙与定位 | 蓝牙可扫描附近设备；蓝牙配对与音频、卫星定位仍在开发中 |
 | ❌ | FairPlay 与 App Store | 原生 FairPlay 与 App Store 不列入项目目标，离线解密经 TrollStore 安装的可行性见[专题调研](docs/analysis/2026-11-27-fairplay-appstore-feasibility.md) |
 
