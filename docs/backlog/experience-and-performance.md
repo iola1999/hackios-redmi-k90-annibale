@@ -89,6 +89,8 @@
 | [P27](platform.md) | 首次搜索并加入 Wi-Fi 等待约两分钟。已在宿主复现关联时丢弃排队扫描，原场景的耗时分布待查 | 待排查 |
 | [P28](platform.md) | 能扫描到 Wi-Fi，输入密码后提示无法加入网络。待核对故障机的关联请求汇总 | 待排查 |
 | [P13 无卡待机](platform.md) | [#5](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/5) 未复现状态栏持续转圈，待同版本有卡对照 | 待验收 |
+| [P13 RPMB](platform.md) | [#20](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20) 联通单卡开机后无服务，待原机复测基带许可校验与持续注册 | 待验收 |
+| [P13 双卡](platform.md) | [#18](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/18) 电信与广电双卡时运营商显示和业务异常，待同机单卡对照 | 待排查 |
 | [P5](platform.md) | K90 已在 3 Mbaud 收齐短应答，完成固件下载、Reset 和系统交接。耳机配对、重连与持续音频待验 | 待验收 |
 | [P7](platform.md) | 蓝牙名称与扫描条件 | 待验收 |
 | [P8](platform.md) | 充电状态与功率 | 待验收 |

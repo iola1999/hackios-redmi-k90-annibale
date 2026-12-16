@@ -1385,3 +1385,15 @@ WDS 全程关闭，未取得逐订阅 NAS 或 DSD 读数。`cmcc-slot-one-late-r
   - QRTR `qteels_v01` 服务端：`annibale_modem_qteels.inc` 在 `modem_start_local_services()` 中发布 `0x423` 服务，收到请求后即时回复 QMI 应答（`TLV 0x02` + `TLV 0x10`），由独立内核工作线程调用 `annibale_qtee_pfm_check()` 并回发 `0x0020` 指示。
   - 真机验证：`p13-qtee3`（内核 `12377-p13-qtee3`，SHA-256 前缀 `db3e75b5e92b`，纯默认参数）实测 `persist` 载入 23 个文件、`QSEOS deregister lid=0x2000 -> sr=0 r1=0`、三个监听器与 `CPFM (UID 119)` 全部就绪、UFS 4.0 RPMB 读出 `spec=4.16 size_mult=28672 rel_wr_sec_c=64`、`qtee_pfm_ok=7/7`（`qtee_pfm_err=0`、`qtee_rpmb_ops=23`、`qtee_fs_ops=279`）。
   - 长稳、纯蜂窝双栈与短信验证：同轮连续运行 16 分钟以上 `modem_state=4`、`nas_reg=1`、`nas_radio=12`（5G SA）、`mpss_stops=0`，零 `rtsar_framework.c:3546` 断言，`SpringBoard`/`CommCenter`/`MessagesBlastDoorService` 进程 PID 稳定；关闭 Wi-Fi 后实测 `State:/Network/Global/IPv4` 与 `IPv6` 主接口均为 `pdp_ip0`（双栈 DNS 就绪），纯 IPv4 TCP/HTTP/HTTPS、纯 IPv6 HTTP/HTTPS 与双栈 HTTPS 均返回 200；用户同步实测原生短信发送与接收均正常。宿主单测 `test-annibale-qtee.py`、`test-annibale-modem-loader.py`、`test-annibale-modem-voice-wms.py`、`test-ufs-handback.py` 全部成功。
+
+#### 12 月 16 日联通单卡开机后无服务
+
+[#20](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20) 使用顶层 `6356a5a`、内核 `80ace49`。该机 UFS 报告 `bRPMB_ReadWriteSize=248`，驱动却将所有设备的单次传输限制为 64 帧。宿主已复现这处读取失败，修复后的基带状态待原机验证。
+
+- 第 40 秒：QTEE 请求读取 82 帧（41,984 字节）。响应能放入 65,536 字节的监听器缓冲区，但 `ufshc_rpmb_xfer()` 在提交 `SECURITY PROTOCOL IN` 前返回 `EINVAL`。日志为 `e=22 num_blks=82 cnt=82 spi_blks=82 req_type=0x04 rel_wr=248`。
+- 第 40 至 43 秒：`CPFM op=4` 共四次返回 `res=20`。首笔 `qteels` 记录为 `status=6 resp=0B send_err=0`，即成功发出了校验失败的应答。
+- 第 48 至 49 秒：MPSS 报 `rtsar_framework.c:3546:Smart Transmit License Check Failure`，随后下电。IPA 仍在运行，基带未自动重启。
+
+`annibale_ufshc_rpmb.inc` 的传输入口和命令白名单改用同一项长度检查，按设备描述符和 UFS 槽位缓冲区容量限制传输。QTEE 可以跳过 `RPMB_INIT` 直接读取，驱动保留它提供的请求帧。
+
+`test-annibale-qtee.py` 使用实际监听器、RPMB 传输和命令检查代码，模拟控制器。旧代码复现了相同的 `e=22`。修复后，248 帧配置一次读回 82 帧，64 帧配置按两份请求分别读回 64 和 18 帧。超出设备或槽位容量的请求仍被拒绝。
