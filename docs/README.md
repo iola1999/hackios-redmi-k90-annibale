@@ -6,6 +6,7 @@
 
 - [更新日志与升级说明](../CHANGELOG.md)：按版本查看改动、下载发布包，按已安装的版本选择升级步骤。
 - [v0.3.3 发布记录（2026-12-16）](progress/2026-12-16-release-v0.3.3.md)：亮度跳变、PiliPlus 播放和照片墙纸修复，发布包校验与 120 Hz 手势复测。
+- [issue 29 控制中心录屏修复（2026-12-17）](progress/2026-12-17-issue29-screen-recording.md)：`AVAssetWriter` 调用方与 `mediaplaybackd` 的双边编码器注册，真机录屏验收。
 - [v0.3.2 发布记录（2026-12-14）](progress/2026-12-14-release-v0.3.2.md)：Iris 硬件编码、Mac 原版接收器投屏和发布包校验。
 - [v0.3.1 发布记录（2026-12-14）](progress/2026-12-14-release-v0.3.1.md)：构建与下载校验、隔空投送发现、PiliPlus 显示、镜像列表和基带重启复测。
 - [体验与性能问题清单](backlog/experience-and-performance.md)汇总原场景验收、剩余条件、关闭记录与仓库问题编号。阶段验收范围与清单行数见[清单 §7](backlog/experience-and-performance.md#7-近期研究的归属与验收范围)。
@@ -158,6 +159,7 @@
 - [CoreBrightness 能力字典只读分析（2026-11-30）](analysis/2026-11-30-ro-brightness-capabilities.md)：BrightnessControl 组装能力字典的路径、`MaxNitsEDR` 与 headroom 缺键时写入的值、本项目运行时的字典内容，以及开关 EDR 的最少键。
 - [亮度属性内核侧只读分析（2026-11-30）](analysis/2026-11-30-ro-backlight-kernel.md)：AppleARMBacklight 发布 IODisplayParameters、`brightness-nits-cap` 两级钳制、V57 背光服务不直接写硬件，以及项目未实现的键。
 - [bluetoothd 配对与初始化契约只读分析（2026-11-30）](analysis/2026-11-30-ro-bluetooth-pairing.md)：初始化命令序列、`0x0c5b` 与 Apple ACI 厂商命令、配对用的 HCI 命令，以及 A2DP 的 UART 吞吐风险。
+- [M10 录像与多摄根因排查](analysis/2026-12-01-rca-m10-video-encode.md)：Iris 硬件编码、`AVAssetWriter` 远程写入链与剩余相机录像范围。
 - [录像硬件编码用户态契约只读分析（2026-11-30）](analysis/2026-11-30-ro-video-encode-contract.md)：AVE 插件注册、`AppleAVE2Driver` user client selector 表与 V57 录像编码基线配置。
 - [AppleAVE2 内核接口只读分析（2026-11-30）](analysis/2026-11-30-ro-appleave2-kernel.md)：selector 1～10 的结构尺寸、Prepare 0x1a0a0 输入结构的分区，以及 Open 的版本串校验。
 - [mediaanalysisd 人脸模型与 ANE 回退只读分析（2026-11-30）](analysis/2026-11-30-ro-mediaanalysis-ane.md)：E5RT 编译期 ANE+CPU 宽限、Espresso 的 `hasANE`／`hv_vmm_present` 平台判断、模型资产状态与人脸链收尾步骤。

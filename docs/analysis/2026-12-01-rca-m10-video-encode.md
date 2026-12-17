@@ -4,7 +4,7 @@
 
 ## 1. 结论（部分定因）
 
-23G90 的 AppleVideoEncoder AVC/HEVC 硬件插件需要 AppleAVE2Driver。K90 现在通过 VideoToolbox 使用高通 Iris 编码 H.264，已验证跨进程合成视频和屏幕镜像。HEVC 仍使用 VCPHEVC。系统相机选择的编码器、MOV 文件和持续帧率还需单独验证。
+23G90 的 AppleVideoEncoder AVC/HEVC 硬件插件需要 AppleAVE2Driver。K90 现在通过 VideoToolbox 使用高通 Iris 编码 H.264，已验证跨进程合成视频和屏幕镜像。HEVC 仍使用 VCPHEVC。`AVAssetWriter` 的远程写入链已在 12 月 18 日定因：调用方进程与 `mediaplaybackd` 都必须能查询到 HEVC 编码器，控制中心录屏按此修复并通过真机验收。系统相机选择的编码器、MOV 文件和持续帧率还需单独验证。
 
 ## 2. 现象与已有记录
 
@@ -71,7 +71,7 @@ K90 单变量验证仅替换日常 ramdisk 中的 `libannibale-vt.dylib` 与 `li
 | 默认 `video_encode_test avc1` | 首错 `-12908`，0 帧输出 | 仍为 `-12908`（23G90 `H264SW` 无编码器导出） |
 | `AVAssetWriter` HEVC 写 `.mov` | `startWriting` 报 `-11834` | 未进程内注册时 `startWriting` 仍报 `-11834`；进程内注册后 `startWriting` 成功，第 1 帧 `append` 报 `-11834`/`-12908` |
 
-同轮健康检查确认 `SpringBoard`、`backboardd`、`input26-service`、`cameracaptured`、`videocodecd`、`bluetoothd` 稳定，全轮零 `10004003` 超时。`AVAssetWriter` 客户端预检与追加帧失败、系统相机录像落盘 MOV 与 H.264 编码仍按 M10 继续跟踪。[K90 编码验证](../../out/m10-hevc-encode/daily/m10-results.json) · [健康检查](../../out/m10-hevc-encode/daily/final-health.json)
+同轮健康检查确认 `SpringBoard`、`backboardd`、`input26-service`、`cameracaptured`、`videocodecd`、`bluetoothd` 稳定，全轮零 `10004003` 超时。`AVAssetWriter` 追加帧失败已在 12 月 18 日定因，见第 13 节；系统相机录像落盘 MOV 与 H.264 编码仍按 M10 继续跟踪。[K90 编码验证](../../out/m10-hevc-encode/daily/m10-results.json) · [健康检查](../../out/m10-hevc-encode/daily/final-health.json)
 
 ## 11. 12 月 14 日跨进程 AVC 实验
 
@@ -113,3 +113,13 @@ VPU35 对两个编码端口的 `STOP` 都可能回复最后一次 `START` 的包
 | 1280×720 | 300 | 3.62 / 5.05 | 0、30、90、150、210、270 |
 
 将 720p 输出封装成 MP4 后，K90 强制硬解前 90 帧，回调 90 次，丢帧和像素错误均为 0。原有 HEVC 会话也完成了 12 帧。屏幕镜像的缩放开销和接收端表现见 [P17 §16.5](2026-12-01-rca-p17-airdrop-awdl.md#165-iris-编码与画面转换)。
+
+## 13. 12 月 18 日 AVAssetWriter 远程写入链定因
+
+23G90 的 `AVAssetWriter` 默认使用远程 FigAssetWriter。AVFCore 含有 `assetwriter_use_remote_figassetwriter` 开关与 `_figAssetWriterIsRemote` 状态，`mediaplaybackd` 暴露 `com.apple.coremedia.mediaplaybackd.remaker.xpc`。关闭该开关后，调用方进程内注册 HEVC 编码器即可写入 160×96 测试文件；默认路径还要求远程写入宿主能查询到同一编码器。
+
+AVFCore 的 `encoderIsAvailableOnCurrentSystemReturningError:` 在调用方进程执行编码器可用性检查。该实现创建查询字典并调用 `VTCopyVideoEncoderList`，再逐项比较返回条目的 codec type；查不到目标 codec type 时返回 `AVFoundationErrorDomain -11834`。跨库跳转经共享缓存 branch island 后落在 `VTCopyVideoEncoderList`，静态目标 `0x1903d5508`；本轮测试系统上的运行地址 `0x1a0505508` 与 `dlsym` 结果一致。
+
+`VTRegisterVideoEncoderWithInfo` 的注册结果只对执行注册的进程可见。v0.3.3 把 `libannibale-vt.dylib` 注入 `videocodecd` 等进程，`mediaplaybackd` 和 `replayd` 均未覆盖，所以调用方检查与远程写入宿主都可能查询不到 `com.apple.videotoolbox.videoencoder.hevc.vcp`。进程对照矩阵确认两边缺一不可：只注入调用方或只注入 `mediaplaybackd` 都是 `-11834/-12908`，两边同时注入后 160×96 HEVC MP4 写入成功。[实验矩阵](../progress/2026-12-17-issue29-screen-recording.md#5-进程注入对照矩阵)
+
+修复后的控制中心录屏已产出 33.18 秒、1206×2622、HEVC+AAC 的 MP4，主机解码返回 0。该结果只覆盖 ReplayKit 录屏链路；任意第三方应用进程使用 `AVAssetWriter` 时仍需要更宽的注册分发设计，系统相机录像落盘 MOV、实际负载帧率与功耗继续按 M10 验收。[真机验收](../progress/2026-12-17-issue29-screen-recording.md#6-控制中心录屏真机验收)

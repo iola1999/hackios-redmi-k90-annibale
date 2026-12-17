@@ -12,6 +12,7 @@
 | [G38](graphics.md) | 多任务界面里横屏应用卡片四角有半透明遮罩，竖屏正常 | 待排查 |
 | [G41](graphics.md#1-渲染与资源契约) | 从相册选照片设为墙纸：完整流程已通过，主屏显示所选照片，待 G43 收口后归档 | 修复中 |
 | [G43](graphics.md#1-渲染与资源契约) | 照片内容分析在 GPU 上触发 SMMU 权限故障，GPU 停转、SpringBoard 反复重启 | 排查中 |
+| [G44](graphics.md#1-渲染与资源契约) | 原神进入场景后白屏：所有命令缓冲因 `texturecube`／2D 绑定校验失败，原生 Metal 对该组合返回零采样且继续执行 | 修复中 |
 | [G42](graphics.md#3-已解决归档) | 从桌面打开设置或 PiliPlus 后画面变白、上滑手势时变暗：已关闭 EDR 余量修复，`reuse-edroff` 轮桌面与应用帧亮度一致；恢复 EDR 的逐帧同步亮度契约见 P19 | 已归档 |
 | [G40](graphics.md#3-已解决归档) | PiliPlus 播放入口 ES3 context 失败与 media_kit 强解包闪退已修复；`g40p6` 播放、音频计数、暂停恢复和退出通过，无新增 `Runner` 崩溃 | 已归档 |
 | [G39](graphics.md#3-已解决归档) | [PiliPlus 文字与图标空白](../analysis/2026-12-14-rca-g39-impeller-binning.md)已在默认硬件分箱下修复。 | 已归档 |
@@ -65,7 +66,7 @@
 | [M16](multimedia.md) | `s2d` 已验切入、切换无咔嗒。仅余近远点按对焦听感与 OIS 来源 | 待验收 |
 | [M6](multimedia.md) | 相机画质调校（人像模式属外部边界） | 待验收 |
 | [M7](multimedia.md) | 板级核对、条纹及 TFE2 单帧 RAW 已有记录。ISP 持续输出待重建旧诊断输入后验收 | 条件待办 |
-| [M10](multimedia.md) | 默认 HEVC 与实验 H.264 均通过跨进程编码和 [Mac 解码校验](../analysis/2026-12-01-rca-m10-video-encode.md#11-12-月-14-日跨进程-avc-实验)。`AVAssetWriter` 写 MOV 与系统相机录像待续。 | 待验收 |
+| [M10](multimedia.md) | 默认 HEVC 与实验 H.264 均通过跨进程编码和 [Mac 解码校验](../analysis/2026-12-01-rca-m10-video-encode.md#11-12-月-14-日跨进程-avc-实验)。控制中心录屏的 `AVAssetWriter` 链已修复；普通应用注册分发、系统相机录像 MOV 与持续负载待续。 | 待验收 |
 | [M11](multimedia.md) | 当前 SLM 建管线冷／暖耗时已实测，实际派发及历史长等待的归属待验 | 待验收 |
 | [M12](multimedia.md) | H.264 短片像素与客户端 CPU 已核对，Safari 播放 VP9 返回错误 4，零帧 | 待验收 |
 | [M4（Safari 音视频播放）](multimedia.md) | Safari 网页彩色视频和 PCM 音频在 b5r86 通过 | 已归档 |
