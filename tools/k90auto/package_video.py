@@ -7,7 +7,8 @@ import tempfile
 
 ARCHIVE = os.environ.get("OPENH264_ARCHIVE")
 ARCHIVE_SHA256 = "5178775c8b440073e70920e97d195efff721c0e56d0a78cc82c919e95d54924d"
-SOURCES = ["userland/src/inject/videotoolbox_iris.c", "userland/src/inject/videotoolbox_avc.mm"]
+SOURCES = ["userland/src/inject/videotoolbox_iris.c", "userland/src/inject/videotoolbox_avc.mm",
+           "userland/src/inject/videotoolbox_replaykit.mm"]
 HEADERS = [] if ARCHIVE else ["xnu/files/bsd/sys/annibale_iris.h"]
 FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror", "-Wno-four-char-constants", "-framework", "CoreFoundation",
          "-framework", "CoreMedia", "-framework", "CoreVideo", "-framework", "VideoToolbox", "-framework", "IOSurface",

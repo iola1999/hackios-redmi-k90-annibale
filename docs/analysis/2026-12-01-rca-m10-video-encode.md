@@ -4,7 +4,7 @@
 
 ## 1. 结论（部分定因）
 
-23G90 的 AppleVideoEncoder AVC/HEVC 硬件插件需要 AppleAVE2Driver。K90 现在通过 VideoToolbox 使用高通 Iris 编码 H.264，已验证跨进程合成视频和屏幕镜像。HEVC 仍使用 VCPHEVC。`AVAssetWriter` 的远程写入链已在 12 月 18 日定因：调用方进程与 `mediaplaybackd` 都必须能查询到 HEVC 编码器，控制中心录屏按此修复并通过真机验收。系统相机选择的编码器、MOV 文件和持续帧率还需单独验证。
+23G90 的 AppleVideoEncoder AVC/HEVC 硬件插件需要 AppleAVE2Driver。K90 现在通过 VideoToolbox 使用高通 Iris 编码 H.264，已验证跨进程合成视频和屏幕镜像。HEVC 仍使用 VCPHEVC。`AVAssetWriter` 的远程写入链已在 12 月 18 日定因：调用方进程与 `mediaplaybackd` 都必须能查询到编码器。同日的 ReplayKit 复测进一步确认，1206×2622 软件 HEVC 达不到连续录屏要求；控制中心录屏现缩放到 Iris 支持范围并使用 H.264 硬件编码，已多轮保存到相册。系统相机选择的编码器、MOV 文件和持续帧率还需单独验证。
 
 ## 2. 现象与已有记录
 
@@ -122,4 +122,14 @@ AVFCore 的 `encoderIsAvailableOnCurrentSystemReturningError:` 在调用方进�
 
 `VTRegisterVideoEncoderWithInfo` 的注册结果只对执行注册的进程可见。v0.3.3 把 `libannibale-vt.dylib` 注入 `videocodecd` 等进程，`mediaplaybackd` 和 `replayd` 均未覆盖，所以调用方检查与远程写入宿主都可能查询不到 `com.apple.videotoolbox.videoencoder.hevc.vcp`。进程对照矩阵确认两边缺一不可：只注入调用方或只注入 `mediaplaybackd` 都是 `-11834/-12908`，两边同时注入后 160×96 HEVC MP4 写入成功。[实验矩阵](../progress/2026-12-17-issue29-screen-recording.md#5-进程注入对照矩阵)
 
-修复后的控制中心录屏已产出 33.18 秒、1206×2622、HEVC+AAC 的 MP4，主机解码返回 0。该结果只覆盖 ReplayKit 录屏链路；任意第三方应用进程使用 `AVAssetWriter` 时仍需要更宽的注册分发设计，系统相机录像落盘 MOV、实际负载帧率与功耗继续按 M10 验收。[真机验收](../progress/2026-12-17-issue29-screen-recording.md#6-控制中心录屏真机验收)
+第一阶段修复后的控制中心录屏可以越过首样本错误并产出 HEVC+AAC MP4，但视频流只有十几帧，音频仍覆盖完整录制过程。该结果关闭了编码器查询问题，同时暴露出全分辨率软件 HEVC 的吞吐问题；最终 ReplayKit 结果见第 14 节。任意第三方应用进程使用 `AVAssetWriter` 时仍需要更宽的注册分发设计，系统相机录像落盘 MOV、实际负载帧率与功耗继续按 M10 验收。[第一阶段验收](../progress/2026-12-17-issue29-screen-recording.md#6-第一阶段验收与稀疏视频)
+
+## 14. 12 月 18 日 ReplayKit 保存阶段与 H.264 缩放
+
+ReplayKit 停止后的探针记录显示，全分辨率 HEVC 路径的 writer 输入通常只有 16 个视频样本，覆盖约 1.9～2.7 秒；同一文件中的音频覆盖约 5 秒。`appendSampleBuffer` 失败数为 0，停止 8～9.5 秒后才进入异步收尾。部分轮次 Photos 导出成功但视频稀疏，部分轮次以 `AVFoundationErrorDomain -11847` 收尾失败并留下缺少 `moov` 的临时 MP4。
+
+VCPHEVC 软件编码 1280×720 的 10 秒输入已消耗约 25.19 个 CPU 秒，1206×2622 的像素量约为其 3.4 倍。Iris H.264 支持的最大边长为 1920、最大像素数为 1920×1080，因此生产修复把超出 Iris 编码尺寸的 SDR ReplayKit 输出缩放到支持范围并改用 H.264 硬件编码。兼容性逻辑只在 `replayd` 内生效，HDR 路径保持原样。[实现与验收](../progress/2026-12-17-issue29-screen-recording.md#9-生产修复实现)
+
+切换 H.264 前还必须补齐 Iris AVC 插件的 ProfileLevel 元数据。ReplayKit 会写入 `AVVideoProfileLevelH264HighAutoLevel`；插件现在声明该压缩属性、接受对应 get/set，并在注册信息的 `SupportedProfileArray` 中声明 Iris High 的 `profile_idc` 100。OpenH264 对照构建声明 Baseline 的 `profile_idc` 66。
+
+最终二进制连续多轮把控制中心录屏保存到相册。最终复测文件 `IMG_0367.MP4` 为 H.264 882×1920，83 个视频帧覆盖 4.988 秒，音频覆盖 5.100 秒，最大帧间隔 0.0850 秒，收尾后 ReplayKit 临时目录为空。这些轮次未加载事务探针或 ReplayKit 日志探针。输出分辨率降低、实测 16～18 fps 的成因、`mediaplaybackd` CPU 占用与长时间功耗仍按 M10 验收。
