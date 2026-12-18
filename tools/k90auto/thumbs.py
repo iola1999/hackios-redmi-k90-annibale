@@ -80,6 +80,68 @@ def tile_of(rows):
     return picture(texels[indices[:, None], indices[None, :]], SCALE)
 
 
+RAW_HEADER = re.compile(r"rwa raw texture (0x[0-9a-f]+): (\S+) pipe (\S+), (\d+)x(\d+) levels (\d+), (\d+) bytes")
+RAW_LEVEL = re.compile(r"rwa raw (0x[0-9a-f]+) level (\d+): (\d+)x(\d+) stride (\d+) rows (\d+) bytes (\d+)")
+RAW_LINE = re.compile(r"rwa raw (0x[0-9a-f]+) L(\d+)-([A-Za-z0-9+/=]+)\s*$")
+RAW_END = re.compile(r"rwa raw (0x[0-9a-f]+) end")
+
+
+def raw_dumps(run_dir, only=None):
+    """Reassemble the driver's ANNIBALE_THUMB_RAW byte dumps.
+
+    Every `rwa raw` line a compressed texture's dump printed is put back together: the levels
+    of one texture object in the order the driver walked them, base64 decoded. Writes
+    rawdump-PTR-LK.bin per level and rawdump-PTR.json naming the Metal and pipe formats, the
+    level geometry and the stride the rows were mapped at, for the host decoder (astc-decode).
+    """
+    import base64
+    import json as jsonmod
+
+    textures, levels, chunks = {}, {}, {}
+    order = []
+    for line in merged(run_dir).splitlines():
+        m = RAW_HEADER.search(line)
+        if m:
+            ptr = m.group(1)
+            textures[ptr] = dict(mtl=m.group(2), pipe=m.group(3), width=int(m.group(4)),
+                                 height=int(m.group(5)), levels=int(m.group(6)), bytes=int(m.group(7)))
+            order.append(ptr)
+            continue
+        m = RAW_LEVEL.search(line)
+        if m:
+            levels[(m.group(1), int(m.group(2)))] = dict(
+                width=int(m.group(3)), height=int(m.group(4)), stride=int(m.group(5)),
+                rows=int(m.group(6)), bytes=int(m.group(7)))
+            continue
+        m = RAW_LINE.search(line)
+        if m:
+            chunks.setdefault((m.group(1), int(m.group(2))), []).append(m.group(3))
+    written = []
+    for ptr in order:
+        if ptr not in textures:
+            continue
+        manifest = dict(textures[ptr])
+        manifest["levels_desc"] = []
+        for level in range(textures[ptr]["levels"]):
+            key = (ptr, level)
+            if key not in levels or key not in chunks:
+                continue
+            data = base64.b64decode("".join(chunks[key]))
+            want = levels[key]["bytes"]
+            path = run_dir / f"rawdump-{ptr[2:]}-L{level}.bin"
+            path.write_bytes(data[:want])
+            entry = dict(levels[key])
+            entry["level"] = level
+            entry["file"] = path.name
+            entry["got_bytes"] = len(data)
+            entry["complete"] = len(data) >= want
+            manifest["levels_desc"].append(entry)
+            written.append(path.name)
+        if manifest["levels_desc"]:
+            (run_dir / f"rawdump-{ptr[2:]}.json").write_text(jsonmod.dumps(manifest, indent=2))
+    return written
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__.strip())
@@ -104,7 +166,10 @@ def main():
     for key, head in sorted(heads.items(), key=lambda kv: (kv[0][1], kv[0][2])):
         draws.setdefault((head["process"], head["pid"], head["commit"], head["work"]), []).append((key, head))
     if not draws:
-        print("no thumbnails in this round's log")
+        if not raw_dumps(run_dir, only):
+            print("no thumbnails in this round's log")
+        else:
+            print("no thumbnails, but raw dumps were reassembled")
         return 1
 
     edge = SIZE * SCALE
@@ -155,6 +220,9 @@ def main():
         written.append(out)
     (run_dir / "thumbs.txt").write_text("\n".join(index_lines) + "\n")
     print(f"{len(heads)} thumbnails in {len(draws)} draws: " + " ".join(str(p) for p in written))
+    dumped = raw_dumps(run_dir, only)
+    if dumped:
+        print(f"{len(dumped)} raw levels reassembled")
     return 0
 
 

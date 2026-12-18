@@ -173,7 +173,10 @@ INJECT = (
     # availability in the caller and uses mediaplaybackd for its remote writer; ReplayKit runs in replayd.
     "/annibale/lib/libannibale-vt.dylib videocodecd mediaserverd com.apple.WebKit.GPU video_decode_test video_player_test airplayd mediaplaybackd replayd\n" +
     "/annibale/lib/libannibale-app.dylib Calculator MobileNotes Reminders MobileCal Preferences MobileSMS systemstatusd Weather weatherd Maps geod MobileSafari com.apple.WebKit.Networking com.apple.WebKit.WebContent nsurlsessiond chronod" +
-    (" com.apple.WebKit.GPU" if "com.apple.WebKit.GPU" in EXT_ENV else "") + "\n" +
+    (" com.apple.WebKit.GPU" if "com.apple.WebKit.GPU" in EXT_ENV else "") +
+    # EXT_ENV is the only reason to put the application library into a game: its constructor
+    # reads /annibale/etc/env/NAME, and there is no other road for a variable into the process.
+    (" Yuanshen" if "Yuanshen" in EXT_ENV else "") + "\n" +
     "".join(f"/annibale/lib/{p.filename} {' '.join(p.processes)}\n" for p in LOG_PROBES) +
     ("/annibale/lib/libannibale-ax.dylib " + " ".join(AX_PROCESSES) + "\n" if AX_PROCESSES else "") +
     ("/annibale/lib/libannibale-statusbar.dylib " + " ".join(STATUSBAR_PROCESSES) + "\n" if STATUSBAR_PROCESSES else "") + ("/annibale/lib/libannibale-bb.dylib CommCenter\n" if os.environ.get("BB_INJECT", "1") == "1" else ""))

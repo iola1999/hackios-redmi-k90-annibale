@@ -9,6 +9,7 @@ __pycache__/
 logs
 logs-fetch.log
 tools/qemu-efi/*.fd
+tools/k90auto/astc-decode/astc-decode
 
 # Agent 协作过程生成的本地测试脚手架与报告（不入库）
 /PROJECT.md

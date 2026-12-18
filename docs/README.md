@@ -102,6 +102,7 @@
 - [G44：原神进入场景后白屏（2026-12-17）](analysis/2026-12-17-rca-g44-genshin-texture-type.md)：Metal 纹理维度绑定契约、49 项原生对照矩阵与命令缓冲全失败因果链。
 - [G45：原神在 ir3 编译 `uclz` 时退出（2026-12-18）](analysis/2026-12-18-rca-g45-genshin-ir3-uclz.md)：五份崩溃报告、直接启动复现、`Unhandled ALU op: uclz`、`0037` 后端补丁与 varying/uniform 宿主回归。
 - [G46：原神进入 3D 场景后的残余渲染异常（2026-12-18）](analysis/2026-12-18-rca-g46-genshin-residual-rendering.md)：压缩纹理 usage、cube 渲染附件、Stencil8 创建与纹理 copy 格式四条待核契约。
+- [G47：原神兼容模式画面冻结（2026-12-18）](analysis/2026-12-18-rca-g47-genshin-compat-shadow.md)：颜色纹理比较采样的原生 texel 语义、command buffer 冻结因果链与运行时校验修复。
 - [桌面、资源库、通知栏与控制中心 120 Hz 实测基线（2026-12-09）](analysis/2026-12-09-ui-gestures-120hz-baseline.md)：含 12-16 v0.3.3 发布内核复测。
 - [温控策略对齐与 Geekbench 7／120 Hz 手势实测（2026-12-15）](analysis/2026-12-15-thermal-policy-and-geekbench7.md)：CPU `90/82/95 °C` 与 GPU `90/85/95 °C` 对齐、开放 SCMI 4320／3532 MHz 上限、电池 42／45 °C 联动护栏，以及 `cpus=4`／`cpus=7` Geekbench 7 跑分与 `ui-fps.py` 四场景复测。
 
@@ -203,6 +204,7 @@
 - [上游 HakiOS 2.3.4 更新对比与移植分析（2026-11-06）](analysis/2026-11-06-upstream-2-3-4-analysis.md)。
 - [上游与同类项目近期更新对照（2026-11-12）](analysis/2026-11-12-upstream-review.md)。
 - [上游 HakiOS 与 UniXNU 专题与工程对照（2026-12-01）](analysis/2026-12-01-upstream-review.md)：拆解 HakiOS `tools/sapd`，对照 APNs、App Store、FairPlay 天气签名与原生 USB 的三方现状及边界，并梳理两家上游的工具链与工程实践。
+- [上游 hackios uefi 0.8.0 与 darwin 分支对照（2026-12-18）](analysis/2026-12-18-upstream-uefi-0.8-review.md)：`fb_calm_hz` 空闲限帧、热限频联动背光与 scanout 生命周期为可借鉴项，零拷贝 scanout 与固件分区直读需适配，`rdtail`、metallib 镜像修复、装机链路等无需跟进；候选均未排期。
 
 ## 9. 跨主题问题与阶段交接
 
