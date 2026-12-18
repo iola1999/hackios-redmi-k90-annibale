@@ -201,7 +201,7 @@ python3 tools/k90auto/ui-health.py docs/progress/evidence/k90auto/RUN/device-*.l
 运行中的操作工具：
 
 - `install-ipa.py 轮次目录 App.ipa [--open]`：经 USB 把 IPA 分块（每块不超过 15 MB）推进内核的 16 MB 收件区，annsh 的 `pull 路径 偏移` 写到 `/private/var/tmp/ipa/`，等 `trollstorehelper list` 出现该应用。重签名保留各二进制声明的 App Group。需要带 `serve_pushes` 的 `run-auto.py` 和支持偏移的 annsh。
-- `ui.py 轮次目录 dump|tap 文字|wait 文字|shot 名称|accessibility`：用 `libannibale-ax.dylib` 读取界面元素，按文字点按。目标没有辅助功能探针时，先用 `shot` 截图，再用 `tap-at X Y` 按画面宽、高比例点按。
+- `ui.py 轮次目录 dump|tap 文字|wait 文字|shot 名称|accessibility`：用 `libannibale-ax.dylib` 读取界面元素，按文字点按。目标没有辅助功能探针时，先用 `shot` 截图，再用 `tap-at X Y` 按画面宽、高比例点按。`tap-at` 和 `anntouch` 的坐标按机身竖屏触控板归一化，与 raw 扫描帧一致；横屏应用如果按界面方向旋转过截图，先把逻辑横屏坐标换回竖屏坐标再点按。
 
 其余诊断开关（`PAYLOAD_SRC_ROOT`、`PAYLOAD_AIR_STRINGS`、`PROBE`、`XPCWATCH`、`OSLOG`、`OSLOG_LINES`、`OSLOG_MATCH`、`TOUCH_LAT`、`ANNIBALE_DIAG`、`ROUND_NOTES`）的含义写在 `package.py` 里各变量定义处的注释中。`OSLOG="进程名 ..."` 把这些进程的 os_log（default 级及以上）经 `kern.annibale.say` 转进内核日志（`say PID 进程名: oslog 级别: 内容`），用于标准错误没有去处的应用、扩展和守护进程。`OSLOG_MATCH="词|词"` 只转含其中一个词的消息。检查天气或会话服务时用 `OSLOG_MASK_PRIVATE=1` 保留系统日志原有的隐私遮蔽。原始日志仍只保存在本地。
 

@@ -99,6 +99,9 @@
 - [G37：王者荣耀对局的地面缺失、闪退与渲染异常（2026-12-08）](analysis/2026-12-08-rca-g37-honor-of-kings-rendering.md)：32 位 GPU 地址与 KVA 限制、AIR 顶点缓冲引用计数泄漏、灵动岛遮罩写合并回读掉帧与 PVRTC 纹理支持。
 - [G39：PiliPlus 文字与图标空白（2026-12-14）](analysis/2026-12-14-rca-g39-impeller-binning.md)：Flutter Impeller 字形绘制、Adreno 分箱阶段的位置寄存器查找与像素回归。
 - [G40：OpenGL ES 注册表属性缺失导致 PiliPlus 播放闪退（2026-12-14，12-15 归档）](analysis/2026-12-14-rca-g40-opengles-registry.md)：GL renderer 发现属性、GLVM shader 流、OpenGL 私有渲染状态与 PiliPlus 原路径验收。
+- [G44：原神进入场景后白屏（2026-12-17）](analysis/2026-12-17-rca-g44-genshin-texture-type.md)：Metal 纹理维度绑定契约、49 项原生对照矩阵与命令缓冲全失败因果链。
+- [G45：原神在 ir3 编译 `uclz` 时退出（2026-12-18）](analysis/2026-12-18-rca-g45-genshin-ir3-uclz.md)：五份崩溃报告、直接启动复现、`Unhandled ALU op: uclz`、`0037` 后端补丁与 varying/uniform 宿主回归。
+- [G46：原神进入 3D 场景后的残余渲染异常（2026-12-18）](analysis/2026-12-18-rca-g46-genshin-residual-rendering.md)：压缩纹理 usage、cube 渲染附件、Stencil8 创建与纹理 copy 格式四条待核契约。
 - [桌面、资源库、通知栏与控制中心 120 Hz 实测基线（2026-12-09）](analysis/2026-12-09-ui-gestures-120hz-baseline.md)：含 12-16 v0.3.3 发布内核复测。
 - [温控策略对齐与 Geekbench 7／120 Hz 手势实测（2026-12-15）](analysis/2026-12-15-thermal-policy-and-geekbench7.md)：CPU `90/82/95 °C` 与 GPU `90/85/95 °C` 对齐、开放 SCMI 4320／3532 MHz 上限、电池 42／45 °C 联动护栏，以及 `cpus=4`／`cpus=7` Geekbench 7 跑分与 `ui-fps.py` 四场景复测。
 
