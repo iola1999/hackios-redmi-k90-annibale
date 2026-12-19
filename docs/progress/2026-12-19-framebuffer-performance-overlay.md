@@ -2,30 +2,34 @@
 
 ## 1. 本轮结果
 
-内核、用户态和打包链路已完成性能悬浮窗。开发轮次通过 `fb_overlay=1` 默认开启，release 与日常载荷默认关闭，运行中保留 `kern.annibale.fb_overlay` 开关。
+内核、用户态和打包链路已完成性能悬浮窗实现与问题修复。开发轮次由 `cycle.py` 默认指向 `12377-fb-overlay7` 并携带 `fb_overlay=1` 开启，release 与日常载荷保持默认关闭且保留 `kern.annibale.fb_overlay` 运行时开关。
 
-最终真机内核为 `xnu12377-fb-overlay6.bin`，SHA-256 `950cae71765279277eb9a4e1585e95e1062c9aa05825c97dbc730528eade9742`。根盘 SHA-256 为 `e4f343876935b9a5ba01c8080c59ce851321bac48f92138643eabb50d5647cfa`，`orientd` SHA-256 为 `6f79e585bd63b5d513586b1fdcba212e9066be0c2d6dfe00f79c0aec7c20b66c`。
+最终真机内核为 `xnu12377-fb-overlay7.bin`（内核提交 `4aae580f`，SHA-256 `56850863b25bdc78688611f6d6856100af60d18e2eb4245ffdf08b878af11711`），用户态提交 `35b0533`（`orientd` SHA-256 `6f79e585bd63b5d513586b1fdcba212e9066be0c2d6dfe00f79c0aec7c20b66c`）。
 
-## 2. 验证结果
+## 2. 第二轮修复与验证结果
 
-- 宿主测试 `tools/tests/test-framebuffer-overlay.py` 成功，覆盖帧统计、镜像裁剪、旋转布局和渲染器。
-- XNU 26 内核构建成功，`orientd` 用户态目标构建成功，`package.py` 的 launchd 缓存一致性断言通过。
-- `fbov4` 启动巡回完成，渲染报告没有 `submissions closed`、fence timeout、GPU fault、panic 或缺帧记录。
-- 王者荣耀验证中 `kern.annibale.fb_orientation` 从 1 变为 3，回桌面恢复 1；横屏画面里的悬浮窗方向与游戏文字一致。
-- 运行时关闭后原区域无残留，重新开启后悬浮窗恢复。
-- 桌面连续滑动读数 60～61，静止 5 秒回落到 10，符合 `fbov4` 的硬件锁存序列。
+在初版（`9974a515` / `fbov4`）基础上，本轮静态审计并修复了空帧强翻页、与 `fb_dpu_scale` 冲突、每帧抢占 `sensors_lck`、横屏整行中转开销、固定 48 帧队列低帧率拖尾、60～120 fps 柱图截断以及 3 项被破坏的内核宿主回归测试。
 
-详细口径、开销数据和材料路径见[内核帧缓冲性能悬浮窗](../analysis/2026-12-19-framebuffer-performance-overlay.md)。
+- 8 项内核宿主测试全部成功：`test-framebuffer-overlay.py`、`test-framebuffer-yuv-composite.py`、`test-fb-dpu-scale.py`、`test-fb-flip-rows.py`、`test-fb-scale.py`、`test-fb-island.py`、`test-annibale-gpu-dispatch.py`、`test-annibale-cpufreq.py`。
+- XNU 26 内核构建成功，`fbov5`（`fb_src_tl=1`，冷机 38 °C）启动巡回完成，渲染报告无 `submissions closed`、fence timeout、GPU fault、panic 或 SpringBoard 重启。
+- 静止设置页与控制中心连续截图像素变化为 `0.0`，FPS 正确归零；桌面静止因时钟图标秒针 10 Hz 刷新 190 行显示 10 fps，CPU 占用 7%～8%。
+- 静止桌面执行 `sysctl kern.annibale.fb_overlay=0` 后 0.25 s 截屏即彻底无残留；桌面滑动瞬间拉升至 109 fps，0～120 fps 柱图层次清晰。
+- 王者荣耀验收中 `kern.annibale.fb_orientation` 由 1 切到 3，横屏旋转正确；退回桌面恢复 1 且无残留。
+
+详细口径、优化机理与材料路径见[内核帧缓冲性能悬浮窗](../analysis/2026-12-19-framebuffer-performance-overlay.md)。
 
 ## 3. 性能结论
 
-同轨迹开关对照中，悬浮窗使面板拷贝与合成阶段中位数增加约 0.25～0.48 ms/帧。120 Hz 下占单帧预算的 3%～6%。对照未出现稳定的 FPS 或触摸延迟回退；绝对帧率受电池约 42 °C、GPU 342 MHz 档和诊断日志参数影响。
+在冷机 38 °C、`fb_src_tl=1` 剔除 VSync 等待的纯净对照中：
 
-严格性能测量前仍应关闭悬浮窗。日常 release 默认关闭符合这一定位。
+- 竖屏桌面翻页：`overlayAfterLayers()` 净耗时中位数 **0.050 ms/帧**（p90 **0.073 ms/帧**），无变化帧仅 1 µs；整条拷贝+合成路径 p90 净增约 0.064 ms，占 120 Hz 单帧预算不到 1%。
+- 横屏王者荣耀（440 行覆盖）：`overlayAfterLayers()` 净耗时中位数 **0.077 ms/帧**（p90 **0.109 ms/帧**），含游戏画面波动的整条拷贝+合成增量约 0.08～0.33 ms/帧。
+
+严格帧率基线对比前仍建议关闭悬浮窗；日常 release 默认关闭。
 
 ## 4. 材料位置
 
-- 最终轮材料：`docs/progress/evidence/k90auto/kernel-12377-fb-overlay6-fbov4/`
-- 横屏查看图：`docs/progress/evidence/k90auto/kernel-12377-fb-overlay6-fbov4/run/smoba-landscape2-view-ccw.jpg`
-- 开关对照：`fps6-off-crop.png` 与 `fps6-on-crop.png`
-- FPS 对照：`fps6-active2-crop.png` 与 `fps6-idle2-crop.png`
+- 最终轮材料：`docs/progress/evidence/k90auto/kernel-12377-fb-overlay7-fbov5/`
+- 纯净耗时汇总：`ab-portrait-summary.json` 与 `ab-landscape-summary.json`
+- 静止即时关闭：`fbov5-idle-on.png` 与 `fbov5-idle-off-instant.png`
+- 滑动与横屏验收：`fbov5-active-swipe.png`、`fbov5-smoba-landscape-view.jpg`、`fbov5-after-smoba-home.png`

@@ -293,7 +293,7 @@ python3 tools/k90auto/respin.py docs/progress/evidence/k90auto/kernel-NAME-LABEL
 ```
 
 - 默认值：内核记录由 [`cycle.py`](cycle.py) 的 `KERNEL` 定义，可用 `--kernel` 选择；其余为 `--seconds 900`、`jobs/rc.jobs.interactive`、`GPU_SPEED=14`、CPU 参数 `cpus=4 bootcpu=7 small_cores_after=0`。启动测试轮后最多等 420 s 看到开机解锁，等不到就跳过操作并结束这一轮。
-- 桌面启动参数见 [`boot_profile.py`](boot_profile.py) 与内核默认值 [`annibale_boot_defaults.h`](../../hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h)；`cycle.py` 另启用 `gpu_log=1 touch_lat=1 fb_overlay=1`；前两项供报告使用，最后一项在开发轮默认绘制性能悬浮窗。`--boot-args` 覆盖桌面配置或内核默认值中的单个键。`CYCLE_FIXED_ARGS` 整组替换桌面配置并关闭内核默认值，`CYCLE_CPU_ARGS` 和 `GPU_SPEED` 分别设置 CPU 参数与 GPU 档位。`CYCLE_PROGRAMS=路径[:路径]` 往辅助盘的 `/annibale/bin` 添加程序。
+- 桌面启动参数见 [`boot_profile.py`](boot_profile.py) 与内核默认值 [`annibale_boot_defaults.h`](../../hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h)；`cycle.py` 另启用 `gpu_log=1 touch_lat=1 fb_overlay=1` 并默认指向包含悬浮窗修复的 `12377-fb-overlay7` 内核；前两项参数供报告使用，最后一项在开发轮默认绘制性能悬浮窗。`--boot-args` 覆盖桌面配置或内核默认值中的单个键。`CYCLE_FIXED_ARGS` 整组替换桌面配置并关闭内核默认值，`CYCLE_CPU_ARGS` 和 `GPU_SPEED` 分别设置 CPU 参数与 GPU 档位。`CYCLE_PROGRAMS=路径[:路径]` 往辅助盘的 `/annibale/bin` 添加程序。
 - 默认桌面载荷使用 `modem=0 bb=1 modem_no_wds=1`。可打开原版「设置 → 蜂窝网络」，实体基带保持关闭。对照旧版无入口的桌面时用 `--boot-args 'bb=0'`。从该日常载荷复用并显式启动实体基带时，`bb` 默认改为 `0`；测试原版 CommCenter 接管须显式指定 `bb=1`。
 - `--reuse ROUND_DIR` 从指定轮次复制载荷，只改启动参数，并按需导入出厂 Wi-Fi 地址。原内核、辅助盘和启动卷用哈希核对，重新编译或更换固件时使用 `--kernel`。
 - 打包从当前源码构建并签名 `input26-service` 和 `annsh`。清单的 `input26_sha256`、`annsh_sha256` 来自生成后的辅助盘。复用旧轮次前，先核对实际辅助盘内的程序版本。

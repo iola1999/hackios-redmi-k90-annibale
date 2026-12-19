@@ -42,7 +42,7 @@ GPU_STOP = "submissions closed"   # after this the compositor draws in software,
 UNLOCK_WAIT = 420           # boot to the home screen
 SETTINGS_ICON = (0.385, 0.70)   # second column, fifth row; 0.616 is the empty space beside it
 # Kernel record used unless --kernel selects another build.
-KERNEL = "12377-cellular-ui-default"
+KERNEL = "12377-fb-overlay7"
 # Additional host-built programs to copy into /annibale/bin; package.py builds annsh
 # and checks that trollstorehelper is present.
 BOOT_PROGRAMS = []
