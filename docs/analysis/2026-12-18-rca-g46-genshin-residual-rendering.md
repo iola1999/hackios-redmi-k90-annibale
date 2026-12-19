@@ -376,3 +376,115 @@ g51linkfix 轮（内核 12377-v033，libannibaleair.dylib 含 26 节管线时按
 **兼容模式回归状态。** 原症状（开兼容模式后画面冻结、只剩 UID）的根因是 G47 修复的 compare 采样校验，该校验在 g47fix 轮已按 macOS 原生语义放开并在设备验证。本轮尝试在设置中开启兼容模式做回归：合成触摸点按"确认"后对话框关闭但开关状态不变（连续四种手法：tap、hold 150 ms、swipe 微拖动、按像素精测坐标重试，均无效），设置行始终显示"点击开启"。同一套合成触摸在菜单、标签页、滚动列表上全部工作正常，唯独该对话框的确认按钮不生效，疑似小尺寸旋转 UI 元素的命中测试问题，属输入链路的独立缺陷，与渲染无关。兼容模式开启后的画面回归未执行，前提条件（compare 校验修复）已就绪。
 
 **结论。** G46 残余画面问题（天空黄绿块、角色暗化、水面光照异常、噪点）的最后一个根因——varying linkage 错位——已修复并通过真机验收。配合此前的 G44（纹理类型匹配）、G45（uclz）、G47（compare 采样校验）与分离深度模板修复，原神默认渲染路径在设备上画面正确。
+
+## 28. 人物噪点定位：G-buffer 生成通道全部排除，指向延迟光照合成（2026-12-19）
+
+27 节验收后用户复核发现残余缺陷：人物模型全身密集噪点、面部红黑色块，噪点逐帧变化（时域），环境场景无此问题。
+
+**取证（g52char 轮）。** 以 `ANNIBALE_THUMB_MATCH=Character` 抓取游戏内人物绘制：commit 9238 works 40-47 共 8 个 draw，均为 G-buffer 生成通道——3 张 920x424 颜色附件（格式 80/81/81）加 Depth32Float。8 个 draw 含 3 个顶点着色器、5 个片元着色器组合。
+
+works 42/43/44 共享同一组顶点缓冲与同一张 87824 字节索引缓冲，按索引区间顺序切分（[0,13830)、[13830,80826)、[80826,87822)），是同一人物网格的多个部位或材质。
+
+顶点描述符从 `/private/var/db/annibale-pipeharvest/Yuanshen.harvest` 按顶点+片元字节精确匹配恢复：attr0/1 float3 在流 1（stride 40），attr2-5 float2 与 attr6 uchar4n 在流 2，存在 stride 20（偏移 12）与 stride 12（偏移 4）两种变体，按缓冲区大小整除关系确定各 draw 的实际变体。
+
+输入端 ASTC 人物反照率纹理解码后画面干净，排除纹理损坏。
+
+**决定性对照（设备 vs 宿主同输入回放）。** 将 5 个材质组合（cap40 v1/f1、cap42 v2/f2、cap43 v2/f3、cap44 v2/f4、cap45 v3/f5）的捕获输入分别在 macOS 宿主（Metal 原生）与设备（annibale 驱动）上回放，逐像素对比三个颜色附件：
+
+| draw | 覆盖像素 宿主/设备 | 最大像素差 | 差>30 像素数 |
+| --- | --- | --- | --- |
+| cap40 | 39/39 | 1 | 0 |
+| cap42 | 4156/4156 | 14 | 0 |
+| cap43 | 1069/1069 | 194 | 4（852 非零中） |
+| cap44 | 5845/5845 | 21 | 0 |
+| cap45 | 1/1 | 1 | 0 |
+
+设备与宿主输出逐位一致（个别像素差为 fp16 舍入量级，cap43 out1 的 4 像素离群在 852 非零像素中占 0.5%，无结构意义）。宿主回放的人物轮廓画面干净，与参考一致。
+
+**结论。** 人物 G-buffer 生成通道的全部已捕获材质在设备上执行正确，噪点不在该通道引入。剩余嫌疑集中于下游：延迟光照合成通道（Hidden/Internal-DeferredShading，读取 G-buffer 计算最终颜色）及更后的后处理。
+
+时域噪声特征指向合成通道中依赖时间或抖动的采样路径（阴影、噪点 LUT、TAA），或人物专属卡通光照分支的 fp16 运算。g53comp 轮以 `ANNIBALE_THUMB_MATCH=DeferredShading` 抓取合成通道 draw，后续按同一回放对照方法验证。
+
+**副产品。** 设备端 annibalemetal 的绘制校验在回放中两次先于我方发现输入错误（索引缓冲越界、顶点流越界报错并拒绝执行），校验链工作正常。
+
+## 29. 人物噪点排查：精确状态回放链与三通道宿主-设备对照（2026-12-19 g54samp/g55samp 轮）
+
+28 节遗留问题：合成通道回放缺少精确的 sampler 状态与纹理绑定记录。本节补齐取证链并完成三组对照。
+
+**取证链补全（g55samp 轮插桩）。** 驱动抓取器新增：sampler 状态注册表逐项序列化（寻址/过滤/各向异性/lod 钳制）、片元与顶点纹理绑定指针表、抓取时刻全量绑定纹理直转储（含顶点纹理，绕过缩略图顺序与预算）、绘制完成后输出附件字节回读。实测 sampler 状态：全部 `addr 2 2 2`（clamp）、`min 1 mag 1 mip 1`（三线性）、`aniso 1`（关闭）、lod 0 到 FLT_MAX。
+
+顶点描述符无法从抓取恢复时，按顶点+片元模块字节在 `/private/var/db/annibale-pipeharvest` 的 harvest 记录中精确匹配恢复（harvest 记录随管线创建写入完整 `rwa_render_shape`）。
+
+**回放器泛化。** `replay-char2` 完全由 plist 驱动：纹理绑定按指针名加载 annibale-raw 转储（含 ASTC 全部 mip 层）、sampler 按实测串重建、顶点描述符可外接 harvest 恢复记录、颜色附件格式与数量按管线 shape、非索引绘制正确走 drawPrimitives。metallib 以单函数模板重打包捕获 bitcode（宿主版本标记 0x8001，设备版本 1）。
+
+**三组同输入对照（宿主 Apple Metal vs 设备 annibale）。**
+
+| draw | 性质 | 覆盖像素 宿主/设备 | 差异 |
+| --- | --- | --- | --- |
+| w511 | 人物网格简单材质（RGB10A2 输出，tex 隐式导数采样 1024 反照率） | 18051/18051 | 7340/120万 像素各差 1/1023 最低位 |
+| w59 | 人物复杂材质（txb bias、多路 alpha/dissolve 剔除） | 0/18 | 宿主零输出、设备 18 像素，方向为宿主少渲染 |
+| w163 | 延迟光照合成（读 G-buffer 三件套+深度，双 RG11B10 输出） | 367599/367599 | 31.4 万/39 万像素各差 1 个 fp 尾数最低位，无结构性离群 |
+
+设备连续两次回放逐位相同，单 draw 执行无不确定性。w163 的差异分布与内容相关（纹理细节区密、纯色区零差异），量级为 fp16 舍入最低位，单帧不可见。w59 的宿主零输出疑为宿主侧 fp16 varying 或剔除路径怪癖，方向与噪点无关，未深挖。
+
+**结论。** 在精确状态下，生成通道与合成通道的单帧执行在设备上均无产生可见噪点的发散。时域噪点只剩两类来源：逐帧变化的输入数据（阴影图、环境光传感器等上游生成通道），或多 draw 同帧交互（深度/覆盖）。下一步取证帧对输入差异。
+
+**操作事故记录。** annsh 的 `pull PATH`（无偏移参数）语义是把内核收件箱内容写入 PATH——误当文件读取用，把设备上 Yuanshen.harvest 覆盖成 128 字节。harvest 只影响预热性能并随新管线创建重建，但当轮失去了布局参考。读设备文件用 `outbox`。
+
+## 30. 人物渲染异常根因定位：面剔除缺失导致反面外扩描边覆盖主体（2026-12-19）
+
+**结论。** 原神人物全身偏暗呈深蓝紫、面部出现红黑色块以及局部时域闪烁噪点的根因，是 Metal 驱动层和 AIR 后端完全未实现面剔除（`setCullMode:` 与 `setFrontFacingWinding:` 为空实现，AIR 硬编码 `PIPE_FACE_NONE`）。原神人物使用反面外扩描边（Inverted-Hull Outline），描边网格沿法线向外挤出并依赖 `MTLCullModeFront` 剔除正面、只绘背面形成轮廓线。面剔除缺失后，描边网格的正面比人物主体更靠近相机，直接通过深度测试，将 95% 以上的人物表面覆盖为深色描边壳，并在边缘与眼部贴片处产生深度竞争（Z-fighting）。
+
+**前置纠偏。** 29 节中的 w511 经 NIR 核查为运动矢量通道，不负责人物颜色；随后 g56col 轮在驱动抓包插桩（嵌入 `vattrs`/`vlayouts`/`colorFormats`、`ANNIBALE_MATCH_MINCOUNT=500`）下捕获了真正的人物主体着色通道 `rv-388-23816-117.plist`（33498 索引，3 颜色附件格式 80/81/81）。此外，对比白天（`g52char/rv-370-9238-44.plist`）与夜晚（`g56col/rv-388-23816-117.plist`）的 `FGlobals`，`_LightColor0` 从 `[2.57, 2.12, 1.17]` 变为 `[0.41, 0.75, 1.10]`，`_ES_CharacterMainLightColor` 从 `[1.0, 0.92, 0.70]` 变为 `[0.55, 0.71, 0.85]`，光照 uniform 随游戏内时间正常更新，缓存冻结假设成立条件不存在。
+
+**四项直接实证。**
+
+1. **宿主 Apple M5 Ultra 与真机同输入回放 `c117` 逐像素一致。** 用 MetalToolchain 的 `metal-opt -mtriple=air64_v20-apple-macosx14.0.0` 与 `metal` 将捕获的 `c117` bitcode 编为原生 macOS metallib，并将回放器深度附件改为 `MTLStorageModePrivate` 后在宿主执行，与真机回放对比：`out0`/`out1`/`out2` 覆盖率均为 21996/21996，`out0` 最大差 1，`out1`/`out2` 均值绝对差 0.12～0.20/255，主体着色通道本身在设备上执行正确。
+2. **实时游戏 G-buffer 取证（`docs/progress/evidence/k90auto/kernel-12377-v033-g53comp/raw/`）。** 进入 `DeferredShading` 前的真实 G-buffer（`0x3a9309400` 法线、`0x388de0280` Albedo、`0x1234b5400` Specular）中，草地、树木、岩石的颜色与法线均正常；人物区域（`x=400..520, y=120..360`）则呈现明确分层：
+
+   | `spec.A`（MatID） | 像素数 | 占比 | `norm` RGB 均值 | `alb` RGB 均值（`A`） | `spec` RGB 均值 | 对应通道 |
+   | --- | ---: | ---: | --- | --- | --- | --- |
+   | 5 | 7713 | 95.4% | `[128.0, 128.0, 128.0]` | `[76.0, 61.0, 84.4]`（57.0） | `[76.0, 61.0, 84.4]` | 人物外扩描边 |
+   | 4 | 371 | 4.6% | `[105.7, 113.1, 131.7]` | `[146.6, 136.0, 140.9]`（57.0） | `[171.1, 166.3, 169.7]` | 人物主体着色 |
+
+   人物 95.4% 的像素被 `MatID=5` 占据，法线为平坦常数 `[128, 128, 128, 0]`，`alb` 与 `spec` 逐像素相等（如白裙区域被盖成深蓝紫 `[82, 74, 101]`）；法线图上人物呈纯灰剪影，夹杂零星彩色单像素点，即深度竞争下透出的 4.6% 真实主体法线。
+3. **描边着色器反汇编吻合。** 扫描 `Yuanshen.harvest` 匹配到 15 条含 `_OutlineWidth` 且输出 3 个渲染目标的人物描边管线，片元 IR 末尾明确写出 `SV_Target1.a = 0xH3328`（`57/255`）、`SV_Target2.a = 0xH2505`（`5/255`，即 `MatID=5`），且 `SV_Target1.rgb` 与 `SV_Target2.rgb` 写入同一份描边色，与 G-buffer 实测逐字节一致。
+4. **驱动与 AIR 源码定位。** `hackios-xnu-kernel/tools/userland-driver/annibalemetal_renderencoder.inc:692-694` 中 `setCullMode:`、`setFrontFacingWinding:`、`setTriangleFillMode:` 均为空实现，同文件 `1193` 行 `setDepthBias:slopeScale:clamp:` 同样为空实现；`hackios-xnu-userland/tools/mesa/air/air_metal_render_create.inc:450` 硬编码 `.cull_face = PIPE_FACE_NONE`，且未显式设置 `front_ccw`、多边形填充模式与多边形偏移。
+
+## 31. 前置静态分析：面剔除、绕向与深度偏移的硬件契约与方案（2026-12-19）
+
+**绕向极性与四方契约核对。** Metal、Vulkan、freedreno A8XX 与 Gallium 软件光栅器在当前负 Y 视口（`air_metal_render_draw.inc:620`，`viewport.scale = { vw/2, -vh/2, zscale }`）下的正面判定完全同向，无需符号翻转：
+
+- **macOS 原生实测（Apple M5 Ultra）**：以 NDC 屏幕顺时针三角形 `(-1,+1)→(+1,+1)→(-1,-1)` 与逆时针三角形实测 `MTLCullMode`（0=None、1=Front、2=Back）× `MTLWinding`（0=CW、1=CCW）共 12 组组合并输出 `[[front_facing]]`：`CW` 配 `MTLWindingClockwise` 时 `front_facing=true`、`Front` 剔除、`Back` 保留；切换为 `MTLWindingCounterClockwise` 后全部反转。
+- **freedreno A8XX 硬件映射**：`src/gallium/drivers/freedreno/a6xx/fd6_rasterizer.cc:55-69` 将 `cull_face`、`!front_ccw`、`offset_tri`、`offset_scale`、`offset_units`、`offset_clamp`、`fill_front` 直接写入 `GRAS_SU_CNTL`（A8XX `0x8209`）、`GRAS_SU_POLY_OFFSET_*`（A8XX `0x808a..0x808c`）与 `GRAS_RAST_CNTL`；同仓 Turnip（`tu_pipeline.cc:3496`）将 `VK_FRONT_FACE_CLOCKWISE` 直接映射为 `GRAS_SU_CNTL.front_cw = 1`。因此 `MTLWindingClockwise (0) -> front_ccw = 0`、`MTLWindingCounterClockwise (1) -> front_ccw = 1`。
+- **宿主软件光栅器一致**：`llvmpipe`（`lp_setup_tri.c:1076-1085`）与 `softpipe`（`sp_setup.c:383-392`）在 `front_ccw = 0` 时对屏幕空间 CW 三角形判定为正面，与 Metal 及 freedreno 一致。
+- **`[[front_facing]]` 收益**：`Yuanshen.harvest` 中共有 41 处 `air.front_facing`（双面布料、发丝、植被法线翻转），接通 `front_ccw` 后片元 `nir_load_front_face` 与双面模板正背面选择将同步修正。
+
+**深度偏移契约核对。** macOS 原生实测（Apple M5 Ultra，`Depth32Float` 清除为 0.5、平面三角形 `z=0.5`）：`bias = -10` 在 `Less` 下通过、`Greater` 下拒绝；`bias = +10` 在 `Greater` 下通过、`Less` 下拒绝，确认正 `depthBias` 向 `+Z` 偏移。`fd6_rasterizer.cc:67-69` 与 `tu_pipeline.cc:3079-3081` 均直接传递 `offset_scale`/`offset_units`/`offset_clamp`，当 `bias != 0 || slope != 0` 时开启 `offset_tri = 1`；`offset_units_unscaled = 0` 与 Metal 规范按最小可分辨深度步长缩放一致。
+
+**设计决策与范围。**
+
+1. **跨层 ABI（`struct rwa_draw` 末尾追加，352→376 字节）**：在 `hackios-xnu-userland/tools/mesa/air/air_metal_render.h` 与 `hackios-xnu-kernel/tools/userland-driver/annibalemetal.m` 末尾追加 `cull_mode`（352）、`front_facing_winding`（356）、`triangle_fill_mode`（360）、`depth_bias`（364）、`depth_bias_slope_scale`（368）、`depth_bias_clamp`（372），两端同步更新 `_Static_assert`/`static_assert` 并校验 Metal 枚举值。全零默认值对应 Metal 默认状态（`None`、`CW`、`Fill`、无偏移）。
+2. **驱动侧**：将 `annibalemetal_renderencoder.inc` 顶部的 G31 诊断辅助拆出至 `annibalemetal_g31_trace.inc`（同步更新 `test-metal-g31-trace.py`），使 `annibalemetal_renderencoder.inc` 降至 876 行、`annibalemetal.m` 控制在 1199 行（均满足单文件 ≤ 1200 行约定）。在编码器中接通 `setCullMode:`、`setFrontFacingWinding:`、`setTriangleFillMode:`、`setDepthBias:slopeScale:clamp:`，经 `AnnibaleMetalWork`（`annibalemetal_work_private.h`）与 `annibalemetal_commandbuffer.inc` 传入 `struct rwa_draw`。
+3. **AIR 光栅器 CSO 动态缓存（新增 `air_metal_rast.inc`）**：将 `struct rwa_render` 中预建的 `void *rast[2][2][2]` 替换为与 `air_metal_alpha.inc` 同构的 8 槽 LRU 懒建缓存 `rast_states[8]`，在 `RWA_LOCKED` 保护下按动态光栅化键按需创建（`-0.0f` 与 `NaN` 归零，无偏移时忽略 `clamp`），淘汰时先解绑并 `state_forget()` 再销毁，并加入 `tools/k90auto/build-air.py` 的 `FILES`。
+4. **`setDepthClipMode:` 暂不混入**：`MTLDepthClipModeClamp` 在 A7XX/A8XX 上会触发 `fd6_emit_non_ring` 的独立 zclamp 路径，留待单独验证。
+
+## 32. 真机实现与验收：光栅化状态 20/20 与原神人物恢复正常（2026-12-19 g57cull 轮）
+
+**宿主单元测试。** 新增 `hackios-xnu-userland/tools/mesa/tests/test-air-rast-cache.py`（`-Wall -Wextra -Werror -fsanitize=address,undefined`），覆盖 3 项枚举映射与非法值拒绝、`-0.0f`/`NaN`/零偏移 clamp 归一化、8 槽 LRU 命中刷新与逐出顺序、解绑前置检查以及创建失败安全回退，实测 `ALL PASS (9 creates, 9 deletes)`；驱动侧 `test-metal-g31-trace.py`（PASS）、`test-g32-probe.py`（6/6 PASS）及 `test-air-rwa-lock-narrowing.py`（ALL PASS）均通过。
+
+**构建与上机（`g57cull` 轮）。** 使用 `tools/k90auto/build-air.py` 构建 arm64e `libannibaleair.dylib`，搭配内核 `xnu12377-v033.bin` 经 `tools/k90auto/cycle.py g57cull --kernel 12377-v033 --tour "home@3*2"` 完成打包、启动与桌面校验。桌面轮次 `render-report.txt` 无 GPU 异常或进程重启，backboardd/SpringBoard 全部提交 `errors 0`，图标与小组件正常。
+
+**Adreno 830 真机硬件契约探针（20/20 通过）。** 编译独立 arm64e Metal 探针（Metal 2.4 / iOS 16 目标）在真机 Adreno 830 上运行，逐项核对结果与 Apple M5 Ultra 原生 Metal 完全一致：
+
+- `MTLCullMode`（None/Front/Back）× `MTLWinding`（CW/CCW）× 三角形绕向（CW/CCW）含 `[[front_facing]]` 输出：12/12 通过。
+- `MTLTriangleFillMode`（Fill 66 像素中心命中 vs Lines 39 像素中心镂空）：2/2 通过。
+- `setDepthBias:slopeScale:clamp:`（`Depth32Float`，`Less`/`Greater` × `bias = 0, -1000, +1000`）：6/6 通过。
+
+**原神真机画面与日志验收。** 在 `g57cull` 轮启动 `com.miHoYo.Yuanshen` 进入 3D 大世界（蒙德城外草地）与角色属性界面并无损截屏（留存目录 `docs/progress/evidence/k90auto/kernel-12377-v033-g57cull/`：`genshin-6-world.png`、`genshin-8-charmenu.png`）：
+
+- **3D 大世界**：主角荧的白色裙装、金色饰边、青色菱形发光件、金发与浅桃肤色全部恢复正常，外轮廓呈现细锐的卡通描边，原有的深蓝紫遮蔽与时域闪烁噪点完全消失。
+- **角色属性近景**：正面面部、金色双眼、睫毛、发花、服饰层次与地面倒影渲染清晰，无红黑块或描边穿透。
+- **运行稳定性**：游戏运行期间 `Yuanshen` 日志 4337 行中 0 条图形报错，稳态心跳 30～31 commits/s（`errors 0`），全程 `GPU stop lines: 0`；测试结束后退回桌面待机，SpringBoard 与 backboardd 无重启。
+
+
