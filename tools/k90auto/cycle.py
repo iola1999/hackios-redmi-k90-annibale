@@ -47,7 +47,7 @@ KERNEL = "12377-cellular-ui-default"
 # and checks that trollstorehelper is present.
 BOOT_PROGRAMS = []
 # These are observations used by cycle's report, not desktop defaults.
-TRACE_ARGS = "gpu_log=1 touch_lat=1"
+TRACE_ARGS = "gpu_log=1 touch_lat=1 fb_overlay=1"
 NAS_READ_ONLY_ARGS = "modem=3 bb=0 modem_no_wds=1 modem_nas_subscription=1 modem_nas_trace=1"
 NAS_UNSAFE_KEYS = {"modem_pin_verify", "modem_wds_manual", "modem_enroll", "modem_loc_probe", "ipa_data"}
 TOUR = [

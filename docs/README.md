@@ -6,6 +6,7 @@
 
 - [更新日志与升级说明](../CHANGELOG.md)：按版本查看改动、下载发布包，按已安装的版本选择升级步骤。
 - [v0.3.3 发布记录（2026-12-16）](progress/2026-12-16-release-v0.3.3.md)：亮度跳变、PiliPlus 播放和照片墙纸修复，发布包校验与 120 Hz 手势复测。
+- [内核性能悬浮窗（2026-12-19）](progress/2026-12-19-framebuffer-performance-overlay.md)：内核合成性能监控、横竖屏旋转、运行时开关与真机验收。
 - [issue 29 控制中心录屏修复（2026-12-17）](progress/2026-12-17-issue29-screen-recording.md)：`AVAssetWriter` 调用方与 `mediaplaybackd` 的双边编码器注册，真机录屏验收。
 - [v0.3.2 发布记录（2026-12-14）](progress/2026-12-14-release-v0.3.2.md)：Iris 硬件编码、Mac 原版接收器投屏和发布包校验。
 - [v0.3.1 发布记录（2026-12-14）](progress/2026-12-14-release-v0.3.1.md)：构建与下载校验、隔空投送发现、PiliPlus 显示、镜像列表和基带重启复测。
@@ -77,6 +78,7 @@
 
 ## 5. 图形、显示与性能
 
+- [内核帧缓冲性能悬浮窗（2026-12-19）](analysis/2026-12-19-framebuffer-performance-overlay.md)：面板锁存 FPS 口径、方向链路、合成开销和真机验收。
 - [P23 第二阶段研究计划（2026-12-14，待评审）](plan/2026-12-14-p23-power-and-frame-pacing.md)：同机息屏与亮屏静置功耗、后摄附近温升、两页主屏横滑的帧间隔和跟手延迟。
 - [A830 GPU 启动参考](analysis/2026-10-24-a830-command-startup.md)。
 - [IOMobileFramebuffer 的 selector 名字与 iOS 26.6 完整表](analysis/2026-10-28-iomfb-selector-names.md)。
