@@ -24,7 +24,7 @@ K90 有 tsens 与 vadc 热源，但内核没有提供 thermalmonitord 可匹配�
 
 ## 4. 推测
 
-Tarc 可由 tsens0/1/2 热点合成，TN0n 可先映射 pm8550_flash_therm；这是可实现方案，但未验证 thermalmonitord 是否要求更多传感器同时有效。真机判据是放行后 thermalmonitord 能匹配服务、收到 type 15 温度事件，并进入后续控制路径。
+Tarc 拟由 tsens0／1／2 的热点合成。DTS 的 pm8550_flash_therm 只对应 flash 热区，TN0n 尚缺可靠来源。V57AP 十项 requiresWatchDog 均为 false，仍需验证 Tarc 单独可用时的原版控制循环。
 
 ## 5. 已排除的原因
 

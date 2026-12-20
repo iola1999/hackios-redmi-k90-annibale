@@ -6,7 +6,7 @@
 
 - 只有 loader 启动时已经插着的数据线能让电脑枚举出 `xnuloader`。开机后才插上的线，无论在 iOS 运行期间还是内核返回 loader 之后，电脑都看不到手机。
 - 插线检测由 UEFI 的 `UsbConfigDxe` 每 100 ms 的定时事件完成。内核运行期间以及资源保留返回之后，loader 屏蔽了本核中断，定时事件不再执行，插线状态一直停在「未连接」。
-- 可行方案是 loader 在自己的轮询里主动触发这个固件定时事件。动手前要先核对三项风险，见第 6 节。
+- loader 主动分派固件事件是候选方案。实现以[详细设计 §7](../plan/2026-12-21-power-sleep-usb-design.md#7-p25-首次插线与-loader-恢复)的事件寿命、中断状态与资源检查为准。
 - 在修复之前，取日志必须插着数据线开机。内核 `3cf5f17f` 起，五指退回也只在连着电脑时生效。
 
 ## 2. 实测现象
@@ -29,7 +29,7 @@
 - `UsbConfigDxe` 在 `0x4378`～`0x43d0` 创建定时通知事件，回调 `0x4740`，事件句柄存于 `0x147C0`，随后立即触发一次，再设为 100 ms 周期。
 - 回调经 `0x75AC`（`UsbConfigPortsQueryConnectionChange`）调用 UsbPwrCtrl 协议的 `GetTypeCPortStatus`，结果写入端口句柄 `+0x10`：0 为未连接，1 为设备侧，2 为主机侧。设备模式下插入分支还会执行 `InitCommon` 与 `InitDevice`。
 - loader 调用的 `handle_event` 进入 `UsbDeviceDxe` `0x1764`，再到 `UsbfnDwc3Dxe` 的 `UsbfnDwcCorePoll`（`0x6350`）。后者只读取上面缓存的连接状态（`0x78E8`），不访问硬件。
-- 缓存变为「已插入」后，`0x6174`（`UsbfnDwcCoreCableStatus`）查询充电口类型，最多重试 100 次、每次等待 10 ms。SDP／CDP 时设置 VBUS 有效覆盖位，初始化 DWC3 并置位 `DCTL.RUN_STOP`。
+- `UsbfnDwc3Dxe` 的 `0x6174` 在端口类型持续为 8 时最多执行 101 次 10 ms 等待，耗尽后仍有初始化路径。实际耗时需分别测量事件回调与 `handle_event`。
 - `QCOM_USB_INIT_EVENT_GUID` 只在启动时由 `0x1C84` 处理一次，负责安装设备实例并绑定 `UsbfnDwc3Dxe`，与插线检测无关。
 
 ## 4. loader 轮询时检测停住的原因
@@ -41,17 +41,17 @@
 
 ## 5. loader 侧方案（未实现）
 
-- 在 `usb_poll_command` 与 `usb_wait` 调用 `handle_event` 之前，由 loader 调用 `BS->signal_event` 触发 `UsbConfigDxe` 的定时事件。在应用级 TPL 调用时，DXE 核心会立即执行回调，效果与一次定时器到期相同。
+- `BS->signal_event` 可能触发其他待处理的事件，Mu 在降低 TPL 时还可能开启中断。先在独立环境验证分派范围和整个回调期间的中断状态。
 - 事件句柄定位：用 UsbConfig 协议 GUID `e722b03f-b250-42ce-8ebd-5bd51812d037` 取得接口，由接口 `+0x30` 处的函数指针减 `0x159C` 得到驱动基址，取基址 `+0x147C0` 的事件句柄。
-- 定位后逐项校验：接口首字为 `0x20001`；接口相对基址的偏移为 `0x14408` 或 `0x142E0`；事件对象首字为 `evnt` 签名。任何一项不符就不启用，固件更新后也不会误触发。
-- 首版触发条件为中断已屏蔽、未连接、且本次开机从未连上，间隔至少 100 ms。这样不会进入断开分支的停止流程。
+- 除接口版本、镜像范围和地址外，还要验证当前事件的类型、回调、代次与有效期。两个关闭点都会清空句柄槽。
+- 首版只处理本次启动的首次连接。排除传输等待、在途端点、故障与保留状态，按详细设计逐项确认。
 
 ## 6. 风险与待核
 
-- 回调会读 PMIC，大概率经 SPMI。内核自己的 SPMI 访问用 loader 不共享的自旋锁保护，需要确认并发安全。现有 `charger_poll` 每 5 秒已有类似调用。
-- 回调会读取若干 UEFI 变量（`UsbCCLaneOverride`、`UsbfnForceComplianceMode`、`UsbfnMaxSpeed` 等），需要确认这些读取不访问 UFS，否则违反「内核持有存储时 loader 不碰存储」的约束。
+- 端口状态的主路径与后备路径由配置选择。核对实际后端，以及它和 XNU 的 SPMI、GLINK 并发访问。
+- 当前 Mu 构建的变量查找使用内存。两个 DXE 分别有 `UsbfnMaxSpeed` 的写入与读取点，见[变量服务复核](../plan/2026-12-21-power-sleep-usb-design.md#72-变量服务的实际行为)。
 - 回调还会经 NPA／RPMh 投票，需要确认不会与内核冲突。
-- 充电口类型查询最长约 1 秒，期间 loader 不处理 `block_poll`，也不喂看门狗。
+- 按完整同步调用的最大耗时核对块请求和看门狗预算。无法保证服务间隔时关闭运行态分派。
 - Mac 口若被识别为 DCP 或浮空，固件会标记已插入但不启动控制器，需要实测 Mac 口的识别结果。
 
 ## 7. 验证步骤

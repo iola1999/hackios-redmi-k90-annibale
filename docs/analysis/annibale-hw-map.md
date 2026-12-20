@@ -74,8 +74,8 @@ dtc -I dtb -O dts -o annibale-merged.dts hackios-xnu-kernel/Mu-Silicium/Platform
 | 项 | 节点路径 | compatible | reg/基址 | GPIO | 电源/时钟 | 状态 |
 |---|---|---|---|---|---|---|
 | MDP | `/soc/qcom,mdss_mdp@ae00000`（`mdss_mdp`） | `qcom,sde_kms` 系 | `0xae00000+0x100000` | — | dispcc | okay |
-| DSI ctrl0 / phy0 | `/soc/qcom,mdss_dsi_ctrl0@ae94000` / `qcom,mdss_dsi_phy0@ae95500` | `qcom,dsi-ctrl-hw-v2.9` / `qcom,dsi-phy-5nm` | `0xae94000+0x1000` / `0xae95500+0x2b4` | — | dispcc + 面板电 | okay |
-| DSI ctrl1 / phy1 | `/soc/qcom,mdss_dsi_ctrl1@ae96000` / `qcom,mdss_dsi_phy1@ae97500` | 同上 | `0xae96000+0x1000` / `0xae97500+0x2b4` | — | 同上 | okay |
+| DSI ctrl0 / phy0 | `/soc/qcom,mdss_dsi_ctrl0@ae94000` / `qcom,mdss_dsi_phy0@ae95500` | `qcom,dsi-ctrl-hw-v2.9` / `qcom,dsi-phy-v7.2` | `0xae94000+0x1000` / PHY `0xae95000+0xa00` / PLL `0xae95500+0x400` | — | dispcc + 面板电 | okay |
+| DSI ctrl1 / phy1 | `/soc/qcom,mdss_dsi_ctrl1@ae96000` / `qcom,mdss_dsi_phy1@ae97500` | 同上 | `0xae96000+0x1000` / PHY `0xae97000+0xa00` / PLL `0xae97500+0x400` | — | 同上 | okay |
 | TE | —（`sde_dsi` 属性 `qcom,platform-te-gpio`） | — | — | **GPIO86**，组 `sde_te_active`（function `mdp_vsync`） | — | — |
 | 复位 | —（面板配置属性 `qcom,platform-reset-gpio`） | — | — | **GPIO98** `<&tlmm 98 0>`，组 `sde_dsi_active`；复位序列 `<1 10ms 0 10ms 1 10ms>` | — | — |
 | 面板电 | `/soc/dsi_panel_pwr_supply_p11` 等 | — | — | — | `vdd=L11B(ldob11) 1.0–1.1V`、`vci=L13B(ldob13) 2.9V`、`vddio=L2G(ldog2) 1.8V`、`tvdd=L4B(ldob4) 1.8V`、`avdd 4.6–6.0V/600mA`、`vddd=display_panel_vddd`（fixed） | okay |
@@ -86,12 +86,12 @@ dtc -I dtb -O dts -o annibale-merged.dts hackios-xnu-kernel/Mu-Silicium/Platform
 | 配置节点 | 类型 | 分辨率 | 帧率 | DSC | 备注 |
 |---|---|---|---|---|---|
 | `qcom,mdss_dsi_nt37801_wqhd_plus_vid`（`dsi_nt37801_amoled_video`，**`qcom,dsi-default-panel` 指向它**） | video mode, burst，4+4 lane，双 DSI（ctrl0+ctrl1） | 1440×3200（0x5a0×0xc80）；hfp 0x64/hbp 0x14/hpw 0x14，vfp 0x2c/vbp 0x14/vpw 0x02 | 120Hz（timing@0）/60Hz（timing@2） | slice 720×40（0x2d0/0x28），pentile SPR | "nt37801 amoled video mode dsi csot panel with DSC"，Novatek NT37801 DDIC，CSOT 面板，bpp 24，bl_ctrl_dcs（0x51，上限 0x7ff） |
-| `qcom,mdss_dsi_p11_42_0d_0a_p10_dsc_cmd`（`dsi_p11_42_0d_0a_p10_dsc_cmd`，**Mu-Silicium 面板 XML 用的是它**） | cmd mode，DSC | **1156×2510**（0x484×0x9ce）；hfp/hbp 0x40/hpw 0x20，vfp/vbp 0x40/vpw 0x20 | 120Hz | slice 578×10（0x242×0x0a） | 「xiaomi p11 42 0d 0a cmd mode dsc dsi panel」；bitclk `0x47d2d740`；on-command 5802 字节；`mi,panel-id=<0x503131 0x50420d0a>`（「P11\r…\n」），esd-err GPIO87，亮度上限 0x3fff |
+| `qcom,mdss_dsi_p11_42_0d_0a_p10_dsc_cmd`（`dsi_p11_42_0d_0a_p10_dsc_cmd`，**Mu-Silicium 面板 XML 用的是它**） | cmd mode，DSC | **1156×2510**（0x484×0x9ce）；hfp/hbp 0x40/hpw 0x20，vfp/vbp 0x40/vpw 0x20 | 120／90／60 Hz，Mu XML 匹配 [60 Hz 命令表](../plan/2026-12-21-power-sleep-usb-design.md#51-先选对命令表) | slice 578×10（0x242×0x0a） | 「xiaomi p11 42 0d 0a cmd mode dsc dsi panel」，bitclk `0x47d2d740`，on-command 5802 字节，`mi,panel-id=<0x503131 0x50420d0a>`（「P11\r…\n」），esd-err GPIO87，亮度上限 0x3fff |
 | 同族变体 | cmd/video、cphy、ddicspr 等 | — | — | — | `..._p11_42_0d_0a_dsc_cmd`、`..._p11_42_02_0b_dsc_cmd`、`nt37801_fhd_plus_cmd`、`qsync_wqhd_plus_vid_cphy` 等 10 余个 |
 
 `tools/dts2panelxml.py` 已用字段：
 
-- `qcom,mdss-dsi-panel-width/height`、`h-/v-front-porch`、`h-/v-back-porch`、`h-/v-pulse-width`、`panel-framerate`、`panel-clockrate`、`panic-lanes`、`mdss-dsc-slice-width/height`、`dsc-version`（默认 0x11）、`on-command`（6 字节头命令流 → UEFI XML `<type> data [delay]`）。
+- `qcom,mdss-dsi-panel-width/height`、`h-/v-front-porch`、`h-/v-back-porch`、`h-/v-pulse-width`、`panel-framerate`、`panel-clockrate`、`panic-lanes`、`mdss-dsc-slice-width/height`、`dsc-version`（默认 0x11）、`on-command`（7 字节头命令流 → UEFI XML `<type> data [delay]`）。
 - 这些属性分布在节点的 `qcom,mdss-dsi-display-timings/timing@N` 子块内（工具按 label 抓整块所以能命中）。
 - 用法：`python3 tools/dts2panelxml.py <merged.dts> dsi_p11_42_0d_0a_p10_dsc_cmd <out.xml> <PanelName>`。
 - DisplayDxe 按 `<PanelName>`/DDIC ID 匹配，K90 DDIC 自报 ID 仍未取得（待日志）。
@@ -160,17 +160,17 @@ SMMU 关系：外设（含 modem 侧 IPA/PCIe）StreamID 全部汇入 **apps_smm
 
 | 总线 | 片上设备（地址） | 备注 |
 |---|---|---|
-| i2c@a80000 (SE0) | `nq@0x28`（`qcom,sn-nci`） | NFC（NCI） |
+| i2c@a80000 (SE0) | `nq@0x28`（`qcom,sn-nci`） | NFC，VEN 34、CLKREQ 35、IRQ 75。GPIO35 归属与安全域条件见[外设设计](../plan/2026-12-20-nonstandard-peripherals-design.md#5-nfc-资源与传输) |
 | spi@a88000 (SE2，别名 spi0) | **`goodix@0` 触摸（§3）** | 15MHz CS0 |
-| i2c@a8c000 (SE3) | `fsa4480@0x42` | USB Mux/Type-C 开关（wcd939x@0xe 禁用） |
+| i2c@a8c000 (SE3) | `fsa4480@0x42` | Type-C 模拟开关节点启用，芯片型号待核。USB 和 DP 引用的 WCD939x 开关 `@0xe` 禁用，见[路由核对](../plan/2026-12-20-nonstandard-peripherals-design.md#8-type-c-模拟开关) |
 | i2c@a94000 (SE5) | `sc8585_master@0x6e`、`bq27z561_standlone@0x55` | 充电泵 + 电量计 |
-| i2c@a98000 (SE6) | `hl7603@0x77` | 无线充电 RX（小米 SC96281/NU1652 FOD 数据节点在 /soc 下） |
+| i2c@a98000 (SE6) | `hl7603@0x77` | 升压旁路器件。原厂 `hl7603.ko` 与无线充电配置见[充电设计 §3.6](../plan/2026-12-20-charging-design.md#36-se6-升压旁路与无线充电) |
 | uart@a9c000 (SE7) | 控制台（§2） | 别名 serial0 |
 | i2c@880000 (SE8) | `qcom,cam-sensor2@0x7a`、eeprom@0x50 | 摄像头（CCI 伴生） |
 | i2c@884000 (SE9) | `qcom,cam-sensor1@0x10`、eeprom@0x51 | 摄像头 |
 | uart@898000 (SE14) | 高速 UART（§2/§6） | 别名 hsuart0 |
-| spi@89c000 (SE15) | `ir-spi@0` | 红外发射 |
-| i2c@980000 (hub0) | `tfa98xx_1@0x36`、`tfa98xx_2@0x34`（NXP TFA98xx 功放，与 Sia91xx 二选一，实装哪种未确认，见[音频调研](2026-11-02-audio-and-volume.md) §5）、`sipa_i2c_R@0x6c`、`sipa_i2c_L@0x6e`（Sia91xx） | 音频功放两条线 |
+| spi@89c000 (SE15) | `ir-spi@0` | 红外发射。QUP2 s7 用 GCC `0x52010` bit17，原厂请求 1.92 MHz、32 bit，见[红外设计](../plan/2026-12-20-nonstandard-peripherals-design.md#3-红外波形与接口) |
+| i2c@980000 (hub0) | `tfa98xx_1@0x36`、`tfa98xx_2@0x34`、`sipa_i2c_R@0x6c`、`sipa_i2c_L@0x6e` | [M3](../backlog/multimedia.md) 已记录双路 TFA9866。其他批次按[功放探测结果](../plan/2026-12-20-nonstandard-peripherals-design.md#9-供电与音频功放)区分 TFA 与 SIA |
 
 触摸、振动、传感器复用总线时的空闲余量：QUP_1 的 SE1（0xa84000）/SE4（0xa90000）与 hub 簇 SE1–9。
 

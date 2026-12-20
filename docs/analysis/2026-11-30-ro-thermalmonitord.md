@@ -48,7 +48,7 @@
 
 每 5 秒的主循环 `sub_100001908` 先调用 `-[SensorDispatcherHelper readKeysFromSensorDispatcher]`，再调用 `-[HidSensors getHIDSensorDict]`。后者先用 `_callbackTemperatures` 里的缓存值，没有缓存再调 `-[SensorDispatcherHelper getTemperatureFromSMCForKey:]`；返回 -1 才回退到 `IOHIDServiceClientCopyEvent`，返回 -12800 时记错误并丢弃该值，不回退。
 
-普通温度事件类型为 15，字段 `0x000f0000`，浮点值乘 100 变 centi-°C；电源传感器事件类型为 25，字段 `0x00190000`。`SensorDispatcherHelper` 匹配 IOKit 服务 `AppleSMCSensorDispatcher`：selector 0 读数量，selector 1 读 15 个 4CC，selector 2 读 15 个温度值，selector 3 写最多 10 组键。
+普通温度事件类型为 15，字段 `0x000f0000`，浮点值乘 100 变 centi-°C；电源传感器事件类型为 25，字段 `0x00190000`。`SensorDispatcherHelper` 匹配 IOKit 服务 `AppleSMCSensorDispatcher`：selector 0 读数量，selector 1 读 15 个 4CC，selector 2 读 15 个温度值，selector 3 接收 88 字节、最多 5 组键，详见[内核侧复核](2026-11-30-ro-smc-sensor-dispatcher.md)。
 
 ### 4.3 相机与基带
 
@@ -82,7 +82,7 @@
 
 `vadc@9000` 是 `qcom,spmi-adc5-gen3`，起始于 12937 行。可对应板级温度的通道包括 `pmk8550_xo_therm`、`pm8550_cpu_therm`、`pm8550_flash_therm`、`pm8550_wifi_therm`、`pm8550_display_therm`、`pm8550_pa_therm1`、`pm8550_conn_therm2`、`pmih010x_quiet_therm`、`pmih010x_pa_therm2`、`pmk8550_charger_therm0` 和各 PMIC die temp。
 
-建议对应关系：`Tarc` 用 tsens0／1／2 的热点合成 SoC die hotspot；`TN0n` 最接近 `pm8550_flash_therm`；皮肤、显示、充电、Wi‑Fi、PA、连接器温度用对应 vadc 通道。相机 die 温度在 K90 tsens／vadc 热区中没有直接等价来源。
+K90 拟用 tsens0／1／2 的有效热点提供 `Tarc`。`pm8550_flash_therm` 只对应 flash 热区，无法据此确认 UFS／NAND 温度。相机 die 也缺少直接对应的 TSENS／VADC 来源。
 
 本项目当前只在 `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_cpufreq.c` 直接读三组 tsens：cluster0 用 `0x0c228000` sensor 1～14，cluster1 用 `0x0c229000` sensor 1～6，GPU 用 `0x0c22a000` sensor 1～8；`tsens_hottest` 逐路读状态并取热点。限定目录 `git grep` 未发现 `AppleSMCSensorDispatcher`、面向 thermalmonitord 的 `IOHIDEventService` 或 `spmi-adc5-gen3` 实现。
 
@@ -92,8 +92,8 @@ thermalmonitord 目前在 `hackios-xnu-userland/userland/mkjobs.py` 的禁止启
 
 1. 提供 IOHID 温度服务：主温度服务使用 `PrimaryUsagePage=0xff00, PrimaryUsage=5`；服务属性含 `Product`（如 `Tarc`）或 `LocationID`（四字符码整数）；事件类型 15 的字段 `0x000f0000` 返回摄氏浮点值。
 2. 如需 power sensor，按 `(0xff08,1)` 或 `(0x20,49)` 的匹配关系与事件类型 25 另补契约；具体用途仍未完全确认。
-3. 可实现 `AppleSMCSensorDispatcher` selector 0／1／2／3，至少发布 `Tarc`、`TN0n` 和必要 4CC；若只实现 IOHID，thermalmonitord 会在 SMC 查询失败后回退 IOHID。
-4. 把 tsens0／1／2 的热点合成为 `Tarc`，把 `pm8550_flash_therm` 映射为 `TN0n` 候选；单位要按所选通道转换。
+3. V57 dispatcher 的键表与交换组写入分开处理。先验证 `Tarc` 的 IOHID 回退，SMC 缺键和读失败走不同分支。
+4. 注册条件、时间戳、缓存过期和原生动作见[温控设计](../plan/2026-12-20-thermal-clpc-design.md)。`TN0n` 保留到确认存储温度来源后再实现。
 5. 动作侧需要承接 CPU／GPU／package power ceiling、背光上限和充电限流。压力通知即使发出，缺少这些承接层时热限制仍只停在 thermalmonitord 内部状态。
 
 ## 8. 推测

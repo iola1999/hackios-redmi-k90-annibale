@@ -6,7 +6,7 @@
 
 ## 1. 结论（已定因：软件防线缺失性质明确，固件层保护存否必须真机读数）
 
-DT 的 95/105/120/125/135°C 防线是 Linux thermal 框架与 thermal-hal 用户态的软件配置——本项目不跑这套，已从移植源码确认的保护包括内核 70/75°C 软限频。TSENS 硬件 critical、LMh 自主限频、PMIC 硬件关断三个固件层保护全是结构性不可静态确认的缺口，必须真机读数。ACD 确认未接：`acd_level` 在 xnu/files 零命中（硬编码 14 档表无解析、无 HFI ACD 消息）。
+DTS 的热区由 Linux 和 Android 服务消费。12 月 1 日内核使用 70／75 °C 软限频，[12 月 15 日对照](2026-12-15-thermal-policy-and-geekbench7.md)已改用 CPU 90／82／95 °C、GPU 90／85／95 °C。TSENS critical、LMh 与 PMIC 关断均需分开验证。内核尚未发送 GPU ACD 表。
 
 ## 2. 现象与已有记录
 
@@ -14,7 +14,7 @@ DT 的 95/105/120/125/135°C 防线是 Linux thermal 框架与 thermal-hal 用�
 
 ## 3. 根因与证据链（已确认）
 
-thermal-zones 恰 92 区（cpu 16、gpuss 8、pm 25）；PMIC 135 上限来自 `pmih010x_lite_tz`（125/135/145）；K90 适用 bin 232 表与 sku 01/02 表 443 MHz 以上各档均带 acd-level——但内核无消费。详见 notes。
+设备树有 92 个 thermal-zones。`pmih010x_lite_tz` 的三项配置为 125／135／145 °C，其中 135 °C 是软件 hot。bin 232 的 389～1100 MHz 共 11 档带有 acd-level。校验值见[温控设计](../plan/2026-12-20-thermal-clpc-design.md)。
 
 ## 4. 推测
 
@@ -26,7 +26,7 @@ thermal-zones 恰 92 区（cpu 16、gpuss 8、pm 25）；PMIC 135 上限来自 `
 
 ## 6. 修复方向
 
-AOSS QMP 传输层已存在且通用（`annibale_aoss_send_msg()` 已被 modem/ADSP 复用 4 处），ACD 实现成本比预期低：缺口收窄到 gen8 HFI ACD 表格式与电压计划消息字符串两份资料。是否立项需用户决定（已列 needs-user 候选）。
+同平台厂商 Gen8 驱动已给出 QMP 消息、HWSCHED 顺序与完整表长。现有 `annibale_aoss_send_msg()` 固定写 64 字节，厂商 ACD 请求按实际长度对齐。协议与 K90 验收条件见[温控设计第 6 节](../plan/2026-12-20-thermal-clpc-design.md#6-p12-gen8-gpu-acd-实施规格)。
 
 ## 7. 缺口与所需条件
 

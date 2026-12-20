@@ -11,9 +11,9 @@
 | CPU 大核与中核（TSENS0／TSENS1） | `70 / 65 / 75 °C`（75 °C 降至最低档） | `emerg0` 95 °C（回滞 8 °C）、`thermal-hal` 105 °C、`emerg0-1` 120 °C、`reset-mon` 125 °C | `90 / 82 / 95 °C`（每 50 ms 降 1 档，低于 82 °C 每 200 ms 升 1 档，95 °C 降至最低档） |
 | GPU（TSENS2 `gpuss-0..7`） | `70 / 60 / 75 °C` | `tj_cfg` 95 °C（回滞 5 °C）、`thermal-hal` 105 °C、`reset-mon` 125 °C | `90 / 85 / 95 °C`（每 100 ms 降 1 档，低于 85 °C 每 200 ms 升 1 档，95 °C 降至 1 档） |
 | CPU 频率上限 | 两簇均锁 3072 MHz（受 `CEILING_MHZ=3100` 与固件 `sustained` 双重截断） | 中核最高 3532 MHz，大核持续 4089 MHz／最高 4320 MHz | 默认 `CEILING_MHZ=0` 放开完整 SCMI 表（中核 3532 MHz、大核 4320 MHz），支持 `cpufreq_mhz=N` 覆写 |
-| 电池与板温护栏 | 无联动限频 | `xo-therm` 78／80／90 °C 关机，叠加用户态壳温与电池温控 | 接入 `annibale_battery_temperature()`：电池 ≥ 42 °C（回滞 40 °C）CPU 限至 boost 档（2438／2400 MHz）、GPU 限至 `step_floor`；电池 ≥ 45 °C（回滞 43 °C）均降至最低档 |
+| 电池与板温护栏 | 无联动限频 | `xo-therm` 78／80 °C passive、90 °C hot，叠加用户态壳温与电池温控 | 接入 `annibale_battery_temperature()`：电池 ≥ 42 °C（回滞 40 °C）CPU 限至 boost 档（2438／2400 MHz）、GPU 限至 `step_floor`；电池 ≥ 45 °C（回滞 43 °C）均降至最低档 |
 
-根据 [P12 热防线排查](2026-12-01-rca-p12-thermal-protection.md)，固件层的 TSENS 125 °C 硬件关断、LMh 自主限频和 PMIC 关断尚未完成真机寄存器核实，且内核尚未接入板级 `xo-therm` ADC。因此本次将硬切阈值保持在原厂第一道 `emerg0`（95 °C），不向 105 °C 以上延伸。
+根据 [P12 热防线排查](2026-12-01-rca-p12-thermal-protection.md)，TSENS critical 配置、LMh 自主限频和 PMIC 关断尚未完成真机寄存器核实，且内核尚未接入板级 `xo-therm` ADC。因此本次将硬切阈值保持在原厂第一道 `emerg0`（95 °C），不向 105 °C 以上延伸。
 
 ## 2. Geekbench 7.1.0 真机对照实测
 
@@ -34,7 +34,7 @@
 - **SCMI 满频档位可用且稳定**：两轮新内核测试中，中核 3532 MHz 与大核 4320 MHz 均无固件拒绝记录（`SCMI refused` 为 0），全程无 GPU 停转和 `SpringBoard` 重启，电池最高温度 33 °C，未触发 42 °C 电池限频护栏。
 - **基线单核受限于 3072 MHz 锁频，多核受限于 70／75 °C 限频**：基线单核阶段大核最高 66.7 °C、零次触发温控；多核阶段电池仅 28.25 °C，大核却触发 37 次限频并在窗口 138 触及 78.3 °C 跌至 1017 MHz。
 - **95 °C 硬切与 3 秒爬坡耗时**：放开 4320 MHz 后，大核热点在重负载下多次触及 95～103.5 °C，每次触及 95 °C 即瞬切至 1017 MHz，随后每 200 ms 回升 1 档，爬回 15 档需约 3 秒。多核窗口内大核有明显占比落在 1209～3072 MHz 爬坡段，4320 MHz 占比被压至 1%～14%。出于安全边界考虑，当前保持 95 °C 硬切不变。
-- **单核任务跨簇迁移**：在单核测试阶段（如 `c4` 窗口 7～15），中核簇（domain 0）同样有 68%～96% 时间处于 3532 MHz 负载，表明单核线程在 4.32 GHz 大核与 3.53 GHz 中核之间频繁迁移。
+- **单核阶段的中核高频驻留**　在 `c4` 窗口 7～15，中核簇（domain 0）有 68%～96% 的时间处于 3532 MHz 请求档。该窗口没有线程身份，无法据此判断 Geekbench 工作线程的跨簇迁移。后续按[线程级测量方案](../plan/2026-12-20-cpu-cluster-scheduling-design.md)验证。
 - **`DEVELOPMENT` 内核与核心数差异**：`c7` 轮结束后 Geekbench 7 进程累计 `user 456.74 s`、`sys 52.95 s`（系统态占比 10.4%，含 `DEVELOPMENT` 调试检查与 `USER_TIMEBASE_NONE` 计时开销），叠加 7 核相比原厂 8 核少 1 颗中核，共同构成与原厂 Android 跑分的差距。
 
 ## 4. 120 Hz 手势帧率复测（`ui-fps.py`）

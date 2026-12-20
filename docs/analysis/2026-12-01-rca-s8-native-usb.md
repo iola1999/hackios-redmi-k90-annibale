@@ -202,7 +202,7 @@ loader 的 `boot_args.virtBase=0xfffffff004000000`。原内核最高段末端相
 | wrapper | `ssusb@a600000` 覆盖 `0x0a600000 + 0x100000`。TCSR 动态状态地址 `0x01fc6000`。QSCRATCH 为 wrapper 加 `0xf8800`，HS_PHY_CTRL 再加 `0x10`，`UTMI_OTG_VBUS_VALID` 为 bit 20 |
 | DWC3 | 核心从 `0x0a600000` 起，长度 `0xd93c`。全局窗口从 `0x0a60c000` 起。SPI 133 对应 INTID 165，电平高。wrapper 的电源事件和 DP/DM 唤醒源另列。`num-hc-interrupters` 属于主机路径，`qcom,num-gsi-evt-buffs` 属于 GSI |
 | PHY | `qcom,usb-m31-eusb2-phy`，`0x088e3000 + 0x29c`。EUD enable/detect 为 `0x088e2000` 和 `0x0c278000`。第二 PHY 为 nop，QMP disabled，`maximum-speed=high-speed`，`dr_mode=otg` |
-| 路由 | `/soc/qcom,pmic_glink/qcom,ucsi` 的 connector 连到 USB port。`qcom,wcd_usbss` 指向 QUP_1 SE3 的 WCD939x。repeater 位于 PMIH010X SID 7，基址 `0xfd00` |
+| 路由 | `/soc/qcom,pmic_glink/qcom,ucsi` 的 connector 连到 USB port。`qcom,wcd_usbss` 指向 SE3 上已禁用的 WCD939x 开关 `@e`。同总线 `fsa4480@42` 启用。repeater 位于 PMIH010X SID 7，基址 `0xfd00` |
 | DMA | `dma-coherent`，apps SMMU SID `0x40`，`qcom,iommu-dma=atomic`。另有独立 USB audio SID。设备树 `dwc3_mem_region` 只有 `iommu-addresses`，没有 `reg` |
 
 [of_iommu.c](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/iommu/of_iommu.c#L184)把无物理区域的声明处理为 `IOMMU_RESV_RESERVED`。按 64 位起点和长度解码，保留 `[0,0x90000000)` 与 `[0xf0000000,2^64)`。两者之间的 `[0x90000000,0xf0000000)` 是候选 IOVA，仍须扣除活动映射和设备限制。不能据此认定一段物理内存归 USB 使用。
@@ -241,7 +241,7 @@ M31 的掩码写按下表从左到右执行，每项为十六进制的 `偏移/�
 
 - `annibale_adsp.c:720` 打开通道，`:832`、`:862` 在收包锁下把完整消息传给 `annibale_pmic_glink_rx`。`annibale_battery.c:435` 只接受 BATTMGR owner 32778。UCSI owner 32779 会被丢弃。`adsp_pmic_glink_tx` 最多接受 512 字节，内部主动轮询 RX，不能在收包锁内调用。
 - [UniXNU 的 QcomUcsi.h](https://github.com/UniXNU/QcomDwc3/blob/094920db1ce8348b079add904d037b815867c1b3/QcomUcsi.h#L138) 支持 48 和 528 字节两种缓冲。小米 QTI 驱动固定 48 字节，读、写和通知均按结构体长度校验。含 528 字节缓冲的写请求共 544 字节，会超过当前 K90 发送上限。真实回复长度由设备验收。
-- `dwc3-msm-core.c:6276` 读取 `qcom,wcd_usbss`、`wcd_equ` 和 `wcd_equ_host`。`:7639` 在设备连接完成时按实际速度更新 DP/DM 和均衡器。该分支未给出通过 WCD939x 判断 Type-C 正反方向的方法。
+- `dwc3-msm-core.c:6276` 读取 `qcom,wcd_usbss`、`wcd_equ` 和 `wcd_equ_host`。`:7639` 描述 WCD 路径可用时按实际速度更新 DP/DM 和均衡器的逻辑。两份 K90 树中 `qcom,wcd_usbss` 与 `qcom,dp-aux-switch` 均需核对目标状态。`wcd_equ=0xc0` 仅保留作属性记录。SE3 的独立器件和路由判据见[外设设计 §8](../plan/2026-12-20-nonstandard-peripherals-design.md#8-type-c-模拟开关)。
 
 ## 8. 当前所有者与返回约束
 

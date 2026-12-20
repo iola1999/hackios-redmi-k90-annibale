@@ -1,12 +1,12 @@
 # P11 mini-CLPC 复刻度根因排查（2026-12-01）
 
-执行级设计与静态复核见[K90 温控、调频与热保护详细设计](../plan/2026-12-20-thermal-clpc-design.md)。
+正常调速模式的取样与故障处理见[温控设计](../plan/2026-12-20-thermal-clpc-design.md)。v0.3.4 的 BCM2837 只配置一个 pset，本地内核的偏好设置函数只有一条 `ret`。拓扑与 Edge 实施条件见[双簇调度设计](../plan/2026-12-20-cpu-cluster-scheduling-design.md)。
 
 跟进：docs/backlog/platform.md P11。第 1 至 8 节记录 12 月 1 日的 k90-port 静态核查。后续验证见第 9、10 节。逐条出处见 `out/rca-2026-12-01/p11/notes.md`（已确认 13/推测 3/缺口 4）。
 
 ## 1. 结论（软件接口已核，运行期频率待验证）
 
-mini-CLPC 只接了频率控制的一半输入（work interval/触摸）：线程组放置维度全缺（`thread_group_recommend`/`preferred_psets_set` 在 xnu/files 零引用核实）、实际频率零回读（PERF_LEVEL_GET 仅开机调一次）、「负载请求/温控上限/下发档位」三口径未分离。
+12 月 1 日核查时，交互提升已有触摸和工作间隔输入。线程放置、正常调速模式的运行期回读、负载请求与限频统计仍有缺口。后续只读模式的结果见第 10、11 节。
 
 ## 2. 现象与已有记录
 

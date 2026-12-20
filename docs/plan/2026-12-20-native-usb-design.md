@@ -211,7 +211,9 @@
 1. 校验 RELEASED、实际实例、独立截止时间和资源位图。切断电池驱动的直接 MMIO 读取，等待旧读者退出。保存固件最后有效状态、资源持有者、时钟、复位、端口状态和旧 SMMU 路由。来源不明时复位。
 2. 先验证固件保留供电的路径。检查 wrapper 的 TCSR 动态状态。原厂 `dwc3-msm-core.c:3727` 要求值为 `0xf`，读到禁用状态即停止。按[板级资源表](../analysis/2026-12-01-rca-s8-native-usb.md#7-k90-板级资源)核实供电、时钟和 EUD 状态，确认 MMIO 可读后检查 GSNPSID 与硬件参数。读到全一、零、错误 IP 或前后不一致时停止。
 3. 先在无 DMA、无软连接的状态建立 USB 私有映射与 IRQ 上下文。只在确认旧控制器已停后允许 core reset。掉电恢复另按原厂 GDSC、BCR、时钟、M31、repeater 次序验证。未知板级资源、共享电源投票、SPMI 归属或 EUD 调试状态不得盲写。ADSP 正持有的 PMIC 外设须经其支持的控制路径操作。
-4. 确认 USB2 数据伙伴和 Device 角色后才允许 QSCRATCH 会话有效。`dwc3-msm-core.c:7325` 在 HS 只需更新 HS_PHY_CTRL 的 bit 20，不能沿用 SM8550 的 TCSR 地址和 SS 上电序列。`:7640` 在 Device 的 CONN_DONE 分支更新 WCD939x DP/DM 开关并写均衡器，第二参数为 HS 或 EUD 有效。`:6313` 区分角色，K90 Device 的 `wcd_equ=0xc0`。方向由端口伙伴状态判定，禁止只凭 VBUS 或充电器在线作决定。
+4. 确认 USB2 数据伙伴和 Device 角色后才允许 QSCRATCH 会话有效。`dwc3-msm-core.c:7325` 在 HS 只需更新 HS_PHY_CTRL 的 bit 20，不能沿用 SM8550 的 TCSR 地址和 SS 上电序列。方向由端口伙伴状态判定，禁止只凭 VBUS 或充电器在线作决定。
+   - `:6313` 和 `:7640` 的 WCD 路径取决于实际开关。K90 的 `qcom,wcd_usbss` 指向已禁用的 `wcd939x_i2c@e`。本板跳过该均衡器写入，保留固件的数据通路。两种插头方向分别验收枚举和重连。
+   - SE3 上的 `fsa4480@42` 有独立的寄存器定义。按[外设设计 §8](2026-12-20-nonstandard-peripherals-design.md#8-type-c-模拟开关)核实型号与布线，USB Device 阶段不切换模拟音频。
 5. 通过基类 reset 管理 DCTL.CSFTRST，等待 bit 30 自清。按 `GCTL[13:12]=2` 选择设备模式，保留 PwrDnScale，清 GUSB2PHYCFG0.SUSPHY 并限制 DCFG 速度为 HS。只应用本机 DTS 声明且当前 IP 需要的 quirks，不复制上游对其他 PHY 的写入。所有硬件等待均受阶段截止约束，超时保存最后一次有效状态并停机。
 6. 按[小米 gadget.c](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/usb/dwc3/gadget.c#L2832)取 `depth=GHWPARAMS7[31:16]`、`width=GHWPARAMS0[15:8]`，仅 DWC32 再并入 `GHWPARAMS6 & 0x300`。用宽整数计算 `bytes=depth*width/8`，先排除不足 40 字节或不合理的参数，再计算 `min(16,(bytes-40)/1024)`。结果为零时停止并记录版本，不猜测硬件容量。核对 `DCFG[21:17]` 与第二、第三参数的最终值。
 7. 由 AppleUSBXDCI 独占事件环、TRB、端点命令、EP0 三阶段和总线复位处理。平台层只提供映射、中断、PHY 和电源。按[寄存器坐标](../analysis/2026-12-01-rca-s8-native-usb.md#72-寄存器坐标)核对事件环地址、长度、pending bytes 及 EP0，检查软连接前没有并发消费者。禁止另起轮询器确认事件。

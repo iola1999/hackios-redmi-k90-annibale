@@ -146,17 +146,18 @@
 ## 7. 硬件、网络与多媒体
 
 - [iOS 26 CommCenter 与基带桥接设计（2026-11-29）](analysis/2026-11-29-baseband-commcenter.md)：ABM 查找的 IOKit 服务与通道、QMUX 与 QRTR 的转发、设备树 `baseband` 节点判据、固件目录与分轮验证方案。
-- [K90 电源、系统休眠与 USB 热插拔详细设计（2026-12-21）](plan/2026-12-21-power-sleep-usb-design.md)：`quiesceCPU()` 的 SCM 系统睡眠、warm boot 恢复、23G90 面板 off/on 序列、loader 核心静默协议、APSS 睡眠统计与 P25 热插拔变量缓存方案。
+- [K90 电源、系统休眠与 USB 热插拔详细设计（2026-12-21）](plan/2026-12-21-power-sleep-usb-design.md)覆盖 P9 多核下线与唤醒、P11 面板命令和 DSI 传输、P23 联网功耗对照，以及 P25 固件事件与资源归属。
 - [K90 指纹（Touch ID）能力可行性与详细设计（2026-12-20）](plan/2026-12-20-touchid-fingerprint-design.md)整理了小米 `mi_fp.ko` 与板级资源、23G90 平台判定和服务端调用链，列出真实录入、应用认证与锁屏各自的前提及验收步骤。
 - [P13 蜂窝尾项技术设计：IPA Q6 GSI 停机、MPSS SSR 与剩余验收（2026-12-20）](plan/2026-12-20-cellular-p13-remainder-design.md)：IPA 5.5 Q6 EE1 通道表、`gsi_halt_channel_ee` 寄存器序列、SSR 重启判定、弱信号／无卡／RPMB／界面验收矩阵与回退顺序。
 - [P14 传感器两条主线：IMU 与环境光／接近的详细分析与设计（2026-12-20）](plan/2026-12-20-sensors-imu-als-design.md)：SSC 现有订阅与公开数据面、CoreMotion／CoreBrightness／backboardd 消费契约、上游 HakiOS 对照、运动环形缓冲与采样率策略、后置光感与 registry 持久化设计。
 - [K90 硬件 GPS／GNSS 接入方案与详细设计（2026-12-20）](plan/2026-12-20-gps-gnss-design.md)：基于 `23G90` `gpsd`、`libolaf.dylib`、`CoreGPS` 与 `locationd` 静态分析的零注入接入架构、`arm64e` 60 槽 PAC 契约、内核 `QMI_LOC`／XTRA 接口定义与分阶段验收方案。
-- [K90 有线充电、快充与电池管理详细设计（2026-12-20）](plan/2026-12-20-charging-design.md)：硬件图谱 §8 的 SC8585 电荷泵、BQ27Z561 电量计、PMIH010X 与 ADSP MCA 事实，MCA 属性表、JEITA／FFC 表、充电状态机、连接器防烧、iOS 电池健康与慢充字段，以及分阶段实现和真机验收矩阵。
-- [K90 温控、调频与热保护详细设计（P10／P11／P12，2026-12-20）](plan/2026-12-20-thermal-clpc-design.md)：`thermalmonitord` 的 V57AP 温度输入契约、`Tarc`／`TN0n` HID 服务、`AppleCLPC` 功耗上限、SCMI 运行期回读、线程组放置、TSENS critical／LMh／PMIC 只读核对与 GPU ACD 表。
+- [K90 有线充电、快充与电池管理详细设计（2026-12-20）](plan/2026-12-20-charging-design.md) 记录原厂 SC／SY 电荷泵识别分支、Buck 限流、双 NTC 防烧、MCA 事务与 PD 协商、iOS 充电上限及各阶段验收条件。
+- [K90 温控、调频与热保护详细设计（P10／P11／P12，2026-12-20）](plan/2026-12-20-thermal-clpc-design.md) 涵盖 Tarc 输入、IORegistry 与 CLPC／CPMS 功率请求、SCMI 故障恢复、PMIC LITE、ADC 和 Gen8 ACD。
+- [P11 双簇拓扑与线程组调度设计（2026-12-20）](plan/2026-12-20-cpu-cluster-scheduling-design.md) 说明现行单簇限制、MPIDR 到 pset 的映射、Edge 默认矩阵、线程组生命周期与对照验收。
 - [K90 原生 USB 设备模式技术设计（2026-12-20）](plan/2026-12-20-native-usb-design.md)：23G90 预链接限制与紧凑布局、XDCI 延迟注册、固件交接与复位、USB2 设备模式及 P26 验收顺序。镜像引用、板级参数和用户态调用见 [S8 静态分析](analysis/2026-12-01-rca-s8-native-usb.md)。
 - [K90 蓝牙 HCI、配对与 A2DP 接入方案与详细设计（2026-12-20）](plan/2026-12-20-bluetooth-design.md)：基于 23G90 `bluetoothd`、`BTAudioHALPlugin` 与 UniXNU WCN7850 实现的 H4 帧队列、3 Mbaud、配对持久化、A2DP/HFP 与分阶段验收方案。
 - [K90 显示：硬件 VSync 与 HBM／EDR 亮度详细设计（2026-12-20）](plan/2026-12-20-display-vsync-brightness-design.md)：`TEAR_COUNT` 高低 16 位语义、硬件刷新通知的传递路径、HBM 命令对与正常档分界、`edr-max-nits`／headroom 发布、温控限幅与逐帧亮度契约，含文件落点、开关与分轮验收判据。
-- [K90 非苹果标准外设接入方案与详细设计（2026-12-20）](plan/2026-12-20-nonstandard-peripherals-design.md)：红外 `ir-spi`、NFC `sn-nci`、FSA4480 与音频功放的 DTS 事实、内核／用户态接口与分阶段实现；充电泵与无线充电引用既有充电设计，无线充电不排期。
+- [K90 非苹果标准外设接入方案与详细设计（2026-12-20）](plan/2026-12-20-nonstandard-peripherals-design.md) 给出红外 HAL 波形与 SE15 发送、NFC 资源归属和标签读取、23G90 原生服务依赖、Type-C 模拟开关、HL7603 升压旁路与功放分型的实施和验收步骤。
 - [BBUpdater 第二阶段与 Sahara 通道只读分析（2026-11-30）](analysis/2026-11-30-ro-baseband-sahara.md)：Sahara 包格式、第二阶段时序与超时、libPCITransport 通道参数，以及在桥里模拟 SBL 的最小路径和边界。
 - [传感器 HID 接入契约只读分析（2026-11-30）](analysis/2026-11-30-ro-sensor-hid-contract.md)：backboardd 与 CoreMotion 的传感器匹配条件、加速度计与陀螺仪事件字段、`ReportInterval` 单位、V57AP 传感器节点，以及接近传感器 usage 偏差。
 - [充电触感与苹果马达模型只读分析（2026-11-30）](analysis/2026-11-30-ro-charging-haptics.md)：SpringBoard 充电提示的触发条件与 AHAP 参数、`AUHapticsProtection` 马达模型参数来源、`com.apple.audio.hapticd` 的初始化条件。

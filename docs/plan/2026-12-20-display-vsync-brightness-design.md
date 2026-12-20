@@ -169,6 +169,8 @@ flip.taken_tear = flip.tear_total;
 
 ### 5.4 nits 标定缺口与阶段 0
 
+SE6 升压旁路与面板亮度分开处理。两份 K90 树都只给 HL7603 配置普通阈值，缺少原厂 HBM 回调所查的 `support_hbm`。本板在 HBM 开关和恢复流程中保持 SE6 不变。标定时记录面板供电与温控条件，如有供电异常先回正常亮度，再按[外设设计 §9](2026-12-20-nonstandard-peripherals-design.md#9-供电与音频功放)复核。异板需要重新核对该属性、实际电路和阈值来源。
+
 K90 缺 DBV→nits 的实测映射：DTS 的 `qcom,mdss-dsi-panel-peak-brightness = 0x1e84800` 单位未确认，`mi,mdss-dsi-panel-peak-brightness = 0xc65d40` 同样未定。HBM 峰值不能靠比例猜测写死。阶段 0 必须先完成一项只读收口：
 
 阶段 0 已取得两项数据：UEFI 面板 XML 的 13 点 DBV 断点（`5 .. 16383`），以及 `qcom,mdss-dsi-panel-peak-brightness = 0x1e84800` 按 1/10000 nit 换算正好 3200 nits 的估值。仍缺的是断点对应的 nits 与插值方式。收口步骤：
