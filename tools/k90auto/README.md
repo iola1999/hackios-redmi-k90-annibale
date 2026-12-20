@@ -200,6 +200,8 @@ python3 tools/k90auto/ui-health.py docs/progress/evidence/k90auto/RUN/device-*.l
 
 运行中的操作工具：
 
+- `python3 tools/k90auto/passcode-log.py ARCHIVE.logarchive --start 'YYYY-MM-DD HH:MM:SS' --end 'YYYY-MM-DD HH:MM:SS'`：离线读取 `build-logarchive.py` 生成的日志归档。按设备时间筛选设置与认证服务的请求编号和错误码，识别 23G90 共享缓存中的已知调用点。输出省略消息正文。若设置卡住，先用 `rsh.py 轮次目录 ps` 确认 Preferences 的 PID，再执行 `rsh.py 轮次目录 dump PID`，从本轮内核日志读取 `tl: td` 调用栈。
+
 - `install-ipa.py 轮次目录 App.ipa [--open]`：经 USB 把 IPA 分块（每块不超过 15 MB）推进内核的 16 MB 收件区，annsh 的 `pull 路径 偏移` 写到 `/private/var/tmp/ipa/`，等 `trollstorehelper list` 出现该应用。重签名保留各二进制声明的 App Group。需要带 `serve_pushes` 的 `run-auto.py` 和支持偏移的 annsh。
 - `ui.py 轮次目录 dump|tap 文字|wait 文字|shot 名称|accessibility`：用 `libannibale-ax.dylib` 读取界面元素，按文字点按。目标没有辅助功能探针时，先用 `shot` 截图，再用 `tap-at X Y` 按画面宽、高比例点按。`tap-at` 和 `anntouch` 的坐标按机身竖屏触控板归一化，与 raw 扫描帧一致；横屏应用如果按界面方向旋转过截图，先把逻辑横屏坐标换回竖屏坐标再点按。
 

@@ -58,6 +58,22 @@ def _build_synthetic_trace_inputs(diag_dir: Path, boot_uuid_bytes: bytes) -> Non
 
 
 class BuildLogarchiveTest(unittest.TestCase):
+    def test_catalog_extends_only_its_own_boot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            boot = uuid.uuid4()
+            _build_synthetic_trace_inputs(root, boot.bytes)
+            trace = root / "Persist" / "0000000000000001.tracev3"
+            header = bytearray(trace.read_bytes())
+            for identifier, seconds in ((boot, 480), (uuid.uuid4(), 7200)):
+                struct.pack_into("<II16s", header, 136, 0x6102, 24, identifier.bytes)
+                catalog = struct.pack("<IIQ16xQ", 0x600B, 0x11, 24, seconds * 24_000_000)
+                (trace.parent / f"{seconds}.tracev3").write_bytes(header + catalog)
+            _, end = build_logarchive.compute_time_bounds(root)
+            self.assertEqual(end["UUID"], str(boot).upper())
+            self.assertEqual(end["ContinuousTime"], 540 * 24_000_000)
+            self.assertEqual(end["WallTime"], 1_795_000_540_000_000_000)
+
     def test_macho_uuidtext_format_from_compiled_binary(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

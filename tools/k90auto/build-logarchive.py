@@ -319,8 +319,8 @@ def _parse_timesync_refs(timesync_dir: Path) -> list[tuple[int, str, int, int, i
     return refs
 
 
-def _parse_tracev3_header_refs(diag_dir: Path) -> list[tuple[int, str, int, int, int]]:
-    """Fallback time reference scan from tracev3 0x1000/0x11 file headers."""
+def _parse_tracev3_header_refs(diag_dir: Path, boot: str | None = None) -> list[tuple[int, str, int, int, int]]:
+    """Read time references from tracev3 headers and catalog timestamps."""
     refs: list[tuple[int, str, int, int, int]] = []
     trace_files: list[Path] = []
     for sub in ("Persist", "Special", "Signpost", "HighVolume"):
@@ -331,29 +331,55 @@ def _parse_tracev3_header_refs(diag_dir: Path) -> list[tuple[int, str, int, int,
     if live.is_file():
         trace_files.append(live)
     for tf in trace_files:
-        head = tf.read_bytes()[:64]
-        if len(head) < 48:
-            continue
-        tag, subtag, _paylen = struct.unpack_from("<IIQ", head, 0)
-        if tag != TRACEV3_HEADER_TAG or subtag != TRACEV3_HEADER_SUBTAG:
-            continue
-        numer, denom, mach_ct, tv_sec, tv_usec = struct.unpack_from("<IIQQI", head, 16)
-        wall_ns = tv_sec * 1_000_000_000 + tv_usec * 1_000
-        refs.append((mach_ct, str(uuid.UUID(int=0)).upper(), wall_ns, numer or 125, denom or 3))
+        with tf.open("rb") as stream:
+            head = stream.read(160)
+            if len(head) < 48:
+                continue
+            tag, subtag, payload = struct.unpack_from("<IIQ", head, 0)
+            if tag != TRACEV3_HEADER_TAG or subtag != TRACEV3_HEADER_SUBTAG:
+                continue
+            boot_id = str(uuid.UUID(int=0))
+            if payload >= 144 and len(head) == 160 and struct.unpack_from("<II", head, 136) == (0x6102, 24):
+                boot_id = str(uuid.UUID(bytes=head[144:160])).upper()
+            if boot and boot != boot_id:
+                continue
+            numer, denom, mach_ct, tv_sec, tv_usec = struct.unpack_from("<IIQQI", head, 16)
+            wall_ns = tv_sec * 1_000_000_000 + tv_usec * 1_000
+            refs.append((mach_ct, boot_id, wall_ns, numer or 125, denom or 3))
+            offset = 16 + payload
+            size = tf.stat().st_size
+            latest = mach_ct
+            while offset + 40 <= size:
+                stream.seek(offset)
+                chunk = stream.read(40)
+                kind, version, length = struct.unpack_from("<IIQ", chunk)
+                if not length or offset + 16 + length > size:
+                    break
+                if (kind, version) == (0x600B, 0x11) and length >= 24:
+                    latest = max(latest, struct.unpack_from("<Q", chunk, 32)[0])
+                offset += 16 + ((length + 7) & ~7)
+            if latest > mach_ct and numer and denom:
+                refs.append((latest, boot_id, wall_ns + (latest - mach_ct) * numer // denom, numer, denom))
     return refs
 
 
 def compute_time_bounds(diag_dir: Path) -> tuple[dict[str, object], dict[str, object]]:
     """Compute (oldest_ref, end_ref) metadata dictionaries for Info.plist."""
     refs = _parse_timesync_refs(diag_dir / "timesync")
+    trace_refs = _parse_tracev3_header_refs(diag_dir, refs[-1][1] if refs else None)
     if not refs:
-        refs = _parse_tracev3_header_refs(diag_dir)
+        refs = sorted(trace_refs, key=lambda ref: ref[2])
+        trace_refs = []
     if not refs:
         zero_ref = {"ContinuousTime": 0, "UUID": str(uuid.UUID(int=0)).upper(), "WallTime": 0}
         return zero_ref, dict(zero_ref)
 
     first_ct, first_uuid, first_wall, _n0, _d0 = refs[0]
     last_ct, last_uuid, last_wall, last_numer, last_denom = refs[-1]
+    latest = max((ref[0] for ref in trace_refs), default=last_ct)
+    if latest > last_ct:
+        last_wall += (latest - last_ct) * last_numer // last_denom
+        last_ct = latest
     # Advance EndTimeRef beyond the last periodic timesync checkpoint so events written before pull stay in range.
     pad_ns = 60_000_000_000
     pad_ticks = (pad_ns * last_denom) // (last_numer or 1)
