@@ -153,6 +153,7 @@
 - [P14 传感器两条主线：IMU 与环境光／接近的详细分析与设计（2026-12-20）](plan/2026-12-20-sensors-imu-als-design.md)：SSC 现有订阅与公开数据面、CoreMotion／CoreBrightness／backboardd 消费契约、上游 HakiOS 对照、运动环形缓冲与采样率策略、后置光感与 registry 持久化设计。
 - [运动传感器 HID 接入与方向服务隔离（2026-12-21）](progress/2026-12-21-sensors-motion-hid.md)：accel/gyro 虚拟服务、CoreMotion 属性请求、公开 `CMMotionManager` 回调、`CMDeviceMotion` 零样本状态、方向服务触发 AOP 接口失败的隔离结果和三批真机健康记录。
 - [P14 deviceMotion 与 SPU 驱动接口分析（2026-12-21）](analysis/2026-12-21-p14-device-motion-spu.md)：原始 IMU 已通过公开 API，`CMDeviceMotion` 的 mode 与 `CLSPUHIDDriverInterface` provider 缺口，以及可选实现路径。
+- [P14 deviceMotion provider 详细设计（2026-12-21）](plan/2026-12-21-p14-device-motion-provider-design.md)：`AppleSPUHIDDevice` 契约、kext/XNU 方案比较、数据路径、回退和逐层验收。
 - [K90 硬件 GPS／GNSS 接入设计](plan/2026-12-20-gps-gnss-design.md)与 [P14 静态复核（2026-12-21）](analysis/2026-12-21-p14-gnss-contract.md)说明 V57 的 Eureka 选择、PDS 客户端分配、LOC 位置与测量转换、星历和真机验收条件。
 - [K90 有线充电、快充与电池管理详细设计（2026-12-20）](plan/2026-12-20-charging-design.md) 记录原厂 SC／SY 电荷泵识别分支、Buck 限流、双 NTC 防烧、MCA 事务与 PD 协商、iOS 充电上限及各阶段验收条件。
 - [K90 温控、调频与热保护详细设计（P10／P11／P12，2026-12-20）](plan/2026-12-20-thermal-clpc-design.md) 涵盖 Tarc 输入、IORegistry 与 CLPC／CPMS 功率请求、SCMI 故障恢复、PMIC LITE、ADC 和 Gen8 ACD。

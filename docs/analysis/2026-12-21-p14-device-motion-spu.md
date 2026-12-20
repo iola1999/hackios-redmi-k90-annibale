@@ -70,7 +70,18 @@
 
 这些工作项属于内核 IOService 与用户态插件契约，不应继续放在 `input26_service.c` 的 HID 事件回调里。
 
-## 4. 可选实现路径
+## 4. 上游可复用参考
+
+DroidVM 的 `package/DroidVMMotionHid.inc` 提供了一个可直接对照的 `AppleSPUHIDDevice` 实现：
+
+- 类继承 `IOHIDDevice`，属性包含 `HIDDefaultBehavior=true`、`Built-In=true`、`Transport=SPU`，并以 `IOCFPlugInTypes` 注册 `7ACF5332-1A35-4893-87CB-BA64E1887FAE` 和 `AppleSPU.kext/PlugIns/AppleSPULib.plugin`。
+- 方向设备使用 `IOUserClientClass=AppleSPUHIDDeviceUserClient`，用户客户端处理 `Open`、`Close`、`SendCommand` 等 0～6 selector；`DroidVMSensorProcessor.cpp` 提供空实现的命令通道。
+- 加速度、陀螺仪和方向分别使用 HID report descriptor；方向报告使用 `0x20/0x8a` 的 7 个方向位和 `0xff15/2` 时间子字段，和本项目的方向事件契约一致。
+- 该实现依赖 IOHIDFamily kext 和 kernel collection 加载；DroidVM 的 `DroidVMInput.json` 明确声明 `com.apple.iokit.IOHIDFamily` 2.0.0。
+
+K90 当前自编内核的 `xnu26/build-macos.sh` 跳过 `KEXT_CREATE_SYMBOL_SET`，构建约束写明不加载 kext；现有 input26 走用户态虚拟 HID，不提供 IOService provider。直接复制 DroidVM 代码不能解决当前问题，必须先补 kext 预链接/加载和 IOHIDFamily 依赖，或在现有内核树中引入等价 provider。该参考可作为下一阶段的实现蓝本，但不能绕过加载与签名边界。
+
+## 5. 可选实现路径
 
 ### 路径 A：原始 IMU 保持交付
 
@@ -86,7 +97,7 @@
 
 尝试让 `locationd` 走普通 IMU 融合或绕过 SPU 接口。现有静态代码没有显示可用的公开开关；修改系统二进制或注入 `locationd` 也不符合当前仓库的传感器实现边界。该路径留在研究中，不作为首批交付。
 
-## 5. 验收判据
+## 6. 验收判据
 
 原始 IMU 路径的验收保持在 `MotionCheck`：加速度和陀螺仪的 `available`、`active`、有效样本数、时间顺序和三轴值。融合路径另立验收：
 
@@ -98,7 +109,7 @@
 
 在这些条件满足前，P14 只能报告原始 accel/gyro 已完成，不能报告 deviceMotion、方向或自动旋转完成。
 
-## 6. 复现与证据
+## 7. 复现与证据
 
 下面的命令只使用仓库内路径。前四条用于静态复核，后三条用于真机轮次记录。
 

@@ -261,6 +261,8 @@ CoreMotion 的 `CMMotionManager` deviceMotion 入口在 `0x19c81d96c` 读取 `[C
 
 `locationd` 的 `CLSPUHIDDriverInterface` 发送路径在 `0x101141970`，接口对象 `+0x18` 为空时记录 `hidDriverInterface NULL, unable to send command`。`CLDeviceMotionControl::configure()` 经 `0x100757c8c` 进入该驱动族，当前 input26 没有 `AppleSPUHIDDevice` provider，也没有 `Transport=SPU` 的 IOService 父节点。补齐该 provider 是启用 deviceMotion 的前置条件；原始 accel/gyro 虚拟服务可以继续作为独立验收项。
 
+DroidVM 的 `DroidVMMotionHid.inc` 提供了 `AppleSPUHIDDevice`/`AppleSPUHIDDeviceUserClient` 的参考实现和 report descriptor；本仓当前内核构建跳过 kext 符号集并明确不加载 kext，且 input26 没有 IOHIDFamily IOService。采用该参考前先补 kext 预链接与加载边界，不能直接把 provider 代码放进用户态输入服务。
+
 **发布前先检查驱动控制路径。** `locationd:0x10040bf3c` 登记服务变化回调，`0x1009ea8e4` 保存到设备对象 `+0x48`。设备到达后 `0x1009e94d8` 先检查 registry ID，`0x1009e9510` 起按刷新条件安排回调。`0x10040c1ec` 调配置函数时，驱动接口必须已建立。分别验证先启动服务再打开消费者、消费者在先、服务重建三种顺序。
 
 - `0x10040d938` 构造 3 字节配置，首字节 4，后两字节来自对象 `+0x20/+0x22`。`0x10040d9d0` 经接口槽 `+0xa0` 提交。`0x10040e3bc` 准备首字节 2 的同步查询，`0x10040ee70` 检查接口，`0x10040ee98` 用 1 字节请求和同一槽取结果。接口未建立时日志可见 `fHidDeviceInterface NULL`。HID 的 `copyEvent` 与这条同步查询分别验收。
