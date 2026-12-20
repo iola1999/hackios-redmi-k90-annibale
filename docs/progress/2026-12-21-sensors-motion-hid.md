@@ -30,6 +30,8 @@ Gyroscope (rad/s): -0.0000 -0.0000 0.0000
 
 `motion9` 先确认 input26 已注册 accel/gyro 服务，再重启 `locationd`，随后打开同一个应用。重启后的应用仍显示加速度 35 个、陀螺仪 36 个有效样本，deviceMotion 0 个样本，说明融合服务不是单纯在 input26 注册前完成初始化后不重试。界面证据为 `docs/progress/evidence/k90auto/kernel-12377-p14env2-motion9/run/shot-00819.raw`。
 
+`motion10` 在用户态增加 accel/gyro 的 `copyEvent` 缓存后做短回归。accel `seq=1` 为 `9503,115,5419`，gyro `seq=1` 为 `43,-230,162`，两路均 `sent=1`；SpringBoard/backboardd 保持单 PID。`copyEvent` 没有改变主动派发路径。
+
 ## 2. 失败轮与隔离
 
 `motion2` 在首条加速度样本后约 300 ms 进入 backboardd 与 SpringBoard 重启链。失败轮的顺序如下：

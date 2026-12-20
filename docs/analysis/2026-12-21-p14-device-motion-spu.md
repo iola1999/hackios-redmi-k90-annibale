@@ -39,6 +39,37 @@
 
 继续创建 `0x20/0x8a` 虚拟服务不会提供上述 provider。`motion2` 的 AOP 报错和 SpringBoard 重启链已经说明，只注册方向服务会把 CoreMotion 带入缺少接口的路径；这条路径不能作为修复方案。
 
+### 3.1 `openHIDDriverInterface` 的实际调用顺序
+
+`locationd` 的 `CLSPUHIDDriverInterface::openHIDDriverInterface` 在 `0x101141290` 起依次执行：
+
+1. `0x101141310` 读取 `CLSPUHIDDriverInterface` 的 `IOHIDServiceClient`，空对象走 `IoHidDevice is not ready`。
+2. `0x10114132c` 调 `IOHIDServiceClientGetRegistryID`，要求返回一个 registry ID。
+3. `0x10114134c` 调 `IORegistryEntryIDMatching`，以该 ID 构造匹配字典。
+4. `0x101141358` 调 `IOServiceGetMatchingService`；没有 IOService 时走 `Service doesn't exist`。
+5. `0x10114140c` 调 `IOCreatePlugInInterfaceForService`，使用固定的 plugin/interface UUID 取得 CFPlugInInterface。
+6. 插件接口依次调用查询、打开和配置方法；任一返回错误都会记录 `Unable to set up query interface` 或 `Unable to open hid driver interface`。
+7. 只有这些调用成功，`+0x180` 才会获得可发送命令的接口，`sendCommand` 才可能返回成功。
+
+因此，虚拟 HID 服务必须同时具备可解析的 registry ID 和对应的 IOService 插件对象。单独设置 `DeviceUsagePage/DeviceUsage` 或增加 `0x20/0x8a` 事件服务不会生成这两个对象。
+
+### 3.2 provider 实施清单
+
+若选择路径 B，最小实现至少包含以下工作项：
+
+| 工作项 | 需要确认的内容 |
+|---|---|
+| IOService 类 | 注册 `AppleSPUHIDDevice` 或等价类，保证 registry ID 可被 `IORegistryEntryIDMatching` 命中 |
+| 父节点 | 建立两级可查找的父节点，确保插件能够取得设备与驱动对象 |
+| 属性 | 发布 `HIDServiceSupport=true`、`Transport=SPU`、usage pair 和 built-in 属性 |
+| 插件 | 实现 `IOCreatePlugInInterfaceForService` 所需的 plugin/interface UUID 查询与打开 |
+| 命令接口 | 实现 `CLSPUHIDDriverInterface` 使用的查询、发送和回复槽 |
+| 生命周期 | 覆盖服务启动、关闭、重建、睡眠和异常回收 |
+| 时序 | 在 `CLDeviceMotionControl::configure()` 之前完成服务发布，或提供重试机制 |
+| 验证 | 用 `CLDeviceMotionControl` 的 mode、`sendCommand` 返回值和 `CMMotionManager` 样本数逐层验收 |
+
+这些工作项属于内核 IOService 与用户态插件契约，不应继续放在 `input26_service.c` 的 HID 事件回调里。
+
 ## 4. 可选实现路径
 
 ### 路径 A：原始 IMU 保持交付
@@ -66,3 +97,30 @@
 5. 关闭/重启 input26、locationd 和 SpringBoard 后没有 AOP 空接口重启链。
 
 在这些条件满足前，P14 只能报告原始 accel/gyro 已完成，不能报告 deviceMotion、方向或自动旋转完成。
+
+## 6. 复现与证据
+
+下面的命令只使用仓库内路径。前四条用于静态复核，后三条用于真机轮次记录。
+
+```sh
+# CoreMotion deviceMotion mode 和入口
+python3 hackios-xnu-kernel/tools/dsc/dsc.py disasm 0x19c81d96c --count 180
+python3 hackios-xnu-kernel/tools/dsc/dsc.py findstr CoreMotion 'CMDeviceMotion not active or unknown'
+
+# locationd 的 SPU 驱动发送路径
+otool -tvV hackios-xnu-userland/ios26/rootfs/usr/libexec/locationd | rg -F 'CLSPUHIDDriverInterface'
+otool -tvV hackios-xnu-userland/ios26/rootfs/usr/libexec/locationd | rg -F 'openHIDDriverInterface'
+
+# 应用侧结果
+python3 tools/k90auto/shot-now.py docs/progress/evidence/k90auto/kernel-12377-p14env2-motion8
+python3 tools/k90auto/ui-health.py docs/progress/evidence/k90auto/kernel-12377-p14env2-motion8/run/s*.log
+python3 tools/k90auto/summary.py docs/progress/evidence/k90auto/kernel-12377-p14env2-motion8
+```
+
+原始截图分别为 `motion6/run/shot-00663.raw`、`motion7/run/shot-00552.raw`、`motion8/run/shot-00570.raw`、`motion9/run/shot-00819.raw` 和 `motion10/run/shot-*.raw`。应用输出中的 accel/gyro 样本数为 31～36，deviceMotion 始终为 0；健康检查的 SpringBoard/backboardd PID 保持单值。
+
+本分析没有证明任何可用的 SPU provider 地址、UUID 替换方式或插件实现细节。不能根据日志中的报错直接改 `locationd` 二进制，也不能把虚拟方向服务重新注册到当前 input26。
+
+下一步如果进入实现，先做一个只创建 IOService 和 registry ID 的空 provider，单独验证 `IOServiceGetMatchingService` 与 `IOCreatePlugInInterfaceForService` 的返回值，再接入真实数据。这样可以在没有运动样本时区分“服务不存在”和“插件接口不匹配”。
+
+空 provider 通过后再补命令和回复；每层失败都保留原 provider 版本回退。

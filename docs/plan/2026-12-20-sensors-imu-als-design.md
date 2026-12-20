@@ -209,6 +209,8 @@ V2 槽内 `+0` 是 AP Mach ticks，`+8` 是原始 64 位 `ssc_status`，`+16` �
 
 CoreMotion 仍会记录 `CLIoHidInterface: Could not set all properties after too many retries`。该日志发生在 `Shake` 后的配置阶段；`motion3`、`motion4` 和 `motion5` 的服务打开、属性回读、首条 accel/gyro 事件与系统稳定性未受影响。后续先查具体属性回读和 `setOutputEvent`，不可仅凭这条日志判断传感器不可用。
 
+`input26` 已缓存最近一份 accel/gyro 快照；HID 的 `copyEvent` 按服务类型和时间构造同类型事件，首样本前返回 NULL。`motion10` 验证主动派发 `sent=1`，说明该同步查询与主动派发可以并行存在。
+
 方向服务的 `ReportInterval=1` 表示启用变化报告。`locationd:0x10040bfe8` 设 1、`0x10040be90` 设 0，经 `0x10018de58` 写 `ReportInterval`。CoreMotion `0x19c6438e4` 也传 1。方向开启提出独立 accel 需求，首轮建议 50 Hz 与上游比较。原始 accel 服务关停仍能供方向解算，gyro 只响应自身或诊断需求。
 
 **配置示例**以 bit 0 开启扩展、无诊断保底为例。下表列出用户态写入值，内核始终另保留 5 Hz accel。每一行都在上一行基础上只改一个输入。期望 50 Hz 和 100 Hz 仅适用于两档均已在实验中通过的设备。
