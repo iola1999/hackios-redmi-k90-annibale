@@ -1,426 +1,269 @@
-# S12 天气 Mescal 转发详细设计（2026-12-20）
+# S12 天气预报加载与桌面组件刷新技术设计
 
-跟进：`S12`（[系统待办](../backlog/system.md)）。适用版本：XNU 12377（`k90-port`）+ 原版 iOS 26.6.2（`23G90`，iPhone18,3／V57AP，arm64e）。文档性质：只读静态分析与实施规格，未改动代码，未操作真机。
+2026-12-21 复核。适用 K90、XNU 12377、原版 iOS 26.6.2（23G90，iPhone18,3，arm64e）。[系统待办](../backlog/system.md) · [静态分析与原始日志索引](../analysis/2026-12-01-rca-s12-weather-fairplay.md)
 
-## 1. 目标、边界与结论
+## 1. 实施决定
 
-目标是在 `Weather`、`WeatherWidget` 和 `com.apple.weatherkit.authservice` 进程内，把 AMS 请求的 Mescal 签名交给本机 `sapd`，让 WDS 第一次请求就得到可用的 `X-Apple-ActionSignature`。预期结果是 `-42184`、`RequestRacing` 的 `4.2035 s` 等待和主程序 CloudKit 兜底不再出现在正常路径；组件缓存为空时也能拿到真实预报。
+**留存样本中的原版天气本地认证失败，尚无修复实测。当前能直接执行的是离线复核、产物检查和问题分流。** 原有转发草案缺少 23G90 实际调用路径和端到端验证，不能按该草案启用服务或发布。本文保留原文件路径，供已有链接继续使用。
 
-本设计不修改 WDS、WeatherDaemon、WeatherKit 的业务代码，不在系统二进制上打补丁，不伪造签名，不改变 CloudKit 兜底。实现范围仅包含一个新的注入库、`sapd` 的启动与就绪接口、构建打包和验收工具。
+| 交付目标 | 当前判断 | 下一项有判别力的检查 |
+|---|---|---|
+| 点选城市后尽快显示真实预报 | 批 27 两路相隔约 4.20 秒。第二路失败后明确放弃普通重试，主程序经 CloudKit 取得天气 | 在同次操作中关联两路启动、回退结果与首个含温度帧，按 §6 分解耗时 |
+| 组件从无缓存状态获得预报 | `s1d` 定位已成功。取数失败后旧缓存也未满足查询，最后返回错误时间线 | 先确认是否存在一次原生取数成功。只有错误和缓存未命中时，首次取数仍受阻 |
+| 主程序已有预报后，组件可复用有效数据 | 两个可执行文件声明同一应用组。尚未证明读写同一存储、同一产品集合 | 按 §7 做同一固定城市的前后对照。若读取失败，先区分容器、存储与产品覆盖 |
+| 到期后组件更新 | 普通错误路径申请约五分钟后的刷新。是否按期得到执行未知 | 关联旧时间线、下一次扩展调用、有效条目和桌面显示 |
+| 后台下载能交付给 `weatherd` | 宿主打包和普通测试应用已分别验证 | 单独核对 `weatherd` 自己提交的任务，见 §8 |
 
-当前静态结论：
+实施以保留原版进程、系统权限、时间线和数据来源为前提。若缺少受支持的认证能力，应保留原生失败结果并登记依赖。即使缓存复用成功，首次取数与内容更新仍须独立通过。
 
-- `WeatherDaemon.WDSJWTMescalSigner.sign(data:bundleIdentifier:)` 返回 `TeaFoundation.Promise<Foundation.Data>`，位于 `0x1b857b70c`。
-- `AppleMediaServices` 同时存在 Swift 入口 `AMSMescal.signature(fromData:type:bag:)`（`0x19339a864`）和旧式 Objective-C 入口族，包括 `+[AMSMescal signatureFromData:type:bag:error:]`、`+[AMSMescal signaturePromiseFromData:type:bag:]`、`-[AMSMescalSession signData:bag:]`、`-[AMSMescalSession signData:bag:error:]`、`-[AMSMescalFairPlay signData:error:]` 和 `-[AMSMescalFairplaySession signData:bag:logKey:completionHandler:]`。[签名分析](../analysis/2026-12-01-rca-s12-weather-fairplay.md#18-23g90-天气请求路径的静态还原)
-- 23G90 的 AppleMediaServices 字符串表含 `AMSMescalSession`、`AMSMescalFairPlay`、`AMSMescalFairplaySession` 及上述 selector；符号表能直接看到 `AMSMescal` 与 `AMSMescalFairplaySession` 的 ObjC class 导出，`AMSMescalSession` 和 `AMSMescalFairPlay` 按字符串与 runtime 探测处理。`AMSMescalFairplaySession` 的 completion block 类型为 `v@?<v@?@"NSData"@"NSError">`。
-- `Weather` 与 `WeatherWidget` 已有天气请求权限；`com.apple.weatherkit.authservice` 的宿主 entitlements 含 `com.apple.security.network.client`、`com.apple.private.applemediaservices` 和 `fairplay-client`。三者都可以连接本机回环地址。
-- `weatherd` 不在这条交互式签名链路上，不加入 Mescal 注入目标；后台 URLSession、APS 和通知继续单独验收。
+## 2. 旧设计中的问题
 
-## 2. 方案选择
-
-| 方案 | 实现位置 | 覆盖范围 | 风险 | 结论 |
-|---|---|---|---|---|
-| A. Hook `WDSJWTMescalSigner.sign` | WeatherDaemon Swift 方法 | 只覆盖天气 WDS | Swift Promise/元数据 ABI 复杂，WeatherKit 认证服务不一定经过 | 不选 |
-| B. Hook Swift `AMSMescal.signature(fromData:type:bag:)` | AppleMediaServices Swift async 方法 | 可覆盖 AMS 公共入口 | 需要精确的 async ABI 和 Swift 类型元数据，未验证 | 备用 |
-| C. Hook AMS Objective-C Mescal 方法族 | AppleMediaServices ObjC runtime | 天气主程序、组件、认证服务及同进程 AMS 调用 | 需要探测 23G90 实际走哪个入口，底层 init 可能需补丁 | 主选 |
-| D. 模拟 FairPlay 硬件信息 | `AMSFairPlayGetHardwareInfo` 前端 | 让原 AMS 继续执行 FairPlay | 没有真实 SAP 会话，无法产出服务端接受的签名 | 不选 |
-| E. 修改 WDS 请求或 CloudKit 权限 | WeatherDaemon／ entitlements | 不产生签名 | 仍会失败或只改变等待位置 | 不选 |
-
-选择 C 的理由是 HakiOS 已在同一条 AMS 请求签名链验证过 `AMSMescalSession`、`AMSMescal` 和 `AMSMescalFairPlay` 方法 hook，且 23G90 仍保留这些类和 selector。高层方法 hook 成功时不需要触碰 FairPlay 初始化；只有探针确认高层入口没有命中，才启用底层 init 兼容。
-
-上游实现与 K90 的差异见[HakiOS 与 UniXNU 专题](../analysis/2026-12-01-upstream-review.md#2-hakios-toolssapd-的用途与实现)。HakiOS 的注入库在 2026-12-01 的公开提交中已有可运行的 hook 顺序，K90 需要把其中依赖旧类名、`AMSPromise` 和 `sapd` 30 秒等待的部分按 23G90 重新核对。
-
-## 3. 总体架构
-
-```text
-Weather / WeatherWidget / com.apple.weatherkit.authservice
-        |
-        |  进程内加载 libannibale-mescal.dylib
-        v
-AMS Mescal 方法 hook
-  - +[AMSMescal signatureFromData:type:bag:error:]
-  - +[AMSMescal signaturePromiseFromData:type:bag:]
-  - -[AMSMescalSession signData:bag:]
-  - -[AMSMescalSession signData:bag:error:]
-  - -[AMSMescalFairplaySession signData:bag:logKey:completionHandler:]
-  - -[AMSMescalFairPlay signData:error:]
-        |
-        |  POST http://127.0.0.1:8099/sign
-        v
-/usr/local/sapd/sapd
-  - /readyz  已建立 SAP 会话时返回 200
-  - /sign    调用 Unicorn 中的 CoreFP SAP 引擎
-        |
-        v
-Apple SAP setup / sign 端点
-```
-
-签名链只在目标进程内增加一次本地 HTTP 调用。`AMS` 继续负责 JWT 组装、Base64、`X-Apple-ActionSignature`、请求发送和 CloudKit 回退。`sapd` 返回的签名不缓存，不跨进程共享，不写入日志。
-
-## 4. `sapd` 接口与生命周期
-
-### 4.1 HTTP 契约
-
-现有 `POST /sign` 的行为保持不变：请求体为原始字节，成功返回 `200 application/octet-stream` 和原始签名；空请求返回 `400`；超过 `1 MiB` 返回 `413`；SAP 会话或签名失败返回 `503`。
-
-新增以下只读接口，供注入库和验收工具判断是否值得发起签名：
-
-| 方法 | 路径 | 成功 | 失败 | 说明 |
-|---|---|---|---|---|
-| `GET` | `/healthz` | `200 text/plain`，正文 `ok` | 进程未监听 | 只表示 HTTP 服务在运行，不表示 SAP 会话可用 |
-| `GET` | `/readyz` | `200 text/plain`，正文 `ready` | `503`，正文 `not-ready` | 只有 `signer != nil` 时成功；不得在请求处理中触发新的 SAP setup |
-| `POST` | `/sign` | `200 application/octet-stream` | `400`／`413`／`503` | 只在 `/readyz` 成功后调用 |
-
-所有响应设置 `Cache-Control: no-store`。`/readyz` 和 `/healthz` 不记录请求正文；`/sign` 只记录输入字节数、输出字节数、状态和耗时，不记录签名内容或输入内容。
-
-### 4.2 就绪状态与并发
-
-`sapd` 新增两个独立状态：
-
-- `signer`：当前可用的 SAP 签名器，由现有互斥锁保护。
-- `ready`：只在 `signer` 成功建立后置为真；`discard()` 重建前清零。
-
-`/readyz` 只在 `ready` 为真时返回 200，不调用会阻塞的 `current()`。`/sign` 仍按现有 `current()` 等待最多 `2 min` 的首次握手，但注入库在调用 `/sign` 前已经检查 `/readyz`，因此正常路径不会把客户端的 `3 s` 超时耗在初始化上。
-
-`sapd` 的 `Sign` 调用增加独立的 `signMu`：
-
-| 操作 | 锁 |
+| 原判断 | 复核后的处理 |
 |---|---|
-| 建立或替换 signer | 现有 `mu` |
-| 调用 `signer.Sign` | 新增 `signMu` |
-| `/readyz` 读取 ready | 原子变量或短临界区 |
+| 看见方法名即可确定调用方式 | 字符串只能确定名称。导出表只能确定目标存在。异步任务、协议调用、进程归属要分别核对。删除以某种方法必然命中为前提的实现顺序 |
+| 三个进程必须各命中一次 | `Weather` 和 `WeatherWidget` 各有独立失败记录。认证服务同轮出现，缺少同一请求关联。跨进程只凭时间相近时不归因 |
+| 提前返回本地错误可以跳过 4.20 秒 | 原日志已经出现快速失败后继续等待的情况。竞速判断、重试判断和 CloudKit 决策分属不同位置，见 [RCA §19](../analysis/2026-12-01-rca-s12-weather-fairplay.md#19-请求竞速退避和超时) |
+| 出错后自然能回退 | `WeatherKit` 对请求错误、授权错误、断网和取消有明确拒绝回退的分支。批 27 走的是未知错误分支 |
+| 组件缺权限足以定因 | 原生扩展没有同一 CloudKit 容器声明。该轮直接看到的是请求失败和缓存结果不可用，未看到同一操作被 CloudKit 拒绝 |
+| 7.28 秒是首帧，优化后必定低于 3 秒 | 旧终点对应图形缓冲区导入。保留应用自报加载和独立录屏数据，去掉无同口径对照的性能承诺 |
+| 启动服务、看到就绪或收到本机成功响应即可验收 | 这些状态都不能证明原生预报成功。验收以可关联的预报来源、有效期、时间线和画面为准 |
 
-`signMu` 不能覆盖 `current()` 的初始化等待，否则并发请求会被初始化阻塞；`mu` 不能覆盖实际签名，否则重建会话时会和正在执行的签名相互等待。错误后重建 SAP 会话的重试次数保持一次，避免在天气请求上无限重试。
+### 2.1 本机服务的工程审查
 
-### 4.3 启动与资源位置
+本机服务只有独立实验记录。`k36` 的 4.262 秒来自另一轮的会话建立，未参与批 27。宿主读数不能推算 K90 上的请求耗时。[历史范围](../analysis/2026-12-01-rca-s12-weather-fairplay.md#17-本机-sapd-签名服务)
 
-`sapd` 和资产不放入 `/annibale` 根盘。根盘是和内核一起加载的辅助盘，容量不足以容纳 SAP 资产；`sapd` 放入系统卷的 `/usr/local/sapd`：
+- [现有服务](../../hackios-xnu-userland/userland/src/sapd/main.go) 的 `main()` 只注册一个 POST 路由。草案所列两个 GET 健康检查没有实现。先查就绪再请求也无法保证两次操作之间状态不变。
+- `current()` 在互斥区内建立会话，使用独立的两分钟上下文。它不继承客户端的取消信号。等待锁、重新建立和排队时间均不能用这个超时推导端到端上限。`warm()` 失败时自行退避，从五秒起逐次加倍，最多一分钟，首次成功后退出。
+- `discard()` 在释放互斥锁后关闭对象。多个调用者可能已持有同一引用。旧方案仅给单次调用加锁，未定义关闭时在途操作怎样完成。底层是否允许并发需看实现和测试。单独维护就绪布尔值还会引入陈旧状态。
+- 回环地址只限制网络范围，不能证明本机请求方身份。草案缺少调用方授权，且没有说明为何需要高权限常驻。服务会返回原始错误，日志也可能包含本机路径。现阶段维持现有发布配置。
 
-```text
-/usr/local/sapd/sapd
-/usr/local/sapd/sapd-home/Library/Caches/ipatool/sap/apple-assets-v2/
-  CommerceKit  CommerceCore  CoreFP  CoreFP.icxs
-```
+### 2.2 构建与恢复约束
 
-`sapd` 以 root 运行，使用 `-home /usr/local/sapd/sapd-home`，监听 `127.0.0.1:8099`。资产和二进制在系统卷上保持只读；`sapd` 的 `HOME` 只指向资产缓存，不写用户容器。
-
-`/usr/local/sapd` 由系统卷构建步骤从本机 `SAPD_DIR` 复制。系统卷当前没有 `/usr/local` 目录，构建步骤要先创建 `sysroot/usr/local/sapd`，再复制 `sapd` 和 `sapd-home`；现有 `system26.apfs` 文件容量足以容纳约 38 MB 的 SAP 资产。`SAPD_DIR` 是构建输入，不进入 Git；Apple 资产和静态链接的 Unicorn 产物也不提交。若要分发包含 `sapd` 的镜像，必须按 GPL-2.0 提供对应 Unicorn 源码和构建说明。
-
-`sapd` 启动时校验 `-listen` 的主机部分只接受 `127.0.0.1` 或 `::1`，其他地址直接退出。HTTP 服务不提供认证，安全边界依赖回环绑定、`1 MiB` 请求上限和不记录正文。
-
-构建时保持 `userland/src/sapd/build.sh` 的 `GOTOOLCHAIN=go1.25.5`。Go 1.26 的 arm64 运行时自旋会读取 `CNTFRQ_EL0` 和 `CNTVCT_EL0`，K90 内核在 EL0 拦截这两个寄存器，设备上的 `sapd` 会以 `SIGILL` 退出。
-
-## 5. LaunchDaemon 与启动顺序
-
-新增 `/annibale/LaunchDaemons/com.annibale.sapd.plist`，由 `package.py` 放入 `/annibale/LaunchDaemons` 和 launchd cache：
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>Label</key>
-	<string>com.annibale.sapd</string>
-	<key>ProgramArguments</key>
-	<array>
-		<string>/usr/local/sapd/sapd</string>
-		<string>-listen</string>
-		<string>127.0.0.1:8099</string>
-		<string>-home</string>
-		<string>/usr/local/sapd/sapd-home</string>
-	</array>
-	<key>RunAtLoad</key>
-	<true/>
-	<key>KeepAlive</key>
-	<true/>
-	<key>ProcessType</key>
-	<string>Background</string>
-	<key>ThrottleInterval</key>
-	<integer>5</integer>
-	<key>StandardOutPath</key>
-	<string>/private/var/log/sapd.log</string>
-	<key>StandardErrorPath</key>
-	<string>/private/var/log/sapd.log</string>
-</dict>
-</plist>
-```
-
-启动顺序要求：
-
-1. launchd 加载 `com.annibale.sapd`，`RunAtLoad` 立即启动 `sapd`。
-2. `sapd` 先监听 `127.0.0.1:8099`，后台执行 `warm()`；Wi-Fi 尚未就绪时允许握手失败并按下一次请求重试。
-3. `Weather`、`WeatherWidget` 或 `authservice` 启动后，注入库先请求 `/readyz`；未就绪时直接走失败回退，不阻塞等待 `sapd` 的 `2 min` 初始化。
-4. `sapd` 不可用时，`sapd` 的 `KeepAlive` 只负责重启进程，不改变 Weather 的请求路径。
-
-若首轮测试不把 `sapd` 放进系统卷，必须设置 `MESCAL=0` 或不打包 `com.annibale.sapd`，避免注入库在没有签名服务时仍被加载。不要在每次真机轮中通过临时命令启动 `sapd` 代替 launchd。
-
-## 6. 注入库设计
-
-### 6.1 文件和构建目标
-
-新增 `hackios-xnu-userland/userland/src/inject/inject_mescal.m`，构建为 `/annibale/lib/libannibale-mescal.dylib`。文件职责只有 AMS Mescal 方法 hook、`sapd` 客户端和诊断日志，不包含 WDS 业务逻辑。
-
-`userland/compile_targets.py` 新增目标：
-
-| 字段 | 值 |
+| 核对位置 | 实际行为与设计影响 |
 |---|---|
-| `name` | `libannibale-mescal.dylib` |
-| `install_name` | `/annibale/lib/libannibale-mescal.dylib` |
-| `sources` | `src/inject/inject_mescal.m` |
-| `flags` | `-O2 -fobjc-arc -fblocks -Wall -Wextra -framework Foundation -framework CoreFoundation -lobjc` |
+| [用户态构建](../../hackios-xnu-userland/userland/build.sh)、[编译目标](../../hackios-xnu-userland/userland/compile_targets.py) | `verify_arm64e_arch` 检查对象目录顶层的动态 Mach-O。`build.sh` 另有库复制清单和 AIR 架构检查。不能据此断言系统卷所有独立程序都经过这一检查 |
+| [日常打包](../../tools/k90auto/package.py) | 日常打包从基线复制后重新生成配置与作业缓存。先核对实际 `BASE`、`SRC_ROOT`、额外作业、按需作业及最终镜像。单改基线目录不足以证明产物变化 |
+| [系统卷布局](../development.md)、[启动卷](../../hackios-xnu-userland/userland/src/boot/stage0.c) | 原版三个镜像与合成 `system26.apfs` 是两种输入。构建系统卷的分支可能被跳过。现有镜像总大小无法证明可用空间。`/annibale` 按只读挂载，运行期间编辑其配置文件不能用于恢复 |
+| [发布检查](../../tools/release/build-release.py) | 只读审查未找到旧草案的 `MESCAL` 和 `SAPD_DIR` 生产入口。环境变量、源目录存在、库可编译均不足以证明实际装载。发布不能依赖本地私有资产或未经验证的开机作业 |
 
-`tools/k90auto/package.py` 增加同样的编译目标，并在 `MESCAL=1` 时把它加入 `INJECT`：
+## 3. 离线复核步骤
 
-```text
-/annibale/lib/libannibale-mescal.dylib Weather WeatherWidget com.apple.weatherkit.authservice
-```
+在工作区根目录使用 macOS、Xcode 命令行工具、Python 3 与本仓 `dsc.py` 的 Capstone 环境执行。下面的命令只读取本地输入，宿主打包测试使用自清理的临时目录。缺少历史文件时记录缺项，保留其余独立检查的结果。
 
-`userland/build.sh` 的默认 `INJECT` 也加入同一行；两处配置必须同时存在，`package.py` 生成的 manifest 要记录这一行的哈希和实际注入目标。新增行后重新执行现有 `etc/inject.conf` 的 4094 字节上限检查。
-
-不把 Mescal 逻辑放进 `libannibale-app.dylib`。`libannibale-app` 已经覆盖多个天气进程的网络与 UI 诊断，复用它会扩大每次注入的失败面；独立库可以在非天气进程不加载、在失败时单独禁用。
-
-### 6.2 激活条件
-
-构造函数按以下顺序执行，任一步失败都只写一条日志并返回：
-
-1. 读取进程名 `getprogname()`，只允许 `Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice`。
-2. 用 `objc_getClass("AMSMescal")`、`objc_getClass("AMSMescalSession")`、`objc_getClass("AMSMescalFairPlay")` 或 `objc_getClass("AMSMescalFairplaySession")` 检查目标框架是否已经加载。
-3. 如果类尚未出现，调用一次 `dlopen("/System/Library/PrivateFrameworks/AppleMediaServices.framework/AppleMediaServices", RTLD_LAZY)`，再次检查。`dlopen` 失败或类仍未出现时，注册一次 `_dyld_register_func_for_add_image`；回调只比较 image 名称，把安装任务派发到串行队列，不在 dyld loader lock 内调用 ObjC runtime。安装只允许一次，不轮询进程列表。
-4. 通过 `/annibale/etc/mescal.conf` 读取模式；文件不存在时使用编译默认值。
-5. 安装方法 hook，记录已找到和未找到的 selector；未找到时只记录，不中止安装。
-
-配置文件格式：
-
-```text
-mode=probe|forward|off
-fallback=error|native
-allow_bare=0|1
-ready_timeout_ms=300
-sign_timeout_ms=3000
-debug=0|1
-```
-
-默认值：
-
-| 构建阶段 | `mode` | `fallback` | 说明 |
-|---|---|---|---|
-| 首次设备探针 | `probe` | `native` | 只记录哪个 AMS 入口被调用，不改变行为 |
-| 天气灰度 | `forward` | `error` | 签名失败立即返回同一错误，避免原生 `4.2 s` 等待 |
-| 回归对照 | `forward` | `native` | 失败时回到原 AMS 路径，验证兼容性 |
-| 紧急关闭 | `off` | `native` | 注入库加载但不 hook，只保留构造日志 |
-
-`mode=forward` 和 `fallback=error` 是天气三个目标的默认组合；`fallback=native` 只用于对照轮，不作为发布默认。
-
-### 6.3 方法 hook 表
-
-所有 replacement 都使用 `method_setImplementation`，保存原 IMP。安装前用 `method_getTypeEncoding` 检查 selector 的类型编码；编码不匹配时跳过并记录，不按 `id` 或 `NSInteger` 读取参数。
-
-| 类与方法 | 返回 | 处理 | 失败策略 |
-|---|---|---|---|
-| `+[AMSMescal signatureFromData:type:bag:error:]` | `NSData *` | 调用 `sapd`，成功返回签名 | `fallback=error` 时设置 `NSError` 并返回 `nil` |
-| `+[AMSMescal signatureFromData:type:bagContract:error:]` | `NSData *` | 同上，`type` 为 `NSInteger`，contract 为 `id` | 同上 |
-| `+[AMSMescal signatureFromData:type:bagContract:logKey:error:]` | `NSData *` | 同上，logKey 只用于日志 | 同上 |
-| `+[AMSMescal signaturePromiseFromData:type:bag:]` | `AMSPromise *` | 成功时调用 `+[AMSPromise promiseWithResult:]` | `error` 调用 `+[AMSPromise promiseWithError:]`；类或 selector 不存在时调用原 IMP |
-| `-[AMSMescalSession signData:bag:]` | `AMSPromise *` | 同上 | 同上 |
-| `-[AMSMescalSession signData:bag:error:]` | `NSData *` | 调用 `sapd`，成功返回签名 | 设置 `AMSErrorDomain` code 12 |
-| `-[AMSMescalFairplaySession signData:bag:logKey:completionHandler:]` | `void` | 在私有队列调用 `sapd`，再调用 completion | completion 接收 `nil` 和 error |
-| `-[AMSMescalFairPlay signData:error:]` | `NSData *` | 调用 `sapd`，成功返回签名 | 设置 error 并返回 `nil` |
-| `-[AMSMescalFairPlay initWithMescalType:logKey:error:]` | `id` | 先调用原 IMP；仅在 `allow_bare=1` 且原 IMP 返回 `nil` 时返回裸实例 | 默认不启用，探针确认必要时再开 |
-| `-[AMSMescalFairPlay isComplete]` | `char` | 仅在上一项启用时返回 `1` | 默认不改 |
-
-`AMSMescalFairplaySession` 的 completion selector 按 `NSData *`、`NSError *` 两个参数调用。`type` 参数在 `AMSMescal` 方法中是 `NSInteger`，不能声明成 `id`。HakiOS 在这一点上曾触发 `objc_retain` 读取整数 `1` 的崩溃，23G90 也不能重复。[上游实现](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/components/apple-id/src/inject_mescal.m)
-
-### 6.4 `sapd` 客户端
-
-客户端使用 Foundation 的专用 `NSURLSession`，不使用共享 session：
-
-```objc
-NSURLSessionConfiguration *configuration =
-    [NSURLSessionConfiguration ephemeralSessionConfiguration];
-configuration.timeoutIntervalForRequest = 3.0;
-configuration.timeoutIntervalForResource = 6.0;
-configuration.HTTPMaximumConnectionsPerHost = 1;
-configuration.connectionProxyDictionary = @{};
-configuration.HTTPCookieStorage = nil;
-configuration.URLCache = nil;
-```
-
-请求流程：
-
-1. 发送 `GET /readyz`，超时 `300 ms`；非 `200` 时按 `fallback` 处理，不调用 `/sign`。
-2. 发送 `POST /sign`，`Content-Type: application/octet-stream`，请求体为 `NSData` 原始字节，超时 `3 s`。
-3. 只接受 `HTTPURLResponse.statusCode == 200` 且正文长度在 `1..1048576` 字节之间。
-4. 超时或非 200 时取消 task；不读取正文中的错误原文作为用户界面文案。
-5. 签名成功时清除 `NSError`，返回 `NSData`；签名失败时构造 `AMSErrorDomain` code 12 错误，并在 `NSUnderlyingErrorKey` 中保留本地错误类别。
-
-注入库为每个进程创建一个 session，并用一个串行 `dispatch_queue_t` 或信号量限制并发。`sapd` 内部再用 `signMu` 串行签名；两层限制防止天气组件和主程序同时请求时在 Unicorn 引擎内并发调用。
-
-### 6.5 安装顺序与回退
-
-安装顺序固定为：
-
-1. 高层 `AMSMescal` 同步和 promise 方法。
-2. `AMSMescalSession` 的同步和 promise 方法。
-3. `AMSMescalFairplaySession` 的 completion 方法。
-4. `AMSMescalFairPlay` 的 primitive 方法。
-5. 只有在 `allow_bare=1` 时安装 init/isComplete 兼容。
-
-顺序的含义是：高层方法能返回完整签名时，不进入 FairPlay 初始化；只有探针证明高层方法没有命中，才让底层方法进入。不要在首版同时启用所有底层补丁，否则无法区分是 `sapd` 还是裸实例导致的异常。
-
-失败回退的优先级：
-
-- `forward + error`：`/readyz` 失败、`/sign` 超时、HTTP 503 或空签名时，直接返回 `AMSErrorDomain` code 12；主程序继续按既有逻辑走 CloudKit，组件返回错误时间线。此模式把签名失败提前返回；WDS 是否仍按自己的请求竞速逻辑等待，要在主程序灰度中单独记录，不能把失败路径当作 `4.2 s` 已消除的证据。
-- `forward + native`：同一失败调用原 IMP；用于确认原生路径和 hook 并存不崩溃，耗时回到原状。
-- 高层 hook 未找到：不安装替代，日志记录一次；进程继续使用原生 AMS。
-- 任何一个 replacement 抛出 Objective-C 异常或崩溃：外层只能依赖进程重启；因此首次设备轮必须用 `probe` 模式确认 selector 编码和 block 签名。
-
-## 7. 构建与打包改动
-
-| 文件 | 改动 | 验收 |
-|---|---|---|
-| `hackios-xnu-userland/userland/src/inject/inject_mescal.m` | 新增注入库，Objective-C/ARC，使用 Foundation、objc runtime、dispatch | `COMPILE_ONLY=1` 编译通过，`codesign` adhoc |
-| `hackios-xnu-userland/userland/compile_targets.py` | 增加 `libannibale-mescal.dylib` 目标 | 产物架构为 arm64e，安装名为 `/annibale/lib/libannibale-mescal.dylib` |
-| `hackios-xnu-userland/userland/build.sh` | 默认 `INJECT` 增加 Mescal 行；系统卷复制 `SAPD_DIR` | `root/etc/inject.conf` 含目标行且不超 4094 字节；system image 含 `/usr/local/sapd` |
-| `hackios-xnu-userland/userland/src/sapd/main.go` | 增加 `/healthz`、`/readyz`、`ready` 状态和 `signMu` | Go 测试覆盖 200/503、并发签名、空体、超限体 |
-| `hackios-xnu-userland/userland/com.annibale.sapd.plist` | 新增 launchd job | plist 与 launchd cache 一致，`KeepAlive=true` |
-| `tools/k90auto/package.py` | 增加 Mescal 编译目标、注入行、sapd job 条件 | manifest 记录库哈希、注入哈希和 job；未设置 `SAPD_DIR` 时拒绝 `MESCAL=1` |
-| `tools/k90auto/jobs/` 或 `userland/` | Mescal 调试配置 `mescal.conf`，仅测试轮 | 目标和 default 配置可核验 |
-
-`package.py` 的 `EXTRA_JOBS` 增加 `com.annibale.sapd.plist`，`add_extra_jobs()` 将该 job 纳入 `KeepAlive=true` 的例外；`JOB_USERS` 设为 `root`。`SAPD_DIR` 未设置或缺少 `sapd` 时，`MESCAL=1` 必须报错退出，不能生成一个没有签名服务的注入载荷。
-
-当前 `build.sh` 和 `package.py` 还没有 `SAPD_DIR`、`MESCAL` 这两个入口；下列命令是实施后的构建入口，不能在只读阶段直接运行。实现时先补齐变量、目标表和 plist，再执行命令。
-
-具体落点：
-
-- `hackios-xnu-userland/userland/src/sapd/main.go:37` 的 `service` 增加 `ready` 和 `signMu`；`:46` 的 `current()` 成功后置 ready；`:74` 的 `discard()` 清零 ready；`:85` 的 `sign()` 用 `signMu` 包住实际 `Sign`；`:194` 的 `main()` 注册 `/healthz`、`/readyz` 并校验回环地址。
-- `hackios-xnu-userland/userland/compile_targets.py` 在 `libannibale-fairplay.dylib` 目标后增加 `libannibale-mescal.dylib`。
-- `hackios-xnu-userland/userland/build.sh:102` 的 `INJECT` 默认列表增加 Mescal 行；系统卷分支在 `sysroot/usr/local/sapd` 创建目录并复制 `sapd`/`sapd-home`。
-- `tools/k90auto/package.py:165` 的 `INJECT` 增加 Mescal 行；`:236` 的 `EXTRA_JOBS` 增加 `com.annibale.sapd.plist`；`:284` 的 `JOB_USERS` 增加 root；`:779` 附近的 `commands` 增加 Mescal 编译目标。
-
-系统卷构建入口：
+### 3.1 固定输入
 
 ```sh
-cd hackios-xnu-userland
-userland/src/sapd/build.sh out/sapd
-SAPD_DIR="$PWD/out/sapd" IOS=../ios26 bash userland/build.sh
+export PYTHONDONTWRITEBYTECODE=1
+system_root=hackios-xnu-userland/ios26/rootfs
+weather_bundle="$system_root/private/var/staged_system_apps/Weather.app"
+widget_bundle="$weather_bundle/PlugIns/WeatherWidget.appex"
+cache_tool=hackios-xnu-kernel/tools/dsc/dsc.py
+packed=hackios-xnu-kernel/out/ios26-resume/bbmetal-device
+apfs_tool=hackios-xnu-userland/tools/apfs/apfs.py
+rounds=docs/progress/evidence/k90auto
+app_log="$rounds/kernel-12377-b27-b5r83/weather-search-oslog-b5r83.log"
+widget_log="$rounds/kernel-12377-b28r3-s1d/run/returned.log"
+git rev-parse HEAD
+git -C hackios-xnu-kernel rev-parse HEAD
+git -C hackios-xnu-userland rev-parse HEAD
+python3 "$cache_tool" info
+plutil -extract ProductBuildVersion raw "$system_root/System/Library/CoreServices/SystemVersion.plist"
+ls -lh "$weather_bundle/Weather" "$widget_bundle/WeatherWidget" "$app_log" "$widget_log" "$packed/root.apfs" "$packed/manifest.json"
+shasum -a 256 "$app_log" "$widget_log" "$widget_bundle/WeatherWidget"
 ```
 
-根盘构建入口：
+本次使用共享缓存 UUID `46e741b70e753f19a3080464f4140b00`。历史文件哈希见 [RCA §8](../analysis/2026-12-01-rca-s12-weather-fairplay.md#8-轮次与产物)。版本、UUID 或扩展哈希变化时，按导出符号和日志字符串重新定位。行号仅适用于对应日志。
+
+### 3.2 核对进程、权限与缓存查询
 
 ```sh
-cd hackios
-MESCAL=1 SAPD_DIR="$PWD/hackios-xnu-userland/out/sapd" python3 tools/k90auto/package.py
+for bundle in "$weather_bundle" "$widget_bundle"
+do
+    executable=$(plutil -extract CFBundleExecutable raw "$bundle/Info.plist")
+    plutil -extract CFBundleIdentifier raw "$bundle/Info.plist"
+    plutil -extract CFBundleVersion raw "$bundle/Info.plist"
+    otool -L "$bundle/$executable" | rg -F --max-count 10 'Weather'
+    codesign -d --entitlements :- "$bundle/$executable" 2>/dev/null | plutil -p - | rg -F --max-count 12 -e 'group.com.apple.weather' -e 'storage.Weather' -e 'icloud-services' -e 'icloud-container-identifiers' -e 'com.apple.weather.fallback' -e 'network.client'
+done
+otool -tvV "$widget_bundle/WeatherWidget" | rg -F --max-count 15 -e '5 min to next refresh' -e 'Returning policy: .never' -e 'Cache retrieval attempt' -e 'NO cached weather data' -e 'Timeline: failed to fetch or interpolate'
+dyld_info -fixups "$widget_bundle/WeatherWidget" | xcrun swift-demangle --simplified | rg -F --max-count 15 -e 'TimelineReloadPolicy' -e 'Calendar.Component.minute' -e 'Calendar.date(byAdding' -e 'WeatherService.cachedWeather' -e 'WeatherQuery' | cut -c1-180
 ```
 
-第一条命令产出的系统卷是 `system26.apfs`，`SAPD_DIR` 中的 `sapd` 和 `sapd-home` 会被复制到 `sysroot/usr/local/sapd`。第二条命令只构建注入库和根盘；它不负责生成系统卷。首次实现时，`MESCAL` 默认值设为 `0`，完成探针和回归后再改成 `1`，避免旧根盘配上新注入库。
+按 [RCA §20](../analysis/2026-12-01-rca-s12-weather-fairplay.md#20-主程序回退与组件缓存) 比较权限、查询参数和时间线。确认输入来自 `staged_system_apps`。若命令上游失败、输出只有占位资源或类型名缺失，记为无法核实。裁剪后的输出只用来定位，不能凭一行缺失判定权限不存在。
 
-系统卷复制步骤的等价命令如下，实施时放进 `build.sh` 的系统卷分支，并在 `SAPD_DIR` 缺失时明确失败：
+### 3.3 复核网络配置和回退分支
 
 ```sh
-install -d -m 0755 sysroot/usr/local/sapd
-cp -a "$SAPD_DIR/sapd" "$SAPD_DIR/sapd-home" sysroot/usr/local/sapd/
-chmod -R u=rwX,go=rX sysroot/usr/local/sapd
+python3 "$cache_tool" exports WeatherCore --filter 'networkD0' | xcrun swift-demangle --simplified
+python3 "$cache_tool" exports WeatherDaemon --filter WDSClientConfiguration | xcrun swift-demangle --simplified
+python3 "$cache_tool" disasm 0x1cc37e290 --count 119
+python3 "$cache_tool" disasm 0x1cc37e504 --count 90
+python3 "$cache_tool" refs WeatherDaemon 0x1b866bd10 0x1b866bd90 0x1b866bdf0 0x1b866be60 --mode data
+python3 "$cache_tool" refs WeatherKit 0x242108370 0x2421083c0 0x242108400 0x242108450 0x2421084a0 --mode data
 ```
 
-## 8. 验收矩阵
+先查名称匹配与通用配置，再核对两组时长转换。最后把四条 WDS 日志和五条回退日志的引用位置与 RCA 对照。`--filter` 按字面子串筛选。`refs --mode call` 只查直接 `bl`，不覆盖尾跳、跨映像跳板和间接调用。`macho.function_starts` 使用符号表地址，不能据稀疏的相邻符号给整段指令命名。
 
-### 8.1 只读阶段
+### 3.4 只读复算历史事件
 
-| 检查 | 命令或判据 | 通过条件 |
+```sh
+rg -a -n -o -F --max-count 40 -e 'Starting request:' -e 'Ignoring error found during request racing' -e 'Short circuiting request race' -e 'Retrying: false' -e 'Delaying request' -e 'Should fetch weather data from CloudKit because of an unknown error' -e 'CKFetchRecordsOperation' -e 'User witnessed 6.579906s' "$app_log"
+rg -a -n -o -F --max-count 40 -e 'CoreLocation fetch was successful' -e 'Starting request:' -e 'Retrying: false' -e 'trying old cached data first' -e 'About to fetch cached weather data' -e 'noWeatherData' -e 'Returning error timeline' "$widget_log"
+```
+
+这些命令只输出命中的固定文本及行号。第一份样本预期两次启动、两次等待、一次放弃重试、一次未知错误回退和同一 CloudKit 操作的开始与结束。第二份样本预期一次启动、一次放弃重试、19 次缓存读取、两次提到 `noWeatherData` 和一次错误时间线返回。多次出现错误名称只计一次失败。新样本先按 §5 分组，再核对事件。
+
+## 4. 从原版作业核对到辅助盘
+
+### 4.1 现有打包路径
+
+1. [mkjobs.py](../../hackios-xnu-userland/userland/mkjobs.py) 的按需作业分支先保留 `com.apple.xpc.activity`。对 `com.apple.weatherd` 另保留 `com.apple.nsurlsessiond-events`，随后移除通用启动触发项，再放回保留的事件。
+2. [package.py](../../tools/k90auto/package.py) 的 `add_extra_jobs` 处理 `chronod`。当前 `LATE_JOBS` 设置 `StartInterval=120`、`RunAtLoad=false`。该值控制作业启动，不能用来计算天气刷新周期或首次实际启动时刻。
+3. `REST` 启用时，`add_rest_jobs` 合并剩余作业。已存在路径、同名作业或服务冲突都可能使候选被跳过。核对最终 plist 和 `xpc/launchd.plist`，不能只看 `rest-jobs`。已有作业也可能由基线提供。
+4. [stage0.c](../../hackios-xnu-userland/userland/src/boot/stage0.c) 挂载只读辅助盘，并按条件绑定作业目录和缓存。宿主回读能核对打包内容，运行时实际挂载和事件交付另验。
+
+### 4.2 在宿主复核
+
+继续使用 §3.1 的 shell 变量。测试会在临时目录生成样本，不会启动设备或天气服务。若正在重打包，先等当前打包结束。读取前后复算哈希，发生变化时整组结果作废。
+
+```sh
+python3 tools/k90auto/tests/test-package-weatherd-urlsession.py
+python3 tools/k90auto/tests/test-package-weatherd-urlsession.py --ios-rootfs "$system_root"
+shasum -a 256 "$packed/root.apfs"
+plutil -extract root_sha256 raw "$packed/manifest.json"
+python3 "$apfs_tool" cat "$packed/root.apfs" /xpc/launchd.plist | cmp - "$packed/root/xpc/launchd.plist"
+for label in com.apple.weatherd com.apple.chronod com.apple.nsurlsessiond com.apple.dasd com.apple.contextstored com.apple.biomed
+do
+    python3 "$apfs_tool" cat "$packed/root.apfs" "/LaunchDaemons/$label.plist" | cmp - "$packed/root/LaunchDaemons/$label.plist"
+done
+python3 "$apfs_tool" cat "$packed/root.apfs" /LaunchDaemons/com.apple.weatherd.plist | plutil -extract LaunchEvents xml1 -o - -
+shasum -a 256 "$packed/root.apfs"
+```
+
+`cmp` 成功只说明镜像和目录中的对应文件逐字节一致。还要按下表比较解析后的字典。键名含点号，路径键包含斜杠。按完整字符串查字典，逐层访问，不能用点号直接拼成 `plutil` 键路径。
+
+| 输入 | 比较方式 | 失败处理 |
 |---|---|---|
-| 方法符号 | `strings -a` 或 `dsc.py findstr` 查看 AppleMediaServices | 找到上表 selector 和类名；缺失项被记录，不阻断 probe 构建 |
-| WDS 入口 | `dsc.py exports WeatherDaemon --filter WDSJWTMescalSigner` | `sign` 和 `generateToken` 地址不变 |
-| 权限 | `codesign -d --entitlements :-` 读取 `authservice`、`Weather`、`WeatherWidget` | 三者有 network client；目标进程没有新增权限声明 |
-| 构建 | `COMPILE_ONLY=1` 与 `MESCAL=1` 根盘构建 | 库、launchd job、inject.conf 三处一致，哈希写入 manifest |
-| `sapd` 接口 | Go 宿主测试或本地 `httptest` | `/readyz` 在 signer 未建立时 503，建立后 200；`/sign` 空体 400、超限 413、成功 200 |
-| 客户端 | 假 `sapd` 服务器加 ObjC 宿主测试 | ready 探测、超时、空签名、非 200 都按 `fallback` 选择原生或错误 |
+| `manifest.json`、`root.apfs` | `root_sha256`、`root_bytes` 与镜像一致，记录 `rest` 和 `jobs_dropped` | 不一致时停止分析该产物，不能与另一批次的源码合并判断 |
+| `xpc/launchd.plist` 的 `LaunchDaemons` | 每个目标 `Label` 唯一，键为原始系统作业路径。对应值逐键等于镜像中单独的 plist | 查 `add_extra_jobs`、`add_rest_jobs` 及后续配置覆盖的顺序 |
+| 原版与产物 `weatherd` | 分别比较 `MachServices`、`LaunchEvents`。应保留原版 `LaunchOnDemand.ClientIdentifier = com.apple.weatherd` 和原有 XPC 活动 | 原版有而中间作业缺失，检查 `mkjobs.py`。中间作业正确而最终缺失，检查作业去重、基线和缓存合并 |
+| `chronod`、`dasd`、`contextstored`、`biomed`、`nsurlsessiond` | 作业、缓存、可执行文件来源均可定位。`chronod` 按 §4.1 核对，其余作业保持各自启动条件 | 缺失时先查实际包和系统卷。仅当调度请求确实依赖缺失服务时才改对应作业 |
 
-### 8.2 首次设备探针：`mode=probe`
+本次复核的两个本地镜像 SHA-256 前缀分别为 `dc89ae3046f1`、`c613be52b1fa`，均为 37,089,280 字节，`rest=true`，缓存均有 563 项。两份镜像内上述六项作业各一份，独立文件、打包目录与缓存一致。原版 `weatherd` 的两组事件和 Mach 服务均保留。本次没有将这些产物与历史开机样本绑定。
 
-这一轮只确认 hook 命中，不改变用户可见行为。注入目标仍为三个进程，`MESCAL=1`，`mescal.conf` 写 `mode=probe`。
+现有[打包测试](../../tools/k90auto/tests/test-package-weatherd-urlsession.py)在隔离目录验证作业生成和缓存合并。它使用模拟 APFS 模块。镜像回读是独立检查。本次两种输入均通过，暂时没有依据修改作业声明。
 
-需要记录：
+## 5. 记录格式和关联规则
 
-- 进程名、AppleMediaServices 是否加载、找到的类名和 selector、类型编码是否匹配。
-- 每次 hook 进入的类名、方法名、输入字节数、是否调用原 IMP、返回类型；不记录输入和签名内容。
-- 主程序搜城、组件刷新、`authservice` 认证各一次事件中，哪个 hook 实际命中。
-- 若高层方法命中，底层 FairPlay init 不应被启用；若底层 init 进入且返回 nil，记录其 selector 和错误码。
+以下是结果文件规格，供复核已有记录或后续实现离线分析工具使用。运行时没有新增接口。每次动作占一行，保存到既有轮次的 `RESULTS.md`。若已有同类结构化结果，直接补字段。日志和录屏只保留在本地。
 
-通过条件：三个进程都至少有一个目标方法命中，且没有崩溃、没有无限重试、没有 Weather 进程反复重启。若只有某个进程没有命中，重新核对进程名和 selector，不直接扩大 hook 范围。
-
-### 8.3 天气主程序灰度：`forward + error`
-
-只对 `Weather` 启用 `mode=forward`，组件和 authservice 暂时保持 `probe`：
-
-| 场景 | 观测 | 通过条件 |
+| 字段 | 类型和取值 | 填写规则 |
 |---|---|---|
-| 已缓存城市打开 | WDS 第一次签名、`X-Apple-ActionSignature` 请求 | 不再出现 `-42184`；不等待 `4.2 s` 竞速 |
-| 新城市搜索 | 点选到首帧、`WeatherDaemon` 日志、`sapd` 日志 | 第一次 WDS 请求使用 sapd 签名；CloudKit 兜底不再出现在正常路径 |
-| `sapd` 未就绪 | `/readyz` 503、Weather 日志、CloudKit 兜底 | 不阻塞超过 `3.3 s`；主程序仍能显示缓存或 CloudKit 数据 |
-| `sapd` 返回 503 | hook 错误、Weather 日志 | 没有伪签名；进程不崩溃；按 `fallback=error` 进入既有回退。WDS 仍可能自行执行一次请求竞速，验收时把这段等待和 `sapd` 失败分开记录 |
-| 并发请求 | 两个城市或前后台请求 | 不出现 Unicorn 并发崩溃、SIGSEGV、SIGABRT、Weather 反复重启 |
+| `sample`、`action` | 轮次内编号、`suggest / preview / reopen / timeline / background` | 一次用户动作或一次扩展调用独立编号。主程序与组件分行 |
+| `build`、`image`、`process` | 系统构建号、镜像摘要、进程名 | 历史样本无法确认载荷时用 `unknown`。记录网络类型、冷启动或复用、固定或当前位置 |
+| `cache`、`source` | `hit / miss / stale / error / unknown`，`wds / cloudkit / cache / none / unknown` | 分开记读取结果和最终来源。请求已发出但未取得结果时不填成功来源 |
+| `attempts`、`race_waits`、`retry` | 非负整数或空值，`yes / no / unknown` | 统计同组启动和等待记录。普通重试只取明确决定，缺记录填 `unknown` |
+| `stage`、`result` | `location / cache / request / fallback / provider / render / delivery`，`success / failure / unknown` | 记录最后可确认阶段。另保留脱敏错误域、错误码、首尾行号与截断标志 |
+| `time_kind`、`duration_ms` | `reported / bracket / frame / unknown`，毫秒数或空值 | 区间用 `lower_ms` 与 `upper_ms` 两列，点值留空。记录帧号、缺帧和时钟来源 |
+| `policy`、`next_invocation` | `after / atEnd / never / unknown`，下次调用相对耗时或空值 | 策略、实际再入和用户界面更新分别记录。只有建议日期时不填实际时间 |
 
-### 8.4 组件与认证服务
+处理顺序如下。
 
-主程序通过后，加入 `WeatherWidget`：
+1. 流式读取并保留原行号，按轮次、动作、进程实例分组。重复快照先按共同片段去重。出现 `line limit reached`、进程重启、关键时间倒序或日志缺段时标注不完整。缺失信息不可记为零。
+2. 进程内用启动标识合并 `Starting request` 和 `Attempting request`，用父标识合并竞速和普通重试。对独立的本地错误按阶段匹配。只有单一候选时才作时序关联。存在多个候选就保留未知，不能用最近一条错误强行归属。
+3. CloudKit 按操作标识配对并核对容器与天气结果。上传、新闻和遥测另计。相同位置的判断只在本地做，输出只保留是否匹配。标识映射仅在内存中使用，结果中使用轮次内顺序号。
+4. 诊断以原有隐私遮蔽为前提。[诊断选项](../../tools/k90auto/package_diagnostics.py)中的 `OSLOG_MASK_PRIVATE=1` 保留系统遮蔽。公开字段也可能带位置，导出只允许上表的摘要。省略坐标、地点、原始请求标识、路径、请求头和正文。
 
-- 冷启动组件、缓存为空的组件、已有缓存组件各一次。
-- 观察 `WeatherTimelineProvider` 是否还返回 `.noWeatherData`。
-- 观察 `WeatherWidget` 是否加载 `libannibale-mescal.dylib`、是否命中 Mescal hook。
-- 组件刷新由 `chronod`／`WidgetRenderer_Default` 触发，签名应由 `WeatherWidget` 进程自己完成；不能用主程序日志代替。
+### 5.1 离线分析工具的实现规格
 
-再加入 `com.apple.weatherkit.authservice`：
+手动复核可直接按 §3、§4 执行。需要批量对照时，在顶层 `tools/k90auto/weather-timing.py` 实现以下离线接口，测试放在 `tools/k90auto/tests/test-weather-timing.py`。这两个是拟新增文件。参考[相机计时工具](../../tools/k90auto/camera-preview-timing.py)的逐行解析与 JSON 输出，避免将相机和天气的事件定义混在一起。
 
-- 观察认证服务启动、AMS 是否加载、哪个 Mescal hook 命中。
-- 认证服务签名失败不能影响主程序或组件的既有回退。
-- 认证服务若没有 Mescal 调用，保持 `probe`，不强行修改它。
+| 输入 | 契约 |
+|---|---|
+| `--log FILE`、`--manifest FILE` | 指定同轮的一份日志和一份清单。拒绝目录。核对 `ramdisk.sha256` 与 `pack.root_sha256`。用流式摘要核对历史样本，保留载荷身份和缺项 |
+| `--action`、`--lines FIRST-LAST` | 每次只分析一个动作，范围是从 1 开始、两端包含的物理行号。允许向前后各查一个相邻的内核时间标记，但不能跨重启。动作和进程不匹配时报告无样本 |
+| `--frames FILE`、`--first-valid-frame N` | 两项一起给出。由已脱敏画面标注第一张含目标地点温度的帧号。检查帧号唯一、递增、时间不倒退、前帧存在和抬手事件唯一。无帧输入时仍可计算应用自报用时 |
+| 标准输出 | 一条 JSON 记录，字段按 §5。补充 `schema=1`、`complete`、`missing` 和 `warnings`。缺数用 `null`。不复制原始日志或清单。诊断信息仅输出行号与固定原因 |
+| 退出结果 | 拟定 0 表示解析完成，1 表示输入不一致或读取失败，2 表示参数错误。业务结果单看 `result`，材料不全时 `complete=false`。真实故障样本也能成功解析 |
 
-### 8.5 性能与回归
+解析器只保留当前动作的事件和前一条时间标记。新时间标记到达时给待定事件补齐右侧标记。文件结束仍没有右侧标记时保留事件顺序，相关时长留空。不可通过行数估算秒数。`timeline` 动作按普通时间线、配件时间线和快照分组，分别在返回条目或错误时间线处结束。
 
-| 指标 | 基线 | 目标 |
+### 5.2 最小回归集合
+
+使用合成的短日志和帧索引。每个测试只保留固定事件文本、相对时间和自造编号。旧轮次原始材料只在本地复算。
+
+| 输入 | 预期结果 |
+|---|---|
+| 一次预报动作，两次启动和两条等待，父标识一致，普通重试为假，回退操作完成且天气可用 | `attempts=2`、`race_waits=2`、`retry=no`、`source=cloudkit`。缺少帧索引时首帧留空 |
+| 上例中夹入上传失败和不同操作的完成记录 | 启动次数不变。仅匹配同一操作。删掉原完成记录后不得报告该操作耗时 |
+| 一次启动，19 条缓存查询，两个含 `noWeatherData` 的记录，最后一条错误时间线 | 一次业务失败，缓存查询数 19。标注未取到可用结果。无法推断缓存物理为空 |
+| 第三个窗口取得有效结果，随后返回有效条目 | 缓存查询数 3，保留缓存来源。缺少桌面画面时渲染未验证 |
+| 同时出现两个无法消歧的父请求，或出现日志截断、实例重启 | `complete=false`，缺项列出歧义阶段。不把新的请求拼到旧请求上 |
+| 抬手为 2,000,000 µs，录制起点为 1,500,000,000 ns，首个有效帧的相对时间为 800,000,000 ns | `kernel_s=2.3`，抬手到有效帧为 300 ms。仅提供 `tl: S` 或 `tl: v` 时首帧仍为空 |
+| 清单摘要冲突、输入含坐标或私有路径 | 摘要冲突直接失败。隐私样本的标准输出和错误输出都不含原值 |
+
+## 6. 主程序的执行与判定
+
+### 6.1 定义时间点
+
+| 指标 | 起止点 | 无效条件 |
 |---|---|---|
-| 新城市内部加载 | `6.579906 s` | 第一次 WDS 请求成功时，去除 `4.2035 s` 竞速等待；目标 `<3 s` |
-| CloudKit 兜底 | `1.6013 s` | 正常签名路径不出现；失败路径仍可用 |
-| 主程序首帧 | `7,277.7 ms` | 签名成功后按同一路径复测，记录 DNS、geocoding 和渲染的剩余耗时 |
-| 组件 | `noWeatherData` | 缓存为空时返回真实预报；后续刷新有独立记录 |
-| 冷启动 `sapd` | `4.262 s` SAP 会话 | `/readyz` 在前台天气请求前为 200；若未就绪，记录回退，不把 4.262 s 算作签名成功 |
-| 稳定性 | 零重复崩溃 | 三进程无 SIGSEGV／SIGABRT／`No system apps remain`，无 `sapd` 频繁重启 |
+| 城市联想 | 最后一个字符抬手到首次出现与完整输入匹配的候选 | 只有旧候选、输入未完成或使用不同起点。若按完整输入显示帧计时，单独列出 |
+| 点选到首个有效预报 | 同一手指 `tl: p 3` 抬手到目标地点首次显示有效温度的帧 | 占位符、旧地点、只有背景或画面缺段。仅有图形事件时没有有效终点 |
+| 应用加载 | 取 `User witnessed` 的秒数乘 1000 | 不从触摸或网络分段倒推 |
+| 两路启动间隔 | 同组第二路启动减第一路启动 | 只有一路或不能归组，填未知 |
+| 等待间隔 | 第二路启动减首条 `Ignoring error` | 与两路启动间隔重叠，不能求和 |
+| 回退取数 | 同一 CloudKit 操作结束减开始 | 只有回退意向、操作未配对或跨进程未关联 |
 
-## 9. 风险与处置
+历史日志按 [RCA §21](../analysis/2026-12-01-rca-s12-weather-fairplay.md#21-历史计时的精度) 计算。若开始标记在 `[a,b]`、结束在 `[c,d]`，报告 `[max(0,c-b), d-a]`。时间倒序先查来源。异步打印形成的是估计值。后续录屏按[长录屏说明](../../tools/k90auto/README.md#10-长录屏)核对 `frames.jsonl`。
 
-| 风险 | 触发条件 | 处置 |
+[screenrec.py](../../tools/k90auto/screenrec.py) 的 `encode` 将 `kernel_s` 计算为 `(began + ns) / 10⁹`，写入时保留四位小数。`ns` 是相对录制起点的偏移。用 `n` 匹配画面左上角的帧号，按 `1000 × kernel_s − 抬手时间_µs / 1000` 计算毫秒差。保留前一张无温度帧和第一张有温度帧。若有原始录制头，可直接用 `began + ns` 对齐同一开机的内核时间。视频编码可能重复帧，不能按播放帧号直接除以设定帧率。
+
+### 6.2 对照顺序
+
+1. 等网络和系统时间正常后再开始计时。固定语言、单位、时区、网络类型、载荷与录制方式。先选未查询的城市，以缓存日志确认实际未命中。冷进程与冷缓存分列。
+2. 记录输入和点选，分别计算联想和预报时间。按 §5 区分两路、普通重试、回退和实际来源。只有实时返回的有效预报才计为实时请求成功。
+3. 在同一进程重开同一地点，再在新进程重开。已有缓存可先显示并异步刷新。分别记录首次显示和最后一次更新，不能要求缓存命中时完全没有网络请求。
+4. 对照基线与候选，报告每个样本、有效数量、中位数和范围。来源变化、缓存状态不同或样本只有一次时，保留个案，不计算确定收益。首帧提前但地点或数据过期，判功能失败。
+
+## 7. 组件缓存复用与刷新
+
+### 7.1 一次只改变一个条件
+
+| 样本 | 操作与前提 | 判读 |
 |---|---|---|
-| Swift/ObjC 方法选择错误 | 23G90 实际调用 Swift `AMSMescal.signature` 而不经过 ObjC 方法 | 先用 probe 记录；若高层 ObjC 不命中，再单独评估 Swift ABI；不把 Swift interpose 作为首版 |
-| 类型编码不一致 | selector 同名但 `type` 为指针、completion block 参数不同 | 安装前检查 `method_getTypeEncoding`；不匹配则跳过，不修改 |
-| `AMSMescalFairPlay` 裸实例不安全 | 底层 init 返回 nil，强行构造实例 | 仅在 `allow_bare=1` 和 probe 证据下启用；失败回退原生 |
-| `sapd` 未就绪造成冷启动回退 | launchd 启动晚于天气首请求 | `KeepAlive`＋后台 `warm()`；客户端 `/readyz` 快速失败；不阻塞 2 分钟 |
-| `sapd` 签名阻塞或并发崩溃 | 多个天气进程同时请求 | 客户端串行队列，`sapd` `signMu`，3 s 超时；并发测试纳入灰度 |
-| Jetsam | Unicorn 1 GiB 翻译缓存与天气进程内存叠加 | 记录 `sapd` RSS／虚拟内存；`KeepAlive` 重启；必要时降低并发，不改变签名超时 |
-| 安全边界 | 本机任意进程可连接 8099 | 只绑定回环地址，限制 1 MiB，不记录正文；不加网络监听 |
-| 许可 | 分发含 Unicorn/CoreFP 的系统卷 | 发布说明提供 GPL-2.0 源码和构建步骤；Apple 资产不提交 |
+| W0 固定城市，缺缓存 | 选未访问过的地点，先观察扩展，后打开主程序。需要扩展实际执行和缓存未命中记录 | 记录首次新鲜数据请求及最终时间线。无有效缓存且实时失败时，保留首次取数阻塞 |
+| W1 同地点，已有写入 | 主程序取得同地点预报，记录数据来源、有效期及各产品写入。等待组件下一次实际执行 | 对照同一地点、时区、单位、语言和查询窗口。记录是新请求成功还是缓存命中。仅有写入日志时可见性仍未知 |
+| W2 重新启动扩展 | 保持地点和数据有效期不变，在新的扩展实例复查 | 仅原实例可见时，优先核对持久化和重新打开。两个实例均失败再检查产品和容器 |
+| W3 当前位置 | 只将固定地点改为当前位置，分别记录已授权定位成功和已有拒绝样本 | 定位未完成时停止天气归因。已拒绝时核对独立权限策略。保留原有授权选择 |
+| W4 错误后恢复 | 同一地点等待建议日期，再记录第一次实际回调和下一条时间线 | 依次检查调度、取数、条目生成和画面。超过建议日期未回调时记录观察窗口和调度状态 |
 
-## 10. 实施顺序
+不清空个人数据。无法证实冷缓存时将 W0 标为未知。先用相同地点及成功写入做 W1，再单独变更地点或缓存年龄。开着主程序读取预报和桌面自行更新必须分开验证。
 
-1. **静态探针和宿主构建**：新增 `inject_mescal.m` 和 `sapd` 接口，`MESCAL=1` 只编译、不打包到日常载荷；完成 ObjC 类型编码检查、假 HTTP 服务和 Go 测试。
-2. **probe 轮**：只把注入库加入三个目标，`mode=probe`；记录实际命中的类、selector 和进程。此轮不修天气。
-3. **主程序 forward 轮**：`mode=forward`、`fallback=error`，只启用 `Weather`；完成新城市、缓存城市、`sapd` 不可用和并发回退。
-4. **组件与认证服务轮**：扩大注入目标，分别验组件时间线、缓存为空、刷新和 authservice 签名。
-5. **默认开启**：探针和回归通过后，将 `MESCAL=1`、`mode=forward`、`fallback=error` 作为日常载荷默认值；保留 `MESCAL=0` 作为回退开关。
-6. **发布收尾**：更新 `system.md` S12、分析文档和用户可见的天气验收记录；清理本地 `sapd` 构建目录、`out/` 中间产物和临时日志，保留 `manifest.json`、结果 JSON 与必要截图。
+### 7.2 从现象决定修改位置
 
-## 11. 仍然待静态确认的事项
+- **看不到扩展调用**。先查实际安装的是可执行扩展、系统注册完成时间、`chronod` 作业与调度请求。确认服务缺失或事件被裁剪后才按 §4 修正作业生成。若已返回错误时间线，转到取数或缓存检查。
+- **写后读不到**。只记录应用组解析是否成功、两端是否指向同一存储、打开与提交结果、重新打开是否可读。若出现容器或文件错误，先用非个人测试数据在相同权限下复现，再检查容器初始化、VFS 或 APFS。没有文件层异常时不改内核。
+- **存储可见但结果不可用**。比较有效期、查询所需产品和小时范围。按 [RCA §20.3](../analysis/2026-12-01-rca-s12-weather-fairplay.md#203-组件为什么读取了-19-次缓存) 区分完整遍历、提前命中和异常退出。记录具体缺项。只有某个产品缺失时，不扩大到全库故障。
+- **有效时间线与桌面不一致**。确认条目属于当前配置且已生效，再检查 `chronod`、`WidgetRenderer_Default` 与 SpringBoard 的交付和渲染。仅收到 `noWeatherData` 时保持数据层归因。
+- **错误后没有刷新**。区分 `.after`、`.atEnd`、`.never`。建议时间已到但没有执行记录时查调度预算和扩展注册。已有新调用却仍报同一错误时回到取数步骤。
 
-| 事项 | 当前边界 | 下一步 |
+## 8. 后台任务单独验收
+
+普通应用的回环结果见 [RCA §16](../analysis/2026-12-01-rca-s12-weather-fairplay.md#16-k90-后台下载唤起新进程)。只有出现 `weatherd` 发起的真实后台任务才进入本项。以同一会话和任务关联以下事件。
+
+1. 提交时核对客户端、任务建立和服务端接受情况。无提交记录时无法判断唤起行为。
+2. 确认原进程退出时任务仍在途。若进程始终存活，只能验收存活进程回调。
+3. 核对 `nsurlsessiond` 完成、launchd 事件、新进程启动、重连、任务交付与完成处理。出现缺段时报告最后确认点。仅看到新 PID 无法说明启动原因。
+4. 若同组任务产生组件更新，另附时间线和画面记录。缺少任务关联时，两项各自保留结果。
+
+## 9. 实现顺序、回退和关闭
+
+| 阶段 | 可执行工作 | 停止条件和输出 |
 |---|---|---|
-| 23G90 实际调用哪一组 AMS 方法 | 类和 selector 已由字符串与共享缓存确认；连续 call edge 未闭合 | probe 轮记录命中；必要时用 `dsc.py`／`idalib` 补调用图 |
-| `AMSMescalFairplaySession` 是否执行 ObjC completion | 类型编码存在，方法是否被 WDS 使用未确认 | probe 只读记录，不先启用底层 init |
-| `sapd` 在系统卷的 Jetsam 与持久性 | 代码和资产已具备，未以 launchd 常驻验证 | 后续设备轮查看 `launchctl`、RSS、重启记录 |
-| `Weather` 的 `libannibale-app` 与新库共存 | 两者都注入同一进程，构造函数顺序未测 | 首次探针记录加载顺序和重复 hook 计数 |
-| `sapd` 的 `/readyz` 客户端超时 | 本机回环、Foundation session 行为未在 K90 验证 | 宿主假服务器先验，设备轮记录 300 ms 内返回值 |
+| 离线 | 运行 §3、§4，按 §5 重放两个样本 | 输入身份、两路分组、缓存次数与作业一致性可复核。任何差异先记录原始位置 |
+| 原场景复测 | 真机阶段开放后，按 §6、§7 先取同一载荷基线 | 一次只变一个条件。缺少请求、画面或缓存来源时先调整采集。每批最多三轮启动 |
+| 修改候选 | 有可重现的作业、容器、存储或渲染偏差时，只改负责该行为的模块 | 写清实际值、期望值、触发输入和最小回归。仅有原生认证失败时，平台依赖继续保留，不发布修复声明 |
+| 回归 | 对照新城市、保存城市、冷缓存、写后复用、后续刷新与失败恢复 | 异常重启、位置错误、旧预报冒充更新、耗时退化或隐私字段泄漏时停止。恢复上次验证过的整套镜像和配置，复核摘要并重测原场景 |
 
-## 12. 回退与关闭
-
-- 运行期：把 `/annibale/etc/mescal.conf` 改为 `mode=off`，进程仍加载库但不 hook；下次启动生效。
-- 构建期：`MESCAL=0` 不加入 inject.conf 和编译目标，系统卷保留 `/usr/local/sapd` 也不影响 Weather。
-- 设备异常：删除或停用 `com.annibale.sapd` job，`Weather` 仍走原生 `-42184`＋CloudKit 路径；不修改 WDS、CloudKit 或 entitlements。
-- 排查时先看 `sapd` 的 `/readyz` 和日志，再看注入库的 probe 计数；不能用主程序已显示预报判定组件链路通过。
+S12 关闭需要主程序在同口径下改善，组件可在无旧数据时取得真实预报，后续刷新产生有来源和时效的条目，相关回归通过。普通后台测试和独立服务实验均单列。原生认证条件未满足时，只能报告分项结果。

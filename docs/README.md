@@ -5,6 +5,7 @@
 ## 1. 当前进展、任务与决策
 
 - [更新日志与升级说明](../CHANGELOG.md)：按版本查看改动、下载发布包，按已安装的版本选择升级步骤。
+- [接近传感器近态掩码与模式处理（2026-12-21）](progress/2026-12-21-sensors-proximity-mask.md)：`0x440` 在 passive HID 路径的 near/far 真机结果，模式变化与剩余验收。
 - [v0.3.4 发布记录（2026-12-20）](progress/2026-12-20-release-v0.3.4.md)：锁屏密码、蓝牙、基带、录屏与游戏渲染的验证范围，发布包构建和合成校验。
 - [v0.3.3 发布记录（2026-12-16）](progress/2026-12-16-release-v0.3.3.md)：亮度跳变、PiliPlus 播放和照片墙纸修复，发布包校验与 120 Hz 手势复测。
 - [内核性能悬浮窗（2026-12-19）](progress/2026-12-19-framebuffer-performance-overlay.md)：内核合成性能监控、横竖屏旋转、运行时开关与真机验收。
@@ -16,7 +17,7 @@
 - [进度表](plan/2026-10-23-tracking.md)：项目状态与已完成阶段。
 - [P13 蜂窝数据接手记录（2026-12-13）](progress/2026-12-13-task9-start-handover.md)：WDS Start 拒绝、档案读写复核、IPA 初始化差异及验收范围。
 - [蜂窝网络与天气的遗留问题和后续方向（2026-12-08）](plan/2026-12-08-cellular-weather-followup.md)：当前基带接入方式、注册停顿、短信、信号格、4G 选项、移动数据、sapd 与 Mescal 转发的现状和候选方向。
-- [S12 天气 Mescal 转发详细设计（2026-12-20）](plan/2026-12-20-s12-mescal-forwarding-design.md)：AMS 方法 hook、sapd 就绪与并发接口、注入库、系统卷部署、分阶段探针与天气验收矩阵。
+- [S12 天气预报加载与桌面组件刷新技术设计（2026-12-21）](plan/2026-12-20-s12-mescal-forwarding-design.md)涵盖离线复核、请求竞速、旧缓存查询、作业回读与首帧验收。
 - [待办与候选](backlog/README.md)：按系统、图形、多媒体、外设、工程查找技术细节和候选。
 - [12 月 2 日真机复测](progress/2026-12-02-device-fixes.md)：接近传感器、手电温控、照片后台任务，以及 USB 启动期间的桌面重启。
 - [11-29 批 29 用户可感知问题](progress/2026-11-29-batch29-results.md)：触觉 FIFO 流式播放、后摄对焦马达双向驱动、GPU 地址空间回收、开机管线预热的优先级反转、充电判据与浮充电压、传感器 listener 与基带设备树节点（s1a～s2d）。
@@ -150,12 +151,13 @@
 - [K90 指纹（Touch ID）能力可行性与详细设计（2026-12-20）](plan/2026-12-20-touchid-fingerprint-design.md)整理了小米 `mi_fp.ko` 与板级资源、23G90 平台判定和服务端调用链，列出真实录入、应用认证与锁屏各自的前提及验收步骤。
 - [P13 蜂窝尾项技术设计：IPA Q6 GSI 停机、MPSS SSR 与剩余验收（2026-12-20）](plan/2026-12-20-cellular-p13-remainder-design.md)：IPA 5.5 Q6 EE1 通道表、`gsi_halt_channel_ee` 寄存器序列、SSR 重启判定、弱信号／无卡／RPMB／界面验收矩阵与回退顺序。
 - [P14 传感器两条主线：IMU 与环境光／接近的详细分析与设计（2026-12-20）](plan/2026-12-20-sensors-imu-als-design.md)：SSC 现有订阅与公开数据面、CoreMotion／CoreBrightness／backboardd 消费契约、上游 HakiOS 对照、运动环形缓冲与采样率策略、后置光感与 registry 持久化设计。
+- [运动传感器 HID 接入与方向服务隔离（2026-12-21）](progress/2026-12-21-sensors-motion-hid.md)：accel/gyro 虚拟服务、CoreMotion 属性请求、方向服务触发 AOP 接口失败的隔离结果和三轮真机健康记录。
 - [K90 硬件 GPS／GNSS 接入方案与详细设计（2026-12-20）](plan/2026-12-20-gps-gnss-design.md)：基于 `23G90` `gpsd`、`libolaf.dylib`、`CoreGPS` 与 `locationd` 静态分析的零注入接入架构、`arm64e` 60 槽 PAC 契约、内核 `QMI_LOC`／XTRA 接口定义与分阶段验收方案。
 - [K90 有线充电、快充与电池管理详细设计（2026-12-20）](plan/2026-12-20-charging-design.md) 记录原厂 SC／SY 电荷泵识别分支、Buck 限流、双 NTC 防烧、MCA 事务与 PD 协商、iOS 充电上限及各阶段验收条件。
 - [K90 温控、调频与热保护详细设计（P10／P11／P12，2026-12-20）](plan/2026-12-20-thermal-clpc-design.md) 涵盖 Tarc 输入、IORegistry 与 CLPC／CPMS 功率请求、SCMI 故障恢复、PMIC LITE、ADC 和 Gen8 ACD。
 - [P11 双簇拓扑与线程组调度设计（2026-12-20）](plan/2026-12-20-cpu-cluster-scheduling-design.md) 说明现行单簇限制、MPIDR 到 pset 的映射、Edge 默认矩阵、线程组生命周期与对照验收。
 - [K90 原生 USB 设备模式技术设计（2026-12-20）](plan/2026-12-20-native-usb-design.md)：23G90 预链接限制与紧凑布局、XDCI 延迟注册、固件交接与复位、USB2 设备模式及 P26 验收顺序。镜像引用、板级参数和用户态调用见 [S8 静态分析](analysis/2026-12-01-rca-s8-native-usb.md)。
-- [K90 蓝牙 HCI、配对与 A2DP 接入方案与详细设计（2026-12-20）](plan/2026-12-20-bluetooth-design.md)：基于 23G90 `bluetoothd`、`BTAudioHALPlugin` 与 UniXNU WCN7850 实现的 H4 帧队列、3 Mbaud、配对持久化、A2DP/HFP 与分阶段验收方案。
+- [K90 蓝牙 HCI、配对与 A2DP 接入方案与详细设计（2026-12-20）](plan/2026-12-20-bluetooth-design.md) 记录 23G90 的 H4 字节流、Skywalk 选项、配对存储和音频等待判据，附 115200 与 3 Mbaud 同载荷对照、故障定位和回退命令。
 - [K90 显示：硬件 VSync 与 HBM／EDR 亮度详细设计（2026-12-20）](plan/2026-12-20-display-vsync-brightness-design.md)：`TEAR_COUNT` 高低 16 位语义、硬件刷新通知的传递路径、HBM 命令对与正常档分界、`edr-max-nits`／headroom 发布、温控限幅与逐帧亮度契约，含文件落点、开关与分轮验收判据。
 - [K90 非苹果标准外设接入方案与详细设计（2026-12-20）](plan/2026-12-20-nonstandard-peripherals-design.md) 给出红外 HAL 波形与 SE15 发送、NFC 资源归属和标签读取、23G90 原生服务依赖、Type-C 模拟开关、HL7603 升压旁路与功放分型的实施和验收步骤。
 - [BBUpdater 第二阶段与 Sahara 通道只读分析（2026-11-30）](analysis/2026-11-30-ro-baseband-sahara.md)：Sahara 包格式、第二阶段时序与超时、libPCITransport 通道参数，以及在桥里模拟 SBL 的最小路径和边界。
@@ -275,7 +277,7 @@
 - [11-28 批 23 真机实测、代码交付与根因定位（b5r70～b5r72）](progress/2026-11-28-batch23-results.md)：合入 `P21`/`P14` 驱动扩展、`G32` 扩展探针、`G29` 计算管线解耦、`S7` 阶段 B（`KERNEL_LIVE_MAGIC6`/`fb_threads`/`shotraw.py`）、`av-test-4s.mp4`、`vol_ls fsid` 与 `render-health.py` 侧车；`b5r70` 验收 `P23` `OSI ret=0` 与 `cpu 0/1 cl5=3`；`b5r71` 验收 `M4` `av-test-4s.mp4`、`S10` `vol_ls fsid`（归档）与 `M3` 低音量连续曲线并定因 `G32`/`P21`/`S11`；`b5r72` 验收 `fb_threads=2` 均值 `2.69 ms`。
 - [11-28 批 24 真机实测、P21/S11 修复与发版前检查（b5r73～b5r75）](progress/2026-11-28-batch24-results.md)：合入 `kev_post_msg` `m_getcl`、`bcopy_phys_internal` 开抢占中转、`newvers.pl` `KERNEL_BUILDER`、`INIT_ATTACH` `pidA=1`、`G32` `fbuf4`/过滤探针与 `cycle.py` `cam=5`；`b5r73` 验收 `P21` `cwjoin` + `leave` 自动重连（归档）、`S11` `locationd` `EFAULT 14` 清零与 `INIT_ATTACH(root)=0`；`b5r74` 排除 `buffer_texture_alias` 与 `metal_profile=4`；`b5r75` 恢复首屏「相机」图标并捕获 `N3Oc3mtc4nlnlnl` 现场。
 - [11-28 批 25 真机实测、VFX 参数缓冲反射与天气卡片渲染（b5r76～b5r82）](progress/2026-11-28-batch25-results.md)：保持 `cam=5` 相机图标正常；双端合入 `-constantDataAtIndex:` 偏移与 UAF 修复、完整 `MTLRenderPipelineReflection`（`607/607` 语料）、`newArgumentEncoderWithBufferBinding:`、稀疏 `id > 63`、`unused`/`nullable` 裁剪与 `annibale-nircache-v3` 同步；`b5r82` 达成 `draw-failed=0` 与 `Weather` `410 completed, 0 errors`，城市卡片首次渲染蓝天渐变与日光晕光斑（详情页 `905×1967` 黑底留作下一目标）。
-- [11-28 批 27 天气详情渲染修复、BO 缓存复用与搜城延迟定位（b5r83）](progress/2026-11-28-batch27-weather-air-bo-cache.md)：修复 `air_metal_render_create.inc` 误删 `nir_var_function_temp` 写入（补齐 `nir_var_shader_out` 检查），`b5r83` 彻底恢复天气详情页全屏背景与 10 日温标条；合入 Mesa `0032`（`128 MiB`/`3s`/跳过忙条目/统计）与内核 `AnnibaleGPUMemory.inc`（`256 MiB` + `class 3` 保护），详情页滚动帧率升至 `97.1–109.4 fps`；零重启 `oslog` 定因搜城 `6.58 s` 延迟主因属 FairPlay Mescal `-42184` 后 `RequestRacing` 等待 `4.20 s` 转 CloudKit 兜底。
+- [11-28 批 27 天气详情渲染修复、BO 缓存复用与搜城延迟定位（b5r83）](progress/2026-11-28-batch27-weather-air-bo-cache.md)：修复 `air_metal_render_create.inc` 误删 `nir_var_function_temp` 写入（补齐 `nir_var_shader_out` 检查），`b5r83` 彻底恢复天气详情页全屏背景与 10 日温标条；合入 Mesa `0032`（`128 MiB`/`3s`/跳过忙条目/统计）与内核 `AnnibaleGPUMemory.inc`（`256 MiB` + `class 3` 保护），详情页滚动帧率升至 `97.1–109.4 fps`。天气加载计时和首帧口径见 [S12 复核](analysis/2026-12-01-rca-s12-weather-fairplay.md#21-历史计时的精度)。
 - [11-28 批 28 多线验收、帧缓存 YUV 合成与驱动修复（b5r83 活机 + b5r84～b5r86）](progress/2026-11-28-batch28-results.md)：`b5r83` 活机验收 `G6` 可清除纹理全过与 `G14` 地图四模式全彩渲染；`b5r84` 合入 `0x7c` `host_bytes` 直用使 `backboardd` `0xf1` 清零（`107.1 fps`）；`b5r85` 修复 `AnnibaleBattery` `TimeAtHighSoc` 过 `432.50 s` 零崩溃并打通 `ADSP` `ROOT_PD` 延迟续发；`b5r86` 解析 `Actuator HAL ID 51` 并通过 `MiniFramebufferYuv.inc` 实现 Safari `'420v'` 带音频彩条播放。
 - [v0.2.5 发布记录（2026-11-28）](progress/2026-11-28-release-v0.2.5.md)：批 20～批 28 与提交历史规范整理后的里程碑发布归档，包含四仓基线提交、干净克隆八阶段全量构建校验、macOS 合成实刷 `boot_a` 上机验证与新发现差异说明。
 - [v0.2.6 发布记录（2026-11-30）](progress/2026-11-30-release-v0.2.6.md)：批 29 触觉、充电、显示、相机与传感器进展的发布归档，包含新克隆构建、内核比对、macOS 合成与刷入 `boot_a` 后的启动确认。

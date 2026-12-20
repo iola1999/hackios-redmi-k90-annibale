@@ -7,14 +7,14 @@
 | 用户场景 | 当前能确认的范围 | 实施决策与退出条件 |
 |---|---|---|
 | 游戏体感、重力方向 | ✅ 诊断接口分别读到 12 个不同序号的加速度和角速度。内核性能浮层已读加速度 | 先交付三轴连续采样、双时钟和独立 HID 服务。用公开 API 分别验收原始加速度、陀螺仪和融合的 `gravity`、`userAcceleration`、`attitude` |
-| 自动旋转 | ✅ 两个 23G90 消费端都加载 `0x20/0x8a`。设备能力位决定实际分支 | 同批实现方向服务和原始 IMU。测到真实订阅、正确子事件、应用方向和界面转动后再开启日常配置 |
+| 自动旋转 | 🔍 原始 accel、gyro 服务已在真机打开并派发首样本。23G90 的 `locationd` 未找到直接 `0x20/0x8a` 常量匹配；独立方向虚拟服务会触发 AOP 接口失败 | 先保留原始 IMU，验证 CoreMotion 软件解算。独立方向服务必须等 IOService provider、驱动接口和同步查询可用后再启用 |
 | 指南针 | ✅ 固件和配置有磁力计，两个消费端均有 type 21 回调 | 先查 SUID、轴向和校准，再分别验收磁场、磁航向、融合航向。真北另依赖有效位置 |
 | 自动亮度 | ✅ 前置服务、首次 0 lux 和宿主非零字段已验证 | 保留原生曲线。按前置照度、HID、CoreBrightness、背光请求与面板发送值逐层核对 |
 | 通话贴耳与口袋 | ✅ 顶部服务及被动模式远态已接受。现有近态仅覆盖部分位 | 优先改近态掩码、模式重发、边沿保留。先验收真实遮挡，再启用反向停流 |
 | 计步、抬起唤醒 | ✅ 已定位 23G90 原生 HID 接收路径和长度检查。🔍 K90 数据语义、供电与原生控制通道待确认 | 各自独立实验。计步走 SPU 报告，抬手走手势服务。原生数据缺项时停在采集层，不生成健康记录或唤醒事件 |
 | 后置光感、防频闪、校准 | 🔍 配置存在，后置通道、频闪消息和写回结果未实测 | 单独验证后置选择、频闪单位、registry 原子替换。独立回退，不阻塞前置与 IMU |
 
-**首批范围**为前置光感与接近修正、加速度与陀螺仪、方向，以及供磁力计复用的流接口。先保留现有环境光与接近的启动行为。未验收功能只随实验载荷启用，稳定后按项目约定更新日常和发布缺省值。优先读 §4 和 §5 决定接口，再按 §10 的顺序实施。
+**首批范围**为前置光感与接近修正、加速度与陀螺仪，以及供磁力计复用的流接口。独立方向服务作为后续受控实验，先保留系统软件解算路径。先保留现有环境光与接近的启动行为。未验收功能只随实验载荷启用，稳定后按项目约定更新日常和发布缺省值。优先读 §4 和 §5 决定接口，再按 §10 的顺序实施。
 
 ## 2. 静态复核依据
 
@@ -185,7 +185,7 @@ V2 槽内 `+0` 是 AP Mach ticks，`+8` 是原始 64 位 `ssc_status`，`+16` �
 | 加速度 | `0xff00/3` | 13，`0xd0000…2`，`0xd0003=0` | CoreMotion `0x19c61a394`、`0x19c615cf8`，locationd `0x1001d5d60` |
 | 陀螺仪 | `0xff00/9` | 20，`0x140000…2` | CoreMotion `0x19c621880`、`0x19c63e93c`，locationd `0x1009c3cd0` |
 | 磁力计 | `0xff00/10`（10 为十进制） | 21，`0x150000…2` | CoreMotion `0x19c862040`、`0x19c862560`，locationd `0x10018fc50`、`0x1001641dc` |
-| 方向 | `0x20/0x8a` | 10，`0xa0003=1`、`0xa0004=0x64+N` | §5.5 的两个独立接收端 |
+| 方向 | `0x20/0x8a` | 10，`0xa0003=1`、`0xa0004=0x64+N` | 实验性；§5.5 先验证 provider 与驱动接口 |
 | 前后照度 | `0xff00/4` | 12，浮点 `0xc000b` | 前置维持当前属性，后置单独加数值 `Placement=2` |
 | 顶部接近 | `0xff00/8` | 14，整数 `0xe0000` | 数值 `Placement=1`，模式、位过滤见 §5.7 |
 
@@ -204,6 +204,10 @@ V2 槽内 `+0` 是 AP Mach ticks，`+8` 是原始 64 位 `ssc_status`，`+16` �
 | 0 | 返回 0 | 停止该服务主动派发，清派发时限，不撤销其他使用者需求 |
 | 正整数微秒 | 返回请求原值 | 连续流按 `ceil(1000000 / interval_us)` 向上选已验收档。超过上限时记录限速和实际率 |
 | 非数值、非整数、转换失败 | 返回 false，保留原值 | 不变更目标 |
+
+真机 `motion4` 和 `motion5` 已收到 CoreMotion 的 `PreserveTimestamp`、`LogLevel`、`MotionEventRestricted`、`DeviceOpenedByEventSystem`、`Shake`、`BatchInterval`、`GyroProperties`、`ReportInterval` 和 `GyroExtLevelTriggerSync`。`ReportInterval` 实测值为 accel `20000` µs，gyro `1000000` µs 后切到 `5000` µs，配置切换时出现 `0`。服务已按这些值节流并记录首条派发成功。
+
+CoreMotion 仍会记录 `CLIoHidInterface: Could not set all properties after too many retries`。该日志发生在 `Shake` 后的配置阶段；`motion3`、`motion4` 和 `motion5` 的服务打开、属性回读、首条 accel/gyro 事件与系统稳定性未受影响。后续先查具体属性回读和 `setOutputEvent`，不可仅凭这条日志判断传感器不可用。
 
 方向服务的 `ReportInterval=1` 表示启用变化报告。`locationd:0x10040bfe8` 设 1、`0x10040be90` 设 0，经 `0x10018de58` 写 `ReportInterval`。CoreMotion `0x19c6438e4` 也传 1。方向开启提出独立 accel 需求，首轮建议 50 Hz 与上游比较。原始 accel 服务关停仍能供方向解算，gyro 只响应自身或诊断需求。
 
@@ -235,27 +239,29 @@ IOKit 的 `IOHIDEventCreateAccelerometerEvent`（`0x197f07ef0`）、`IOHIDEventC
 
 宿主逐轴用 `9807`、`1000`、负值和零校验浮点换算，写入后通过字段读回，允许一次 16.16 量化误差。六面复测后只固化可重复的轴置换，方向算法和 HID 共用同一份变换结果。CoreMotion 的重力、线性加速度与姿态融合都要另验，保持物理加速度事件包含重力响应。
 
-### 5.5 方向服务
+### 5.5 方向与软件解算
 
-**23G90 有明确消费者。** `locationd` 的 `0x101ba4ee0` 存放小端 `20 00 00 00 8a 00 00 00`。`0x10040bde8` 以 `ldr d0` 读入，`0x10040bdfc` 创建，`0x10040be0c` 保存在对象 `+0x160`，`0x10040be30` 附加 `Built-In=true`。立即数检索和只识别通用寄存器 load 的交叉引用都会漏掉这个常量。
+**23G90 首批实现不发布独立方向服务。** 现有 `locationd` 常规代码段未找到 `0x20/0x8a` 立即数匹配点，方向入口不能仅凭旧复核中的常量位置作为发布前提。CoreMotion 的 `CLOrientationNotifier` 在 `0x19c64dd20` 查询 registry 对象，`0x19c64df58` 未命中后走到 `0x19c64e21c` 的 `AOP service doesn't exist`，正常返回到 `0x19c64ded4`，不执行成功路径 `0x19c64ebb4` 的接口赋值。
 
-| 分支 | 入口和条件 | 工程处理 |
+服务变化回调 `0x19c919fa8` 可以直接进入配置发送。`0x19c64ef5c` 取对象 `+0x180`，`0x19c64ef60` 没有判空就读 `[x0]`，再从接口槽 `+0xa0` 取发送入口。`motion2` 在首条加速度后动态注册方向服务，随后依次出现 AOP 日志、服务打开记录和 SpringBoard 退出；移除该服务后 `motion3` 稳定。日志缺少异常 PC 和栈，空指针仍是高可信推断，不能当作已证实的崩溃原因。
+
+| 路径 | 入口和条件 | 工程处理 |
 |---|---|---|
-| 方向事件 | `locationd:0x10040bee4` 调 `0x100028254`，bit 7 置位走 `0x10040bf08`。`0x10040bf20` 注册 `0x10040c1e4`，转到 `0x10040ea8c` | 创建独立方向服务，读取实际写来的 1／0。CoreMotion 也在 `0x19c6435d4` 读 `0x19c9b02a8`，`0x19c643700` 检查 bit 7，`0x19c643738` 注册 `0x19c919bd0` |
-| 软件解算 | bit 7 清零且相应订阅类型进入 `0x10040c2a4`。`0x10040c54c` 查频率，`0x10040c550` 查 accel，`0x10040c558` 的 accel-only 条件可跳过 gyro，否则 `0x10040c55c` 查 gyro | 两个原始服务按实际请求供数。日志区分 `No accelerometer`、`No gyro` 与频率条件。两个进程的分支各自验证 |
-| 驱动控制与同步查询 | `0x10040cfd0` 取 registry ID，沿 IOService 连取两级父节点，`0x10040d434` 创建插件。`0x10040d764` 保存插件和接口，`0x10040d9d0` 使用接口发送配置。`0x10040ee70` 同步读方向也检查接口 | `0x10040cf68` 是关闭路径。虚拟服务的 registry ID、父节点、插件和驱动命令须单独核实。记录 `IoHidDevice is not ready!`、`AOP service doesn't exist`、`No reply for LastOrientation`，有控制依赖时停止发布并评估 IOKit provider |
+| 软件解算 | bit 7 清零后进入 `0x10040c2a4`，`0x10040c54c` 查频率，`0x10040c550` 查 accel，`0x10040c558` 的 accel-only 条件可跳过 gyro，否则 `0x10040c55c` 查 gyro | 只发布 accel、gyro 原始服务，按 `ReportInterval` 供数。先验证 `CMMotionManager` 与 `deviceMotion`，再测自动旋转 |
+| 方向事件 | `locationd:0x10040bee4` 调 `0x100028254`，bit 7 置位进入 `0x10040bf08`；`0x10040bf20` 注册 `0x10040c1e4` | 仅在 IOService provider、两级父节点、插件和 `+0x180` 接口均可用时启用。先忽略方向服务能力位，保留软件路径 |
+| 驱动控制与同步查询 | `0x10040cfd0` 取 registry ID，沿 IOService 连取两级父节点，`0x10040d434` 创建插件；`0x10040d764` 保存插件和接口；`0x10040d9d0` 发送配置；`0x10040ee70` 同步读方向也检查接口 | 缺少接口时不注册方向服务。记录 `IoHidDevice is not ready!`、`AOP service doesn't exist`、`No reply for LastOrientation` 和服务重建顺序 |
 
 **发布前先检查驱动控制路径。** `locationd:0x10040bf3c` 登记服务变化回调，`0x1009ea8e4` 保存到设备对象 `+0x48`。设备到达后 `0x1009e94d8` 先检查 registry ID，`0x1009e9510` 起按刷新条件安排回调。`0x10040c1ec` 调配置函数时，驱动接口必须已建立。分别验证先启动服务再打开消费者、消费者在先、服务重建三种顺序。
 
-- `0x10040d938` 构造 3 字节配置，首字节 4，后两字节来自对象 `+0x20/+0x22`。`0x10040d9d0` 经接口槽 `+0xa0` 提交。`0x10040e3bc` 准备首字节 2 的同步查询，`0x10040ee70` 检查接口，`0x10040ee98` 用 1 字节请求和同一槽取结果。接口未建立可见 `fHidDeviceInterface NULL`。HID 的 `copyEvent` 与这条同步查询分别验收。
-- 若该分支实际依赖插件，先用原生 IOService 树、两级父节点和插件命令往返验证，再启用方向服务。缺少可用接口时，保留三轴和系统已选择的软件路径，暂停独立方向发布。不得为进入软件路径修改设备能力。`0x19c91bf84` 的 CoreMotion 回调与 locationd 一样会丢弃非递增子时间。
+- `0x10040d938` 构造 3 字节配置，首字节 4，后两字节来自对象 `+0x20/+0x22`。`0x10040d9d0` 经接口槽 `+0xa0` 提交。`0x10040e3bc` 准备首字节 2 的同步查询，`0x10040ee70` 检查接口，`0x10040ee98` 用 1 字节请求和同一槽取结果。接口未建立时日志可见 `fHidDeviceInterface NULL`。HID 的 `copyEvent` 与这条同步查询分别验收。
+- 若该分支依赖插件，先用原生 IOService 树、两级父节点和插件命令往返验证，再启用方向服务。缺少可用接口时，保留三轴和系统已选择的软件路径，暂停独立方向发布。`0x19c91bf84` 的 CoreMotion 回调与 `locationd` 一样会丢弃非递增子时间。
 
 **转换算法**取自 [orientation_core.h](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996adea7dabcc63fe323a8170e1e8b9dd3/drivers/board/orientation_core.h)。用 §5.4 的 g 乘 1000 后取最近整数，每个新 accel 样本只处理一次。采样率变化会改变滤波时间，需在目标速率下测响应。
 
 1. 各分量绝对值先限至 1500 以内，越界丢弃。用 64 位计算平方和，超出 `[500²,1500²]` 保留原状态。首个有效向量直接初始化，随后每轴按 `g += (sample-g) >> 3` 做有符号算术右移。
 2. 取 `hx=abs(gx)`、`hy=abs(gy)`。未知、已平放、已在边缘姿态的阈值分别为 574、634、514。两者都严格小于当前阈值时 `gz<0` 取 5 faceUp，否则 6 faceDown。
 3. 其余情况下 `hx>hy+180` 时 `gx<0` 取 3 landscapeLeft，否则 4 landscapeRight。`hy>hx+180` 时 `gy<0` 取 1 portrait，否则 2 portraitUpsideDown。对角线保持上次方向。0 仅表示尚无判定。
-4. 首次有效、方向变化、重新订阅或服务重建后首个新样本派发。`copyEvent` 返回有效当前值。若存在 late join 无重订阅的消费者，先测最新状态是否可取，再决定是否增加同态更新。端点失效清滤波器和缓存。
+4. 方向算法只作为受控实验保留。启动前统一使用 §5.4 的带符号 g 变换，方向算法和 accel 事件的符号不能相反。首次有效、方向变化、重新订阅或服务重建后首个新样本派发。`copyEvent` 返回有效当前值。若存在 late join 无重订阅的消费者，先测最新状态是否可取，再决定是否增加同态更新。端点失效清滤波器和缓存。
 
 **事件装配**使用 `IOHIDEventCreateDeviceOrientationEventWithUsage(NULL, time, 0x64+N, 0)`，`IOHIDEventCreateVendorDefinedEvent(NULL, time, 0xff15, 2, 0, data, 8, 0)`。`data` 是同一有效样本的 64 位小端 Mach 时间。用 `IOHIDEventAppendEvent` 把它放成第一个且唯一的子事件。创建失败或追加后读回不符时丢弃整条，释放两份引用，下个有效样本重试。
 
@@ -426,6 +432,7 @@ python3 hackios-xnu-kernel/tools/tests/test-adsp-fastrpc-probe.py
 python3 hackios-xnu-userland/tools/tests/test-input26-als-fields.py
 python3 hackios-xnu-userland/tools/tests/test-input26-environment.py
 python3 hackios-xnu-userland/tools/tests/test-input26-hid-queue.py
+python3 hackios-xnu-userland/tools/tests/test-input26-motion.py
 python3 hackios-xnu-userland/tools/tests/test-input26-proximity.py
 ```
 
@@ -474,7 +481,7 @@ python3 hackios-xnu-userland/tools/tests/test-input26-proximity.py
 |---|---|---|
 | A 环境基线 | 先只改近态位、重发、环境 V2 及边沿，仍常订阅 | 先过前置字段和队列回归，再测主动与被动。失败回退 input26，保留 V1 |
 | B SSC 批次 | 先加只读 ring 和时间工具，再接全量配置、动态 lookup、重连 | 诊断和浮层继续可用。测出批次时钟、序号缺口及改速响应。失败关扩展回基线 |
-| C 运动和旋转 | 同一候选具备原始 accel、gyro 与方向服务，分轮验证原始流和方向 | 原生消费者实际订阅、各轴符号及锁定行为通过。控制接口失败时隔离方向，保留已验收原始流 |
+| C 运动和旋转 | 先交付原始 accel、gyro，方向服务单独实验 | 原始服务打开、连续样本、`ReportInterval` 和 `CMMotionManager` 回调通过。方向服务要求 provider 和驱动接口可用；接口失败时隔离方向，保留原始流 |
 | D 磁力计及接近停流 | 磁场、停流和后置选择分轮，各自只开一个实验项 | 单项按 §9.3 验收。停流无新样本回常订阅，后置抢占前置则撤后置 |
 | E 校准写回 | 隔离 Data 副本应用 §7，记录临时文件到目标的完整结果 | 重启后读回、无重复清单、已有 SSC 数据不退化。失败恢复 Data 和补丁前载荷 |
 | F 计步与抬手 | 先加实验读取和离线解析，再独立验证两个 vendor 服务 | 报告格式、原生控制、权限、锁屏供电与用户结果均通过后逐项开放。失败保留采集记录并关闭对应服务 |
@@ -520,7 +527,7 @@ dyld_info -fixups "$rootfs/usr/libexec/locationd" | rg -F --max-count 2 -e '0x10
 4. 扩展现有 `ssc_motion_stream`，保留 V2 快照和原始状态，新增批次读取。完成同包多样本、端点切换、序号回绕和时基统计。
 5. 加统一配置、属性查询、在途响应和停流恢复。检查 `sensors_ssc_tick`、`ssc_run_request`、SUID 回调、gyro 两处门控和 `ssc_qrtr_rx` 的提交代次。
 6. 拆分用户态传感器编译单元和内核 include，同步调整构建清单、依赖、宿主桩。确保旧触摸、按键和 reset 顺序没有变化。
-7. 接入三轴服务、位置属性、间隔与方向子事件。按 §5.5 分支验证事件消费和控制查询。输出六面表与转角积分，再决定轴变换。
+7. 接入三轴服务、位置属性和间隔，先验证 accel/gyro 的消费者路径。方向服务按 §5.5 单独验证 provider、控制查询和子事件。输出六面表与转角积分，再决定轴变换。
 8. 单独开启磁力计、接近反向停流、后置及防频闪候选，分别记录降级条件。未通过的实验保持隔离。
 9. 独立交付 ext 33 和 VFS 补丁。完成同目录替换与冷启动读回后再评估校准收益。
 10. 计步与抬手各自产出 SSC 字段表、宿主报告回放、系统请求、实际行为与功耗记录。按 §6 的停止条件控制发布范围。

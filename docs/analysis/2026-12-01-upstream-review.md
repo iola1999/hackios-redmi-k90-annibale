@@ -48,19 +48,19 @@
 
 | 专题 | K90 当前状态 | HakiOS（`common`） | UniXNU（`sheng`） | K90 现实可行性 |
 |---|---|---|---|---|
-| FairPlay 天气签名与天气小组件 | 搜城触发 Mescal `-42184`，`RequestRacing` 固定等 `4.20 s` 后转 CloudKit 备用路径；小组件无备用授权报 `noWeatherData` | 已解决：本机 `sapd` 配合 `libhakios-mescal.dylib` 注入 `Weather`、`WeatherWidget` 与 `com.apple.weatherkit.authservice` | 仅在 macOS 27.3 预链接 `FairPlayIOKit` 使 `fairplayd` 存活；iPadOS 天气未见记录 | 可行。SAP／Mescal 属软件层签名，无 SEP 依赖 |
+| FairPlay 天气签名与天气小组件 | 主程序和组件都记录过本地错误，主程序有回退成功样本 | 上游有相关实现和主程序说明，未核实同版组件冷缓存和后续刷新 | 已查资料只覆盖 macOS 服务存活，iPadOS 天气待核 | [K90 分项验收](../plan/2026-12-20-s12-mescal-forwarding-design.md) |
 | App Store（浏览／登录／安装） | 浏览阻塞于 storefront 与 `fairplayd`；第三方安装走离线解密加 `TrollStore` | 首页与目录已加载；登录停在 `adid` `-42410`／`MID is invalid (-80009)`；无法直接安装官方加密包 | macOS 27.3 实测 Apple ID 登录返回 `Authenticated=1`，BAA 与 iCloud Keychain 仍失败；未见原生安装加密包 | 分层可行：浏览可通；登录依赖内核 `FairPlayIOKit` 路线（iOS 26 待验）；加密 IPA 直接运行不可行 |
 | APNs 推送服务 | 禁用 `apsd`，无有效激活记录与设备证书 | 未实现；`inject_mad.c` 仅本地短路激活态，无证书 | 未实现；无真实 SEP，BAA 报 `-26275` | 当前不可行，受硬件信任链与激活证书阻断 |
 | 原生 USB 支持 | 暂缓；DWC3 由驻留 `xnuloader` 占用，自编 XNU 未接入闭源 USB kext | 未实现内核原生 USB，控制器始终归 UEFI loader | `QcomDwc3` 已通 USB 2／3 枚举、信任弹窗、Mac 配对与 `lockdownd` 启动；SM8750 社区移植 `Pagani` 已通 USB 2 枚举与 62078 端口 | 技术可行，需先补齐 23G90 闭源 kext 预链接与 DWC3 控制权交接 |
 
 ### 3.1 FairPlay 天气签名与小组件
 
-我方[批 27 记录](../progress/2026-11-28-batch27-weather-air-bo-cache.md)实测天气搜城总加载耗时 `6.58 s`，其中 `4.20 s` 耗在 `AMSFairPlayGetHardwareInfo` 返回 `-42184` 后 `WeatherDaemon` `RequestRacing` 等待超时再切 CloudKit 备用路径；[系统待办 S12](../backlog/system.md) 记录天气小组件因缺少 CloudKit 备用授权而直接报 `noWeatherData`。此前分析把该问题与 FairPlay DRM 页面解密归入同一硬件边界，对照上游源码后应拆成两层。
+[批 27](../progress/2026-11-28-batch27-weather-air-bo-cache.md)主程序的应用计时为 6.58 秒。两路请求都出现本地失败，竞速结束后普通重试为假。组件的错误时间线来自另一轮。12 月 21 日按[原日志复核](2026-12-01-rca-s12-weather-fairplay.md#18-23g90-天气请求路径的静态还原)更新了这两项的判据。
 
 - **DRM 页面解密层**：App Store 官方加密包（`LC_ENCRYPTION_INFO_64` `cryptid=1`）的运行期解密依赖苹果芯片硬件 UID／GID 密钥链，K90 无法原生提供，[FairPlay 调研 §2](2026-11-27-fairplay-appstore-feasibility.md) 对这一层的结论保持不变。
 - **网络请求签名层（FairPlay SAP／Mescal）**：生成 `X-Apple-ActionSignature` 仅涉及软件层 FairPlay 协议。HakiOS 的 `darwin/userland/root26-darwin.sh`（第 477 行）直接把 `libhakios-mescal.dylib` 注入 `Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice` 以及商店与媒体进程，请求转发到本机 `sapd` 过签。我方内核 `kern_minimac.c` 已放行 `MAP_JIT` 与动态代码页（见[系统待办 S17](../backlog/system.md)），具备运行 Unicorn 2.1.4 的条件。
 
-在决定是否引入 `sapd` 之前，需核对[工作区约束 §6](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守)的取舍：走 `sapd` + AMS 转发实现成本低且能直接消除 4.20 s 等待并恢复天气小组件，但需在 `Weather` 相关进程内替换 AMS 签名方法；若坚持零注入、走内核原生 `FairPlayIOKit` + `fairplayd` 路线，则需具备 UniXNU 的闭源 kext 预链接与软件 `IOAESAccelerator` 底座。
+上游实现与 K90 的系统版本和进程路径存在差异。仅凭源码不能推算首帧收益，也无法证明原版组件在空缓存时能取得预报。
 
 ### 3.2 App Store 分层边界
 
@@ -108,7 +108,7 @@
 ## 6. 对 K90 项目的建议顺序与核对边界
 
 1. **优先吸收的工具链项**：落地 `check-publishable` 隐私与二进制防泄露扫描、`heredoc-python` 内嵌脚本检查，以及最小 QEMU 启动回归（验证 `xnuloader`、APFS 与基础内核补丁）；同步对照 `236d3425` 核查我方 `backboardd` 启动期着色器预热路径。
-2. **需先决策的体验项**：若优先消除天气搜城 `4.20 s` 延迟并恢复天气小组件 `noWeatherData`（及可选的 App Store 首页浏览），可评估将 `tools/sapd` 适配到 K90。动手前须先决定是否接受在 `Weather`／`WeatherWidget` 内转发 AMS Mescal 签名，以对齐[原生对齐约定](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守)。
+2. 天气按 [S12 执行设计](../plan/2026-12-20-s12-mescal-forwarding-design.md)核对实际来源、应用计时、桌面缓存和下一次刷新。
 3. **中长期底座抉择**：原生 USB（[外设待办 S8](../backlog/platform.md)）与原生 `FairPlayIOKit`／Apple ID 登录共用同一前置条件，即 `23G90`（arm64e／PAC）kernelcache 闭源 kext 预链接能力；原生 USB 另需解决 DWC3 与 `xnuloader` 无人值守通道的归属冲突。在明确需要这两项能力前暂不展开。
 4. **维持现状项**：APNs 推送与原生 App Store 加密 IPA 直接运行在两家上游均无突破，继续维持既有边界；第三方应用分发沿用离线解密加 `TrollStore` 路线。
 

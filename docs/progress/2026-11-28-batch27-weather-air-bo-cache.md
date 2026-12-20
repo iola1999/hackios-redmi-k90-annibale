@@ -29,6 +29,8 @@
 
 ## 3. 线 3：新城市天气查询延迟拆分定位
 
+> 2026-12-21 [复核原始日志](../analysis/2026-12-01-rca-s12-weather-fairplay.md#21-历史计时的精度)。下文是当时估算。7,277.7 ms 的终点为缓冲区导入，未确认预报首帧。两路启动属于同一次竞速，普通重试为假。4.20 秒和 1.60 秒按相邻内核标记估算，签名耗时缺少独立计时。
+
 - **零重启 `oslog` 采样归属**：`b5r83` 通过 `kern.exec_inject` 临时启用 `Weather`/`weatherd`/`geod`/`nsurlsessiond` 的 `libannibale-oslog.dylib` 采集 `weather-search-oslog-b5r83.log`（`19,245` 行，`line limit reached = 0`）。日志确认交互式搜城、地理编码、JWT Mescal 签名尝试与 CloudKit 兜底均由 `Weather.app` 进程内通过 `WeatherDaemon.framework` 发起（`Weather` `1,399` 条 `oslog`、`geod` `163` 条，`weatherd` 仅 `6` 条 `<APSConnection>` 清理日志，`nsurlsessiond` `0` 条）。
 - **点选「武汉市」全链路毫秒拆解**：从触控点选（`1005284.7 ms`）到详情页首帧上屏（`1012562.4 ms`）总耗时 `7,277.7 ms`（`Weather` 内部加载计时 `6.579906 s`），各段如下：
   - 触控响应与收起键盘耗时约 `320 ms`；`geod` 两跳反地理编码经本地代理出口地址完成，第 1 跳复用连接耗时 `52 ms`，第 2 跳在独立 `NSURLSession` 新建连接耗时 `674 ms`（含建连与 TLS 握手 `548 ms`），随后本地 SQLite 缓存遍历未命中耗时约 `7 ms`。

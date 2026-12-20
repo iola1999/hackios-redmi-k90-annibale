@@ -1,42 +1,47 @@
-# S12 天气签名、组件无数据与查询延迟根因分析（2026-12-01，2026-12-20 静态分析更新）
+# S12 天气预报加载延迟与桌面组件无数据（2026-12-21 复核）
 
-跟进：docs/backlog/system.md S12。适用版本：分支 k90-port 当前工作树。分析范围：23G90 共享缓存静态反汇编、导入/导出表与宿主 codesign 权限对比。旧轮逐条出处见 `out/rca-2026-12-01/s12/notes.md`；第 18～23 节为 2026-12-20 增补的静态分析。
+适用于 K90、iOS 26.6.2（23G90，iPhone18,3）。[系统待办 S12](../backlog/system.md) 仍未关闭。[执行设计](../plan/2026-12-20-s12-mescal-forwarding-design.md) 列出离线复核步骤、修改条件和验收方法。
 
 ## 1. 结论
 
-s1d 轮的 WeatherWidget 在定位成功后报告本地签名所需硬件信息获取失败（`-42184`），最后返回 `noWeatherData`。主程序的签名权限包含 CloudKit 与 `com.apple.weather.fallback`；扩展缺少这两个键。
-
-2026-12-20 的 23G90 静态分析补齐了数秒延迟的组成：`WeatherDaemon` 在首个 Mescal 请求本地失败后，按 `WDSClientConfiguration.raceDelayDurations` 等待约 `4.2035 s` 才启动第二路请求；第二路再次以 `-42184` 失败后，主程序通过 `com.apple.weather.fallback` 拉取 CloudKit 数据，耗时 `1.6013 s`。这一轮没有新的真机测量，时间数据沿用批 27 的 `b5r83` 记录。
-
-Safari 刷新问题不参与此处判断。
+- 主程序在点选新城市后加载预报。§18 的两路请求都在本地报错，先后相隔约 4.20 秒。框架等到两路都失败后决定不再重试，随后走 CloudKit，约 1.6 秒后取得数据。应用自报加载 6.579906 秒。城市联想另计，见 §15。
+- 组件在 §20 的样本中已取得位置，随后有一条请求启动记录、一次本地错误、19 条缓存读取记录和一条错误时间线。没有测到组件也等待 4.20 秒。
+- 两个进程都有本地硬件信息读取失败的记录。原版服务在 K90 上能否完成正常认证仍待验证。当前有资料支持的工作包括检查缓存复用、核对刷新调度和复测首帧。各项结果分开登记。
 
 ## 2. 现象与已有记录
 
-关键新证据：宿主 codesign 提取系统卷内 Weather 主程序与 WeatherWidget.appex 内嵌权限逐一对比（此前批 29 只有推断）；s1d 原始日志逐行失败链（日志含真实坐标与区县名，notes 只写结论不抄数值）。chronod 的 bssendp/persona 报错实证不阻塞。
+本次从两份历史原始日志复核事件顺序，并读取本地系统卷的实际可执行文件、共享缓存与打包产物。12 月 1 日的笔记在 `out/rca-2026-12-01/s12/notes.md`。引用日志只保留轮次、行号、静态错误和相对时间。
 
 ## 3. 已确认的现象
 
-s1d 的 cmd-1.log 有 CoreLocation fetch was successful、-42184、Retrying: false 和 noWeatherData。宿主用 codesign 读取当前系统卷 Weather、WeatherWidget 的嵌入权限，只有 Weather 声明 com.apple.weather.fallback 及 CloudKit。mkjobs.py 的 DENY 列出 fairplayd.H2。
+`s1d` 留存的 `run/returned.log` 可复核定位成功、`-42184`、`Retrying: false` 和 `noWeatherData`。早期笔记引用的 `run/cmd-1.log` 在本次检查时未找到。两份材料不能计为两次独立复现。
 
 ## 4. 推测
 
-此次本地签名失败与系统服务缺失相符。权限差异约束了组件使用主程序兜底容器的能力，尚无本轮对同一请求的服务端返回。
+[平台服务记录](2026-11-27-fairplay-appstore-feasibility.md)与本地硬件信息失败相符。仅凭 `-42184` 无法区分硬件、服务启动和客户端内部的具体失败点。组件缺少主程序声明的 CloudKit 容器，尚无同一请求被 CloudKit 明确拒绝的记录。
 
 ## 5. 已排除的原因
 
-「chronod/persona 报错阻塞」——实证不阻塞，排除。
+`s1d` 中 `chronod` 相关报错没有挡住这次扩展运行和定位。后续是否重新调度仍需独立验证。批 27 主程序的本地错误早于预报响应，缺少把这段等待归因于 DNS 或传输层的依据。
 
 ## 6. 处理范围
 
-按当前系统配置保留签名失败与组件缓存未命中的记录。主程序及组件应分别验收。
+分别看城市联想、详情预报、桌面时间线和后台下载。主程序显示温度时，先区分本地缓存、CloudKit 和实时预报来源。
 
 ## 7. 缺口
 
-需要将下一次失败与对应的组件、签名阶段及缓存结果关联。其它应用的普通 HTTP 成功不覆盖这一步。
+原始样本缺少运行时生效的网络配置、与请求对齐的首个含温度画面，以及主程序写入后同一城市的组件读取结果。详见 §23。
 
 ## 8. 轮次与产物
 
-本次静态排查记录在 `out/rca-2026-12-01/s12/notes.md`，含 `com.apple.weather.fallback` 权限核对。
+以下文件相对于 `docs/progress/evidence/k90auto/`，仅存于本地。行号按原始换行符计，解码失败的行也保留。
+
+| 样本 | 文件 | SHA-256 前缀 |
+|---|---|---|
+| 主程序 | `kernel-12377-b27-b5r83/weather-search-oslog-b5r83.log` | `2da757921288194e` |
+| 桌面扩展 | `kernel-12377-b28r3-s1d/run/returned.log` | `f0e6353130e3b07d` |
+
+两轮 `manifest.json` 中 `ramdisk.sha256` 与 `pack.root_sha256` 各自相符。`b5r83` 的内核与辅助盘摘要前缀为 `370d5a260f4a`、`46857dc16c33`，`s1d` 为 `481ff89a9836`、`0286b4db05ab`。两份 `pack.jobs_effective` 均列出执行设计 §4 的六项作业。清单只验证名称，不能推断两轮作业内容相同。两轮涉及不同进程、场景和载荷，无法据此归因于单一变量。
 
 ## 9. weatherd 后台 URLSession 唤起
 
@@ -50,7 +55,7 @@ DPU B 留机期间，桌面组件显示「天气不可用」，天气主程序�
 
 ## 11. 上游请求签名方案
 
-HakiOS 的 `sapd` 用 Unicorn 在设备本机运行 x86 CoreFP 组件，配套 AMS 转发库用于天气主程序、组件和 WeatherKit 认证服务。它处理请求签名，与后台 URLSession 唤起和 App Store 应用的 DRM 页面解密分开。K90 尚未移植该实现。23G90 的天气主程序、组件与认证服务均链接 AMS；23G90 的 Mescal 初始化器使用 64 位枚举参数，上游适配器把该参数声明为对象。现有日志只确认主程序及组件各自收到签名失败。两者调用的公共 AMS 入口，以及认证服务是否参与，仍待确认。上游适配器还短路了 Private Access Token 流程，不能直接整体移入。构建前须核对 Unicorn 静态链接产物和 Apple 二进制资源的分发条件。[上游对照](2026-12-01-upstream-review.md#31-fairplay-天气签名与小组件)
+[上游对照](2026-12-01-upstream-review.md#31-fairplay-天气签名与小组件)记录了其他版本的实验。上一版据方法名和导出符号推断 23G90 的实际请求路径，缺少调用方和同一请求的运行记录。上游目标与 K90 的系统版本、配置和启动方式需分别验收。
 
 ## 12. 12 月 6 日桌面复查
 
@@ -72,9 +77,9 @@ K90 冷启动时 Wi-Fi 尚未关联，天气主程序显示无法联网。随后
 
 ## 14. 查询延迟的测量范围
 
-[批 27 的计时](../progress/2026-11-28-batch27-weather-air-bo-cache.md#3-线-3新城市天气查询延迟拆分定位)从点选城市结果开始。应用内部加载用时 6.58 秒；第一次 Mescal 签名不到 1 毫秒就失败，`RequestRacing` 隔 4.20 秒才发起第二次尝试，随后走 CloudKit。4.20 秒发生在预报加载阶段，城市联想列表的响应时间未覆盖。
+批 27 从点选结果开始观察，原始日志和精度复核见 §18、§21。联想列表与点选后的预报预览分别计时。
 
-第 13 节复现了签名错误，该轮未重新测量等待时长。上游 `sapd` 替换的是服务请求签名，K90 未接入。组件获取真实预报、后续刷新及查询耗时仍需在签名可用后分别验收。
+第 13 节复现了本地错误，该轮没有重新测量两路请求间隔。
 
 Apple 公开的 [WeatherKit REST API](https://developer.apple.com/documentation/weatherkitrestapi/request-authentication-for-weatherkit-rest-api) 可供独立应用或组件使用。请求使用开发者账户签发的令牌。原厂天气组件仍使用系统私有接口，本轮未验证它能否接入开发者授权的数据源。
 
@@ -110,134 +115,132 @@ Apple 公开的 [WeatherKit REST API](https://developer.apple.com/documentation/
 
 ## 18. 23G90 天气请求路径的静态还原
 
-本轮对 23G90 共享缓存中的 `WeatherDaemon`、`WeatherCore` 与 `AppleMediaServices` 做了符号化反汇编。`Weather.app` 和 `WeatherWidget.appex` 负责发起搜索与时间线刷新，实际请求、JWT 获取和签名都在 `WeatherDaemon.framework` 内完成。`weatherd` 是独立守护进程，现有真机日志中它只记录 `<APSConnection>` 清理，不承担交互式搜城和组件取数。
+[批 27](../progress/2026-11-28-batch27-weather-air-bo-cache.md#3-线-3新城市天气查询延迟拆分定位) 的 `Weather` 日志可以按下表复核。`WeatherDaemon` 是框架名。独立进程 `weatherd` 只在此次采样中留下 6 条 `APSConnection` 清理记录，均早于点选。该结论限于这个采样窗口。
 
-调用链如下：
-
-```text
-Weather / WeatherWidget
-  -> WeatherDaemon.WeatherDataService
-  -> WeatherDaemon.WDSClient
-  -> WDSJWTAuthenticatorService.generateToken(for:endpoint:)
-  -> WDSJWTMescalSigner.sign(data:bundleIdentifier:)
-  -> AppleMediaServices.AMSMescal.signature(fromData:type:bag:)
-  -> AppleMediaServices.MescalFairplaySession.signData(_:bag:logKey:)
-  -> AMSFairPlayGetHardwareInfo
-  -> -42184 (本地硬件信息失败)
-```
-
-这张链按导出符号和失败日志组织出逻辑路径；最后两个箭头由 Swift 元数据和协议派发完成，尚未由连续 call edge 证明。
-
-关键地址与证据：
-
-| 模块 | 入口或字符串 | 静态位置 | 作用 |
-|---|---|---|---|
-| `WeatherDaemon` | `WDSJWTAuthenticatorService.generateToken(for:endpoint:)` | `0x1b85627cc` | 生成 JWT 请求，构造 `X-Apple-ActionSignature` |
-| `WeatherDaemon` | `WDSJWTMescalSigner.sign(data:bundleIdentifier:)` | `0x1b857b70c` | 返回 `TeaFoundation.Promise<Foundation.Data>` 的签名入口 |
-| `WeatherDaemon` | `X-Apple-ActionSignature` | `0x1b8667110` | JWT 请求头名称 |
-| `WeatherDaemon` | `WDSClientConfiguration` 初始化 | `0x1b85758ec` | 请求竞速、超时、重试和退避配置 |
-| `WeatherDaemon` | `Short circuiting request race due to error...` | `0x1b866bd90` | 竞速的错误短路分支 |
-| `WeatherDaemon` | `Retrying: ... due to error...` | `0x1b866bdf0` | 请求重试日志 |
-| `WeatherDaemon` | `Delaying request ... after iteration ...` | `0x1b866be60` | 请求延迟与重试迭代日志 |
-| `WeatherDaemon` | 竞速与重试函数中的字符串引用 | `0x1b84b0d3c`、`0x1b84b1340` | 读取 `WDSClientConfiguration` 的三个重试布尔项并调度请求 |
-| `WeatherCore` | `NetworkConfiguration` 初始化 | `0x1cc41a934` | 远端配置中的网络参数模型 |
-| `WeatherCore` | `AppConfigurationSettingsProvider.networkConfiguration` | `0x1cc37e1ec` | 把 App 配置转换为 `WeatherDaemon.WDSClientConfiguration` |
-| `AppleMediaServices` | `static AMSMescal.signature(fromData:type:bag:)` | `0x19339a864`，async function pointer `0x193af3c00` | Swift 扩展提供的异步 Mescal 签名入口 |
-| `AppleMediaServices` | `MescalFairplaySession.signData(_:bag:logKey:)` | `0x19339a8fc`，async function pointer `0x193af3a28` | Mescal 会话的签名实现 |
-| `AppleMediaServices` | `AMSFairPlayGetHardwareInfo` 日志串 | `0x193b9e5da` | 本地 FairPlay 硬件信息获取失败日志 |
-| `AppleMediaServices` | AMS Mescal 本地失败分支 | `0x19339a804` | 解析硬件信息结果并按错误码返回，未进入天气 HTTP 请求 |
-
-`WeatherDaemon` 的导出表给出 `WDSJWTMescalSigner.sign(data:bundleIdentifier:)` 的 mangled 名 `_$s13WeatherDaemon18WDSJWTMescalSignerC4sign4data16bundleIdentifier13TeaFoundation7PromiseCy0J04DataVGAL_SStKF`，返回类型为 `TeaFoundation.Promise<Foundation.Data>`。AMS 侧的异步入口和实现符号分别位于 `0x19339a864` 与 `0x19339a8fc`。这两处符号解决了先前“AMS 具体方法未知”的缺口，但从 Promise 到 Swift async 的最后几个间接跳转由元数据和协议派发完成，本轮没有把 `WeatherDaemon` 到 AMS 的调用闭合成一条连续 call edge。
-
-`WeatherDaemon` 的导入表确认它链接 `AppleMediaServices`，并引用 `OBJC_CLASS_$_AMSMescal`；`WeatherCore` 的导入表同时包含 `AppleMediaServices`、`CloudKit` 与 `WeatherDaemon`。因此天气主程序和组件共用同一套 WDS 请求、JWT 和 Mescal 签名实现。
-
-## 19. 4.20 秒等待的配置来源
-
-23G90 的 `WeatherDaemon.WDSClientConfiguration` 明确定义了以下字段：
-
-| 字段 | 静态位置 | 语义 |
+| 行号 | 观测 | 解释 |
 |---|---|---|
-| `isRequestRacingEnabled` | 构造器 `0x1b85758ec`，getter `0x1b85758a0` | 是否同时向多个端点发起请求竞争 |
-| `raceDelayDurations` | getter `0x1b85758a8` | 每一路请求相对前一路的启动延迟数组 |
-| `shouldRetry503Errors` | getter `0x1b85758b0` | HTTP `503` 是否重试 |
-| `shouldRetryTimeOutsAndLostNetworkConnectionErrors` | getter `0x1b85758b8` | 超时和网络断开是否重试 |
-| `shouldRetryInvalidAuthorizationErrors` | getter `0x1b85758c0` | 授权失效是否重试 |
-| `maxRetryCount` | getter `0x1b85758c8` | 最大重试次数 |
-| `tokenTimeoutTimeInterval` | getter `0x1b85758d0` | JWT 获取超时 |
-| `attemptTimeoutTimeIntervals` | getter `0x1b85758dc` | 单次请求尝试的超时数组 |
-| `retryBackoffDurations` | getter `0x1b85758e4` | 重试退避数组 |
+| 10874、10929～10930 | 禁用过期数据的缓存查询未取得可用结果，插值也失败，转到 WDS | 天气请求发生在缓存查询之后 |
+| 10933～10946 | 第一路启动，记录 `8.000000` 的请求超时设置、本地 `-42184`、`AMSErrorDomain Code=12` 和 `Ignoring error found during request racing` | 仍在等待另一路，未见这次尝试耗尽 8 秒 |
+| 15194～15214 | 第二路启动，打印的资源描述与第一路一致，启动标识不同。超时设置仍为 `8.000000`，再次报相同类型的错误 | 两条竞速错误日志使用同一父请求标识 |
+| 15215、15217 | 同一父请求记录 `Retrying: false` 和 `Request failed` | 这次竞速结束，没有启动下一轮普通重试 |
+| 15219～15231 | 预报子集出错，随后有 `Received Weather Data from Service` 和 `Should fetch weather data from CloudKit because of an unknown error` | 前一句不足以判定 WDS 成功。后一句直接给出回退分类 |
+| 16441～16450 | 取回 CloudKit 记录，解压后使用插值的当前天气 | 起止两条 `CKFetchRecordsOperation` 的操作标识相同，容器为 `com.apple.weather.fallback` |
+| 16452～16498、16542 | 日、小时、当前天气等缓存写入日志，随后允许读取过期数据。应用报告 `User witnessed 6.579906s of loading` | 已看到应用层缓存动作，跨进程可见性仍需核对 |
 
-`WeatherCore.AppConfigurationSettingsProvider.networkConfiguration` 从远端 App 配置读取 `NetworkConfiguration`，再经 `WDSClientConfiguration(networkConfiguration:)`（`0x1cc37e504`）转换成上述结构。
+整份日志有 8 条 `-42184` 和 6 条 `Upload service failed to sign`。预报窗口只取两次与 `WeatherRequest`、本地错误和竞速分支相邻的失败。第 15446 行的上传 `401` 不能归到预报请求。父请求、每路请求、本地错误和 CloudKit 操作分别有自己的标识。不同标识之间按上下文关联，有并发歧义时保留未知。
 
-- `NetworkConfiguration` 的字段包含 `isRequestRacingEnabled`、`raceDelayTimeIntervals`、`shouldRetry503Errors`、`shouldRetryTimeOutsAndLostNetworkConnectionErrors`、`shouldRetryInvalidAuthorizationErrors`、`maxRetryCount`、`tokenTimeoutTimeInterval`、`attemptTimeoutTimeIntervals` 与 `retryBackoffDurations`。
-- 这些参数来自配置。本轮在 `WeatherDaemon` 与 `WeatherCore` 的静态数据段未找到 `4.2 s` 常量，`4.2035 s` 由批 27 的真机日志给出。
+## 19. 请求竞速、退避和超时
 
-批 27 的真机日志显示，第一次 Mescal 签名在不到 `1 ms` 内返回 `-42184`，没有发出天气 HTTP 请求；`RequestRacing` 仍等待 `4,203.5 ms` 后启动第二路，第二路在约 `3 ms` 内再次失败。静态代码解释了这一行为：竞速函数按 `raceDelayDurations` 预排后续请求，并在错误分支中检查重试配置；`Short circuiting request race due to error` 分支没有在这次运行中生效。具体的错误分类映射仍需在编码前从该函数完整恢复，当前可以确认 `-42184` 在本地失败阶段发生，网络栈和天气服务器没有参与这次等待。
+使用 `tools/dsc/dsc.py`（内核子模块）读取 23G90 arm64e 共享缓存。下列地址均未加运行时偏移。静态结果解释了各项配置怎样传递，设备当时选中的数组没有留存。
 
-## 20. 主程序与组件的结局差异
+### 19.1 按进程选择配置
 
-宿主 `codesign` 读取的 23G90 权限如下：
+| 位置 | 反汇编结果 |
+|---|---|
+| `WeatherCore` 的 `AppConfigurationSettingsProvider.networkConfiguration`，`0x1cc37e1ec` | `0x1cc37e290`、`0x1cc37e298` 调用 `NSProcessInfo` 的 `init`、`processName`。两个选择器引用分别为 `0x1e782a790`、`0x1e782aa50` |
+| `0x1cc37e30c` 至 `0x1cc37e354` | 按 `0x50` 字节步长比较 `namedNetworkConfigurations` 的名称。匹配时在 `0x1cc37e3ec` 取该项的网络配置，未命中时在 `0x1cc37e39c` 读取通用 `network` |
+| `0x1cc37e468` 调用 `0x1cc37e504` | 两条路径都进入 `WDSClientConfiguration.init(networkConfiguration:)`。竞速间隔与退避间隔在 `0x1cc37e584`、`0x1cc37e5f8` 分别调用 `Duration.seconds(Double)`，在 `0x1cc37e668` 进入 WDS 构造器 |
+| `NetworkConfiguration.init`，`0x1cc41a934` | 仅就可选参数缺省的构造分支，竞速开关为假，间隔数组取 `__swiftEmptyArrayStorage`。`0x1cc5a48e0` 的内嵌 JSON 没有顶层 `network` 或 `namedNetworkConfigurations`。其他配置、缓存与运行时选择仍可能影响结果 |
 
-| 权限或容器能力 | `Weather` 主程序 | `WeatherWidget.appex` |
+`Weather` 与 `WeatherWidget` 可选中不同配置。命名项查找使用进程名。应用组、bundle ID 和进程名要分开记录。只凭构造器、默认 JSON 或未找到浮点常量，都无法断定 4.20 秒的具体配置来源。
+
+### 19.2 配置字段和错误处理
+
+`WeatherDaemon` 的 `WDSClientConfiguration` 构造器在 `0x1b85758ec`，各 getter 在 `0x1b85758a0` 至 `0x1b85758e4`。
+
+| 结构偏移 | 字段 | 用途 |
 |---|---|---|
-| `com.apple.private.applemediaservices` | 有 | 有 |
-| `fairplay-client` | 有 | 有 |
-| `com.apple.security.network.client` | 有 | 有 |
-| `com.apple.developer.icloud-services` | `CloudKit` | 无 |
-| `com.apple.developer.icloud-container-identifiers` | 有，包含 `com.apple.weather.fallback` | 无 |
-| `com.apple.weather.fallback` | 有 | 无 |
-| `com.apple.private.cloudkit.*` | 有 | 无 |
-| `com.apple.security.exception.mach-lookup.global-name` | 含天气数据、通知、WeatherKit、`weatherd.database` 等服务 | 含 `chronoservices`、`routined` 等，未含天气数据服务 |
+| `+0x00`、`+0x08` | `isRequestRacingEnabled`、`raceDelayDurations` | 竞速开关及启动间隔，来源字段含 `raceDelayTimeIntervals` |
+| `+0x10`、`+0x11`、`+0x12` | `shouldRetry503Errors`、`shouldRetryTimeOutsAndLostNetworkConnectionErrors`、`shouldRetryInvalidAuthorizationErrors` | 三类重试条件 |
+| `+0x18`、`+0x38` | `maxRetryCount`、`retryBackoffDurations` | 额外重试次数及退避时间 |
+| `+0x20`、`+0x28`、`+0x30` | `tokenTimeoutTimeInterval` 的值与可选标志、`attemptTimeoutTimeIntervals` | 获取令牌和单次尝试的超时分别配置 |
 
-主程序在 WDS 请求失败后仍能通过 `com.apple.weather.fallback` 的 CloudKit 容器取数，缓存命中或回退成功时界面可以显示预报。组件没有 CloudKit 服务和容器声明，失败后只能读取本地天气缓存；缓存为空时，`WeatherTimelineProvider` 返回 `.noWeatherData`。组件日志中的 `failed to fetch weather data or get cached data ... returning .noWeatherData` 与 `failed to fetch or interpolate fresh weather data ... trying old cached data first` 对应这两条路径。
+- **竞速判定**。`0x1b84b0ef4` 尝试转换成 `WDSNetworkError`。类型引用从 `0x1b865ac20` 经 `0x1b867d94e`、`0x1f263f2b0` 指到协议描述符 `0x1b86783e8`。转换失败或协议表 `+0x28` 的布尔结果为假时，控制流汇合到 `0x1b84b1114`，日志引用在 `0x1b84b120c`。另一方向在 `0x1b84b1340` 引用 `Short circuiting request race`。日志只区分这两个结果，无法分辨进入等待分支的两个条件。
+- **重试判定**。`0x1b84b0bdc` 调用 `0x1b85754e4`，后者在 `0x1b8575590` 起读取三个开关。`0x1b84b0d3c` 引用 `Retrying:`。网络错误检查在 `0x1b84c6d40` 读取 `NSURLErrorDomain`，随后比较 `-1001` 和 `-1005`，还会检查 `userInfo`。`0x1b84b0a80` 引用 `Delaying request`，属于另一个记录点。
+- **批 27 的判断**。两次均进入等待分支，只有一次普通重试决定，结果为假。未发现对应的 `Delaying request`。`raceDelayDurations` 是解释两路间隔的候选。没有读到运行值，无法将调度开销与设定值分开。让本地错误更快返回也不能保证竞速提前结束。
 
-组件的 `fairplay-client` 只允许它调用 AMS 的 FairPlay/Mescal 客户端接口，不能补齐 CloudKit 授权。主程序有 CloudKit 权限，组件没有，这个差异是同一签名失败得到不同用户结果的原因。签名失败之前，两者都经过 `WeatherDaemon` 的同一签名入口。
+## 20. 主程序回退与组件缓存
 
-## 21. 6.58 秒加载的延迟账本
+### 20.1 WeatherKit 的回退条件
 
-[批 27 的 `b5r83` 轮](../progress/2026-11-28-batch27-weather-air-bo-cache.md#3-线-3新城市天气查询延迟拆分定位)从城市点选到详情页首帧的总耗时为 `7,277.7 ms`，Weather 内部加载计时为 `6.579906 s`。按现有日志拆分如下：
+`WeatherKit` 决定是否尝试 CloudKit。`WeatherDaemon` 中 `0x1b8552b38`、`0x1b8552f90` 与 `0x1b8608ce4` 分别引用拉取、取得记录和使用插值天气的日志。仅在回退判断、实际操作和结果均可关联时，才记录为回退成功。
 
-| 阶段 | 实测耗时 | 是否依赖签名 | 说明 |
-|---|---:|---|---|
-| 触控响应与收起键盘 | 约 `320 ms` | 否 | 交互层 |
-| `geod` 两跳反地理编码 | 约 `726 ms` | 否 | 第一跳复用连接 `52 ms`，第二跳新建连接、TLS 与响应约 `674 ms` |
-| 本地 SQLite 反地理编码缓存遍历 | 约 `7 ms` | 否 | 未命中 |
-| 第一次 Mescal 签名 | `< 1 ms` | 是 | `AMSFairPlayGetHardwareInfo` 返回 `-42184`，未发包 |
-| 请求竞速等待 | `4,203.5 ms` | 是 | 第二路请求按 `raceDelayDurations` 延后启动 |
-| 第二路 Mescal 签名 | 约 `3 ms` | 是 | 再次返回 `-42184` |
-| CloudKit 兜底拉取 | `1,601.3 ms` | 否 | `CKFetchRecordsOperation`，使用天气主程序的 `com.apple.weather.fallback` 容器 |
-| 本地缓存读取与详情页首帧构建 | `347 ms` | 否 | `CKAsset` 读取、VFXScene 与上屏 |
-
-这张账本表明，耗时主要来自签名失败后的竞速等待和 CloudKit 兜底，天气主机名的 DNS、TCP 建连与 QUIC 回退不在关键路径上。现有日志记录的 DNS 为 `0–11 ms`、TCP 建连为 `3–7 ms`，也无法解释 `4.20 s` 的固定等待。
-
-## 22. 修复路径、预期收益与验收条件
-
-正确的修复目标是让 WDS JWT 请求在本地拿到可用的 Mescal 签名，避免第一次请求以 `-42184` 结束。这样第一路请求成功返回后，请求竞速可以按首成功结果结束，固定 `4.2035 s` 等待和后续 CloudKit 兜底都应消失。主程序与组件的签名入口相同，转发实现必须同时覆盖 `Weather` 和 `WeatherWidget`；WeatherKit 认证服务是否参与同一条签名链，仍需按真实请求日志确认。可直接执行的注入钩子、`sapd` 接口和构建步骤见[Mescal 转发详细设计](../plan/2026-12-20-s12-mescal-forwarding-design.md)。
-
-`sapd` 已在 K90 上完成 `4.262 s` 的 SAP 会话建立。首轮验收必须区分两种状态：
-
-- 冷启动且 `sapd` 尚未完成握手时，签名转发可能把 `4.20 s` 竞速等待替换成约 `4.26 s` 的本机 SAP 建链等待，用户感知改善有限。
-- `sapd` 在后台预热完成后再发起天气请求时，签名应接近本机毫秒级，才可能获得预期的数秒级下降。
-
-验收需要同时记录：
-
-| 场景 | 观测项 | 通过条件 |
+| `WeatherKit` 日志引用 | 判断 | 判据 |
 |---|---|---|
-| 主机签名可用性 | `sapd` 日志的 `SAP session ready`、`signed ... in ...` | 会话建立完成，连续签名返回 200 与原始签名字节 |
-| 主程序新城市搜索 | 点选城市到首帧、`WeatherDaemon` 请求日志 | 第一次 WDS 请求签名成功，不再出现第二次 `-42184` 重试，整体耗时减少约 `4.2 s` 或更多 |
-| 主程序缓存命中 | 已保存城市的冷启动与重复打开 | 不触发签名连接或请求竞速，耗时与现状不回归 |
-| 组件首次刷新 | `WeatherWidget` 日志、时间线结果 | 不再返回 `.noWeatherData`，缓存为空时也能取得真实预报 |
-| 组件后续刷新 | 后台 URLSession 唤醒、`nsurlsessiond` 与 `weatherd` 关联 | 任务完成事件、进程唤起和组件刷新分别有记录 |
-| 失败与回退 | 断网、SAP 失败、签名拒绝 | 主程序按原逻辑回退 CloudKit；组件返回错误时间线，不崩溃 |
+| `0x242019d84`、`0x24201a0cc` | 未知错误、其他错误允许尝试 | 返回真分支 `0x24201a0fc`。批 27 命中未知错误 |
+| `0x242019cc0` | 请求错误分支拒绝回退 | `0x242019c44` 和 `0x242019c54` 比较 `statusCode` 的 401 和 400 |
+| `0x242019ea4` | 授权错误分支拒绝回退 | 该分支返回假。仅凭底层错误描述无法判断外层分类 |
+| `0x24201a014` | 所查网络错误分支拒绝回退 | `0x242019f5c` 和 `0x242019f70` 比较 `code` 的 −1009 和 −999，转到返回假分支 |
 
-禁用 `RequestRacing`、虚构 CloudKit 权限或扩大超时只能改变等待位置，无法恢复签名，不能作为修复方案。
+`WeatherCore.CloudKitFallbackConfiguration` 还包含启用标志、最大距离和地点更新间隔。`WeatherDaemon` 在 `0x1b860831c` 有关闭细粒度存储时跳过缓存的日志。一次回退有结果，仍需检查后续写入、读取和数据时效。
+
+### 20.2 两个可执行文件的权限
+
+从 `private/var/staged_system_apps/Weather.app` 读取实际 Mach-O。主程序和扩展的 `CFBundleVersion` 均为 `1318`，都直接链接 `WeatherKit`、`WeatherCore`、`WeatherDaemon`。`System/Library/AppPlaceholders` 只有占位资源，权限核对使用实际可执行文件。
+
+| 声明 | `Weather` | `WeatherWidget` |
+|---|---|---|
+| `com.apple.security.application-groups` | `group.com.apple.weather` | 同组 |
+| `com.apple.private.security.storage.Weather`、`com.apple.security.network.client` | 均为真 | 均为真 |
+| `com.apple.developer.icloud-services` | 包含 `CloudKit` | 无该键 |
+| `com.apple.developer.icloud-container-identifiers` | 数组包含 `com.apple.weather.fallback` | 无该键 |
+| `com.apple.security.exception.mach-lookup.global-name` | 包含 `com.apple.weatherd.database` 等天气服务 | 此数组中未见同类天气服务 |
+
+`com.apple.weather.fallback` 是容器数组的成员。共享应用组提供了核对缓存复用的理由。实际数据库、访问结果、产品集合和过期策略仍需逐项对齐。权限声明本身无法证明本地连接成功或服务端拒绝。
+
+### 20.3 组件为什么读取了 19 次缓存
+
+`s1d` 第 9237 行定位成功。第 9241～9247 行只有一条启动记录，随后本地失败、`Retrying: false`、请求失败。第 9248 行进入普通 `Timeline` 的旧缓存分支。第 9250～9272 行共 19 条 `About to fetch cached weather data`，`startTime` 均相同。第 9273～9276 行依次记录取数失败、`noWeatherData`、确定错误刷新策略、返回错误时间线。
+
+扩展二进制 SHA-256 前缀 `36b9a89370412aa7`。使用 `otool -tvV` 跟踪分支，结合 `__auth_stubs` 和 `dyld_info -fixups` 核对下列调用。
+
+| 位置 | 逻辑 |
+|---|---|
+| `0x1000dfd44`、`0x1000e0294` | 普通时间线的旧缓存尝试与失败日志。`Accessory - Timeline` 和 `Snapshot` 有独立日志，不能合计 |
+| `0x10006a38c`、`0x10006a448` | 迭代编号从 0 开始，小时范围的结束参数从 24 开始 |
+| `0x10006a57c` 至 `0x10006a58c` | `WeatherQuery.hourly(relativeTo:start:end:)` 接收 `start = end - 24` 与 `end`。首组参数为 `(0, 24)`，末组为 `(-18, 6)`，端点是否包含在返回结果中未核实 |
+| `0x10006a674` | 调用七项产品的 `WeatherService.cachedWeather`，对应共享缓存 `0x24201dea4`。调用前分别取得当前、分钟、小时、日、空气质量、变化和预警查询。返回类型是可选的 `Result` |
+| `0x10006a75c` 至 `0x10006a790` | 未取得结果时，迭代编号加一，结束参数减一，减到 5 时停下。完整遍历为 24 到 6，共 19 个窗口。成功和异常另有退出路径 |
+
+实测次数与遍历上限一致。19 次属于本地缓存查询，无法据此认定有 19 次网络请求或整个数据库为空。即使主程序已显示温度，组件请求的产品组合、相对小时范围与新鲜度仍可能不匹配。
+
+### 20.4 错误时间线怎样刷新
+
+`0x100008a7c` 引用错误条目策略日志。`0x100008ad0` 检查错误枚举，定位拒绝分支有独立日志并在 `0x100008b64` 返回 `.never`。普通错误路径在 `0x100008ae0` 调用 `0x100006dbc`。
+
+- `0x1000070e8` 通过 `0x1001233f8` 取 `Calendar.Component.minute`，`0x10000712c` 传 5，`0x10000713c` 调用 `Calendar.date(byAdding:value:to:wrappingComponents:)`。
+- 成功时 `0x1000073e8` 调用 `TimelineReloadPolicy.after(_:)`，日期计算失败时 `0x10000722c` 取 `.atEnd`。这两处和 `.never` 分别经 `0x100121a68`、`0x100121a70`、`0x100121a78` 绑定。
+- `s1d` 记录到 `noWeatherData` 和返回错误时间线。日志没有给出实际回调时间。五分钟是普通错误路径建议的刷新时间，系统调度可能推迟。`chronod` 的启动配置和正常预报的刷新配置要分别核对。
+
+## 21. 历史计时的精度
+
+`oslog` 行没有独立的单调时间戳。用相邻内核 `tl:` 行的微秒值估算打印间隔。下表按输出顺序计算，异步输出、跨线程交错与日志缓冲都会影响估算。区间只描述相邻采样点，无法保证事件本身落在区间内。
+
+| 事件 | 前后两条 `tl:` 的行号 | 时间标记（µs） |
+|---|---|---|
+| 第一路启动 | 10914、10941 | 1006402242、1006405215 |
+| 第一次进入竞速等待 | 10941、10947 | 1006405215、1006405659 |
+| 第二路启动 | 15193、15200 | 1010609170、1010610877 |
+| CloudKit 操作开始 | 15230、15233 | 1010613700、1010613893 |
+| CloudKit 操作结束 | 16440、16460 | 1012214987、1012238383 |
+
+- 第一次进入等待至第二路启动，按后事件的前标记减前事件的后标记，得到 4203.511 ms。反向选取外侧标记得到 4205.662 ms。两路启动之间估算为 4203.955～4208.635 ms。
+- CloudKit 操作开始至结束按相同方法得到 1601.094～1624.683 ms。两段合计约占应用自报加载时间的 88%。新路径自身仍有耗时，不能直接预报能节省多少秒。
+- 第一次请求签名起止之间没有足够的独立时间点。批 27 的亚毫秒数和第二路 3 ms 只能保留为旧估计。两路均先报本地错误，没有相应预报 HTTP 响应记录。其他网络活动与此并存。
+- 第 8812 行 `tl: p 1` 为按下，第 8903 行 `tl: p 3` 为抬手，相隔 64.174 ms。第 16901 行 `tl: S` 的时间 1012562379 µs 是图形缓冲区导入记录。按下到此相差 7277.665 ms。邻近 `tl: v` 也没有标识帧内容。批 27 所列 7.28 秒缺少可确认温度的对应画面。首个含温度画面的可用样本见 §15，伯尔尼约 6.74 秒。
+
+事件定义见内核子模块 `xnu/files/bsd/sys/annibale_input.h`、`xnu/files/iokit/Kernel/AnnibaleGPU.cpp` 的 `tl: S` 说明、`AnnibaleGPUMemory.inc` 和 `MiniIOMobileFramebuffer.cpp` 的输出点。地理编码、键盘动画与 GPU 记录可能重叠，不能把所有阶段相加求应用内部用时。
+
+## 22. 修复条件与验收
+
+执行[技术设计](../plan/2026-12-20-s12-mescal-forwarding-design.md)中的离线检查和分场景验收。当前优先确认主程序成功取数后组件能否读到同一地点的有效预报。若原生请求仍在本地失败且组件无可用缓存，首次取数继续记为未解决。
 
 ## 23. 待核事项
 
-| 待核项 | 当前边界 |
+| 问题 | 仍缺的材料 |
 |---|---|
-| `raceDelayDurations` 的运行时取值 | 代码确认了配置结构和竞速等待路径，`4.2035 s` 来自批 27 实测；服务器下发的具体数组值仍需在设备上读取 App 配置或增加不涉及隐私的配置日志 |
-| `WDSJWTMescalSigner` 到 AMS 的间接调用边 | 已定位 `static AMSMescal.signature(fromData:type:bag:)` 与 `MescalFairplaySession.signData(_:bag:logKey:)` 两个精确符号；Swift 元数据和协议派发把中间跳转拆成多段，尚需恢复完整的连续调用图 |
-| 组件和主程序的请求竞速差异 | 两者共用 `WeatherDaemon`，组件是否使用更短的时间线超时或不同的请求数量尚未实测 |
-| WeatherKit 认证服务是否参与 | 现有日志只看到认证服务的 Mescal 校验记录，未关联到同一次天气取数 |
-| 冷启动 `sapd` 与首请求的最短总耗时 | 需要分别测量 SAP 会话已就绪和未就绪时的签名耗时，确认预热策略是否必要 |
+| 两路启动为何相隔约 4.20 秒 | 当轮实际选中的配置和各路调度时间，区分命名配置、通用配置与排队时间 |
+| 组件是否能复用主程序缓存 | 同一地点、时区、语言和数据有效期下的写入结果、读取结果及产品完整性 |
+| 后续刷新由谁执行 | 错误时间线建议日期、实际扩展再入、数据来源和画面。后台下载另需同一任务的交付记录 |
+| 认证服务是否参与某次查询 | 能关联同一请求的进程记录。同轮启动或框架依赖不足以证明 |
+| 真实改善幅度 | 同一场景的请求时间与首个含温度帧，以及独立的冷、热缓存对照 |

@@ -93,12 +93,12 @@
 - 已完成：[`userland/src/sapd`](../../hackios-xnu-userland/userland/src/sapd/README.md) 在设备上 4.26 秒完成 SAP 会话（`k36`）。宿主版由子任务实测，每次签名 12～15 毫秒，返回 501 字节签名。
 - Go 1.26 构建的版本在设备上因 `SIGILL` 退出，出错指令为 `mrs x1, cntfrq_el0`；构建脚本已固定 go1.25.5（第 5.1 节）。
 - 未完成：设备上还没有发过 `POST /sign`；没有纳入开机自启；内存占用与 jetsam 限额未测。
-- 子任务报告 `userland/build.sh` 的 V=26 打包只收 arm64e，`sapd` 是 arm64，需要另走打包路径，未核实。
+- `compile_targets.py` 对对象目录顶层的动态 Mach-O 检查 arm64e。构建和实际产物的限制见 [S12 设计 §2.2](2026-12-20-s12-mescal-forwarding-design.md#22-构建与恢复约束)。
 - Unicorn 以 GPL-2.0 静态链接，随镜像分发 `sapd` 时须同时提供对应源码。
 
 ### 3.2 Mescal 签名转发 ❌
 
-- 实施规格已写入 [S12 天气 Mescal 转发详细设计](2026-12-20-s12-mescal-forwarding-design.md)：优先 hook AMS Objective-C Mescal 方法族，`sapd` 放入系统卷并以 `/readyz` 判断就绪，首轮设备探针只记录不转发。
+- 12 月 21 日[实施审查](2026-12-20-s12-mescal-forwarding-design.md)确认旧草案缺少实际调用与端到端结果。后续按主程序预报、组件缓存复用和刷新调度分别验收。
 - 天气主程序、组件和 WeatherKit 认证服务把 Mescal 签名转给 `sapd` 的部分没有实现，桌面组件仍显示「天气不可用」。
 - HakiOS 的转发库挂接 `-[AMSMescalSession signData:bag:error:]` 与 `+[AMSMescal signaturePromiseFromData:type:bag:]`（[上游对照 §2.1](../analysis/2026-12-01-upstream-review.md#21-工作原理与上下游配合)）；23G90 的对应入口还需在共享缓存中确认。
 - 本地首版草稿按 AMS 的 Swift async 符号做 dyld interpose，未构建验证，放在 Git 忽略的 `docs/analysis/local/weather-mescal-draft/`。两次子任务分析均被安全审核中止。

@@ -135,7 +135,7 @@
 | [S5](system.md) | 设置图标切回已验，原第三方应用因签名加载失败还没有可复用进程 | 待验收 |
 | [S9](system.md) | 可写 APFS 的同步 CPU、实际 `ENOSPC` 及事务回滚 | 待验收 |
 | [S11](system.md) | 后台服务剩余尾项（`mediaanalysisd` / `bluetoothd`） | 待验收 |
-| [S12](system.md) | 天气小组件 `chronod` 与搜城延迟边界 | 待验收 |
+| [S12](system.md) | [点选城市后的预报加载、桌面组件首次取数与后续刷新](../plan/2026-12-20-s12-mescal-forwarding-design.md) | 🔍 未验证/待确认 |
 | [S17](system.md) | 已核对 JIT 相关内核行为，等明确需验收的 LiveContainer 版本与应用 | 条件待办 |
 | [S18](system.md) | `/private/var` 已由 APFS 接管。K90 已核对普通删除和替换后的文件内容与链接数；K90 写代数实测全为 0，原生参照、E5RT 缓存及回收待核 | 待验收 |
 | [S19](system.md) | 保留 24 MHz 换算，先明确 23G90 音频时间契约和可比性能样本 | 条件待办 |
