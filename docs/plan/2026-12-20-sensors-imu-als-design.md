@@ -7,7 +7,7 @@
 | 用户场景 | 当前能确认的范围 | 实施决策与退出条件 |
 |---|---|---|
 | 游戏体感、重力方向 | ✅ 诊断接口分别读到 12 个不同序号的加速度和角速度。内核性能浮层已读加速度 | 先交付三轴连续采样、双时钟和独立 HID 服务。用公开 API 分别验收原始加速度、陀螺仪和融合的 `gravity`、`userAcceleration`、`attitude` |
-| 自动旋转 | 🔍 原始 accel、gyro 服务已在真机打开并派发首样本。23G90 的 `locationd` 未找到直接 `0x20/0x8a` 常量匹配；独立方向虚拟服务会触发 AOP 接口失败 | 先保留原始 IMU，验证 CoreMotion 软件解算。独立方向服务必须等 IOService provider、驱动接口和同步查询可用后再启用 |
+| 自动旋转 | 🔍 原始 accel、gyro 服务已在真机打开并派发首样本；`CMMotionManager` 的加速度和陀螺仪回调已收到 33/32 个有效样本，但 `CMDeviceMotion` 仍为 `samples=0`。23G90 的 `locationd` 未找到直接 `0x20/0x8a` 常量匹配；独立方向虚拟服务会触发 AOP 接口失败 | 先定位 `CMDeviceMotion` 融合服务为何不回调，再验证自动旋转。独立方向服务必须等 IOService provider、驱动接口和同步查询可用后再启用 |
 | 指南针 | ✅ 固件和配置有磁力计，两个消费端均有 type 21 回调 | 先查 SUID、轴向和校准，再分别验收磁场、磁航向、融合航向。真北另依赖有效位置 |
 | 自动亮度 | ✅ 前置服务、首次 0 lux 和宿主非零字段已验证 | 保留原生曲线。按前置照度、HID、CoreBrightness、背光请求与面板发送值逐层核对 |
 | 通话贴耳与口袋 | ✅ 顶部服务及被动模式远态已接受。现有近态仅覆盖部分位 | 优先改近态掩码、模式重发、边沿保留。先验收真实遮挡，再启用反向停流 |
@@ -251,6 +251,10 @@ IOKit 的 `IOHIDEventCreateAccelerometerEvent`（`0x197f07ef0`）、`IOHIDEventC
 | 方向事件 | `locationd:0x10040bee4` 调 `0x100028254`，bit 7 置位进入 `0x10040bf08`；`0x10040bf20` 注册 `0x10040c1e4` | 仅在 IOService provider、两级父节点、插件和 `+0x180` 接口均可用时启用。先忽略方向服务能力位，保留软件路径 |
 | 驱动控制与同步查询 | `0x10040cfd0` 取 registry ID，沿 IOService 连取两级父节点，`0x10040d434` 创建插件；`0x10040d764` 保存插件和接口；`0x10040d9d0` 发送配置；`0x10040ee70` 同步读方向也检查接口 | 缺少接口时不注册方向服务。记录 `IoHidDevice is not ready!`、`AOP service doesn't exist`、`No reply for LastOrientation` 和服务重建顺序 |
 
+真机公开 API 验证结果为：`CMMotionManager` 加速度与陀螺仪均 `available=1 active=1`，5 秒分别收到 33/32 个有效样本；`CMDeviceMotion` 为 `available=1 active=1 samples=0`，未交付 gravity、userAcceleration 或 attitude。原始 IMU 事件路径已经打通，融合路径仍需单独定因，不能把自动旋转标记为完成。
+
+CoreMotion 的 `CMMotionManager` deviceMotion 入口在 `0x19c81d96c` 读取 `[CMMotionManager+0x128]` 的 mode。mode 为 0 时走 `0x19c81dc50`，记录 `CMDeviceMotion not active or unknown, mode, %u` 并返回；`deviceMotionAvailable`/`deviceMotionActive` 不能替代这个 mode。当前 K90 的融合 mode 仍为零，下一步先查 `CLDeviceMotion`/`CLDeviceMotionControl` 的启动条件，不能只重复注册 accel/gyro。
+
 **发布前先检查驱动控制路径。** `locationd:0x10040bf3c` 登记服务变化回调，`0x1009ea8e4` 保存到设备对象 `+0x48`。设备到达后 `0x1009e94d8` 先检查 registry ID，`0x1009e9510` 起按刷新条件安排回调。`0x10040c1ec` 调配置函数时，驱动接口必须已建立。分别验证先启动服务再打开消费者、消费者在先、服务重建三种顺序。
 
 - `0x10040d938` 构造 3 字节配置，首字节 4，后两字节来自对象 `+0x20/+0x22`。`0x10040d9d0` 经接口槽 `+0xa0` 提交。`0x10040e3bc` 准备首字节 2 的同步查询，`0x10040ee70` 检查接口，`0x10040ee98` 用 1 字节请求和同一槽取结果。接口未建立时日志可见 `fHidDeviceInterface NULL`。HID 的 `copyEvent` 与这条同步查询分别验收。
@@ -481,7 +485,7 @@ python3 hackios-xnu-userland/tools/tests/test-input26-proximity.py
 |---|---|---|
 | A 环境基线 | 先只改近态位、重发、环境 V2 及边沿，仍常订阅 | 先过前置字段和队列回归，再测主动与被动。失败回退 input26，保留 V1 |
 | B SSC 批次 | 先加只读 ring 和时间工具，再接全量配置、动态 lookup、重连 | 诊断和浮层继续可用。测出批次时钟、序号缺口及改速响应。失败关扩展回基线 |
-| C 运动和旋转 | 先交付原始 accel、gyro，方向服务单独实验 | 原始服务打开、连续样本、`ReportInterval` 和 `CMMotionManager` 回调通过。方向服务要求 provider 和驱动接口可用；接口失败时隔离方向，保留原始流 |
+| C 运动和旋转 | 先交付原始 accel、gyro，方向服务单独实验 | 原始服务打开、连续样本、`ReportInterval` 和 `CMMotionManager` accel/gyro 回调已通过。`CMDeviceMotion`、自动旋转和方向服务仍待验证；接口失败时隔离方向，保留原始流 |
 | D 磁力计及接近停流 | 磁场、停流和后置选择分轮，各自只开一个实验项 | 单项按 §9.3 验收。停流无新样本回常订阅，后置抢占前置则撤后置 |
 | E 校准写回 | 隔离 Data 副本应用 §7，记录临时文件到目标的完整结果 | 重启后读回、无重复清单、已有 SSC 数据不退化。失败恢复 Data 和补丁前载荷 |
 | F 计步与抬手 | 先加实验读取和离线解析，再独立验证两个 vendor 服务 | 报告格式、原生控制、权限、锁屏供电与用户结果均通过后逐项开放。失败保留采集记录并关闭对应服务 |

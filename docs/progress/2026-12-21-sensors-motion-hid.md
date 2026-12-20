@@ -13,6 +13,19 @@ input26: motion accel seq=2 xyz=8455,95,4926 sent=1
 input26: motion gyro seq=2 xyz=59,-212,138 sent=1
 ```
 
+`motion6` 和 `motion7` 安装了公开 API 测试应用 `MotionCheck`。应用界面显示加速度 `available=1 active=1 samples=33 invalid=0 outOfOrder=0`，陀螺仪 `available=1 active=1 samples=32 invalid=0 outOfOrder=0`，首样本读取为：
+
+```text
+Accelerometer (g): -0.8685 -0.0121 -0.4911
+Gyroscope (rad/s): -0.0000 -0.0000 0.0000
+```
+
+同一应用增加 `startDeviceMotionUpdatesUsingReferenceFrame:CMAttitudeReferenceFrameXArbitraryZVertical` 后，界面显示 `Device motion available=1 active=1 samples=0`，gravity、userAcceleration 和 attitude 均未收到样本。该结果将原始 accel/gyro 消费与 `CMDeviceMotion` 融合消费分开：前者已经打通，后者仍受融合服务和配置链路限制。
+
+对应界面记录在 `docs/progress/evidence/k90auto/kernel-12377-p14env2-motion6/run/shot-00663.raw` 和 `kernel-12377-p14env2-motion7/run/shot-00552.raw`；前者是原始 accel/gyro 页面，后者包含 deviceMotion 的零样本状态。
+
+静态复核 CoreMotion 的 `CMMotionManager` deviceMotion 入口 `0x19c81d96c`：该函数读取 `[CMMotionManager+0x128]` 的 mode，mode 为 0 时走 `0x19c81dc50`，记录 `CMDeviceMotion not active or unknown, mode, %u` 并返回。`deviceMotionAvailable` 和 `deviceMotionActive` 不能替代这个 mode，因此加速度/陀螺仪服务存在并不等于融合服务已经启动。
+
 ## 2. 失败轮与隔离
 
 `motion2` 在首条加速度样本后约 300 ms 进入 backboardd 与 SpringBoard 重启链。失败轮的顺序如下：
@@ -82,3 +95,38 @@ bash userland/build.sh
 4. 方向服务另立实验，先证明 IOService provider、`Transport=SPU`、插件和 `+0x180` 接口可用，再测试 `locationd` 的实际分支。
 
 本批连续三轮已达到上限，下一批更换变量前先复盘本轮属性日志和用户态回调。
+
+## 8. 应用层验证记录
+
+验证应用源码为 `out/p14-public-motion.C98avEGp/MotionCheck.m`，使用 iPhoneOS 27.3 SDK 编译 arm64e，生成 `MotionCheck.app` 后由 `tools/k90auto/install-ipa.py` 通过 TrollStore 安装到正在运行的轮次。应用只使用公开的 `CMMotionManager`，不依赖 input26 私有接口：
+
+- `accelerometerUpdateInterval=0.1`，`gyroUpdateInterval=0.1`，运行 5 秒后打印有效样本数、首末时间和最后一组三轴读数。
+- 第二轮增加 `deviceMotionUpdateInterval=0.01`，使用 `CMAttitudeReferenceFrameXArbitraryZVertical`，同时打印 gravity、userAcceleration 和 attitude。
+- 应用输出保存为系统日志，界面截图保留在对应轮次的 `run/shot-*.raw`。`motion6` 的首轮截图显示 accel/gyro 成功；`motion7` 的截图显示 deviceMotion 仍为零样本。
+
+本轮应用侧观测值：
+
+```text
+Accelerometer (g) available=1 active=1
+samples=33 invalid=0 outOfOrder=0
+xyz=-0.8685 -0.0121 -0.4911
+
+Gyroscope (rad/s) available=1 active=1
+samples=32 invalid=0 outOfOrder=0
+xyz=-0.0000 -0.0000 0.0000
+
+Device motion available=1 active=1
+samples=0
+```
+
+应用层没有出现 `CMErrorMotionActivityNotAuthorized`、`CMErrorDeviceRequiresMovement` 或其他 `NSError`；界面 `error=none`。因此零样本不能归因于应用处理函数的空指针或输入格式错误。下一步需要从 `CLDeviceMotion` 的模式和 provider 选择入手，而不是继续增加 `CMMotionManager` 的调用次数。
+
+## 9. 下一步排障顺序
+
+1. 在 `locationd` 的 `CLDeviceMotionControl::configure()` 处记录返回值、`enableAlwaysOn`、`useGyroController` 和 provider 类型；配置失败的返回点比应用侧 `CMMotionManager` 的日志更靠近根因。
+2. 检查 `CLDeviceMotion` 是否只接受 `CLDeviceMotionLiteService` 或 AOP 提供的融合数据；若它绕过 accel/gyro 虚拟服务，单独补 HID 服务不会改变 mode 0。
+3. 只有第 2 项确认需要虚拟方向/融合 provider 时，再按 §5.5 的 registry、两级父节点和 `+0x180` 接口要求验证，不在当前链路上重复注册 `0x20/0x8a`。
+4. 方向服务重新启用前，先让 `CMMotionManager` 的 `deviceMotion` 在静止和已知转动下产生连续样本；没有这一步，自动旋转和姿态验收都不能成立。
+5. 每轮记录 `deviceMotion` 的 mode、provider、首样本时间和 `NSError`，不要只记录 `available` 与 `active`；这两个布尔值已经把本次问题掩盖成“服务已启动”。
+6. 应用侧结果和串口日志使用同一轮时间戳对齐，避免把安装后的主屏截图误判成应用启动失败。
+7. 融合 mode 仍为零时，自动旋转、姿态和航向都保持未完成状态，不能由 accel/gyro 单路回调替代验收。
