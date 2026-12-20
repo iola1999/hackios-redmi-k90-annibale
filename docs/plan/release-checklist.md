@@ -109,3 +109,4 @@
 | v0.3.1 | macOS 在 `umask 077` 下解包并合成时，文件树一致但根盘字节与参考不同，两端 zlib 版本相同 | 在仅当前用户可访问的目录里用 `umask 022` 重新解包并合成，核对根盘和通用引导镜像均匹配。设备专用镜像仍按 `0600` 保存 |
 | v0.3.3 | 新克隆的内核步骤在 `mk-ath12k.sh` 下载 FreeBSD 源码包时失败退出，`curl -s` 不输出原因，`kernel.log` 只留下启动 `mk-ath12k.sh` 的一行 | 把日常工作区 `hackios-xnu-kernel/xnu-deps/build/ath12k/` 下的 `freebsd-15.1-src.txz` 硬链接进新克隆，脚本仍校验 SHA-256，再只重跑 `kernel loader android apfstool` 四步 |
 | v0.3.3 | `mkstandalone.py` 开始读取内核默认值头文件，发布包没有带上它，解包后 `assemble.py build` 在封装引导镜像时报找不到 `annibale_boot_defaults.h` | 头文件加入 `build-release.py` 的 `BUNDLED_TOOLS`；`test-build-release-provenance.py` 检查 `mkstandalone.py` 读取的头文件在清单里。第 5 节解包后的合成必须在发布前跑通 |
+| v0.3.4 | 干净构建的基础盘已有 `com.annibale.orientd.plist`，打包仍要求它是新增文件，校验失败却只显示 `unexpected files: []` | 计算新增作业时扣除基础盘已有路径。失败时分别列出意外新增和缺少的文件，继续检查 `orientd` 摘要、作业属性和启动缓存 |

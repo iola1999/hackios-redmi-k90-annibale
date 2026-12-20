@@ -59,6 +59,8 @@ def main():
         kernel = checkout / 'hackios-xnu-kernel'
         for path in ('userland', 'ios26', 'tools/apfs', 'tools/mesa'):
             (kernel / path).mkdir(parents=True)
+        driver = ROOT / 'hackios-xnu-kernel/tools/userland-driver'
+        (kernel / 'tools/userland-driver').symlink_to(driver, target_is_directory=True)
         shutil.copyfile(mkjobs, kernel / 'userland/mkjobs.py')
         ios = kernel / 'ios26/rootfs'
         (ios / DAEMONS).mkdir(parents=True)
@@ -104,6 +106,23 @@ def main():
         assert URLSESSION in original[STORE]['LaunchEvents']
         assert URLSESSION not in store.get('LaunchEvents', {})
         print('PASS: packaged weatherd preserves its original URLSession launch event')
+
+        orientd = package.ORIENTD_JOB
+        source = ROOT / 'hackios-xnu-userland/userland' / orientd
+        shutil.copyfile(source, kernel / 'userland' / orientd)
+        job_path = dest / 'LaunchDaemons' / orientd
+        relative = '/LaunchDaemons/' + orientd
+        with patch.object(package, 'EXTRA_JOBS', [orientd]):
+            for preinstalled in (False, True):
+                if preinstalled:
+                    shutil.copyfile(source, job_path)
+                before = {relative} if job_path.exists() else set()
+                cache = package.add_extra_jobs(dest)
+                assert package.added_job_paths(before) == {relative} - before
+                job = plistlib.loads(job_path.read_bytes())
+                assert job['KeepAlive'] and job['RunAtLoad']
+                assert cache['LaunchDaemons']['/System/Library' + relative] == job
+        print('PASS: orientd is present in the cache and counted only when newly installed')
 
 
 if __name__ == '__main__':

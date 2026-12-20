@@ -671,6 +671,10 @@ def add_rest_jobs(root, cache):
     return cache, added
 
 
+def added_job_paths(before):
+    return {"/LaunchDaemons/" + name for name in EXTRA_JOBS if name not in JOBS_DROP} - set(before)
+
+
 def add_extra_jobs(root):
     """The wallpaper, widget services and orientd, in the LaunchDaemons directory and the cache."""
     cache_path = root / "xpc/launchd.plist"
@@ -1034,7 +1038,7 @@ def main():
                           ("/lib/libannibale-app.dylib", app)):
         assert after[name]["sha256"] == sha(product), \
             f"{name} in root.apfs is not what this pack built"
-    added = ({"/LaunchDaemons/" + name for name in EXTRA_JOBS if name not in JOBS_DROP}
+    added = (added_job_paths(before)
              | ({"/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/video_encode_test"} - set(before)) | ({"/bin/lsprobe"} if PROBE and "/bin/lsprobe" not in before else set())
              | ({"/bin/bluetool", "/bin/bluetoothd"} - set(before) if BLUETOOTH else set()) | ({"/lib/CommCenter"} - set(before) if BB_PATCH_COMM_CENTER else set())
              | (({"/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test", "/bin/metal_reflection_test"} | ({"/share/av-test-4s.mp4"} if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else set())) - set(before))
@@ -1050,8 +1054,8 @@ def main():
              | ({"/etc/env"} | {"/etc/env/" + name for name in EXT_ENV} if EXT_ENV else set())
              # build.sh stages the AIR library only when build-air.py had already written it
              | ({"/lib/libannibaleair.dylib"} - set(before)))
-    assert set(after) - set(before) == added, \
-        f"unexpected files: {sorted(set(after) - set(before) - added)}"
+    actual = set(after) - set(before)
+    assert actual == added, f"unexpected files: {sorted(actual - added)}; missing files: {sorted(added - actual)}"
     assert set(before) - set(after) == set(), sorted(set(before) - set(after))
     changes = {n: {k: [before[n][k], after[n][k]] for k in before[n] if before[n][k] != after[n][k]}
                for n in before if before[n] != after[n]}
