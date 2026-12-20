@@ -230,6 +230,44 @@ struct acm_cmd_header {
 
 - 10:27:53.243，后台服务调用 `SecItemAdd_ios`。`securityd` 返回 `-25330`，要求认证。随后 `coreauthd` 为进程 375 发起 `evaluateACL`，操作为 `oe`。
 - 请求编号依次为 81、88、95、102、109、116。每次均收到认证界面成功回调，随后 `securityd` 在 `class 10, bag: 0` 加密时记录 `aks_ref_key` 返回 `0xe00002c7`，钥匙串写入返回 `-25291`。前四次还有 SafariCore 的 `Failed to create canary keychain item` 记录。
-- 23G90 的 `aks_ref_key_create_and_encrypt` 经 `0x1e4aef1e4` 进入公共调用，在 `0x1e4ae4f70` 选择 `0x2b`。`MiniAppleKeyStore` 未实现该操作，返回 `kIOReturnUnsupported`。钥匙串写入失败已确认，首次请求交互验证的访问控制条件仍需核对。
+- 23G90 的 `aks_ref_key_create_and_encrypt` 经 `0x1e4aef1e4` 进入公共调用，在 `0x1e4ae4f70` 选择 `0x2b`。`aks13` 的 `MiniAppleKeyStore` 缺少该操作，返回 `kIOReturnUnsupported`。普通项目触发认证的原因见 §13.1。
 
 复查用 `tools/k90auto/passcode-log.py`，按设备时间对照调用方 PID、请求编号、认证成功回调与引用密钥错误。S34 单独跟踪，验收条件见[系统待办](../backlog/system.md)。
+
+### 13.1 无交互写入对照
+
+23G90 的 SafariCore 在 `0x1bab30fb4` 以 `flags=0` 创建访问控制对象，保护类型为 `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`（`cku`）。`securityd` 记录的访问控制对象长 35 字节，默认条件为 `dacl=true`。`LACACMHelper` 从 `0x1b23b4580` 进入验证流程，`0x1b24a18a0` 选择 ACM 命令 32。原有实现跳过条件和操作内容，直接检查密码凭据。
+
+`keychain_test acl` 仅在测试组内写入同类型项目，禁止认证界面，成功后检查回读并删除。10:48:40 在 `aks13` 首次解锁后重新锁屏的状态下，写入返回 `-25308`（交互受限），尚未进入回读。原始记录见本地 S34 批次 `baseline/test.txt` 和 `baseline/after.log`。
+
+`reuse-s34-trace1-quiet` 只记录 ACM 请求类型和判断结果。首次解锁后的独立测试收到命令 32、操作 `oe`、布尔条件 `01 01 01`，尾部 9 字节，返回 `rc=0 ok=0`。原版框架传给 ACM 的是已选出的布尔条件，驱动因缺少密码凭据返回未满足。原始记录见 `trace1/after.log`。
+
+同轮 10:58:24 至 10:59:04，`passwordbreachd[406]` 连续发起请求 5、12、19、26、33、40。前三次均在界面验证成功后出现 `aks_ref_key` 和 `-25291`，随后报告 canary 创建失败。日志见 `trace1/incident/incident.logarchive`。
+
+### 13.2 引用密钥协议
+
+参考 [UniXNU AppleKeyStoreState](https://github.com/UniXNU/AppleKeyStoreState/tree/22556aeea65a4f20655526dffe139d5b40dfb667) 的 selector 43 与外部访问控制字典。适用范围限系统钥匙串服务、系统 bag 和 class 10 对称引用密钥。带用户在场要求的条件仍需单独实现，当前拒绝处理。
+
+- `ref1/after.log`：11:02:07，无交互测试已从 ACM 进入引用密钥创建。请求为 83 字节，`ed` 是 22 字节的 DER SET。仅按 OCTET STRING 解析会触发策略错误 `0xe007c008`，同一调用尝试 20 次，最后返回 `-25293`。
+- `ref2/first-after.log`：按原始 SET 解析后，11:06:22 在首次解锁前拒绝创建，返回 `0xe00002e2`，测试程序收到 `-25308`。
+- `ref2/unlocked-after.log`：11:06:59 首次解锁后，创建、加密、解密三个请求各成功一次。测试程序写入、回读和删除都返回 0，回读内容一致。
+- `ref2/presence-after.log`：11:07:03，`keychain_test acl-presence` 在创建时因不支持用户在场条件返回 `-25293`，同一请求重试了 19 次。未写入测试项，无法验证后续读取。
+
+软件实现复用内核 AES-CTR 和 HMAC-SHA256。每个项目分配随机标识，引用密钥绑定系统 bag、保护类、密钥类型和外部访问条件。解密前先验证引用密钥和密文。系统首次解锁后允许访问 `cku` 项，重新锁屏不改变这一条件。
+
+随机根密钥保存在 Data 卷 `/private/var/.mini-aks-ref-v1`，限 root 读写。备份和恢复时须与钥匙串数据库一起保留，缺失或替换会使已有引用密钥项目无法解密。这条路径没有硬件绑定，完整复制 Data 卷会同时复制根密钥。
+
+宿主测试 `test-mini-acm`、`test-mini-aks`、`test_mc_ce_crypto` 成功。覆盖布尔条件与操作匹配、密文和引用密钥校验、不同根密钥与不同项目隔离。清理诊断日志后的构建对未实现的条件返回 `kIOReturnUnsupported`，避免要求客户端再次认证。此返回码对原版客户端重试次数的影响待真机验证。
+
+### 13.3 原场景复测
+
+12 月 20 日，`reuse-s34-ref2-quiet` 上的 `passwordbreachd[368]` 自行触发后台任务。以下记录来自 `docs/analysis/local/s34-keychain/ref2/idle/idle.logarchive`，均属 `activityIdentifier=25410`。两次写入记录来自 `securityd[66]` 的同一线程 2884。
+
+| 设备时间 | 结果 |
+|---|---|
+| 11:08:20.847184 | `passwordbreachd` 请求钥匙串服务 |
+| 11:08:20.849649 | 首次写入返回 `-25330`，要求检查访问条件 |
+| 11:08:20.856891 | `coreauthd` 为进程 368 检查 `oe`，编号 28 |
+| 11:08:20.860382 | `securityd` 记录 `inserted <private>` |
+
+至 11:12:30，归档没有第二次 `evaluateACL`、认证界面进程日志、引用密钥错误或 canary 创建失败。日志隐藏了项目名，本轮确认了后台请求写入成功，未核对完整泄露检测结果。11:13:16 在重新锁屏后执行 `keychain_test acl`，写入、回读、删除均成功，内容一致。记录见 `ref2/idle/relocked-after.log`。

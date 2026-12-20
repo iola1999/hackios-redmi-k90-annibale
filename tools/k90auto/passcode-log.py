@@ -11,6 +11,8 @@ PREDICATE = ('(process IN {"Preferences", "coreauthd", "LocalAuthenticationUISer
              '{"com.apple.LocalAuthentication", "com.apple.PasscodeAndBiometricsSettings"}) OR '
              '(subsystem == "com.apple.SpringBoard.auth" AND category == "Controller") OR '
              '(process == "securityd" AND category == "SecCritical" AND eventMessage CONTAINS "aks_ref_key") OR '
+             '(process == "securityd" AND category == "item" AND eventMessage BEGINSWITH "insert") OR '
+             '(process == "passwordbreachd" AND category == "keychain") OR '
              'category == "PasswordBreachAwareness"')
 CACHE_23G90 = "46E741B7-0E75-3F19-A308-0464F4140B00"
 CALLS = {
@@ -39,6 +41,13 @@ def describe(row):
     caller = re.search(r"evaluateACL:.*?ContextProxy\[(\d+):", message, re.DOTALL)
     if caller:
         fields.append(f"evaluateACL caller={caller[1]}")
+    if row.get("category") == "item":
+        if message.startswith("inserted "):
+            fields.append("keychain insert succeeded")
+        elif message.startswith("insert failed"):
+            fields.append("keychain insert failed")
+    if row.get("category") == "keychain":
+        fields.append("keychain request")
     if "aks_ref_key" in message:
         fields.append("aks_ref_key")
     fields.extend(re.findall(r"\b(?:rid:\d+|Code=-?\d+)\b", message))
@@ -48,6 +57,8 @@ def describe(row):
         if address in CALLS:
             fields.append(CALLS[address])
     if fields or row.get("messageType") in ("Error", "Fault"):
+        if row.get("activityIdentifier") and (caller or row.get("category") in ("item", "keychain")):
+            fields.append(f"activity={row['activityIdentifier']}")
         process = Path(row.get("processImagePath") or "").name or row["subsystem"]
         return f"{row['timestamp']} {process}[{row['processID']}] {row['messageType']} {' '.join(fields)}"
 
