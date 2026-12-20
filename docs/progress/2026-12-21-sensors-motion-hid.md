@@ -26,6 +26,10 @@ Gyroscope (rad/s): -0.0000 -0.0000 0.0000
 
 静态复核 CoreMotion 的 `CMMotionManager` deviceMotion 入口 `0x19c81d96c`：该函数读取 `[CMMotionManager+0x128]` 的 mode，mode 为 0 时走 `0x19c81dc50`，记录 `CMDeviceMotion not active or unknown, mode, %u` 并返回。`deviceMotionAvailable` 和 `deviceMotionActive` 不能替代这个 mode，因此加速度/陀螺仪服务存在并不等于融合服务已经启动。
 
+`motion8` 使用已经安装的 deviceMotion 版本重复一次，未重新安装应用，结果仍为加速度 31 个、陀螺仪 34 个有效样本，deviceMotion 0 个样本；`gravity`、`userAcceleration` 和 `attitude` 全为零。界面证据为 `docs/progress/evidence/k90auto/kernel-12377-p14env2-motion8/run/shot-00570.raw`。这次结果排除了应用版本、安装顺序和启动参考系切换造成的假失败。
+
+`motion9` 先确认 input26 已注册 accel/gyro 服务，再重启 `locationd`，随后打开同一个应用。重启后的应用仍显示加速度 35 个、陀螺仪 36 个有效样本，deviceMotion 0 个样本，说明融合服务不是单纯在 input26 注册前完成初始化后不重试。界面证据为 `docs/progress/evidence/k90auto/kernel-12377-p14env2-motion9/run/shot-00819.raw`。
+
 ## 2. 失败轮与隔离
 
 `motion2` 在首条加速度样本后约 300 ms 进入 backboardd 与 SpringBoard 重启链。失败轮的顺序如下：
@@ -130,3 +134,40 @@ samples=0
 5. 每轮记录 `deviceMotion` 的 mode、provider、首样本时间和 `NSError`，不要只记录 `available` 与 `active`；这两个布尔值已经把本次问题掩盖成“服务已启动”。
 6. 应用侧结果和串口日志使用同一轮时间戳对齐，避免把安装后的主屏截图误判成应用启动失败。
 7. 融合 mode 仍为零时，自动旋转、姿态和航向都保持未完成状态，不能由 accel/gyro 单路回调替代验收。
+
+## 10. 轮次矩阵
+
+| 轮次 | 变量 | accel/gyro 结果 | deviceMotion | 健康状态 |
+|---|---|---|---|---|
+| `motion2` | 动态方向服务 | 首样本后 SpringBoard 退出 | 未验证 | ❌ 重启链，已收尾 |
+| `motion3` | 移除方向服务 | 服务打开，首样本派发 | 未验证 | ✅ 单 PID |
+| `motion4` | 增加属性日志 | 服务打开，`ReportInterval` 到达 | 未验证 | ✅ 单 PID |
+| `motion5` | 全属性日志 | accel/gyro 首样本 `sent=1` | 未验证 | ✅ 单 PID |
+| `motion6` | 安装公开 API 应用 | `CMMotionManager` 33/32 样本 | `samples=0` | ✅ 应用仍在前台 |
+| `motion7` | deviceMotion 参考系 | 33/32 样本 | `samples=0` | ✅ 单 PID |
+| `motion8` | 重复 deviceMotion | 31/34 样本 | `samples=0` | ✅ 单 PID |
+| `motion9` | 服务后重启 locationd | 35/36 样本 | `samples=0` | ✅ 单 PID |
+
+## 11. deviceMotion 阻塞点
+
+`locationd` 的 `CLSPUHIDDriverInterface` 发送路径位于 `0x101141970`。函数入口日志为 `Attempting to send command with reply to SPU`，对象 `+0x18` 为空时记录 `hidDriverInterface NULL, unable to send command`，并返回错误。该路径不是 accel/gyro 的普通虚拟 HID 回调；它要求一个可用的 SPU HID driver interface。
+
+`CLDeviceMotionControl::configure()` 在 `0x10075791c` 调用 `0x100757c8c`，后者进入 `0x101141970` 所代表的驱动接口。`motion9` 在 accel/gyro 服务就绪后重启 `locationd`，deviceMotion 仍为零样本，说明重启时序不足以建立该接口。当前 input26 只提供 `0x20/0x8a` 之外的原始 accel/gyro 虚拟服务，没有 `AppleSPUHIDDevice` provider，也没有 `Transport=SPU` 的 IOService 父节点。
+
+因此 deviceMotion、姿态融合和自动旋转应保持未完成状态。可行的后续方向只有两个：在核心里补一个满足 SPU HID driver 契约的 provider，或改变系统策略让 `locationd` 走普通 IMU 融合路径。第二条目前没有静态证据支持；继续重复注册 HID 服务不会改变这一阻塞。
+
+调用链、provider 前置条件和两条后续路径见 [deviceMotion 与 SPU 驱动接口分析](../analysis/2026-12-21-p14-device-motion-spu.md)。
+
+### 11.1 provider 前置条件
+
+`CLSPUHIDDriverInterface` 需要一个非空的接口对象；当前 input26 的虚拟服务只存在于 HID 事件系统，没有对应的 IORegistry 条目、两级父节点或 SPU 插件。要把该接口接上，至少需要以下能力：
+
+| 前置项 | 当前状态 | 验收方式 |
+|---|---|---|
+| `AppleSPUHIDDevice` 或等价的 IOService provider | 无 | `IOServiceGetMatchingService` 能返回对象，且 `CLSPUHIDDriverInterface` 能取得接口 |
+| `Transport=SPU` 与 `HIDServiceSupport=true` 属性 | 无，虚拟服务使用 SPI | 事件系统匹配后属性可由 `IOHIDServiceClientCopyProperty` 读回 |
+| 两级父节点和 HID 插件 | 无 | `CLDeviceMotionControl::configure()` 不再走 `hidDriverInterface NULL` 分支 |
+| 驱动命令发送与回复 | 无 | `0x101141970` 的 `send command with reply` 返回成功，收到配置回复 |
+| 设备运动 mode | 0 | `CMMotionManager` 的 deviceMotion 模式非零，5 秒样本数大于零 |
+
+这些条件涉及内核 IOService 生命周期和用户态驱动协议，不能通过给 input26 再增加一个 `0x20/0x8a` 虚拟服务完成。当前可靠交付范围保留原始 accel/gyro、`ReportInterval`、`Shake` 和 CoreMotion 单路回调；融合、方向和自动旋转继续保持实验状态。

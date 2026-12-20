@@ -251,9 +251,13 @@ IOKit 的 `IOHIDEventCreateAccelerometerEvent`（`0x197f07ef0`）、`IOHIDEventC
 | 方向事件 | `locationd:0x10040bee4` 调 `0x100028254`，bit 7 置位进入 `0x10040bf08`；`0x10040bf20` 注册 `0x10040c1e4` | 仅在 IOService provider、两级父节点、插件和 `+0x180` 接口均可用时启用。先忽略方向服务能力位，保留软件路径 |
 | 驱动控制与同步查询 | `0x10040cfd0` 取 registry ID，沿 IOService 连取两级父节点，`0x10040d434` 创建插件；`0x10040d764` 保存插件和接口；`0x10040d9d0` 发送配置；`0x10040ee70` 同步读方向也检查接口 | 缺少接口时不注册方向服务。记录 `IoHidDevice is not ready!`、`AOP service doesn't exist`、`No reply for LastOrientation` 和服务重建顺序 |
 
-真机公开 API 验证结果为：`CMMotionManager` 加速度与陀螺仪均 `available=1 active=1`，5 秒分别收到 33/32 个有效样本；`CMDeviceMotion` 为 `available=1 active=1 samples=0`，未交付 gravity、userAcceleration 或 attitude。原始 IMU 事件路径已经打通，融合路径仍需单独定因，不能把自动旋转标记为完成。
+真机公开 API 验证结果为：`CMMotionManager` 加速度与陀螺仪均 `available=1 active=1`，5 秒分别收到 33/32 个有效样本；使用 `CMAttitudeReferenceFrameXArbitraryZVertical` 和 10 ms 间隔重复后，`CMDeviceMotion` 仍为 `available=1 active=1 samples=0`，未交付 gravity、userAcceleration 或 attitude。原始 IMU 事件路径已经打通，融合路径仍需单独定因，不能把自动旋转标记为完成。
 
 CoreMotion 的 `CMMotionManager` deviceMotion 入口在 `0x19c81d96c` 读取 `[CMMotionManager+0x128]` 的 mode。mode 为 0 时走 `0x19c81dc50`，记录 `CMDeviceMotion not active or unknown, mode, %u` 并返回；`deviceMotionAvailable`/`deviceMotionActive` 不能替代这个 mode。当前 K90 的融合 mode 仍为零，下一步先查 `CLDeviceMotion`/`CLDeviceMotionControl` 的启动条件，不能只重复注册 accel/gyro。
+
+`motion9` 在 accel/gyro 服务注册后重启 `locationd`，再启动应用，deviceMotion 仍为零样本；重启时序不能解释该问题。后续应查 `CLDeviceMotionControl::configure()` 的 provider 和 AOP/SPU 依赖，而不是继续增加 sensor HID 注册。
+
+`locationd` 的 `CLSPUHIDDriverInterface` 发送路径在 `0x101141970`，接口对象 `+0x18` 为空时记录 `hidDriverInterface NULL, unable to send command`。`CLDeviceMotionControl::configure()` 经 `0x100757c8c` 进入该驱动族，当前 input26 没有 `AppleSPUHIDDevice` provider，也没有 `Transport=SPU` 的 IOService 父节点。补齐该 provider 是启用 deviceMotion 的前置条件；原始 accel/gyro 虚拟服务可以继续作为独立验收项。
 
 **发布前先检查驱动控制路径。** `locationd:0x10040bf3c` 登记服务变化回调，`0x1009ea8e4` 保存到设备对象 `+0x48`。设备到达后 `0x1009e94d8` 先检查 registry ID，`0x1009e9510` 起按刷新条件安排回调。`0x10040c1ec` 调配置函数时，驱动接口必须已建立。分别验证先启动服务再打开消费者、消费者在先、服务重建三种顺序。
 
