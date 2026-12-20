@@ -19,12 +19,14 @@
 
 ### [v0.3.4](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.4)（2026-12-20）
 
+[构建与真机验证记录](docs/progress/2026-12-20-release-v0.3.4.md) · [主仓 13 个提交](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.3...v0.3.4) · [内核 11 个提交](https://github.com/iola1999/hackios-xnu-kernel/compare/v0.3.3...v0.3.4) · [用户态 11 个提交](https://github.com/iola1999/hackios-xnu-userland/compare/v0.3.3...v0.3.4)
+
 沿用 iOS 26.6.2（23G90）。从 v0.3.3 或 v0.3.4-rpmb.1 升级，只需重新合成并刷入引导镜像。其他版本见[升级说明](#1-升级说明)。
 
 #### 锁屏与设置
 
 - [锁屏密码 #30](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/30)：可以打开密码设置、启用和更改密码。修复正确输入后返回设置首页、确认按钮持续转圈，以及按电源键锁屏后再次点亮无需输入密码的问题。系统服务会保存密码状态，并接收锁定和解锁通知。
-- 修复手机闲置时后台钥匙串请求反复弹出密码框的问题。首次解锁后，允许后台访问的项目在重新锁屏后仍可使用。[实测与限制](docs/analysis/2026-12-19-s33-passcode-ratchet.md)
+- 修复手机闲置时后台钥匙串请求反复弹出密码框的问题。首次解锁后，允许后台访问的项目在重新锁屏后仍可使用。要求用户在场的项目和跨重启读取仍待验证。[实测与限制](docs/analysis/2026-12-19-s33-passcode-ratchet.md)
 - **安全范围**：锁屏密码只保护系统界面。K90 缺少 Apple SEP 硬件隔离，数据卷也未启用原生文件数据保护。请勿依靠锁屏密码保护离线数据。
 
 #### 蓝牙与蜂窝网络
@@ -35,7 +37,7 @@
 
 #### 录屏与显示
 
-- [控制中心录屏 #29](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/29)：补齐录制和写入进程的编码器注册，修复开始录制即失败、停止时保存失败及成片只有少量视频帧的问题。超出硬件编码尺寸的 SDR 录屏会缩小后使用 H.264，测试机已连续保存 882×1920 视频。HDR 和尺寸已符合要求的录制保留原格式。[录屏实测](docs/progress/2026-12-17-issue29-screen-recording.md)
+- [控制中心录屏 #29](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/29)：补齐录制和写入进程的编码器注册，修复开始录制即失败、停止时保存失败及成片只有少量视频帧的问题。超出硬件编码尺寸的 SDR 录屏会缩小后使用 H.264，测试机已连续保存 882×1920 视频，实测约 16～18 fps。HDR 和尺寸已符合要求的录制保留原格式。[录屏实测](docs/progress/2026-12-17-issue29-screen-recording.md)
 - 新增[屏幕性能面板](docs/analysis/2026-12-19-framebuffer-performance-overlay.md)，可查看实际帧率、近期曲线、CPU、GPU、内存和温度，支持横竖屏。静止画面不再因面板重复刷新，关闭后立即恢复原画面。正式版默认关闭，开发测试轮默认开启。
 
 #### 游戏与图形
