@@ -2,23 +2,26 @@
 """Collect read-only iOS state through the running round's existing rsh channel.
 
 usage: tools/k90auto/ios-state.py ROUND_DIR [--ls PATH] [--sysctl NAME] [--threads PID]
-       [--process PID] [--output FILE]
+       [--process PID] [--output FILE] [--bluetooth]
 
 The default report includes ps, trollstorehelper list, /Applications and the standard IPA/download staging
 directories. trollstorehelper list covers user-installed bundles; use trollstorehelper open and the home screen to check
 system-registered applications. Extra queries are read-only. The JSON keeps each command's exit status and output so a
 missing path stays distinguishable from a transport failure. This script never talks to fastboot
-itself; run-auto.py remains the only device commander.
+itself. With --bluetooth, collect ps and Bluetooth counters instead of the default inventory.
+For a running-held round rsh.py talks directly to the device; only use the current round when idle.
 """
 import argparse
 import datetime
 import json
+import rsh
 from pathlib import Path
 import subprocess
 import sys
 import time
 
 HERE = Path(__file__).resolve().parent
+BT_COUNTERS = ("bt_ready", "bt_ended", "bt_piece", "bt_uart_baud", "bt_uart_rx_overruns")
 DEFAULT_COMMANDS = (
     ("processes", ("ps",)),
     ("installed_apps", ("/annibale/bin/trollstorehelper", "list")),
@@ -28,11 +31,13 @@ DEFAULT_COMMANDS = (
 )
 
 
-def collect(round_dir, extra_ls=(), sysctls=(), thread_pids=(), output=None, *, process_pids=()):
+def collect(round_dir, extra_ls=(), sysctls=(), thread_pids=(), output=None, *, process_pids=(), bluetooth=False):
     run = round_dir / "run"
-    if not run.is_dir() or (run / "reboot.json").exists():
+    if not run.is_dir() or ((run / "reboot.json").exists() and not (bluetooth and rsh.left_running(run))):
         raise RuntimeError(f"{run} is not a running round")
-    commands = list(DEFAULT_COMMANDS)
+    commands = list(DEFAULT_COMMANDS[:1] if bluetooth else DEFAULT_COMMANDS)
+    if bluetooth:
+        sysctls = [*(f"kern.annibale.{key}" for key in BT_COUNTERS), *sysctls]
     commands.extend((f"ls:{path}", ("ls", path)) for path in extra_ls)
     commands.extend((f"sysctl:{name}", ("sysctl", name)) for name in sysctls)
     for pid in thread_pids:
@@ -86,6 +91,7 @@ def positive_pid(value):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("round_dir", type=Path)
+    parser.add_argument("--bluetooth", action="store_true", help="collect ps and Bluetooth startup counters")
     parser.add_argument("--ls", dest="extra_ls", action="append", default=[], metavar="PATH")
     parser.add_argument("--sysctl", dest="sysctls", action="append", default=[], metavar="NAME")
     parser.add_argument("--threads", action="append", type=int, default=[], metavar="PID")
@@ -94,7 +100,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         report, _ = collect(args.round_dir, args.extra_ls, args.sysctls, args.threads, args.output,
-                            process_pids=args.processes)
+                            process_pids=args.processes, bluetooth=args.bluetooth)
     except (OSError, RuntimeError) as error:
         parser.exit(2, f"ios-state: {error}\n")
     return 2 if report["status"] == "transport_failed" else 0

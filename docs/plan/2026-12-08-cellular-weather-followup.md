@@ -98,6 +98,7 @@
 
 ### 3.2 Mescal 签名转发 ❌
 
+- 实施规格已写入 [S12 天气 Mescal 转发详细设计](2026-12-20-s12-mescal-forwarding-design.md)：优先 hook AMS Objective-C Mescal 方法族，`sapd` 放入系统卷并以 `/readyz` 判断就绪，首轮设备探针只记录不转发。
 - 天气主程序、组件和 WeatherKit 认证服务把 Mescal 签名转给 `sapd` 的部分没有实现，桌面组件仍显示「天气不可用」。
 - HakiOS 的转发库挂接 `-[AMSMescalSession signData:bag:error:]` 与 `+[AMSMescal signaturePromiseFromData:type:bag:]`（[上游对照 §2.1](../analysis/2026-12-01-upstream-review.md#21-工作原理与上下游配合)）；23G90 的对应入口还需在共享缓存中确认。
 - 本地首版草稿按 AMS 的 Swift async 符号做 dyld interpose，未构建验证，放在 Git 忽略的 `docs/analysis/local/weather-mescal-draft/`。两次子任务分析均被安全审核中止。

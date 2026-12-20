@@ -10,7 +10,7 @@
 
 `bluetoothd` 已加入系统盘，UART、固件下载与 iOS 接入已完成真机扫描验证，见第 8 节；3 Mbaud 提速已完成，见[11-06 至 11-07 推进记录](../plan/2026-11-06-issues-and-followup.md)。后续验收见[平台待办](../backlog/platform.md)。
 
-蓝牙与 Wi-Fi 共用电源轨和 BT_EN。蓝牙须在 Wi-Fi 上电之后启动，Wi-Fi 在线时不能拉低 BT_EN。
+蓝牙与 Wi-Fi 共用电源轨，BT_EN 和 WLAN_EN 分别由 PM8550VE GPIO3 和 TLMM GPIO16 控制。Wi-Fi 在线时保持 BT_EN。WLAN 固件装载前的蓝牙复位与验证见[12 月 20 日实测](2026-12-01-rca-p5-bluetooth-transport.md#264-转储期间的实机恢复)。
 
 ## 2. 结论
 

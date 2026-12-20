@@ -5,11 +5,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
 HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE))
 SOURCE = Path(os.environ.get("K90_IOS_STATE_SOURCE", HERE / "ios-state.py"))
 spec = importlib.util.spec_from_file_location("ios_state", SOURCE)
 ios_state = importlib.util.module_from_spec(spec)
@@ -77,6 +79,22 @@ class StateCollectionTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 ios_state.collect(self.round_dir)
         run.assert_not_called()
+
+    def test_bluetooth_queries_use_rsh_and_skip_inventory_on_held_round(self):
+        (self.round_dir / "run" / "reboot.json").write_text(json.dumps({"left": "running-held"}))
+        with mock.patch.object(ios_state.subprocess, "run", return_value=
+                               subprocess.CompletedProcess([], 0, "", "")) as run:
+            self.assertEqual(ios_state.main([str(self.round_dir), "--bluetooth"]), 0)
+        self.assertEqual([call.args[0][3:] for call in run.call_args_list], [
+            ["ps"], ["sysctl", "kern.annibale.bt_ready"], ["sysctl", "kern.annibale.bt_ended"],
+            ["sysctl", "kern.annibale.bt_piece"], ["sysctl", "kern.annibale.bt_uart_baud"],
+            ["sysctl", "kern.annibale.bt_uart_rx_overruns"],
+        ])
+        (self.round_dir / "run" / "reboot.json").write_text(json.dumps({"left": "idle"}))
+        with mock.patch.object(ios_state.subprocess, "run") as run:
+            with self.assertRaises(RuntimeError):
+                ios_state.collect(self.round_dir, bluetooth=True)
+            run.assert_not_called()
 
     def test_main_keeps_default_queries_unchanged(self):
         output = self.round_dir / "run" / "defaults.json"

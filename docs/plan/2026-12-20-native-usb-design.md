@@ -1,0 +1,298 @@
+# K90 原生 USB 设备模式技术设计（S8／P26，2026-12-20）
+
+适用于 REDMI K90（annibale、SM8750）、XNU 12377 与 iOS 26.6.2（23G90、V57AP）。[S8 静态分析](../analysis/2026-12-01-rca-s8-native-usb.md)记录镜像版本、地址、反汇编和板级参数。本文给出拟实施的接口与验收顺序，未改代码、未构建候选、未上机。
+
+## 1. 结论与路线选择
+
+**现有内核不能直接预链接 23G90 USB 组件。建议先做宿主上的 KC 构建验证，保留现有 Fastboot。** USB 自身可以缩到四个可执行组件。要运行它们，还要得到能处理原版认证指针的 K90 内核、完成地址绑定、重排镜像并通过引导检查。独立复位验证通过前，保持固件对控制器的所有权。
+
+| 决策 | 方案 | 何时停止 |
+|---|---|---|
+| 首个对外功能 | USB 2.0 High Speed Device，单个 AppleUSBMux 接口。按发现、QueryType、Trust、配对、会话、服务和持续传输分别验收 | 任一层失败，在该层保留现场。单次枚举只记枚举成功 |
+| 内核路线 | 原版 Common、Family、XDCI、Mux，加 K90 平台子类、设备专属 IOMapper 和中断适配。先验证 KC，再开发接管 | 无可用的认证 ABI、重定位或完整映射表时暂停原版路线 |
+| 镜像 | 优先验证紧凑 fileset，保留现行 loader 的内存边界。用完整上游布局作对照 | 真实 KC、辅助盘和引导卷超出边界即拒绝打包。移动驻留区须另审跨仓协议 |
+| 交接 | 只在显式选择的一次性诊断载荷中交出 Fastboot。首次试验退出统一经过新一轮复位 | 没有独立截止机制、新实例标识或停止观测时，保持 Fastboot |
+| P26 | [有线 CarPlay](../analysis/2026-12-14-p26-carplay.md) 单列 Host、角色切换、NCM、iAP2 与供电 | S8 通过后再扩大范围，现有无线任务和蓝牙流程保持原状 |
+
+取消 loader 共享帧环的必经阶段。它也占用唯一 USB 口，还要另写描述符、双向缓冲所有权、复位和 mux 会话逻辑，无法验证原版 XDCI 的 DMA 或内核 ABI。只替换 XDCI 仍需处理 426 个原内核目标。若原版条件无法满足，单独评估完整的开源 USB Device 栈，重新核算协议和 iOS 服务兼容工作。
+
+### 1.1 上游可复用范围
+
+- [HakiOS Fastboot](https://github.com/oosexgang/hakios-xnu-kernel/blob/af2c28996a/arch/arm64/boot/src/usb.c) 和[独立 UEFI DWC3](https://github.com/oosexgang/xnu-uefi/blob/07b862a2a8b6272fa8167c5ac7e5b1208e252a67/boot/opencore/Platform/OpenDuet/Dwc3.h) 可用于核查固件枚举、端点和轮询。在已查的 common、darwin 材料中未找到原生 iOS 配对实测。
+- [UniXNU QcomDwc3](https://github.com/UniXNU/QcomDwc3/tree/094920db1ce8348b079add904d037b815867c1b3) 与 [sheng 设备记录](https://github.com/UniXNU/UniXNU-sheng/blob/bdf1634c1dd5a153018588325080877a752880af/porting.toml#L1067) 在 SM8550、24A446 上报告 USB2/3 枚举、重枚举、Trust、Mac 配对、lockdown 会话与服务启动。持续传输、装应用、USB3 反插和 Host 外设实测仍缺。复用职责划分和验收流程，按 K90 重做私有偏移、PHY、时钟与 DMA。
+- [Pagani 的 SM8750 记录](../analysis/2026-11-12-usb-debugging.md#1-上游已有的范围)在 21H461 达到 Windows 枚举、Mux 激活与 62078 连接，QueryType 超时。这是将传输、协议和配对分开验收的直接原因。
+
+## 2. 预链接准入与输入契约
+
+### 2.1 三项独立阻断
+
+1. **链接输入。** 上游当前发射路径为 `fileset_emit.py:emit_images → SegmentedEmit → Layout → relocate_native`。现有 BCM2837 Mach-O 缺 split-segment v2、原生链式重定位和发射器要求的完整性字段。直接运行工具无法产生可用 KC。空预链接段和声明表只供检查结构。
+2. **内核 ABI。** 23G90 的四组件含 2793 个认证链项。当前 XNU 在首个认证项就停止处理后续链，调用方未检查错误。只调整启动参数、CPU subtype 或 userspace dyld 路径均无法处理该问题。引导阶段需先通过具备完整指针认证支持的内核构建和启动验证。
+3. **空间。** 直接套用上游保留原 KC 空间的布局，现有样本在放入辅助盘前已越过驻留区 `0x1538000` 字节。第 3 节给出按组件压缩空洞的候选。详细计算见[静态分析 §4](../analysis/2026-12-01-rca-s8-native-usb.md#4-预链接工具与启动限制)。
+
+### 2.2 拟交付的构建产物
+
+各产物留在单批次忽略目录，原版 KC、系统卷和普通构建输出保持只读。下列名称是接口提案。当前仓库没有这些新命令或成品。
+
+| 产物 | 必填信息 | 拒绝条件 |
+|---|---|---|
+| `inputs.json` | 设备代号、系统构建号、KC/ADT/自编内核/参考内核的 SHA-256，工具提交、编译器、SDK、配置、页长、根列表、工作树状态 | 摘要不符、缺少输入、复用其他构建的地址表 |
+| `usb-xdci-23G90.json` | 源 KC 摘要、类大小、虚表地址点、280 槽、四个类绑定、平台方法调用点和私有字段。每槽保存 index、原 VA、目标组件、key、diversity、addrDiv、认证类型 | 虚表未从构造函数定位、有空槽、跨页漏项、七个纯虚项未覆盖 |
+| `bindings.json` | 每个原目标对应类型、所属段、原地址、目标符号及附加量、目标内核地址、调用方式、所有引用位置、匹配依据和审核结果 | 同址异义、仅凭函数长度或相邻顺序推定、未知数据偏移、未解析或临时替身 |
+| `layout.json` | 原区间到新区间的映射、实际有效字节、文件偏移、VM 长度、权限、对齐、入口、零填充、辅助盘余量 | 源地址没有唯一归属、段重叠、破坏保留区、分支不可达 |
+| `candidate.kc` 与 `report.json` | 根头与子镜像清单、XML 和 kmod 校验、各类重定位数量、反向解码差异、完整性检查、最终摘要、映像和驻留区预算 | 拒绝所有未解析目标、残留旧内核引用、未验证的站点替换、未覆盖的可执行页 |
+
+### 2.3 选根和匹配顺序
+
+1. 对原版按段读取，输入大镜像只按已校验的文件偏移分块处理。上游命令行会整文件读取 KC，迁移时先将输入和输出改成有界读取及分块写入。原始字节与重排输出必须分离，跨组件共享页要从原始链遍历。
+2. 显式保留 `com.apple.iokit.IOUSBDeviceFamily`、`com.apple.driver.AppleUSBXDCI`、`com.apple.driver.AppleUSBDeviceMux`。沿 OSBundleLibraries 纳入 Common 和六个 KPI。检查输出包含十条元数据和五个 fileset entry（含内核）。KPI 保留 OSKernelResource 和地址哨兵。检查 Family 四条配置及 Mux 匹配项保持完整。
+3. 建立能产出目标 ABI 的独立构建配置，先检查编译器、SDK、内核支持库、C++ 结构体和汇编入口。要求原生重定位表完整、各层页长声明与实际格式一致、启动与各次级 CPU 支持同一认证约定、异常及上下文切换保留正确状态。逐一核对预编译驱动和静态库架构。完整性字段由对应构建链生成和验证。缺失时退出，保留当前普通内核。
+
+   - 构建入口是 `xnu26/build-macos.sh:171` 与 `makedefs/MakeInc.def:1123` 的子架构选择。先保留 4 KiB 硬件页并核验 `_arm_hardware_page_size`、`ARM_PGSHIFT` 和 `loader_jump`。loader 16 KiB 对齐、KC 链页长度和 CPU 页长分别检查。只把构建参数从 arm64 改成 arm64e 仍缺平台启动支持。保持默认构建不变，检查实验产物是否实际带有 v2 记录、链表和完整性字段。
+4. 以同代、带符号的 RELEASE-LTO 构建辅助识别原版函数，再用真实 K90 候选的符号地址落位。使用 [fileset_match](https://github.com/UniXNU/XnuPrelink/blob/1e1e0f006da7a807e96e91f5919cff16255aa514/fileset_match.py#L1002) 的函数轮廓、字符串、调用关系和虚表交叉核对。参考构建只提供名称。输入摘要或匹配器版本变化即重新匹配。
+5. 以[静态引用表](../analysis/2026-12-01-rca-s8-native-usb.md#3-最小设备栈与实际引用)的 448 个原目标逐项核销。先验证原版 IOService 的 168 槽及其覆盖的 165 个目标，再按类归并其余方法。区分元类实例、指向实例的全局变量、虚表符号与地址点。36 个数据目标逐个验证类型、对齐、附加量和写权限，禁止按最近符号自动通过。
+6. 用相互独立的解析结果检查输出。每个引用须能从输出恢复到正确的新目标、正确的调用约定和原来的语义。输出报告必须显示 unresolved、stubbed、unproven page、重复改写与越界均为零。禁止使用 `--allow-missing` 或 `--unmapped-stub` 生成上机件。
+
+## 3. 紧凑 fileset 设计
+
+### 3.1 布局演算
+
+以下只对当前样本演算。保留相邻组件的相对距离，按 16 KiB 的 KC 链页分组，保留 4 KiB CPU 翻译粒度，把原来分散在 69 MiB 文件内的四个组件重新排列。区间均为左闭右开，单位为字节。源偏移相对原 KC 根头，目标偏移相对新根头 `0xfffffff007004000`。每组转换公式为 `目标起点 + 原偏移 - 源起点`。
+
+| 组件组 | 段 | 原 KC 页范围 | 目标页范围 |
+|---|---|---|---|
+| Common、Mux | TEXT | `[0x778000,0x780000)` | `[0x1dc000,0x1e4000)` |
+| Family、XDCI | TEXT | `[0x984000,0x998000)` | `[0x1e4000,0x1f8000)` |
+| Common、Mux | DATA_CONST | `[0x10a0000,0x10a8000)` | `[0x344000,0x34c000)` |
+| Family、XDCI | DATA_CONST | `[0x1214000,0x121c000)` | `[0x34c000,0x354000)` |
+| Common、Mux | TEXT_EXEC | `[0x2690000,0x26a4000)` | `[0x354000,0x368000)` |
+| Family、XDCI | TEXT_EXEC | `[0x30e0000,0x3128000)` | `[0x368000,0x3b0000)` |
+| Common、Mux | DATA | `[0x4430000,0x4434000)` | `[0xe58000,0xe5c000)` |
+| Family、XDCI | DATA | `[0x446c000,0x4470000)` | `[0xe5c000,0xe60000)` |
+
+八组共 `0x90000` 字节。页内只复制选中子镜像的实际段，其余先清零，不得夹带同页其他 kext 的代码、构造器或数据。上游 [SegmentedEmit](https://github.com/UniXNU/XnuPrelink/blob/1e1e0f006da7a807e96e91f5919cff16255aa514/fileset_segmented.py#L133) 主要处理指向旧内核的引用，紧凑布局还必须处理移动后的 kext 间及组件内部引用。
+
+| 根映射 | 按现有内核尺寸的拟排布 |
+|---|---|
+| `__TEXT`、`__PRELINK_TEXT` | 根头 `[0,0x8000)`。内层内核头及文本 `[0x8000,0x1dc000)`，之后为两组 kext 文本，至 `0x1f8000` |
+| `__DATA_CONST` | 内核常量 `[0x1f8000,0x340000)`、LASTDATA_CONST 至 `0x344000`，再接两组 kext 常量 |
+| `__TEXT_EXEC` | 两组 kext 代码在前，内核代码 `[0x3b0000,0xe54000)`，KLD 至 `0xe58000`，零长 LAST 指向末端。样本入口按段转换为根加 `0x5fd4a8` |
+| `__DATA`、`__KLDDATA`、`__BOOTDATA` | kext 数据占 `[0xe58000,0xe60000)`，内层 PRELINK_DATA 标记指向其开头。KLDDATA 至 `0xe68000`，BOOTDATA 至 `0xf44000` |
+| `__LINKEDIT`、`__PRELINK_INFO` | LINKINFO 从 `0xf44000` 到 `0xf8c000`。内核 LINKEDIT 至 `0x14cc000`。为集合级链接信息预留至 `0x158c000`，XML 预留至 `0x1804000`。按真实表长重算，不能覆盖下一段 |
+| `__NATIVE_DATA` | 将内层内核 DATA 单列至 `[0x1804000,0x2efc000)`，初值后为零填充。核对内层 `__DATA`、外层可写映射及最高地址完全一致 |
+
+此示例把 LINKINFO 纳入外层 LINKEDIT 的连续范围。内核静态跨度终点相对物理窗口为 `0x5f00000`，距驻留区还剩 `0x2100000`（33 MiB）。这里保留了完整原 XML 区间作为预算。只保留十条元数据并用 plistlib 序列化时，未做地址变换的 XML 为 `0x6333` 字节。实际发射按编码、终止零及页对齐重算。实际内核、链接表与辅助盘大小决定能否装入。
+
+### 3.2 已完成的地址演算与重写规则
+
+- 对表中 8 组做了内存地址换算。3200 个源链项映射后位置仍唯一，961 个指向保留组件的目标都能换算。另 2239 项等待新内核绑定。2793 个认证项中 2756 个使用地址区分，37 个不使用。每次搬移都要按最终存放位置由平台认证机制处理。
+- 2348 处指向四组件的 B/BL 都能在新位置表达。22 处需要修改位移，其中 Mux 到 Family 18 处，Family 到 Common 4 处。每项计算 `新目标 - 新 PC`，要求四字节对齐且落在 `[-2^27,2^27)`。2755 处到内核的分支在绑定后另验。条件分支、CBZ/CBNZ 和 TBZ/TBNZ 的目标都在各自组件内。
+- 4625 条 ADRP 中 4506 条需要修改页差。ARM64 ADRP 按 4 KiB 页计算，即使 KC 按 16 KiB 排列。所有组移动量均为 16 KiB 倍数，已识别消费者的低 12 位不变。另两处非紧邻读写按[静态分析 §3.1](../analysis/2026-12-01-rca-s8-native-usb.md#31-引用计数)核对。唯一 ADR 指向自身，未检出 LDR literal。对未知指令或不落在有效子段内的目标中止。
+- 检查点为 C2、D2、gMetaClass、虚表符号及地址点，按表重排后的相对偏移分别为 `0x39378c`、`0x3937c0`、`0xe5c840`、`0x351698`、`0x3516a8`。构建脚本中对原版符号统一加 slide 的步骤须改用逐段地址换算。所有地址都从新映射计算，示例数值仅用于复算。
+- Common、Mux、Family、XDCI 的 `LC_FUNCTION_STARTS` 分别解出 204、98、730、287 项。以各自新的 TEXT 为基准，按转换后的函数地址排序重编码 ULEB 差值和终止零。重建共享 LINKEDIT、符号表偏移、各子头及所有 load command。去掉未保留入口，数据和函数区都要按实际长度校验。
+- kmod 地址转换后分别为根加 `0xe5af60`、`0xe5b268`、`0xe5c3e8`、`0xe5c6f0`。同时调整 XML 中的 LoadAddr、SourceAddr、KmodInfo 及未入链的 kmod.address。保留 ExecutableSize 对应的原文本长度。核对每个初始化项、终止项及 start/stop 的目标都落在所属可执行段。
+- 新链按最终外层段顺序和页重新生成。检查 format、每页单起点、next、目标偏移范围、cacheLevel 及链表相对 LINKEDIT 偏移。无 imports。输出后独立遍历所有链，与逐站点清单逐项比较。要求原生 split 记录与链式指针交叉一致，保留原有完整性校验。
+
+### 3.3 引导与生命周期
+
+1. 保持 `tools/k90auto/register-kernel.py` 现有普通内核路径。新增候选登记时要保存最终 KC 及源内核各自的摘要和构建信息。`make-payload.py:kernel_top`、登记器摘要计算及载荷组装使用分块 I/O。容器限制与驻留限制独立报告。
+2. 拷贝前用 `pi.kernel_size` 校验头、命令表、cmdsize、fileoff 加 filesize、vmaddr 加 vmsize、段重叠和入口唯一性。要求 `filesize <= vmsize`，外层 LC_UNIXTHREAD 的 PC 与内层变换后的 PC 一致且位于原生可执行段。只按外层段清零、拷贝一次。每个内层段须被外层对应权限范围覆盖。
+3. 宿主和 `plan_layout` 同算 `align16K(maxVA - virtBase) + align16K(helperBytes) <= 0x08000000`。单独检查驻留卷最大 64 MiB、DT 预留 `0x10000`、boot_args 一页、topOfKernelData 和窗口尾至少 64 MiB 余量。任何失败均在写内存、停 USB 或改 UFS 所有权之前返回。
+4. 在已加载段中校验 `XNULIVE!` 与 `XNULDRST` 唯一、对齐、结构完整且指向登记的原生对象，拒绝在空洞或 kext 内命中。返回槽的三个写入位置不得出现在 fixup 清单内。日志和邮箱指针只在 XNU 已完成重定位并发布 ready 之后解引用。此前只读固定标志和早期 checkpoint。
+   - 以样本复算，`_loader_stub_slot` 和 `_loader_live` 的新偏移分别为根加 `0x5fe7f0`、`0x180d360`。前者后三个 64 位值由 loader 更新，后者日志和邮箱地址会随 DATA 位置变化。按符号和魔数双向验证，不能只检查数量。
+5. 验证根头、内层 flags、首段和 slide，检查 `kernel_collection_slide` 返回值。失败须由不依赖已重定位对象的早期路径记录阶段并终止，不能继续进入构造器。按 XNU 早期页表规则验证代码 RX、数据 RW/NX、常量初始化后只读。BOOTDATA、LINKEDIT 和 PRELINK_INFO 回收后不保留借用指针。
+6. 先在 Fastboot 持有状态启动同 ABI 的普通内核，再验证仅含受控测试扩展的 KC，最后加载四组件但不发布控制器。每一步单独确认引导、日志、存储、原桌面、退出和下次启动。此时任何 USB 寄存器改写均视为失败。
+
+## 4. 模块启动与控制器接口
+
+### 4.1 类注册顺序
+
+采用 [sheng 的延迟注册方式](../analysis/2026-12-01-rca-s8-native-usb.md#53-延迟注册所需的现成能力)。板级代码链接进原生内核，独立编译包含 XDCI 派生类的翻译单元，将它的静态初始化延后至原版父模块已加载。这样只需在 KC 中加入四个苹果扩展，板级对象尺寸计入重新链接后的内核。
+
+1. 将 `AnnibaleDwc3Xdci` 与需要同时登记的类放在专用对象。按 [上游构建步骤](https://github.com/UniXNU/UniXNU-sheng/blob/bdf1634c1dd5a153018588325080877a752880af/scripts/build-gop-legacy-display-27.py#L752) 核对目标文件的初始化表和对应符号。只分离该对象的专用初始化入口，保持其余内核初始化顺序。实际段名和函数名从编译产物读取。发现同一入口混入无关构造器或仍有早期引用时拒绝链接。
+2. 通过 `ANNIBALE_OBJECTS` 追加经检查的对象、延迟入口和绑定对象，保留原有 Wi-Fi 输入。核对所有对象变化都会触发重新链接。数据符号按最终 gMetaClass 与虚表地址绑定，函数按上游的 `N_ABS <name>.original` 及 `BTI c; B` 入口记录。先在预布局记录原版身份，再按第 3 节的映射计算落点，发射后反向检查分支和 GOT。若第二次链接改变段尺寸，重新排布并复核，未收敛不得使用。
+3. 在 `GenericARMPE` 注册及启动扩展目录就绪后启动一次工作线程。用明确的就绪通知替代固定休眠。K2 阶段只加载不发布。D0 起先校验 RELEASED 与板级资源，硬件准备完成后再允许发布。首版只做 Device，不加载 XHCI。
+4. 调用 `OSKextLoadKextWithIdentifier("com.apple.driver.AppleUSBXDCI")`，核对 Common、Family、XDCI 的模块 start 和 C++ 初始化结果，确认父类唯一可查。要求 `kOSReturnSuccess`，遇到 Deferred、StartStopError 或未知错误时记录并停止。Mux 在接口与 IOBSD 到达后由原版 personality 触发。
+5. 调用 `OSMetaClass::preModLoad(g_kernel_kmod_info.name)`。返回空则停止。成功后只执行专用静态初始化一次，配对调用 `postModLoad(handle)`，检查成功再发布。失败时不在本轮重试。普通内核启动、重复通知、软断开和拔插均不得重复登记类。
+6. 先启动设备专用 mapper，再创建 `AnnibaleUsbNub : IOService`，设置必要属性、设备内存和中断上下文。attach 到平台，注册成功后创建 `AnnibaleDwc3Xdci : AppleUSBXDCI`，按 init、attach、start 调用一次。采用显式实例化，不同时新增自动匹配同一 nub 的 personality。部分 start 失败已触发虚 stop，按已取得资源幂等清理。无法确认 DMA、回调或映射停用时保留对象至复位。
+
+### 4.2 provider 与子类
+
+| 接口 | 输入与行为 | 失败处理 |
+|---|---|---|
+| 设备内存 | nub 的 index 0 提供从 `0x0a60c000` 开始的全局窗口，首个映射参考上游长 `0x1000`。所有访问检查偏移和宽度。QSCRATCH、PHY、GCC 由板级代码单独持有 | 窗口不足或映射失败时拒绝 start。不能将 wrapper 起点直接传给基类 |
+| 属性 | `bus-number` 为一字节零，`configuration-string` 为含结尾零的 16 字节 OSData `standardMuxOnly`。`u1-init-disable`、`u2-init-disable` 按 DTS 设布尔值。省略 `usb2phy-suspend`，基类按属性是否存在决定挂起行为。`iommu-parent` 在发布前指向已启动的 USB mapper | 确认类型和有效长度。读取控制器最终 ConfigurationType，出现 unknownHardware 时先查属性和启动参数 |
+| 中断 | 仅 source 0，返回 `kIOInterruptTypeLevel`。登记 target、action、refCon，严格配对 enable、disable、unregister。第二次 register 返回资源占用 | 不覆盖已注册 action。注销后不允许继续分发到旧对象 |
+| 映射寿命 | `mapDeviceMemoryWithIndex(0,kIOMapInhibitCache)` 成功后写入 `+0x430/+0x438`，再进入原版 start。基类 free 会释放映射并清零两个字段。交付后派生类不得重复释放该引用 | 不用苹果 ARM 子类的 index 2。映射、VA、对象大小和字段偏移必须与[ABI 表](../analysis/2026-12-01-rca-s8-native-usb.md#5-23g90-控制器-abi)一致 |
+
+生成头文件时保持 IOService 的 168 槽前缀，父类大小 `0x88`，Controller 大小 `0x430`，XDCI 大小 `0x2638`。平台私有状态放在派生类尾部，禁止复用基类保留位。将最终编译出的虚表逐槽与源清单比较。除构造析构、元类、start 等有明确覆盖意图的位置外，必须落到正确的原实现。七个纯虚项必须全部替换。
+
+对 XDCI 覆盖的 IOService 槽 0、1、7、14、21、44、86、87、94、111、117、155、156、157、159、160 单独检查。除析构和元类外，依次涉及 free、init、setProperties、start、stop、terminate、getWorkLoop、callPlatformFunction 和五个电源管理方法。派生类未覆盖时必须保留 XDCI 或 Family 的实现。声明槽 168–279 时逐项核对目标文件重定位，方法原型只引用已经确认的调用约定。
+
+| 平台职责 | 设计 |
+|---|---|
+| 槽 179、267、227 | 配置保留返回 false。transport active 只在当前角色为 Device、数据伙伴有效且板级准备完成时为真。禁止上总线时 desired power 返回 0，允许时限定调用 Family 原实现 |
+| 槽 268、269 | 开启时复核数据角色和 VBUS，再按设备模式设置会话有效位。关闭时撤销会话、阻止新提交。硬件断电在 DMA 和中断退出后进行。错误返回 IOReturn，不能在状态未知时报告成功 |
+| 槽 270 | 以单事件环、单中断验证，四字参数的上游初值为 `[1,0,4,4]`。使用前核对硬件能力、事件环和中断索引。苹果平台的四环参数不用于本机 |
+| 槽 275 | 调基类 reset，检查成功再处理 GCTL。保存复位后的 PwrDnScale 到第二字，按硬件 RAM 和总线宽度计算第三字。设 Device、HS 及相应 quirks。基类后续还会写寄存器，启用总线前再读回 |
+| 槽 276–278 | 276 保留。277 从 `+0x574` 取周期端点使用状态。首版仅接受 EP0 和 bulk，278 对零用量无需调节带宽。出现非零请求时停止当前配置并报告，不宣称具有周期带宽能力 |
+
+## 5. 独立恢复与固件交接
+
+### 5.1 选择方式与记录
+
+使用单独的诊断载荷条目 `usb_handoff`，拟定值为 `stop-test` 或 `device-hs`，缺省由固件持有。只接受本轮显式下载并已校验的载荷。重复条目、未知版本、菜单自动启动、已有资源保留、selftest、与 `pi.usb_mode` 同时出现均拒绝。现有 `usb` 载荷项和 `usb_run_requested` 语义不变。
+
+`xnuloader/mkpayload.py:add` 使用 16 字节名称、32 位长度及保留字。新条目沿用该格式，数据为小写 ASCII 原文，长度精确匹配，尾部按现有规则填充。解析器只接受已完整下载、长度和终止记录有效的容器。旧 loader 会忽略陌生条目，故宿主还须先校验支持本契约的 build-id 和接口版本。普通打包路径显式禁止该条目。
+
+| 记录 | 写入者 | 字段与作用 |
+|---|---|---|
+| 单次授权 | loader | 版本、长度、启动实例、请求模式、载荷摘要、截止计数、计数频率。通过校验后消费一次；重启后默认失效 |
+| 交接结果 | loader | `chosen` 下拟加 `annibale-usb-handoff`，版本化定长记录。含实例、模式、状态、Stop 返回、停机前后关键寄存器、已核验资源位图。缺失或不完整时 XNU 禁止访问控制器 |
+| 运行状态 | XNU | 在已验证的 live 区扩展独立版本字段。单写者更新线缆代次、阶段、错误、IRQ、事件、映射计数、最后进展和是否静默。接收端核对版本、启动实例与序列前后一致 |
+| 跨复位记录 | loader 与宿主 | 使用现有经确认可跨本类复位保留的独立记录区，登记实例号、最后阶段、截止时刻、最后 PET、复位来源和错误。与 panic、NVRAM、引导卷、载荷区隔离。没有确认可用的记录区或外部等价观测时，停在恢复演练前 |
+
+宿主在停机前记录预期实例及时间。复位后先确认出现新的实例和独立复位来源，再检查菜单停留、`product=xnuloader`、预期 build-id、`result=idle`、空 ramdisk-state 和后续查询。必须验证异常重启不会自动重放诊断载荷。仅发生 USB 断连再枚举无法证明重新启动。
+
+复用 `nvram_fastboot_set` 请求下次启动停留 Fastboot。必须在 loader 空闲、UEFI 仍持有 UFS、`block_enabled` 有效且无 held/fault 时完成写入、flush 和读回。随后才允许进入不可逆交接。若当前启动路径不满足这些条件，拒绝试验。新实例记录消费结果并验证标记已清除，再接受下一轮。`ANNFAST1` 块不存放观测日志。
+
+在 `run_kernel` 完成窗口检查、`hc_init` 和 `block_start` 成功后，进入 `loader_save_ctx` 与 `kernel_resources_held` 置位前检查写入前提。此时当前请求仍由 loader 处理。先验证回复及队列，再写入并回读标记，最后才允许 Stop。`stop-test` 到此分出独立路径，无需启动 XNU。标记写入后取消试验也要保持下一次回到 Fastboot。
+
+### 5.2 看门狗与截止条件
+
+- 先在固件仍持有 USB 的前提下演练。用统一的硬截止时刻管理 loader 和 XNU 的全部 PET、SET_TIME、返回与异常路径。硬截止从准备交接前开始，后续心跳、主机流量和重试均不能延长。每个发送 PET 的入口都检查截止，试验期间优先只留一个喂狗方。
+- 计时以硬件计数器与频率换算。要求设置、启用、查询及首次 PET 全部返回可接受状态，记录有效超时的实测上界。现有 `getvar watchdog`、主机静默超时、`loader_return_after` 和心跳检查都不足以承担该职责。各喂狗点见[静态分析 §8](../analysis/2026-12-01-rca-s8-native-usb.md#8-当前所有者与返回约束)。
+- 分别演练 loader 无进展、XNU 继续调度但 USB 无进展、其他核仍活跃、正常退出和早期未到达。每种情形核对最后 PET、新实例、复位来源、实际耗时及下轮可启动。上界取本轮预设的硬截止预算加实测 watchdog 和引导恢复上界。缺少任一上界就不进入 Stop。
+- 复位演练使用可丢弃的测试状态，停止写入、同步并保留全部未确认释放的 DMA 页。受控退出优先正常静默与复位。强制复位仅处理失联故障。五指、SSH、人工按键和失联后的 Fastboot 命令不参与独立恢复判定。
+
+### 5.3 单一所有者状态机
+
+| 状态 | 允许操作 | 退出条件 |
+|---|---|---|
+| `FW_ACTIVE` | 现有菜单和 Fastboot。正常载荷始终走现有路径 | 完成载荷、窗口、独立复位和当前资源检查，进入 DRAIN |
+| `DRAIN` | 等最后一次回复的 IN 终态，停收新命令。只允许处理已提交传输的完成事件或请求取消 | 两个方向均明确归还、无待发回复或排队命令、固件定时回调已受控。未改硬件且队列完整才允许退回 FW_ACTIVE |
+| `STOPPING` | 从所有轮询者撤下旧协议，由唯一交接者调用一次 Stop | 调用前即标记旧协议不可再次发布。返回后只做独立观察。卡住、失败或警告进入 RESET_REQUIRED |
+| `HALTED` | 保持必要供电，核对停止位、事件、DMA、IRQ、SMMU 和固件回调 | stop-test 只记录后复位。device-hs 全部判据通过才可发出 RELEASED |
+| `RELEASED` | loader 继续必要的存储与看门狗服务，不再访问 USB。XNU 校验记录、准备资源 | 所有资源就绪、控制器已验证且没有旧 DMA 时进入 DEVICE_IDLE |
+| `DEVICE_IDLE` | 注册 provider、控制器和配置，等待有效 Device 伙伴。未授权时保持软断开 | 有效角色、会话、描述符和 IRQ 齐备后允许 RUN_STOP |
+| `ON_BUS` | 原版控制器消费事件，连接和总线复位由设备栈处理 | 拔线撤销连接代次、停端点并回 DEVICE_IDLE。退出、异常或无法确认角色变化进入 QUIESCE |
+| `QUIESCE` | 先正常工作线程退出，随后执行不依赖调度的最终检查 | 记录已静默或资源保留。交接后的首版统一进入 RESET_REQUIRED |
+| `RESET_REQUIRED` | 只允许保存安全的状态、等待独立复位或触发已验证的受控复位 | 下一次引导确认新实例后才允许 FW_ACTIVE |
+
+### 5.4 Stop 前后的操作细节
+
+1. `loader_06_usb_entry.inc` 在 `oem run` 中先发 OKAY 后进入 `run_kernel`。现有 `fb_reply` 返回 void，忽略 `usb_tx` 的结果。诊断路径必须显式检查发送返回和本次 IN 的匹配完成事件，失败时拒绝交接。统一限制菜单、`usb_poll_command`、IN 恢复、OUT 重排队、异常服务、返回菜单和 `usb_start`，仅停 watch loop 一处不足。保留非 USB 的 block 服务。
+2. 复用现有传输终态校验，按端点、提交缓冲区和长度验证 CompleteOK 或 Cancelled。Active、无终态、短事件、错误缓冲、超长完成、CompleteError、lost 或未分发命令均拒绝交接。Abort 返回后仍须等终态。协议有效且确定无引用时才允许归还传输缓冲，无法证明则保留至复位。
+3. 同时处理 [UsbConfigDxe 定时回调](../analysis/2026-12-11-usb-hotplug-after-boot.md#3-固件中的插线检测)。它能重新执行 InitDevice。要求平台明确停止并排空重新初始化来源，或证明它在交接至复位的整个区间都无法执行。现有 `held_irq_mask` 只在特定交接路径生效。禁止借用固件私有事件地址作为通用接口。
+4. 以 [s8-usb-stop-report.py](../../hackios-xnu-kernel/tools/s8-usb-stop-report.py) 的输入格式保留 `board=annibale`、`stop_status`、`before`、`after`。样本含递增 tick 及 `gsnpsid/dctl/dsts/gevntadrlo0/gevntadrhi0/gevntsiz0/gevntcount0`。返回未知时 status 为空且 after 为空。其他环、IRQ、SMMU 与恢复记录另存，判读器严格检查键集合。
+5. 基线须观察运行中且未 halt。供电和时钟可读时取两份停止后样本，核心 ID 一致、RUN_STOP 为 0、DEVCTRLHLT 为 1，所有活动事件环屏蔽、无待处理字节且稳定。链路断开只用于解释主机状态。不得写零或主动消费固件事件来制造通过样本。
+6. 另外要求固件端点终态完整、无可继续提交的回调、旧 IRQ 无所有者和待处理、原 SID 路由及映射可确认安全释放。仅能观察环 0 时停在 HALTED。Stop 后禁止再通过旧指针调用任何方法，包括重新 StartEx、释放缓冲和等待事件。首次恢复仅用完整复位。
+
+## 6. 板级接管与 DMA
+
+### 6.1 UCSI 与线缆状态
+
+复用 [K90 的 PMIC GLINK 通道](../analysis/2026-12-01-rca-s8-native-usb.md#73-ucsi-与现有-glink-入口)。在完整消息交给电池解析前按 owner 分发。32778 维持 MCA 原行为，32779 由 UCSI 处理。收包锁内只检查、复制和唤醒，不发送新请求。工作线程在释放 RX 锁和电池锁后发包。与电池共享发送串行化，等待对端响应时不得占用发送锁。
+
+| 字段或操作 | 首版契约 |
+|---|---|
+| GLINK 头 | 小端 owner、type、opcode 各 32 位。请求 owner=32779、type=1。每个连接代次最多一个在途 UCSI 命令。通道断开即使旧请求失效，清连接状态 |
+| 读 `0x11` | 请求 12 字节，回复 64 字节。头后为 48 字节缓冲和 4 字节 ret_code，返回非零或长度不符均停止本次处理 |
+| 写 `0x12` | 请求 64 字节，缓冲先清零，在 CONTROL 偏移 8 放 64 位命令，结尾保留字为零。回复 16 字节，检查返回值。写入确认与命令完成分开等待 |
+| 通知 `0x13` | 24 字节，头后依次是 notification、receiver、reserved。记录 CCI 并安排工作线程读取最新状态。通知可早于写回复到达，分别缓存完成位 |
+| 缓冲布局 | VERSION、CCI、CONTROL、MESSAGE_IN 相对数据区偏移为 0、4、8、16。CCI 的 7:1 为连接器，15:8 为响应长度，25–31 位依次为不支持、取消完成、复位完成、忙、ACK 完成、错误、命令完成 |
+
+1. 先读版本和 CCI。确认通道独占条件后按平台初始化 PPM，使用 `PPM_RESET=0x01` 并等 bit 27，`SET_NOTIFICATION_ENABLE=0x05` 先启用命令完成通知，`GET_CAPABILITY=0x06` 确认连接器范围后再启用所需变化。只操作已确认的端口。每次事务受整体截止约束。原厂 `UCSI_WAIT_TIME_MS=5000` 用于单次 GLINK 等待，不能无限续期。
+2. `GET_CONNECTOR_STATUS=0x12 | (connector << 16)`。确认完成且返回长度至少覆盖前四字节、未越 MESSAGE_IN 边界。先读 16 位 change，再读 16 位 flags。flags bit 3 表示 connected、bit 4 表示电源方向、bit 5 表示 USB 伙伴、15:13 表示伙伴类型。伙伴为 DFP（1）且确认数据连接后才进入 Device，UFP（2）、纯充电、音频、调试和未知状态不得请求设备上总线。
+3. 消费结果后发 `ACK_CC_CI=0x04`，bit 17 确认命令，bit 16 仅在状态已读取后确认连接变化。忙时等待同一请求，收到错误、不支持或等待超时时撤销可用状态。重新读 CCI 处理合并通知。change bit 14 或连接断开重建时更新代次。超时后隔离旧回复，通道重新同步前不接续同 opcode 请求。首版不发 SET_UOR，不修改充电合同。
+
+### 6.2 控制器启动顺序
+
+1. 校验 RELEASED、实际实例、独立截止时间和资源位图。切断电池驱动的直接 MMIO 读取，等待旧读者退出。保存固件最后有效状态、资源持有者、时钟、复位、端口状态和旧 SMMU 路由。来源不明时复位。
+2. 先验证固件保留供电的路径。检查 wrapper 的 TCSR 动态状态。原厂 `dwc3-msm-core.c:3727` 要求值为 `0xf`，读到禁用状态即停止。按[板级资源表](../analysis/2026-12-01-rca-s8-native-usb.md#7-k90-板级资源)核实供电、时钟和 EUD 状态，确认 MMIO 可读后检查 GSNPSID 与硬件参数。读到全一、零、错误 IP 或前后不一致时停止。
+3. 先在无 DMA、无软连接的状态建立 USB 私有映射与 IRQ 上下文。只在确认旧控制器已停后允许 core reset。掉电恢复另按原厂 GDSC、BCR、时钟、M31、repeater 次序验证。未知板级资源、共享电源投票、SPMI 归属或 EUD 调试状态不得盲写。ADSP 正持有的 PMIC 外设须经其支持的控制路径操作。
+4. 确认 USB2 数据伙伴和 Device 角色后才允许 QSCRATCH 会话有效。`dwc3-msm-core.c:7325` 在 HS 只需更新 HS_PHY_CTRL 的 bit 20，不能沿用 SM8550 的 TCSR 地址和 SS 上电序列。`:7640` 在 Device 的 CONN_DONE 分支更新 WCD939x DP/DM 开关并写均衡器，第二参数为 HS 或 EUD 有效。`:6313` 区分角色，K90 Device 的 `wcd_equ=0xc0`。方向由端口伙伴状态判定，禁止只凭 VBUS 或充电器在线作决定。
+5. 通过基类 reset 管理 DCTL.CSFTRST，等待 bit 30 自清。按 `GCTL[13:12]=2` 选择设备模式，保留 PwrDnScale，清 GUSB2PHYCFG0.SUSPHY 并限制 DCFG 速度为 HS。只应用本机 DTS 声明且当前 IP 需要的 quirks，不复制上游对其他 PHY 的写入。所有硬件等待均受阶段截止约束，超时保存最后一次有效状态并停机。
+6. 按[小米 gadget.c](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/usb/dwc3/gadget.c#L2832)取 `depth=GHWPARAMS7[31:16]`、`width=GHWPARAMS0[15:8]`，仅 DWC32 再并入 `GHWPARAMS6 & 0x300`。用宽整数计算 `bytes=depth*width/8`，先排除不足 40 字节或不合理的参数，再计算 `min(16,(bytes-40)/1024)`。结果为零时停止并记录版本，不猜测硬件容量。核对 `DCFG[21:17]` 与第二、第三参数的最终值。
+7. 由 AppleUSBXDCI 独占事件环、TRB、端点命令、EP0 三阶段和总线复位处理。平台层只提供映射、中断、PHY 和电源。按[寄存器坐标](../analysis/2026-12-01-rca-s8-native-usb.md#72-寄存器坐标)核对事件环地址、长度、pending bytes 及 EP0，检查软连接前没有并发消费者。禁止另起轮询器确认事件。
+
+### 6.3 SMMU 事务与映射契约
+
+本机的 `annibale_apps_smmu.c` 提供共享路由锁。参考 `annibale_camera_smmu.inc:104`、`annibale_ipa_smmu.inc:52`、`annibale_iris_hw.c:463` 与 `annibale_adsp_fastrpc_smmu.inc:191` 的资源筛选。UniXNU 的大块 DRAM 恒等映射及本仓其他外设的旁路模式都不适合本次设备专用 IOVA 设计。
+
+1. 在设备锁内先准备页表、IOVA 记录和所需时钟，再获取 `annibale_apps_smmu_lock`。锁内只做路由检查和有界寄存器事务，不分配、不等待服务、不调用会重新进入本驱动的 IOKit 操作。不得重置整个 apps SMMU。
+2. 读 IDR0/1 求可访问的槽、bank 和寄存器页尺寸。检查每个有效 SMR 的 `((id ^ 0x40) & 0xffff & ~mask) == 0`。多重命中、宽掩码、读出全一、未释放的旧路由或来源不明均拒绝。即使 SMR 无效，TYPE_TRANS 的 S2CR 所指 bank 仍列为占用。
+3. 排除保留、非 S1、已有 CBAR/CBA2R 配置、摄像头保留以及 LPASS 使用的 bank。读回目标槽未变才允许写。记录本次持有的 slot、bank、原 SMR/S2CR、上下文和代次。选择和提交必须在同一锁周期内完成或重新验证。若未启用的 bank 需要跨锁保留，其他使用者也必须能识别该保留，否则放弃这次分配。
+4. 先保持流量阻断，建立专属 S1 翻译上下文并验证 hypervisor 返回的 VMID。校验页粒度、输入/输出位宽、TTBR、TCR、MAIR、页表缓存属性和上下文错误状态。对页表写入做必要的可见性与 TLB 同步，确认无错误后才发布精确 SID 的翻译路由。禁止在 CBAR 授权前访问上下文页。
+5. `AnnibaleUsbMapper` 实现 `initHardware/getPageSize/iovmMapMemory/iovmUnmapMemory/iovmInsert/mapToPhysicalAddress`，`fIsSystem=false`。将 mapper 对象直接设为 nub 的 `iommu-parent`。注册前验证 `copyMapperForDevice(nub)` 返回同一实例。启动后核对 MapperPageSize、DMA 命令与控制器事件缓冲映射，出现全局 mapper 或未映射的物理地址即中止。
+6. 映射输入包含内存描述符或页列表、偏移、长度、方向、对齐和地址位宽。只从已核验的 `[0x90000000,0xf0000000)` 子区间分配。检查溢出、首尾非整页、访问权限和跨界，固定底层页。每次记录设备代次、命令、原始长度、实际页范围和返回的 IOVA。分配失败按逆序撤销尚未发布的页表项。`iovmInsert` 只能填入本次保留的范围。
+7. 解除映射先停止新提交，等控制器明确完成或取消对应命令。按原区间撤销权限、使翻译失效、等待同步，再释放 IOVA 和物理页。失败保留映射与页，报告 held。`dma-coherent` 仍需满足描述符发布和完成读取的内存顺序。记录首个 DMA fault 的 SID、访问方向、地址所属分配及阶段，禁止通过扩大映射掩盖错误。
+
+### 6.4 中断、拔插与退出
+
+- `gic_v3_irq.c:289` 的 `gic_v3_spi_attach(165,false,...)` 在成功返回前会解除 GIC 屏蔽。先在控制器侧屏蔽源，完整发布处理程序后再 attach。对 source 0 保持软件 disabled，等基类 enable 时再开放。ISR 在 EOI 前处理或屏蔽电平源，只投递已注册的 action，不操作共享路由锁。
+- 工作线程注销时先阻止新分发，屏蔽源和 INTID，调用 `gic_v3_spi_detach` 等在途 ISR 退出，再清空引用，取消延迟回调并等待 workloop 排空。detach 内存在 busy 等待，不能从本 ISR 调用，也不能依赖在停核后完成。
+- 每次插入产生新连接代次。区分数据伙伴、纯充电、挂起、断开和未知。断开时撤销会话有效状态及连接资源、停用接口、终止旧会话并等待在途命令收回。旧代次完成只能释放自己的资源。总线 reset 清地址、配置和会话状态，USB 栈重新接受枚举。角色变为 Host 时退出 Device，首版保持空闲。
+- 改造 `annibale_battery.c` 和 `annibale_input.c` 的读取契约。FW_ACTIVE 保留现行读数，交接中或时钟不可用时返回未知，Device 使用控制器发布的带代次快照。电池 VBUS 继续依赖 MCA。五指手势只在明确允许时请求受控退出。插线前开机、开机后插线、拔插、纯充电都须验证功率和输入行为。
+- 正常退出先在可调度上下文停用接口、停 DMA、排空 ISR、封锁 SID、同步并撤销映射。最终 `loader_return.c` 在 `psci_smp_others_stopped()` 成功后仅做有界、无锁核查。其他核未停、panic、仍有 DMA 或无法确认静默时走 `loader_jump(reason=3)` 保留资源。新增设备编号前核对现有编号及宿主解析，保留原有首个失败设备和其他失败位图。
+- 即使静默成功，也不进入原 Fastboot 命令循环。返回侧不恢复可重新初始化 USB 的定时器，使用已验收的复位入口。若复位调用返回，维持资源保留并等待独立截止，禁止重用控制器或启动另一载荷。
+
+## 7. 原版用户态与配对
+
+### 7.1 从发布控制器到连接回环
+
+| 顺序 | 责任方与操作 | 观察与失败定位 |
+|---|---|---|
+| 1 | 设备持有者发布 nub 和控制器，真实数据伙伴为主机时在 IOResources 发布字符串 `AppleUSBCableType=USBHost` | 线缆属性描述对端角色。不能伪造 IOPortTransportState。拔线撤销状态并核对事件可再次触发 |
+| 2 | configd 加载原版 USBDeviceConfiguration 插件，注册到达回调，读取默认描述和配置表 | 查插件是否加载、服务是否签入、到达回调是否执行。单有 MachServices 声明仍缺运行确认 |
+| 3 | IOKit 选择 `standardMuxOnly`，插件设置原生 serial 和 UDID 并发送描述与首选配置 | 对照[配置路径](../analysis/2026-12-01-rca-s8-native-usb.md#62-描述符与命令)检查命令及返回值。身份由系统提供，不硬编码上游 VID/PID、序列号或设备身份 |
+| 4 | Family 创建 `IOUSBDeviceInterface`，接口带 `USBDeviceFunction=AppleUSBMux`。IOBSD 就绪后 Mux 匹配 | 核对接口归属和激活、停用消息。不能在控制器上添加同名属性代替接口 |
+| 5 | 主机读取描述符、设置配置、完成 Mux 版本协商。设备端 Mux 按请求端口连接回环 | 检查端点方向与 HS 批量包长、传输完成、Mux 输入和 socket 错误。只见服务节点时继续核查接口激活 |
+| 6 | 主机从 Mux 请求 62078，lockdownd 处理 QueryType 和配对，服务端口按会话返回 | 先确认 TCP 接通，再检查 plist 响应。记录错误类型与阶段，禁止保存配对私钥和完整设备身份 |
+
+`IOService.cpp:5171` 的 `publishResource` 在值为空时会改用 `gIOServiceKey`。拔线时经 `IOService::getResourceService()` 撤销本驱动发布的属性，再通知匹配方。只清理仍属于当前代次的值。在通知锁外发布，检查第二次插入可重新匹配。
+
+就绪条件允许乱序到达，配置前后都可能收到控制器、电源或线缆通知。所有回调在同一工作队列按当前代次重新计算是否允许上总线。重复通知不创建第二个控制器或重复提交描述。未准备好的依赖使用匹配通知，禁止同步等待自身所在的工作队列。
+
+### 7.2 任务与载荷
+
+1. `hackios-xnu-userland/userland/build.sh` 的显式任务列表保留 `com.apple.mobile.lockdown`。若覆盖 JOBS，仍须在最终缓存里验证该标签。Device 诊断载荷在 `mkjobs.py` 专用分支保留原版 `com.apple.iokit.matching → com.apple.lockdown.USBHost`，包括 IOMatchAll、IOMatchLaunchStream 和原始 IOPropertyMatch。初版不同时恢复 RunAtLoad 或其他匹配项。
+2. 保持 MyUnixSocket、MyIPv4Socket、MyIPv6Socket 及其继承语义。TCP 62078 只监听 `127.0.0.1` 和 `::1`。保持 RemoteServices 当前策略。不要开放通配监听或全局放宽 DENY。单独验证设置中修改设备名、Wi-Fi 及既有服务。
+3. 在相同诊断载荷中显式保留 configd 的原版启动条件和 `com.apple.SystemConfiguration.USBDeviceConfig`。若由 REST 收集，检查 `startup_triggers` 过滤及 Mach 服务去重。若需要显式任务，先登记后由 `add_rest_jobs` 排除重复项。对比原版、独立 plist、`mkcache.py` 结果与 `package.py` 最终 `xpc/launchd.plist` 的标签、socket、MachServices 和 LaunchEvents。仅改系统卷旁的 plist 无效。
+4. 锁屏和 Trust 验收显式选择 `autounlock=0`，检查最终 cmdline 不含 `autounlock=1`。`tools/k90auto/boot_profile.py` 的桌面参数和 `loader_05_layout_run_kernel.inc:717` 的自动追加都要检查。区分首次未解锁、已解锁、重新锁定、拒绝信任与已配对重连。只用真实用户选择和系统授权结果。
+
+## 8. 分阶段执行与验收
+
+按表逐项推进。KC 试验与恢复演练可分别准备，真正交接前两项都必须通过。真机阶段遵守[协作手册](debugging-and-collaboration.md)与[设备测试手册](device-test-playbook.md)。每批最多三轮，单轮只改变一个变量。下列阶段不构成当前真机操作授权。
+
+| 阶段 | 动作及通过条件 | 失败时保留的结果 |
+|---|---|---|
+| K0 宿主输入 | 对当前样本复现缺失的重定位、认证指针和驻留边界三项失败。新内核检查第 2 节输入与 ABI 一致性 | 按构建、符号、重定位、认证和布局独立报错，拒绝生成上机件 |
+| K1 候选复核 | 独立解码 KC。逐项验证绑定、入口、完整性、权限、kmod、构造器、虚表、全量链及打包预算。变造单个目标、页界或命令长度必须被拒绝 | 保存第一个错误站点、所属组件和预期目标 |
+| K2 无 USB 运行 | 原生内核 → 测试 KC → 四组件进入 KC → 显式加载 XDCI 和延迟注册，不发布 nub。每步保持 Fastboot，验证预期模块已启动、类可查且无抢占 | 早期 checkpoint、内核错误、未注册类、重启和退出状态 |
+| R0 独立恢复 | 按 §5.2 演练并确认停止全部 PET 后能在界限内回到新实例，下一轮仍可启动 | 缺任何独立观测时维持固件所有权 |
+| R1 仅 Stop | 使用 stop-test，执行 DRAIN、一次 Stop、两次采样、资源判定和复位。全程不启动 XNU USB | 分开报告返回、硬件停止、DMA、IRQ、SMMU、定时回调和恢复 |
+| D0 无连接 | 使用 device-hs，仅完成资源核验、mapper 小范围映射与撤销、IRQ 注册与释放，保持软断开 | 地址换算、路由读回、TLB、错误状态、退出资源清单 |
+| D1 枚举 | 原版描述生效，主机完成 GET_DESCRIPTOR、SET_ADDRESS、SET_CONFIGURATION。检查单 mux 接口、bulk IN/OUT、HS 速度和实际连接代次 | 最后一个成功的控制请求、实际速度、事件计数和首个失败端点 |
+| D2 会话 | Mux 发现 → 版本协商 → 62078 → QueryType 返回 `com.apple.mobile.lockdown` → 用户确认 Trust → 配对 → StartSession → 启动获准服务并完成一次请求响应 | 分别记录协议返回和服务错误，配对拒绝必须按预期拒绝 |
+| D3 稳定性 | 用可丢弃文件做双向连续传输，比较字节数和摘要，记录持续时间、有效吞吐、错误和重连。测试两种方向、热拔插、总线复位、挂起恢复、纯充电、锁屏和下轮启动 | 每轮记录 IRQ、未完成命令和映射数、功耗、充电、系统进程及退出状态。480 Mbit/s 是链路标称速率 |
+
+内核仓宿主回归沿用 `tools/tests/` 下的 `test-loader-usb-start.py`、`test-s8-usb-stop-report.py`、`test-loader-lifecycle.py`、`test-loader-nvram.py`、`test-annibale-apps-smmu.py` 和 `test-psci-smmu-reclaim.py`。载荷与任务另看 `tools/k90auto/tests/test-make-payload.py`、`hackios-xnu-userland/userland/test_mkjobs.py`。
+
+新增用例覆盖跨页链、失效站点、旧实例、重复 Stop、超时后迟到的完成、共享 bank、角色切换和缓存不一致。执行前先确认测试所需构建及临时目录，在同一批次内清理。
+
+## 9. P26 有线 CarPlay 边界
+
+传统有线流程中车机先作主机，随后手机切换成主机。S8 的单 mux 配置只用于验证原生设备连接。后续按[CarPlay 专题](../analysis/2026-12-14-p26-carplay.md)独立验收以下能力。
+
+1. 核实车机要求的初始 Device 配置、配件识别、角色切换请求和供电保持。将 USB 数据角色与 Type-C 电源角色分别记录。未确认电源策略时不驱动 VBUS。
+2. 停用 Device，撤销接口和会话，确认无旧 DMA、IRQ 和翻译后复位控制器，再进入 Host。新建 XHCI、HostFamily、Hub 和配件驱动的依赖与空间表。手机保持 USB2 速度上限，需实际枚举外设。
+3. `accessoryd` 的原版 `com.apple.accessoryd.matching.usbHost` 需要 `IOUSBHostInterface`、`SupportsIAP=true`、`IOMatchLaunchStream=true`。当前 REST 仅保留相关无线触发。确认真实 provider 后再恢复对应事件，测试 iAP2、认证、NCM 接口、IP 会话、音视频和输入。
+4. 针对只使用 Device 模式的配件，按[23G90 配置和接口](../analysis/2026-12-01-rca-s8-native-usb.md#62-描述符与命令)区分 `DeviceModeCarplay` 和含 mux 的 `DeviceModeCarplay2`。仅加入 NCM 和 IOAccessoryPortUSB，声明依赖就扩至 34 个可执行条目。单独验证配件要求、拔线、连接失败、切回 Device、重新配对和退出后恢复。
+
+## 10. 当前交付与下一步
+
+- ✅ 已完成：23G90 四组件依赖及直接引用计数、类布局和纯虚项、loader 与 XNU 启动检查、紧凑布局地址演算、板级参数及用户态回环路径。
+- ❌ 当前组合不可行：现有 arm64 样本配原版认证链和未修改的上游发射器。首个工程交付为 K0 的独立内核构建配置及宿主检查结果，保持固件持有 USB。
+- 🔍 需要新产物：候选内核导出的逐目标映射、板级对象与延迟注册入口、实际 KC 的重定位与签名、容器和辅助盘尺寸、最终任务缓存。当前只演算地址，尚无完整可加载镜像。
+- 🔍 需要设备：有效复位时限、固件 Stop 和异步回调退出、真实 SID/bank 所有权、板级供电与 PHY 状态、USB2 枚举、配对、持续传输和有线 CarPlay。任何一项均不得凭静态结果关闭。

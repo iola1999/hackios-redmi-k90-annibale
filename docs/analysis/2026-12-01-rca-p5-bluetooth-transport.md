@@ -2,9 +2,11 @@
 
 跟进：docs/backlog/platform.md P5。日期：2026-12-01。适用版本：分支 k90-port 当前工作树。分析范围：只读静态源码与既有真机记录复核。逐条出处见 `out/rca-2026-12-01/p3/notes.md`（P5 已确认 25、推测 3、缺口 6）。
 
+后续更新（2026-12-20）：本文第 3 节的 16 KiB 接收环与 `bt_rx_lost` 是 2026-12-01 工作树的状态；当前源码已改为 128 KiB 环，运行时计数为 `kern.annibale.bt_uart_rx_overruns`。当前设计见 [K90 蓝牙 HCI、配对与 A2DP 接入方案与详细设计](../plan/2026-12-20-bluetooth-design.md)。
+
 ## 1. 结论（部分定因）
 
-启动握手（P6）与运行期 H4 异常分别跟踪。`b5r42` 通过旧 BT_EN/CTS 场景；首发等待 100 ms 的 16 次启动中仍有一次 ROM 握手失败，见第 14 节。宿主验证了发送超时后的有界处理，原真机故障仍未定因，见第 17 节。运行期改为 H4 整帧发布（`59b10d6b`），宿主通过分包、队列续读和下标回绕。`btearc1` 已建立 A2DP 流，实际音频仍断续，3 Mbaud 切换超时，见第 15、16 节。
+启动握手（P6）与运行期 H4 异常分别跟踪。`b5r42` 通过旧 BT_EN/CTS 场景；首发等待 100 ms 的 16 次启动中仍有一次 ROM 握手失败，见第 14 节。12 月 20 日现场确认控制器在 ROM 查询超时期间持续输出转储，独立复位后恢复，见[第 26 节](#26-p6-低速握手失败后的蓝牙服务重启)。运行期改为 H4 整帧发布（`59b10d6b`），宿主通过分包、队列续读和下标回绕。`btearc1` 已建立 A2DP 流，实际音频仍断续，3 Mbaud 切换超时，见第 15、16 节。
 
 ## 2. 现象与已有记录
 
@@ -179,7 +181,7 @@ P6 宿主测试从内核 `7088fb0b` 提取生产 UART 写入、停止、轮询�
 
 四例均通过 ASan 和 UBSan。三个失败用例均未进入 HCI 应答等待。两种停止均失败后 `M_ACTIVE` 仍高只在模型中观察；旧真机未记录停止后的寄存器状态。现有结果未确认原故障的软件契约违反，当时未修改驱动。
 
-`b5r42` 已验收的 BLE 发现不重跑，不启动新诊断轮。仅在获准且不占蜂窝窗口的同类自然失败中，记录 TX 与 CTS 的先后关系、停止后的 `M_ACTIVE` 和 FIFO 状态，以及完整厂商事件。会话拆除与 IBS 唤醒仍按[平台待办 P6](../backlog/platform.md#1-已有实现的验收与连接问题)跟踪。
+启动故障的后续复现与恢复见[第 26 节](#26-p6-低速握手失败后的蓝牙服务重启)。会话拆除与 IBS 唤醒仍按[平台待办 P6](../backlog/platform.md#1-已有实现的验收与连接问题)跟踪。
 
 12 月 5 日的环境传感器回归又遇到一次 115200 baud 启动失败。16 倍采样在发送 ROM 查询前已收到 185 字节，TX 超时时软件缓冲占用 4093 字节。32 倍采样再次超时，缓冲达到 4096 字节。在两次放弃 ROM 查询后的快照中，GENI 状态均为 `0x41000`，TX FIFO 为零，RX FIFO 状态为 `0x9000002f`。上一轮在 16 倍采样即收到版本，随后完成 Reset 和系统交接。两轮载荷有传感器改动，未取得 CTS 边沿与 TX 的先后顺序。本轮失败发生在读取 ROM 版本阶段，尚未开始下载或切高速。[脱敏启动对照](../../out/p14-env-device.ryfzyaf_/p6-handshake-comparison.txt) · [留机状态](../../out/p14-env-device.ryfzyaf_/health-late.json)
 
@@ -286,6 +288,81 @@ WCN7850 的原厂驱动在切速命令发完后换主机时钟，随后恢复流
 - 过采样 16 与 32 两次 ROM 查询都以 `bt: ROM TX tx-deadline` 结束，发送前后均为 `cts=0`，与第 23 节的失败形态一致，控制器没有交给 `bluetoothd`。
 - `kern.annibale.thread_dump` 显示 `Preferences`（pid 305）共 7 个线程。主线程停在内核等待，调用方依次为 libdispatch 和连续多帧 CoreBluetooth `__text`，即设置在主线程上同步等待蓝牙服务应答。
 - 12 月 16 日 `reuse-edroff` 开机同样两次 ROM 超时，内核报告 `bring-up ended without the chip`，设置主页仍能打开和滚动。ROM 超时之后设置不一定卡死，触发条件未查明，暂随 P6 跟踪，不另立问题编号。原始日志与线程转储在本地批次目录，未入库。
+
+## 26. P6 低速握手失败后的蓝牙服务重启
+
+12 月 20 日，`reuse-s34-ref2-quiet` 在发送第一条 ROM 版本查询时超时。控制器没有完成初始化，原版 `bluetoothd` 打开 H4 传输失败，主动报告致命错误 `reason=1201`。启动线程每次开机只运行一次，服务重启后没有新的控制器初始化。本轮与第 9 节的 `p22r2` 相同。
+
+### 26.1 同一次开机的时间线
+
+本地材料：`docs/analysis/local/s34-keychain/ref2/idle/idle.logarchive`、同目录的 `held.log` 和 `docs/analysis/local/p6-ref2/live/`。
+
+- 11:07:59 至 11:12:17，统一日志依次记录 PID 47、362、373、378 的 `Stack.TRANSPORT` 错误和 `CBCrash`。四次调用点均为 23G90 原版 `bluetoothd` 的镜像偏移 `0x812aac` 和 `0xd31a0`。串口日志中 PID 373、378 均明确报告原因码 1201。
+- 11:23:46.841831 和 11:25:13.002253，PID 438、443 再次报告 1201，相隔 86.160422 秒。11:26 的只读查询显示 `bt_ready=0`、`bt_ended=1`、`bt_piece=0`、`bt_uart_baud=115200`、`bt_uart_rx_overruns=0`。此时 `bluetoothd` 的 PID 为 444。
+- 前一轮 `ref1` 在首发时读到 `cts=1`，接收缓冲为空。HCI Reset 完成后，BlueTool 的 `boot` 和 `init` 请求都在 `bt_ready=1` 时返回，控制 socket 连接成功。
+
+### 26.2 重启间隔
+
+[BlueTool](../../hackios-xnu-userland/userland/src/services/bluetool.c) 启动时和处理每个 XPC 请求时均只轮询 `bt_ready`。每次等待最多执行 800 次 50 ms 休眠，日志累计请求的休眠时长，实际耗时还包括调度和查询。启动后进程持续服务，每个新 `bluetoothd` 再请求两次脚本。PID 443 的实测如下。
+
+| 设备时间 | 事件 |
+|---|---|
+| 11:23:46.952293 → 11:24:29.943909 | `boot` 用时 42.992 秒，`bt_ready=0` |
+| 11:24:29.946461 → 11:25:12.993284 | `init` 用时 43.047 秒，`bt_ready=0` |
+| 11:25:12.997909 | `connect(com.apple.uart.sk.bluetooth)` 返回 `ENXIO` |
+| 11:25:13.002253 | POSIX 和 H4 初始化失败后报告 1201 |
+| 11:25:13.108994 | PID 444 请求 BlueTool |
+
+BlueTool 超时后仍回复 `result=0`。原版程序在 `0x100400854` 读取 `result`，在 `0x1004008c0` 至 `0x1004008ec` 把 0、10 或 13、其余非零值分别映射为内部状态 0、2、1。控制器未就绪时，[内核连接入口](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bt_ios.c) 已能识别 `bt_ended` 并立即返回错误。[打包入口](../../tools/k90auto/package.py) 设置了 `KeepAlive=true`，原版作业的 `SuccessfulExit=false` 也允许异常退出后重启。仅缩短等待可能让服务更频繁地退出，须先验证非零脚本结果的后续处理。
+
+### 26.3 首次发送前的 CTS 变化
+
+`ref2` 的 16 倍采样在首次写入前已经收到 185 字节，保留全部字节等待 H4 重组。此时 `cts=0`，主中断状态 `0x0cc00000` 同时置位第 22 和 23 位。按[小米 GENI 位定义](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/include/linux/soc/qcom/geni-se.h#L181-L186)和[串口处理逻辑](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L3542)，两位记录 CTS 变化。两位同时置位无法给出准确次序和次数。
+
+[发送函数](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bt_uart.c) 在启动 TX 前清除主中断状态。缓冲达到 4093 字节和发送超时时读数分别为 `0x04000000` 和 `0x0c000000`，两次均未再记录 CTS 变化，`M_ACTIVE` 仍置位。32 倍采样重试也超时。该轮尚未下载补丁或切换到 3 Mbaud。第 23 节中 12 月 6 日的失败样本同样在首发前读到 `0x0cc00000`。
+
+按[小米公开驱动的事件分发](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/bluetooth/hci_qca.c#L1191-L1225)，厂商事件还要匹配转储标识 `04 ff <len> 01 08`。旧日志只记录了包头和长度，无法据此认定每次故障都有转储。
+
+### 26.4 转储期间的实机恢复
+
+本地材料在 `docs/analysis/local/p6-ref2/` 下，各轮子目录与下文同名。前三轮 `rom1`、`rom1b`、`rom1c` 首次查询前均为 `cts=1 buffered=0`，首次握手成功。
+
+`forced` 原计划发送版本命令后故意不读回包。实际发送前已有 185 字节，发送函数超时返回 `sent=0`，故障在舍弃应答的测试步骤之前就已发生。
+
+- 从 RX 启动到 TX 停止，六处采样均为 `cts=0`。超时后主发送活动位清零，软件缓冲保留 4093 字节。按 H4 包长解析出 16 个完整厂商事件，其中 15 个匹配转储标识，序号 0 至 14，末尾另有 4 字节。控制器进入转储的触发原因仍需确认。
+- 停止两个 GENI 收发单元，切回 GPIO。BT_EN 低、高电平对应的 PMIC 配置均读回一致。清空 RX FIFO 中的 47 个字和软件缓冲，再以相同的 115200 baud、16 倍采样启动，读到 `cts=1 buffered=0`、SoC `0x40170200`、ROM `0x200`、补丁 `0x43fb`。
+- 46 秒时 `bt_ready=1`、`bt_ended=0`、`bt_piece=40`，UART 溢出为零。原版服务报告 `managerState:5`。129 秒时 `bluetoothd` 仍为 PID 47，Wi-Fi 已取得 IPv4 和默认路由。
+
+[小米公开驱动](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/bluetooth/hci_qca.c#L1961-L1975)在失败时关闭蓝牙电源、重开串口，再重新初始化。[UniXNU 的板级实现](https://github.com/UniXNU/UniXNU-sheng/blob/bdf1634c1dd5a153/package/BluetoothProbe.cpp#L367-L401)在复位期间将引脚设为 GPIO，BT_EN 保持低电平 100 ms，拉高 60 ms 后切换串口。K90 原厂 Android 使用 QTI HAL 和 `/dev/btpower`，见[原厂采集](../../out/p5-p14-android.pao1bj5m/RESULTS.md)。公开驱动的时序只作参考。
+
+K90 在全局复位和 MHI 复位后、WLAN 固件开始装载前同步查询蓝牙 ROM。首次失败才独立复位 BT_EN，最多复位两次，采样倍率依次为 16、16、32。若停止失败、读回不符或 FIFO 仍有数据，结束初始化。补丁下载仍由独立线程执行。PCIe 调查结束时的备用入口只允许串口重配，不能切换在线 WLAN 的电源或复位脚。
+
+### 26.5 重试耗尽与原版服务行为
+
+[UniXNU BlueTool](https://github.com/UniXNU/QcaBluetooth/blob/2e10ce0cb3282d24ba511dc3ac11b9d108ec2073/userland/BlueTool.c)在启动失败时返回 1。23G90 的 `bluetoothd` 在 `0x100581f64` 区分状态 2，记录平台或芯片不匹配并走退出分支。状态 1 在 `0x100582024` 或 `0x10058209c` 跳回启动入口。修改 launchd 的重启条件无法控制同进程内的循环。
+
+| 轮次 | 唯一观测目标 | 结果 |
+|---|---|---|
+| `exhaust` | 三次查询均不读取应答，BlueTool 立即返回 1 | 两次复位各清空 6 个 RX 字。PID 47 连续记录 `Init failed, still in high power result=1`，在毫秒级重复请求启动，已退回 loader |
+| `paced` | 同一故障内核，失败回复异步延后 5 秒 | `bt_ready=0 bt_ended=1`。126 秒内记录 22 次错误，间隔 5.267 至 5.335 秒，PID 47 未变，无 1201。此时蓝牙不可用，服务仍会周期性请求启动 |
+| `recover` | 去掉故障注入 | 首次握手、1133 片补丁、40 片 NVM、HCI Reset 和控制通道连接成功。BlueTool 对 boot 和 init 累计请求的休眠分别为 21500 ms 和 0 ms。56 秒时蓝牙已就绪、UART 溢出为零，Wi-Fi 已取得 IPv4 和默认路由。采集脚本在解锁标记出现后提前结束，运行态数据由只读查询补录 |
+
+两个辅助盘分别与 `ref2` 逐项比较，只有 `/bin/bluetool` 变化。服务启动时直接注册 XPC，处理请求时检查内核就绪和失败状态，仅在就绪时回复成功并提供固件信息。失败时只对 boot 和 init 延后发送错误，原版程序和 launchd 配置保持原样。
+
+### 26.6 上电引脚与复测
+
+K90 [设备树](data/annibale.dts.gz)解压后第 25598 至 25615 行将 SE14 的默认和关闭状态指向同一组 GPIO，第 2090 至 2213 行给出 GPIO24 至 27 的上下拉。旧版在第一次切换 UART 前读到四个引脚都配置为下拉，正常轮和转储轮均如此。原厂要求 GPIO26（主机 TX）在蓝牙上电时上拉。寄存器能确认偏置配置，实际线电平和控制器内部断言原因仍未知。
+
+| 阶段 | CTS | RFR | TX | RX |
+|---|---|---|---|---|
+| BT_EN 拉高前及重试复位期间 | GPIO 无偏置 | GPIO 下拉 | GPIO 上拉 | GPIO 下拉 |
+| UART 工作时 | 功能 1 无偏置 | 功能 1 下拉 | 功能 1 上拉 | 功能 1 无偏置 |
+
+`pins` 与 `pinsb` 均使用 `12377-p6-pins` 和相同辅助盘。先读回 `0/1/3/1`，切换 UART 后读回 `4/5/7/4`。两轮均首次握手成功，完成 HCI Reset 和控制通道连接。46 秒时 `bt_ready=1`、`bt_ended=0`，接收溢出为零，Wi-Fi 均取得 IPv4 和默认路由。两轮没有触发恢复分支。
+
+`pinsb` 在开机第 46 秒和第 225 秒采集状态，相隔 179.09 秒，覆盖此前两个重启周期。两次 `bluetoothd` 均为 PID 47，BlueTool 均为 PID 161。两份日志均未见 1201、UART 发送超时或 GPU 停转。晚期六条查询都成功，蓝牙仍就绪，Wi-Fi 默认路由仍在。辅助盘与打包记录保存在本地 `docs/analysis/local/p6-ref2/bt2/`，后续可用同版源码重新打包后清理。
+
+宿主执行 `python3 tools/run-host-tests.py test-bt-`，六组检查成功。覆盖分片和转储识别、收发单元停止失败、残留 FIFO、复位失败与预算耗尽、并发启动、下载速率和 BlueTool 回应。留机复查使用 [ios-state.py](../../tools/k90auto/ios-state.py) 的 `--bluetooth` 选项。
 
 [geni-source-1]: https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/tty/serial/msm_geni_serial.c#L4344-L4357
 

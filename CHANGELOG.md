@@ -8,7 +8,7 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.2` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.3`、`v0.3.4-rpmb.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
@@ -16,6 +16,14 @@
 若升级期间更新过 Android，刷入前先按[槽位轮换说明](docs/plan/dual-boot-setup.md#6-android-系统内更新ota与槽位轮换)确认当前闲置槽位。
 
 ## 2. v0.3.x
+
+### [v0.3.4](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.4)（2026-12-20）
+
+- 支持在设置中启用和更改锁屏密码，修复闲置时反复弹出密码输入框的问题。密码由软件校验，缺少 Apple SEP 硬件隔离和原生文件数据保护。[保护范围](docs/analysis/2026-12-19-s33-passcode-ratchet.md)
+- 修复蓝牙启动握手失败后服务反复重启的问题。控制器转储时可以独立复位蓝牙并重新握手。[实测](docs/analysis/2026-12-01-rca-p5-bluetooth-transport.md#26-p6-低速握手失败后的蓝牙服务重启)
+- 修复屏幕录制结束时保存失败或画面丢帧的问题。超出硬件编码尺寸的 SDR 录屏会缩小后用 H.264 编码。[录屏验证](docs/analysis/2026-12-01-rca-m10-video-encode.md)
+- 修复《原神》角色表面大片暗色和面部色块，加入可选的[屏幕性能面板](docs/analysis/2026-12-19-framebuffer-performance-overlay.md)。[渲染验证](docs/analysis/2026-12-18-rca-g46-genshin-residual-rendering.md)
+- 修复基带启动时部分 RPMB 读取请求超出旧上限的问题。双卡分别跟踪卡信息和网络注册状态，双卡同时驻网和数据业务仍待实机验证。[基带记录](docs/analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md)
 
 ### [v0.3.3](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.3)（2026-12-16）
 

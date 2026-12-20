@@ -1,5 +1,7 @@
 # P10 电池温度、PMIC ADC 与热管理输入链根因排查（2026-12-01）
 
+执行级设计与静态复核见[K90 温控、调频与热保护详细设计](../plan/2026-12-20-thermal-clpc-design.md)。
+
 跟进：docs/backlog/platform.md P10。日期：2026-12-01。适用版本：分支 k90-port 当前工作树。分析范围：静态源码与既有记录复核。详细出处见 `out/rca-2026-12-01/p8/notes.md` P10 节与 `docs/analysis/2026-11-30-ro-thermalmonitord.md`。
 
 ## 1. 结论（已定因：thermalmonitord 可匹配的输入服务层缺失）

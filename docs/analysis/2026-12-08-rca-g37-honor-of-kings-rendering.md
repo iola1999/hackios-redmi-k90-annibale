@@ -142,10 +142,31 @@ smoba: annibalemetal[smoba 403]: Mesa would not allocate 48480 bytes ...
 
 ### 7.2 多任务界面横屏卡片四角的半透明遮罩
 
-用户反馈：在多任务界面里，横屏运行的王者荣耀卡片四角有一圈半透明遮罩，左上角露出一块蓝色；竖屏应用的卡片正常。只有一张手机拍照，没有采日志和截图。
+用户反馈：在多任务界面里，横屏运行的王者荣耀卡片四角有一圈半透明遮罩，左上角露出一块蓝色；竖屏应用的卡片正常。`reuse-g38card` 轮已用 loader 截图复现：王者荣耀停在横屏蓝色服务器选择页时，稳定多任务卡片四角露出浅色底层；竖屏设置卡片的同批对照四角干净。原始 scanout、层树摘录和局部图保留在 `docs/progress/evidence/k90auto/reuse-g38card/run/`（Git 忽略），主要文件是 `shot-blue-center-switcher.raw`、`blue-center-switcher-ccw.png`、`settings-control.png`、`layers-pageview-excerpt.txt`。
 
-- 推测与卡片圆角的绘制有关：横屏应用的快照在卡片里是旋转后显示的，圆角遮罩如果按未旋转的几何或错误的方向生成，四角就会和内容错开。
-- 下一步：用 loader 截图分别取横屏与竖屏应用的卡片，确认遮罩形状；换一个横屏应用核对是否同样出现；再按管线标签抓取卡片圆角相关的绘制。
+像素几何说明卡片内容后面有底层露出：
+
+- 旋转读图后，蓝色内容在中线 `y=500` 到达 `x=393..2111`；顶边附近 `y=180` 只到 `x=472..2032`。
+- 四角外侧的浅色区域仍延伸到 `x≈2111` 的直边，典型颜色约 `RGB(170,170,170)`；旁边卡片外背景约 `RGB(130,127,130)`。应用内容按圆角收缩，下层内容在四角形成接近直边的浅色区。
+- 同一王者荣耀前台全屏截图的四角为正常蓝黑内容，没有这圈浅色。竖屏设置卡片四角直接接到模糊背景，也没有这层浅色区。
+
+SpringBoard 层树给出三个关键事实：
+
+- 可见的王者荣耀卡片保留 live scene 路径：`SBHitTestExtendedView` 为 `874x402`、`corner=62.0(continuous)`、`masks=1`；其下 `SBDeviceApplicationSceneView`、`_UISceneWindowLayerPresentationView` 与 `CALayerHost` 都是 `874x402`。场景设置明确写着 `interfaceOrientation = landscapeRight (3)`。
+- 同一张卡片还有快照分支：`SBAppSwitcherReusableSnapshotView` 为 `874x402`、`corner=62.0(continuous)`；底层占位 `UIView` 为 `873x401`、`bg=c7c7ccff`、同样的 continuous corner；`UIImageView` 为 `874x402`、`masks=1`，内容是 `1835x844` JPEG CGImage，alpha 类型为 opaque，平均色已是蓝色 `2b466bff`。该快照分支模型 opacity 当时为 `0.00`，实际参与程度还要结合 presentation 层或绘制命令确认。
+- 卡片层级里同时存在 `BSUIOrientationTransformWrapperView` 与 `_UIDirectionalRotationLayer`。早先的简单几何解释是“竖屏图像直接套了横屏圆角”；层树尺寸不支持这一版本：叶子视图尺寸、CGImage 宽高比和卡片宽高比已经对齐，问题更可能出在旋转坐标系下的圆角轮廓或离屏裁剪结果。
+
+目前原因收窄到两类，按可能性排序：
+
+1. 横屏方向变换下的 continuous corner 几何不一致。多张层都使用 `62 pt` continuous corner，父层负责裁剪，快照或 live 内容也带圆角；如果其中一条路径按旋转前坐标、另一条路径按旋转后坐标或交换了宽高，内容轮廓会比底层轮廓内缩，四角刚好露出下层浅色、阴影或相邻卡片。竖屏没有这项横屏方向变换，所以各层轮廓重合。
+2. `masksToBounds` 触发的离屏圆角裁剪 pass 在横屏尺寸下覆盖不完整。若该 pass 使用 `load=dontcare`，或复用了含浅色、蓝色内容的旧 tile，缺口会表现为半透明环和局部蓝色块；这与 G31 正在追查的小掩码纹理、`loadAction` 和进程内缓存复用属于同一类检查。当前还没有对应的 draw trace，不能判定。
+
+两条路径的优先级可以降低：
+
+- 内核 scanout 合成不生成卡片圆角。现有 swap 日志中最终 surface 是单张全屏 `1206x2622` BGRA，`MiniIOMobileFramebuffer` 只按 layer 复制或合成整张 surface。
+- 应用旋转写回仍待核对，但全屏前台四角正常，live host 层也填满了 `874x402` 卡片。`rwa_texture_rotate()` 的 compute shader按物理 surface 全网格做 `(x,y) -> (height-1-y,x)` 转置，没有明显的角部空洞；若仍有问题，更可能在边缘 alpha、采样或离屏合成阶段。
+
+下一步按三条线取证：新轮在 `backboardd` 与快照渲染相关进程启用 `ANNIBALE_G31_TRACE`，对照稳定横屏卡片和竖屏卡片的 pipeline、`loadAction`、scissor、小纹理与 blend 参数；增强 `inject_sb26_layers.c`，导出 CGImage 四角像素、transform matrix 与 presentation opacity，先判断快照本身四角是否已经发白；再找一个内容较深的第二个横屏应用复核，确认该问题是否只跟王者荣耀的 live scene 有关。
 
 ### 7.3 GPU 频率多停在最低档
 

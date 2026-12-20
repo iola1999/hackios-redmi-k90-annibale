@@ -2,6 +2,8 @@
 
 适用版本：iOS 26.6.2（23G90）、iPhone18,3 rootfs bluetoothd；K90 侧为本项目内核当前工作树。分析日期：2026-11-30。只读分析，未操作设备。子题 notes 在 `out/ida/ro-2026-11-30/b2-11b/notes.md`（194 行），主会话复核在同目录 `review-main.md`。
 
+后续更新（2026-12-20）：当前工作树的接收环已是 128 KiB，运行时计数为 `kern.annibale.bt_uart_rx_overruns`；本文第 5 节的 16 KiB 与 `bt_rx_lost` 描述保留为 2026-11-30 的结论。当前设计见 [K90 蓝牙 HCI、配对与 A2DP 接入方案与详细设计](../plan/2026-12-20-bluetooth-design.md)。
+
 ## 1. 初始化序列（已确认）
 
 bluetoothd 初始化在条件性 Apple ACI 厂商初始化后，依次执行 HCI Reset、读取版本/支持命令/特性/地址、配置事件掩码（8 字节）、Simple Pairing、LE Host、缓冲区、流控和 `Write Default Erroneous Data Reporting`（0x0c5b）。依据：`bluetoothd:sub_10024F424`～`sub_100250DD4`、命令表 `0x100b3dc88`、汇编摘录 `init-seq-asm.txt`。
