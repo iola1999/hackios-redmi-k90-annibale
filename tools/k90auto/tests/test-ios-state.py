@@ -88,7 +88,7 @@ class StateCollectionTests(unittest.TestCase):
         self.assertEqual([call.args[0][3:] for call in run.call_args_list], [
             ["ps"], ["sysctl", "kern.annibale.bt_ready"], ["sysctl", "kern.annibale.bt_ended"],
             ["sysctl", "kern.annibale.bt_piece"], ["sysctl", "kern.annibale.bt_uart_baud"],
-            ["sysctl", "kern.annibale.bt_uart_rx_overruns"],
+            ["sysctl", "kern.annibale.bt_uart_rx_overruns"], ["sysctl", "kern.annibale.btstat"],
         ])
         (self.round_dir / "run" / "reboot.json").write_text(json.dumps({"left": "idle"}))
         with mock.patch.object(ios_state.subprocess, "run") as run:

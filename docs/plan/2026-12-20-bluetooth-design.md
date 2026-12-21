@@ -53,7 +53,7 @@
 
 ### 3.1 启动路径
 
-1. `tools/k90auto/boot_profile.py` 的桌面参数含 `pcie=10`。内核 `xnu/files/pexpert/gen/annibale_boot_defaults.h` 提供 `pcie_power=1 pcie_bt_en=1 bt=4`，当前没有 `bt_baud`。显式参数优先。`boot_defaults=0` 关闭整张默认表。`bt=3` 是内核自行扫描模式，日常 iOS 验收使用 `bt=4`。
+1. `tools/k90auto/boot_profile.py` 的桌面参数含 `pcie=10`。内核 `xnu/files/pexpert/gen/annibale_boot_defaults.h` 提供 `pcie_power=1 pcie_bt_en=1 bt=4`；`select_download_rate()` 将 `bt=4` 且未显式提供 `bt_baud` 视为 3 Mbaud 请求，显式 `bt_baud=115200` 保留低速对照。`boot_defaults=0` 关闭整张默认表。`bt=3` 是内核自行扫描模式，日常 iOS 验收使用 `bt=4`。
 2. `mhi_pcie_init()` 在 PCIe 线程启动前调用 `annibale_bt_ios_early()`，建立字符设备、IOKit 服务、Skywalk 和控制 socket。`mhi_pcie_power.c` 在首次 BT_EN 低电平期间配置引脚，等待 20 ms 再拉高。仅重试使用 `mhi_pcie_reset_bt()` 的低 100 ms、高 60 ms 和读回校验。`mhi_pcie_fw.c:360` 调用 `annibale_bt_start(true)`，`mhi_pcie.c:1135` 的备用入口传 `false`，两者由 `bt_started` 原子交换保证只启动一次。
 3. `rom_answers()` 在 115200 下配置 SE14，每次首发前等 50 ms、轮询并跳过已收齐的启动事件。WLAN 固件前按 16、16、32 倍采样尝试，后两次先复位。备用入口按 16、32 尝试，不切换 BT_EN。停止失败、复位读回异常或残留 FIFO 未清空时终止。已在线的 WLAN 运行期间禁止为蓝牙恢复拉低 BT_EN。
 4. ROM 查询成功后独立线程运行 `bring_up()`。只有显式请求 `bt_baud=3000000` 才在补丁下载前执行高速切换。随后下载补丁、读取板号、选择 NVM、关闭 SoC 日志、HCI Reset、读地址及版本，最后交给 `annibale_bt_ios_serve()`。地址读取失败当前仍可进入交接，验收另查地址一致性。
@@ -79,7 +79,7 @@
 | Label | 实际入口与约束 |
 |---|---|
 | `com.apple.BlueTool` | root，`/annibale/bin/bluetool`。`userland/src/services/bluetool.c` 启动即注册 XPC。每个请求每 50 ms 查 `bt_ready`、`bt_ended`，累计等待上限 40000 ms。就绪回 0、manufacturer 15 和固件描述。失败回 1，boot/init 异步延后 5 秒。保留节流，状态 1 会触发进程内重试 |
-| `com.apple.bluetoothd` | mobile，`/annibale/bin/bluetoothd` 与 D 摘要相同。`KeepAlive=true`，`BT_HCI_TRANSPORT=H4:POSIX`、`BT_CHIP=ACI BT`，无 `BT_BAUDRATE`。保留厂商选择与启动配置，不变更 launchd 重启策略 |
+| `com.apple.bluetoothd` | mobile，`/annibale/bin/bluetoothd` 来自 D 的 23G90 副本；`package_bluetooth.py` 校验源摘要，跳过默认关闭启动中的 `power_on`/`power_off` 两次调用并保留 entitlements 重签。launchd 使用 `KeepAlive=false`、`RunAtLoad=true`；保留 `BT_HCI_TRANSPORT=H4:POSIX`、`BT_CHIP=ACI BT`，无 `BT_BAUDRATE` |
 | `com.apple.audiomxd` | mobile，`/usr/libexec/audiomxd`，签名标识 `com.apple.audiomxd`。自定义插件与系统蓝牙插件分别核对 |
 | `com.apple.bluetoothaudiod` | mobile，`/usr/sbin/bluetoothaudiod`，已有按需作业。无需另复制程序或新增 `BT_LE_AUDIO` 开关 |
 
@@ -110,7 +110,7 @@
 | 4 · `D+193194` | GET `0x40487413`，72 B | 通道创建后跳回此处。返回初始化过的 termios，速率取当前主机确认值，保留 8N1、RTS/CTS |
 | 5 · `D+19319c` 至 `D+1934e4` | `cfmakeraw`、`cfsetspeed`，模式 0 写 `cflag=0x38b00`，SET `0x80487414`，72 B | 校验格式，分别记录请求速率和硬件速率。只接受当前速率或已知默认 2400000 兼容请求，后者计数且保持硬件不变。其他请求返回 `EINVAL`。此处未检查 GET/SET 返回值，失败也需有诊断记录 |
 
-- 当前 `bt_kctl_setopt` 一律成功，`bt_kctl_getopt` 只匹配低 16 位 `0x5412`，其余填零。改成完整 32 位匹配。SET 长度精确相等，GET 容量至少为要求值，空参数或过短返回 `EINVAL`，未知选项返回 `ENOPROTOOPT`。GET `0x400c5413` 可返回实际三元组，当前打开路径未见该调用。
+- 已实现完整 32 位选项匹配。SET 长度精确相等，GET 容量至少为要求值，空参数或过短返回 `EINVAL`，未知选项返回 `ENOPROTOOPT`。GET `0x400c5413` 返回实际三元组，SET 校验 `{slot,tx,rx}` 不超过 provider 能力。
 - termios 按目标 ABI 校验 `sizeof=72`，四个 64 位 flag 偏移 0、8、16、24，`cc[20]` 在 32，填充 4 B，输入与输出速率在 56、64。优先使用 XNU 现有定义并静态断言布局。检查 `CS8`、`CREAD`、双向硬件流控、无校验、一停止位。禁止通过这个 SET 单独改主机时钟。
 - `D+19382c` 先关闭控制 fd，等接收线程退出后 `D+193860` 才销毁 channel。不能在控制 socket 断开回调里等待用户态销毁 channel。`D+192e58` 的 `/dev/btwake` 打开函数有 H4BC 调用点，普通 H4 打开流程未见依赖。当前不添加占位节点。
 
@@ -249,7 +249,7 @@ RX 在 `D+193c74` 初设需求 4096，`D+193ce0` 至 `D+193d34` 分段调用 `D+
 
 ### 7.5 拟新增的诊断接口
 
-当前只有 `kern.annibale.` 下的 `bt_ready`、`bt_ended`、`bt_piece`、`bt_uart_baud`、`bt_uart_rx_overruns` 五项供 `ios-state.py --bluetooth` 采集。建议在 `annibale_bt_ios.c` 增加只读 `kern.annibale.btstat`，用 `CTLTYPE_STRING`，每行一组空格分隔的 `key=value`。快照在锁内复制，格式化和用户复制在锁外完成。尚未实现时只用五项与历史日志。
+2026-12-22 已增加只读 `kern.annibale.btstat`，`ios-state.py --bluetooth` 会在原有五项后采集它。实现使用 `CTLTYPE_STRING` 和 1024 B 快照，在锁内复制计数，在锁外格式化。字段包括 `session`、`baud_host`、字节与帧计数、`cmd_tx/acl_tx/sco_tx`、`event_rx/acl_rx/sco_rx`、`acl_completed`、坏 H4、旧会话丢弃、附着失败、IRQ 和 pump 次数。
 
 | 字段组 | 更新点与单位 |
 |---|---|
@@ -384,3 +384,18 @@ python3 tools/k90auto/ios-state.py "$BT_HIGH" --bluetooth --output "$BT_HIGH/bt-
 达到高速启动、扫描、配对持久化、媒体播放、停止和共存条件后，建议在 `annibale_boot_defaults.h` 的 `bt=4` 后增加 `bt_baud=3000000`。保留显式 `bt_baud=115200`，不改 ROM 初始速率及 `BT_BAUD`。更新默认表后重建匹配内核，复核 `boot_profile.py`、`make-payload.py`、`cycle.py` 和 `xnuloader/mkstandalone.py`。同时检查日常与发布载荷中的实际参数及内嵌默认值，再按[发布清单](release-checklist.md)验收。
 
 对 `bt=1/2/3` 诊断载荷，新增默认表会影响进入下载的模式。低速扫描对照应显式指定 `bt=3 bt_baud=115200`。LE Audio 需要先确认支持 ISO 的用户态入口、控制器能力、建链和音频路由，当前 H4 试验不能验收这项能力。
+
+## 11. 2026-12-22 实现与真机进展
+
+- `bt=4` 未显式提供 `bt_baud` 时已选择 3 Mbaud；显式 `bt_baud=115200` 保留低速对照。`annibale_bt_ios_serve()` 在 `bt_ready=1` 前把实际速率写入 IOKit `transport-speed`，并发布小端 4 B 的 `transport-encoding=1`。
+- 运行期 ISR 只屏蔽 GIC、递增事件序号并唤醒；`bt_pump_thread` 独占 `annibale_bt_uart_poll()`、S 状态清理和接收重启。等待前先登记等待并复查事件序号，覆盖 unmask 与休眠之间的中断窗口。
+- Skywalk 只允许一个数据会话。`pre_connect` 记录候选通道，`connected` 才发布活动通道；`pre_disconnect` 等待在途收发和通知结束，再丢弃旧会话已发布字节。旧 H4 半帧按已有长度状态排空到边界，避免从正文重新寻找类型。
+- TX 按 `kern_packet_get_data_length()` 发送完整 packet，要求总长与首 buflet 数据长度一致；多 buflet 或截断布局返回 `EPROTO`。RX 继续按 1024 B 分段，消费者负责跨槽解析。
+- 控制 socket 已校验 `{slot,tx,rx}` 请求与实际 provider 能力，并实现 72 B termios 的 GET/SET。K90 实测请求为 `1024/63/63`，实际 provider 为 `2048/128/128`，termios 请求 3 Mbaud 成功。
+- 已增加 `kern.annibale.btstat`，并让 `ios-state.py --bluetooth` 采集。字段覆盖会话、主机和线侧字节、命令/ACL/SCO 帧、控制器完成包数、本地回复、坏 H4、旧会话丢弃字节、附着失败、TX 布局错误、IRQ 与 pump 次数。
+- 2026-12-22 的 `12377-bt-2026122205` 轮次在持久化蓝牙开启状态下读到 `bt_ready=1 bt_ended=0 bt_uart_baud=3000000`，`bluetoothd` 保持 PID 47、`session=1`，坏 H4、RX 溢出、附着失败和 TX 布局错误均为 0。重启后仍能读取已配对设备 `SN01` 的设置，配对记录跨启动保留。
+- 关闭态启动问题已定位到 23G90 `bluetoothd` 的 `sub_100581080`：`defaultPoweredState=off` 分支仍依次调用 `power_on` 和 `power_off`，后台按需拉起时会让 Settings 短暂读到开启状态。`tools/k90auto/package_bluetooth.py` 在核对 23G90 SHA-256 后把偏移 `0x581208`、`0x581210` 两条调用替换为 NOP，保留原 entitlements 并重新 ad-hoc 签名；打包配置使用 `KeepAlive=False`。
+- 真机在持久化关闭状态启动后，`bluetoothd` 常驻、`session=0`、HCI 流量为 0，设置页稳定显示关闭。打开一次后状态变为 `on`、`session=1`；再次关闭、等待、再打开以及快速关开均成功。关闭路径仍会让旧进程退出并由按需启动拉起一次，但新进程停在关闭态，不再产生瞬时开启或设置页卡住。
+- A2DP 真机连续播放超过 10 分钟，耳机连接期间累计 `acl_tx=44226`、`acl_completed=44226`，`bluetoothd` PID 391 未变化，`session=3`，坏 H4、RX 溢出、RX 附着失败和 TX 布局错误均为 0。暂停后 ACL 停止增长，恢复后继续增长；断开 SN01 再手动连接成功，PID 与会话保持不变。
+- 最终源码在已测 `12377-bt-2026122207` 上补充单控制 socket 所有权和 `ring_init(NULL)` 清理，重新构建为 `12377-bt-2026122208`（SHA-256 `8405362d…3cc1c`）。宿主测试和打包已通过，设备被其他验证占用，最终镜像尚待一次开机与短时音频 smoke。
+- 剩余真机门包括：重启后的自动重连、HFP/SCO 双向语音和 Wi-Fi 吞吐对照。A2DP 已有连续 10 分钟协议层数据，听感验收仍需保留人工试听记录。LE Audio 当前没有可用的 ISO 传输：内核仍按 H4 类型 2/3/4 组织音频字节，23G90 的 H4 接收分支也拒绝类型 5，不能借本次 HCI 测试宣称支持。

@@ -35,7 +35,7 @@ import subprocess
 import sys
 import zlib
 
-import package_video
+import package_bluetooth, package_video
 from package_diagnostics import enabled_probes, extension_environment
 
 HERE = Path(__file__).resolve().parent        # tools/k90auto/
@@ -326,7 +326,7 @@ AUDIO_FLAGS = ["-Os", "-Wall", "-Wextra", "-bundle", "-framework", "CoreFoundati
 AUDIO_PLUGIN = "/lib/AnnibaleAudio.driver/AnnibaleAudio"
 # BLUETOOTH=1 (on by default when BT_FW carries the WCN7850 firmware, or when REST_ALLOW names bluetooth)
 # builds userland/src/services/bluetool.c into /bin/bluetool, points com.apple.BlueTool at it, lets the bluetooth
-# jobs through mkjobs.py's DENY, and sets KeepAlive and BT_HCI_TRANSPORT/BT_CHIP on com.apple.bluetoothd.
+# jobs through mkjobs.py's DENY, sets the H4 transport, and patches bluetoothd's off-state startup.
 BLUETOOTH = (os.environ.get("BLUETOOTH", "1" if BT_FW else "0") == "1" or "bluetooth" in os.environ.get("REST_ALLOW", "").split())
 BLUETOOL_SOURCES = ["userland/src/services/bluetool.c"]
 BLUETOOL_FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror", "-fblocks"]
@@ -652,7 +652,8 @@ def add_rest_jobs(root, cache):
         elif BLUETOOTH and path.name == "com.apple.bluetoothd.plist":
             job["ProgramArguments"] = ["/annibale/bin/bluetoothd"]
             job.pop("Program", None)
-            job["KeepAlive"] = True
+            job["KeepAlive"] = False
+            job["RunAtLoad"] = True
             env = job.setdefault("EnvironmentVariables", {})
             env.setdefault("BT_HCI_TRANSPORT", "H4:POSIX")
             env.setdefault("BT_CHIP", "ACI BT")
@@ -923,7 +924,7 @@ def main():
         shutil.copy2(audio, dest / AUDIO_PLUGIN.lstrip("/"))
     if BLUETOOTH:
         shutil.copy2(bluetool, dest / "bin/bluetool")
-        shutil.copy2(WORKSPACE / "ios26/rootfs/usr/sbin/bluetoothd", dest / "bin/bluetoothd")
+        package_bluetooth.patch_bluetoothd(WORKSPACE / "ios26/rootfs/usr/sbin/bluetoothd", dest / "bin/bluetoothd")
     if BB_PATCH_COMM_CENTER:
         with (OUT / "mkcommcenter.log").open("w") as log:
             subprocess.run([sys.executable, str(SRC_ROOT / "userland/mkcommcenter.py"), str(COMM_CENTER_SOURCE), str(OUT / "CommCenter.bbpatched")], stdout=log, stderr=log, check=True, cwd=SRC_ROOT)

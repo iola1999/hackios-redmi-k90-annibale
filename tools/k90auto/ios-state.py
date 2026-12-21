@@ -21,7 +21,7 @@ import sys
 import time
 
 HERE = Path(__file__).resolve().parent
-BT_COUNTERS = ("bt_ready", "bt_ended", "bt_piece", "bt_uart_baud", "bt_uart_rx_overruns")
+BT_COUNTERS = ("bt_ready", "bt_ended", "bt_piece", "bt_uart_baud", "bt_uart_rx_overruns", "btstat")
 DEFAULT_COMMANDS = (
     ("processes", ("ps",)),
     ("installed_apps", ("/annibale/bin/trollstorehelper", "list")),
