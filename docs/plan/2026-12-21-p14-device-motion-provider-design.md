@@ -1,101 +1,161 @@
-# P14 deviceMotion provider 详细设计（2026-12-21）
+# P14 deviceMotion SPU provider 详细设计（2026-12-21）
 
-## 1. 目标与边界
+## 1. 目标与当前结果
 
-本设计只处理 `CMMotionManager` 的 `CMDeviceMotion` 融合路径。适用范围为 REDMI K90 annibale、XNU 12377、iOS 26.6.2 23G90。原始 accel/gyro 虚拟 HID、`ReportInterval`、`Shake` 和 `copyEvent` 已由 input26 实现并通过真机验证；本文不重复修改这些路径。
+本设计覆盖 REDMI K90 annibale、XNU 12377、iOS 26.6.2 23G90 的 `CMDeviceMotion`、系统自动旋转和 Safari 横屏。`CMMotionManager` 的加速度、陀螺仪、磁力计以及 HID 触摸路径继续使用 input26 的虚拟服务。
 
-当前已验证事实：
+截至 `12377-p14spu36`，以下链路已在真机通过：
 
-- `CMMotionManager` 加速度和陀螺仪都能收到样本，5 秒约 31～36 个，无非法时间或非有限值。
-- `deviceMotionAvailable=1`、`deviceMotionActive=1`，但 `deviceMotion` 始终 `samples=0`。
-- `motion8` 使用固定参考系和 10 ms 间隔仍为零；`motion9` 在 accel/gyro 注册后重启 `locationd` 仍为零。
-- `locationd` 的 `CLSPUHIDDriverInterface::openHIDDriverInterface` 先取 HID service 的 registry ID，再走 `IORegistryEntryIDMatching`、`IOServiceGetMatchingService`、`IOCreatePlugInInterfaceForService`，最后通过插件接口打开 SPU driver。
-- input26 的虚拟 HID service 没有对应 IOService、父节点或 plugin，因此无法满足这条调用链。
+- 普通应用不写入任何 `CMMotionManager` 私有字段，`fDeviceMotionMode` 自动为 3，`isDeviceMotionActiveNoSim=1`。
+- `startDeviceMotionUpdatesUsingReferenceFrame:CMAttitudeReferenceFrameXArbitraryZVertical` 的 handler 在 10 秒内收到 63 个有效样本，`deviceMotion` 轮询接口收到 10 个有效快照。
+- 静止时 `gravity` 与原始加速度一致，`userAcceleration` 模长小于 `0.004 g`，姿态四元数模长为 1。
+- 设备处于横屏姿态且系统未锁定方向时，MotionCheck 与 Safari 页面均按横屏渲染。
+- 同轮 accel、gyro、mag 回调继续增长，三路 `bad=0`，系统进程没有重启。
 
-本设计的退出条件是：`CMDeviceMotion` mode 非零，5 秒内生成 gravity、userAcceleration 和 attitude；原始 accel/gyro 回归不退化；不能以修改 `locationd` 或重复注册 `0x20/0x8a` 虚拟服务代替 provider。
+本次不包含计步、抬手唤醒、磁力计硬铁／软铁校准、ALS 自动亮度、主动通话接近模式，以及已知方向的正负 90° 陀螺仪标定。
 
-## 2. 方案选择
-
-| 方案 | 描述 | 结论 |
-|---|---|---|
-| A. 保持原始 IMU | 只交付 accel/gyro，应用自行做简单姿态 | 可立即作为稳定基线；不满足 deviceMotion/自动旋转 |
-| B. 自编 MLB kext | 构建 `AppleSPUHIDDevice` kext，放入 kernel collection，由 IOHIDFamily 匹配 | 与 DroidVM 参考最接近；需要先解决 kext 预链接、PAC、依赖和启动顺序 |
-| C. 编入 XNU 镜像 | 将 provider 作为内核内建类，避免单独 kext 加载 | 需要 IOHIDDevice/IOHIDFamily 头文件和符号；当前源码树没有这些头，构建风险高 |
-| D. 修改 locationd | 绕过 SPU 接口或注入融合逻辑 | 违反当前模块边界，缺少公开契约，不采用 |
-
-推荐先完成 B 的静态和构建可行性验证，再决定是否进入 C。A 保持为可回退基线。
-
-## 3. provider 契约
-
-DroidVM 的 `package/DroidVMMotionHid.inc` 和 `package/DroidVMSensorProcessor.cpp` 提供了可对照的实现。K90 版本需要保持以下契约：
-
-| 项目 | 取值或行为 |
-|---|---|
-| 类名 | `AppleSPUHIDDevice`，继承 `IOHIDDevice` |
-| transport | `Transport=SPU` |
-| 基础属性 | `HIDDefaultBehavior=true`、`Built-In=true` |
-| plugin | `IOCFPlugInTypes[7ACF5332-1A35-4893-87CB-BA64E1887FAE] = AppleSPU.kext/PlugIns/AppleSPULib.plugin` |
-| 方向用户客户端 | `IOUserClientClass=AppleSPUHIDDeviceUserClient`，处理 selector 0～6 |
-| 加速度描述符 | HID sensor page，usage `0x20/0x73`，三个 signed 32-bit 字段 |
-| 陀螺仪描述符 | HID sensor page，usage `0x20/0x76`，三个 signed 32-bit 字段 |
-| 方向描述符 | `0x20/0x8a`，七个方向位和 `0xff15/2` 8 字节时间字段 |
-| 输入报告 | 加速度/陀螺仪各 12 B；方向为方向位加 8 B 时间 |
-| 报告节奏 | 10 ms 定时读取最新 SSC 样本，不重复发送相同 sequence |
-
-方向报告的语义必须与现有设计一致：方向位使用 `0x64 + UIDeviceOrientation`，父事件 type 10，子事件 `0xff15/2` 携带递增时间。backboardd 和 SpringBoard 不能同时打开同一个用户客户端；provider 要按源进程和 QoS 处理 open/close。
-
-## 4. 数据源与线程
-
-provider 不直接访问 ADSP，也不从用户态 input26 读取。数据路径固定为：
+## 2. 最终数据路径
 
 ```text
-SSC -> annibale_sensors kernel ring -> provider report -> IOHIDEventDriver
-     -> CoreMotion/locationd -> CMMotionManager/backboardd
+SSC accel / gyro
+  -> annibale_sensors V2 snapshot（received_at 为 AP Mach ticks）
+  -> input26 dispatch queue（50 ms 轮询最新样本）
+  -> input26_motion_fusion 6-DoF 融合
+  -> 0xff0c/0x0005 虚拟 HID 服务上的 52 字节 type-3 vendor-defined 事件
+  -> IOHIDVirtualServiceClientDispatchEvent
+  -> CoreMotion CLSensorFusionServiceSPU::populateDeviceMotion
+  -> CLDeviceMotion dispatcher
+  -> CMMotionManager / 应用进程
 ```
 
-内核需要向 provider 暴露最近 accel/gyro/方向快照和序号。第一版可以复用 `annibale_sensors` 的 V2 快照，但 provider 必须有自己的消费游标；不能把 input26 的 `copyEvent` 缓存当作内核时间源。provider 的 report 时间使用 `received_at` 或核对后的 SSC tick，不能使用 10 ms 定时器时刻冒充样本时间。
+自动旋转使用同轮的原始加速度和陀螺仪服务，`CLOrientationNotifier` 通过 `onAccelerometerData`、`onGyroData` 进入姿态路径，SpringBoard 保留控制中心的方向锁定策略。23G90 不需要依赖 `0x20/0x8a` 独立方向服务来产生设备方向。
 
-工作线程建议：
+SPU provider 还提供 `AppleSPUHIDDevice`、`AppleSPUHIDDriver`、`AppleSPUHIDService` 和 `AppleSPUHIDDeviceUserClient`，让 CoreMotion 的 `CLSPUHIDDriverInterface` 能按 registry ID 找到对象并完成 FastPath open。当前 23G90 的样本实际由虚拟 HID 服务事件回调送入 CoreMotion；FastPath selector 2 在整轮日志中没有出现，不能把 selector 2 作为样本链路的前置条件。
 
-1. `IOWorkLoop` 拥有定时器和 report 发送，所有 `IOHIDDevice` 调用在 work loop 上执行。
-2. 采样读取只拷贝固定大小快照，持锁时间不覆盖 `handleReport`。
-3. 方向变化单独维护上一次发送值和递增子时间；同态重发按现有 backboardd 的 late-join 需求处理。
-4. provider 停止时取消定时器、清空序号和方向状态；重新启动时先发首样本。
+线程边界如下：
 
-## 5. kext 集成与回退
+- `start_motion_poller` 在专用 dispatch queue 上创建 50 ms 定时器，accel、gyro、mag 轮询和 SPU 派发在该队列串行执行。
+- `spu6_fusion`、`spu6_fusion_report`、`spu6_fusion_report_timestamp` 只由该队列读写。
+- CoreMotion 属性回调只原子更新 `spu6_report_interval_us`，并向日志报告 usage 5 的 `ReportInterval`。
+- 事件时间使用传感器样本的 `received_at`，不能使用轮询触发时刻。
 
-当前 `xnu26/build-macos.sh` 明确跳过 `KEXT_CREATE_SYMBOL_SET`，并注明不加载 kext；因此不能把 DroidVM 源码复制到本仓后直接依赖运行时加载。实施顺序如下：
+## 3. 23G90 报文契约
 
-1. 先建立隔离的 23G90 ARM64E kext 构建记录，核对 `IOHIDFamily` 版本、导出的 `IOHIDDevice` 虚表槽、PAC discriminator 和 `AppleSPU.kext` 插件 UUID。
-2. 用 DroidVM 的空 provider 版本验证 `IOServiceGetMatchingService` 和 `IOCreatePlugInInterfaceForService`，不接 SSC 数据。
-3. 空 provider 成功后接入 accel/gyro 报告，最后再接方向报告和用户客户端。
-4. 内核启动参数控制 provider 是否注册；默认保持关闭，实验载荷显式开启。
-5. 失败时撤下 provider，保留原始 input26 accel/gyro 和 `CMMotionManager` 单路回调。
+`CLSensorFusionServiceSPU::populateDeviceMotion` 的 type-3 报文体固定为 52 字节。偏移和含义如下：
 
-每一步都必须保留旧内核、旧 ramdisk 和旧 input26 的可回退产物。不能把 provider 与 input26 的 HID reset 逻辑混在同一提交中。
+| 偏移 | 类型 | 字段 | 约束 |
+|---|---|---|---|
+| `0x00` | `uint8_t` | report type | 固定为 3 |
+| `0x01` | `uint16_t` | status | 固定为 `0x0100`，bit 8 表示已初始化 |
+| `0x03` | `uint8_t` | reserved | 0 |
+| `0x04` | `uint64_t` | client ID | 每产生一条融合样本递增，首值为 1 |
+| `0x0c` | 4 × `float` | quaternion x, y, z, w | 单位四元数，w 在最后 |
+| `0x1c` | 3 × `float` | rotationRate x, y, z | rad/s，已扣除估计偏置 |
+| `0x28` | 3 × `float` | userAcceleration x, y, z | g，等于实测加速度向量减姿态预测重力 |
 
-## 6. 验收矩阵
+四元数到设备坐标系重力的换算固定为：
 
-| 层级 | 判据 |
+```text
+gx =  2 * (qy * qw - qx * qz)
+gy = -2 * (qx * qw + qy * qz)
+gz =  2 * (qx * qx + qy * qy) - 1
+```
+
+事件通过 `IOHIDEventCreateVendorDefinedEvent(allocator, timestamp, 0xff0c, 5, 0, payload, 52, 0)` 创建，并调用 `IOHIDEventSetIntegerValue(event, 0x0004, 1)` 标记为内建事件。
+
+两类失败报文已经有真机对照：
+
+- 旧实现写入 `type=4`、全零 `status` 和 `clientID=0`，CoreMotion 日志显示 `variant,2,mode,1,status,0x00`，`CMDeviceMotion` handler 始终为零。type 4 走另一个 52 字节变体，不提供本路径需要的 userAcceleration。
+- type 3、`status=0x0100`、非零 `clientID` 后，同一服务日志显示 `variant,3,mode,1,status,0x100`，`clientID` 连续递增，handler 和 pull 接口都产生样本。
+
+## 4. 6-DoF 融合实现
+
+`input26_motion_fusion.c` 使用设备坐标系上的重力向量和角速度：
+
+1. 输入加速度 `annibale_motion_snapshot_v2.sample.xyz_milli` 是 milli-m/s^2，转换为 CoreMotion 重力向量 `g_meas = -xyz_milli / 1000 / 9.80665`。
+2. 输入陀螺仪 `xyz_milli` 是 milli-rad/s，转换为 rad/s；`received_at` 经 `mach_timebase_info` 转换为纳秒，相邻样本差限制在 `1 ms` 到 `250 ms`。
+3. 首个合法加速度用于初始化无航向参考的姿态。`g_meas` 归一化后取 `w = 1 - uz`、`qx = -uy`、`qy = ux`、`qz = 0`，随后归一化。合法范围使用 `|g_meas|^2 in [0.25, 4.0]`。
+4. 陀螺仪与预测重力之间使用互补反馈：仅当 `| |g_meas| - 1 | < 0.15` 时计算 `e = g_meas x g_predicted`，比例系数为 1.0，偏置积分系数为 0.02，偏置限制在 `±0.1 rad/s`。
+5. 使用 `q' = q * (0, omega)` 的右乘更新，半角步长为 `0.5 * dt`，每步归一化四元数。
+6. 输出 `userAcceleration = g_meas - g_predicted`；静止时两者接近，线性运动时产生对应分量。
+7. 首个陀螺仪样本只建立时间戳，不进行积分；首个合法融合输出前不会派发事件。`start_motion_poller` 每次启动都会重置融合状态。
+
+融合状态由 `input26_motion_fusion` 保存，输出结构 `input26_spu_motion_report` 在头文件中固定为 52 字节，并在编译期用 `_Static_assert` 校验。模块不依赖 CoreFoundation 或 IOKit，宿主测试可以直接编译执行。
+
+## 5. 内核与用户态实现
+
+| 文件 | 职责 |
 |---|---|
-| IOService | `IOServiceGetMatchingService` 返回对象，`IOCreatePlugInInterfaceForService` 返回成功 |
-| 插件 | `AppleSPULib` 的 query/open/sendCommand 成功，命令计数递增 |
-| deviceMotion | mode 非零，5 秒 samples > 0 |
-| gravity | 静止时模长约 1 g，翻面符号正确 |
-| userAcceleration | 静止接近零，直线运动有非零响应 |
-| attitude | 已知正负转动连续，无时间倒退 |
-| 自动旋转 | 应用支持横屏且系统未锁定时转动界面；锁定后界面不转 |
-| 回归 | 原始 accel/gyro、ALS、prox、触摸和 SpringBoard/backboardd PID 不退化 |
+| `hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleSPU.cpp` | 内建 `AppleSPUHIDDevice` 家族、SPU 属性、插件表、虚拟 IOService 两级父节点和 `AppleSPUHIDDeviceUserClient` |
+| `hackios-xnu-kernel/xnu/files/bsd/sys/annibale_sensors.h` | `ANNIBALE_SENSORS_SET_SPU_ID` 与 `ANNIBALE_SENSORS_SPU_EVENT` 内核／用户态 ABI |
+| `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_sensors.c` | 把虚拟 service registry ID 绑定到 provider，以及接收序列化 SPU 事件 |
+| `hackios-xnu-userland/userland/src/services/input26_motion_fusion.c` | 6-DoF 融合、四元数积分、偏置反馈和 52 字节报文 |
+| `hackios-xnu-userland/userland/src/services/input26_service.c` | 虚拟 `0xff0c/5` 服务、ReportInterval、事件创建与派发 |
+| `hackios-xnu-userland/userland/compile_targets.py` | 把融合模块加入 `input26-service` 目标 |
+| `hackios-xnu-userland/tools/tests/test-input26-motion.py` | ReportInterval、报文布局、静止重力和 90° 积分方向测试 |
 
-真机每轮只改变一个变量；先做空 provider，再做单一 accel 报告，再做 accel+gyro，最后做方向。发现整屏闪烁、GPU 停转或进程重启时立即退回 loader。
+内核 provider 的属性包括 `Built-In=true`、`Transport=SPU`、`HIDServiceSupport=true`、`UsagePercent=100`、`QueueSize=0x4000`。`IOCFPlugInTypes` 同时提供 AppleSPULib 的 `7ACF5332-1A35-4893-87CB-BA64E1887FAE`、`3BC5CC87-845E-48AB-A9C2-9436001BA68A` 和 IOHIDLib 的 `0B842ADD-C395-4352-95F6-6585EB515623`。
 
-## 7. 风险
+`AppleSPUHIDDeviceUserClient` 接受 `ashd` 与 FastPath 类型 `2`，内存类型 0 共享 16 KiB 缓冲区，selector 0、1、2 分别处理 open、close 和队列复制。selector 2 的共享布局为 `uint32_t length` 加序列化 `IOHIDEvent`；当前系统构建不调用该 selector，保留它是为了兼容同一 ABI 的 FastPath 客户端。
 
-- IOHIDFamily 与 23G90 的 ARM64E 虚表/PAC 契约可能和 DroidVM 的 24A446 不同，必须逐槽核对。
-- `AppleSPULib` 插件和 `AppleSPUHIDDeviceUserClient` 的 selector 可能与 K90 的 sandbox entitlement 不匹配；先只做只读 open，不发送真实配置。
-- provider 定时器和 input26 轮询会竞争 SSC 读取；首版应只保留一个内核消费者，避免重复读取。
-- 方向服务重新出现后可能回到 `AOP service doesn't exist` 路径；只有 provider 的 registry/plugin 和 `+0x180` 接口都通过后，才允许注册方向服务。
+input26 为每个 SPU usage 绑定连续 registry ID，先按前一个服务推断并调用 `ANNIBALE_SENSORS_SET_SPU_ID`，服务创建后再按实际 `IOHIDServiceClientGetRegistryID` 修正一次。usage 5 的 ReportInterval 写入 `spu6_report_interval_us`，0 停止派发，正值按微秒节流。事件同时调用 `IOHIDVirtualServiceClientDispatchEvent`，并序列化后投递到 `ANNIBALE_SENSORS_SPU_EVENT` 的事件槽。
 
-## 8. 当前决策
+## 6. 构建、测试与真机验收
 
-原始 accel/gyro 继续作为已完成能力保留；deviceMotion、融合姿态和自动旋转标记为未完成。DroidVM provider 仅作为下一阶段实现参考，不在本阶段直接复制进内核，也不重新开启独立方向虚拟服务。
+宿主测试：
+
+```sh
+python3 hackios-xnu-userland/tools/tests/test-input26-motion.py
+```
+
+用户态编译：
+
+```sh
+cd hackios-xnu-userland/userland
+COMPILE_ONLY=1 bash build.sh > /tmp/userland-build.log 2>&1
+```
+
+内核编译：
+
+```sh
+cd hackios-xnu-kernel
+bash xnu26/build-macos.sh > out/xnu26-build-p14spu36.log 2>&1
+python3 ../tools/k90auto/register-kernel.py 12377-p14spu36
+```
+
+最终内核 `hackios-xnu-kernel/out/xnu12377-p14spu36.bin` 的 SHA-256 为 `af9e4a2e255c363c686fdab2c2a25d3b24cec202af26bcfed5b09e9a3102e625`。最终轮 `kernel-12377-p14spu36-p14spu50` 的输入服务 SHA-256 为 `9eceedcb6429c06f575de5ddde882ec92778f3416200fee1f5e6b9421ae362a7`。
+
+真机结果使用公开 `CMMotionManager`，测试应用没有写入 `fDeviceMotionMode`：
+
+| 项目 | 最终读数 |
+|---|---|
+| 模式 | `mode=0x128/3/3`，`noSim=1/1` |
+| 运行时间 | 10.0 秒 |
+| accel | `n=67 bad=0 xyz=-0.8490 -0.0083 -0.5218` |
+| gyro | `n=62 bad=0 xyz=0.0000 0.0000 0.0000` |
+| mag | `n=50 bad=0 xyz=254.6 7.4 -300.8` |
+| DeviceMotion handler | `active=1 n=63 bad=0` |
+| DeviceMotion pull | `active=1 n=10 stamp=115.537` |
+| gravity | `-0.8520 -0.0081 -0.5235` |
+| userAcceleration | `0.0030 -0.0002 0.0017` |
+| attitude | `-1.0198 0.0081 0.0028` |
+| quaternion | `0.0042 -0.4881 -0.0007 0.8728` |
+
+MotionCheck PNG 截图位于 `docs/progress/evidence/k90auto/kernel-12377-p14spu36-p14spu50/run/png/shot-00718.png`。Safari 横屏 PNG 截图位于同轮 `run/png/shot-01016.png`。CoreMotion 日志 `run/s034.log` 中存在连续的 `variant,3,mode,1,status,0x100` 记录，且没有 `spu: registry match` 调试输出。
+
+## 7. 故障定位表
+
+| 现象 | 根因 | 核对点 |
+|---|---|---|
+| `deviceMotionAvailable=1` 但 mode 为 0 | 没有选择 SPU 融合服务 | 读取 `CMMotionManager` 的 mode，确认 provider、usage 5 服务和 registry ID |
+| `variant,2,status,0` | 写入了 type 4 或全零状态 | 改为 type 3、`status=0x0100`、非零 `clientID` |
+| handler 为零但日志有 SPU 样本 | 事件缺少 initialized 位或字段偏移错误 | 核对 52 字节布局、w 在最后、userAcceleration 在 `0x28` |
+| gravity 与原始加速度不一致 | 使用了轮询时间、错误符号或未归一化四元数 | 比较 `g_meas`、预测重力和 `received_at`；检查 `q` 的模长 |
+| Safari 仍按竖屏显示 | 系统方向锁定、横屏模型未闭合或传感器事件停止 | 检查控制中心锁定状态、SpringBoard 方向状态和 accel/gyro 回调 |
+| 样本率只有约 6 Hz | 当前 SSC 配置固定为低速率，input26 定时器按最新样本派发 | 记录 `stream config`、回调间隔和 `samples/s`，不要把请求的 10 ms 误报为实际 10 ms |
+
+## 8. 剩余边界
+
+当前 SSC accel、gyro 使用固定低速率，真机观察到约 5～6 Hz 的设备运动样本；提高速率需要同时设计按客户端请求切换 SSC 频率、空闲停流和功耗预算，不能直接修改单一常量。
+
+陀螺仪三轴符号和角速度尺度需要人工在三个轴完成已知正负 90° 转动后验收。磁力计校准、计步、抬手唤醒和 ALS／接近的完整行为继续按 [P14 传感器实现规格](2026-12-20-sensors-imu-als-design.md)中的后续条目推进。

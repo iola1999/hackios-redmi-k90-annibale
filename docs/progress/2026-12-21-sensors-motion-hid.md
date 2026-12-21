@@ -71,11 +71,13 @@ Gyroscope (rad/s): -0.0000 -0.0000 0.0000
 
 ## 5. 当前实现边界
 
-- `input26_service.c` 只创建 accel `0xff00/3` 和 gyro `0xff00/9` 两个运动服务，不再创建 `0x20/0x8a` 服务。
+- `input26_service.c` 创建 accel `0xff00/3`、gyro `0xff00/9` 和 mag `0xff00/0x0a` 三个运动服务，不再创建 `0x20/0x8a` 服务。
+- 磁力计事件使用 type 21，XYZ 以 `received_at` 为时间，服务在 `input26_mag.c` 中实现。默认启动，显式 `sensors_mag_diag=0` 可关闭；SSC 默认速率是 10 Hz。
+- 磁力计的 `ReportInterval` 已接入：CoreMotion 请求 `100000` 后按 100 ms 派发，请求 0 停止主动派发，`copyEvent` 仍可取最近样本。
 - 加速度事件使用 type 13，`0xd0000…2` 写 g，`0xd0003=0`；代码按原始 SSC 轴的负方向换算，待六面静置确认符号。
 - 陀螺仪事件使用 type 20，`0x140000…2` 写 rad/s，时间使用内核 AP 接收时刻。
 - `ReportInterval` 和 `Shake` 由 HID 回调保存；`DeviceOpenedByEventSystem` 只作为服务打开信号。
-- 运动服务尚未实现 type 13/20 的 `copyEvent` 缓存，也尚未实现方向事件。应用侧 `CMMotionManager`、融合姿态和自动旋转均未验收。
+- accel、gyro、mag 都有 `copyEvent` 缓存。独立方向事件仍未实现，融合姿态和自动旋转仍未验收。
 - 本轮不发布独立方向服务，避免重新进入 `AOP service doesn't exist` 的失败链。
 
 ## 6. 宿主与构建验证
@@ -149,27 +151,72 @@ samples=0
 | `motion7` | deviceMotion 参考系 | 33/32 样本 | `samples=0` | ✅ 单 PID |
 | `motion8` | 重复 deviceMotion | 31/34 样本 | `samples=0` | ✅ 单 PID |
 | `motion9` | 服务后重启 locationd | 35/36 样本 | `samples=0` | ✅ 单 PID |
+| `p14mag5` | 磁力计诊断与最小化 profile | SSC mag 8 个首样本，用户态派发 1 个 | 未验证 | ⚠️ 1125×2436 画布，Wi‑Fi 未就绪 |
+| `p14mag7` | 显式补回显示参数 | mag 300 个，`CMMagnetometerData` 32 个 | `samples=0` | ✅ 灵动岛恢复，Wi‑Fi 仍待查 |
+| `p14mag8` | 应用 `92` 补丁后的稳定启动 | 只开 mag，`CMMagnetometerData` 32 个 | `samples=0` | ✅ 默认画布、Wi‑Fi 与灵动岛恢复 |
+| `p14mag9` | 无传感器参数，验证默认表 | accel 31、gyro 31、mag 24 个公开样本 | `samples=0` | ✅ `en0` IPv4、默认路由与灵动岛通过 |
 
-## 11. deviceMotion 阻塞点
+## 11. deviceMotion 与 SPU provider 结果
 
-`locationd` 的 `CLSPUHIDDriverInterface` 发送路径位于 `0x101141970`。函数入口日志为 `Attempting to send command with reply to SPU`，对象 `+0x18` 为空时记录 `hidDriverInterface NULL, unable to send command`，并返回错误。该路径不是 accel/gyro 的普通虚拟 HID 回调；它要求一个可用的 SPU HID driver interface。
+最终工作版本为内核 `12377-p14spu36`、轮次 `kernel-12377-p14spu36-p14spu50`。内核 `AnnibaleSPU.cpp` 提供 `AppleSPUHIDDevice`、`AppleSPUHIDDriver`、`AppleSPUHIDService` 和 `AppleSPUHIDDeviceUserClient`；input26 发布 `0xff0c/5` 虚拟服务，并把 accel、gyro 的最新样本送入 `input26_motion_fusion.c`。
 
-`CLDeviceMotionControl::configure()` 在 `0x10075791c` 调用 `0x100757c8c`，后者进入 `0x101141970` 所代表的驱动接口。`motion9` 在 accel/gyro 服务就绪后重启 `locationd`，deviceMotion 仍为零样本，说明重启时序不足以建立该接口。当前 input26 只提供 `0x20/0x8a` 之外的原始 accel/gyro 虚拟服务，没有 `AppleSPUHIDDevice` provider，也没有 `Transport=SPU` 的 IOService 父节点。
+CoreMotion 的 `CLSensorFusionServiceSPU::populateDeviceMotion` 接收 52 字节 type-3 vendor 报文：
 
-因此 deviceMotion、姿态融合和自动旋转应保持未完成状态。可行的后续方向只有两个：在核心里补一个满足 SPU HID driver 契约的 provider，或改变系统策略让 `locationd` 走普通 IMU 融合路径。第二条目前没有静态证据支持；继续重复注册 HID 服务不会改变这一阻塞。
+- `status=0x0100`、`clientID` 连续递增，四元数按 `x,y,z,w` 排列。
+- `rotationRate` 位于 `0x1c`，单位 rad/s；`userAcceleration` 位于 `0x28`，单位 g。
+- 事件时间使用样本 `received_at`，事件字段 4 标记为内建。
 
-调用链、provider 前置条件和两条后续路径见 [deviceMotion 与 SPU 驱动接口分析](../analysis/2026-12-21-p14-device-motion-spu.md)。
+最终轮公开 API 读数如下：
 
-### 11.1 provider 前置条件
+| 项目 | 读数 |
+|---|---|
+| mode | `0x128/3/3`，`noSim=1/1` |
+| handler | 10 秒 63 个有效样本 |
+| pull | 10 个有效快照，`stamp=115.537` |
+| gravity | `-0.8520 -0.0081 -0.5235` |
+| userAcceleration | `0.0030 -0.0002 0.0017` |
+| attitude | `-1.0198 0.0081 0.0028` |
+| quaternion | `0.0042 -0.4881 -0.0007 0.8728` |
+| Safari | 未锁定方向时按横屏渲染 |
 
-`CLSPUHIDDriverInterface` 需要一个非空的接口对象；当前 input26 的虚拟服务只存在于 HID 事件系统，没有对应的 IORegistry 条目、两级父节点或 SPU 插件。要把该接口接上，至少需要以下能力：
+测试应用没有写入 `fDeviceMotionMode`；CoreMotion 日志出现连续的 `variant,3,mode,1,status,0x100`。FastPath selector 2 没有出现，样本通过虚拟 HID 事件回调进入 CoreMotion。详细接口、报文偏移和融合参数见 [deviceMotion SPU provider 设计](../plan/2026-12-21-p14-device-motion-provider-design.md)，静态调用链见 [SPU 接口分析](../analysis/2026-12-21-p14-device-motion-spu.md)。
 
-| 前置项 | 当前状态 | 验收方式 |
-|---|---|---|
-| `AppleSPUHIDDevice` 或等价的 IOService provider | 无 | `IOServiceGetMatchingService` 能返回对象，且 `CLSPUHIDDriverInterface` 能取得接口 |
-| `Transport=SPU` 与 `HIDServiceSupport=true` 属性 | 无，虚拟服务使用 SPI | 事件系统匹配后属性可由 `IOHIDServiceClientCopyProperty` 读回 |
-| 两级父节点和 HID 插件 | 无 | `CLDeviceMotionControl::configure()` 不再走 `hidDriverInterface NULL` 分支 |
-| 驱动命令发送与回复 | 无 | `0x101141970` 的 `send command with reply` 返回成功，收到配置回复 |
-| 设备运动 mode | 0 | `CMMotionManager` 的 deviceMotion 模式非零，5 秒样本数大于零 |
+## 12. 磁力计、默认参数与最终回归（2026-12-21）
 
-这些条件涉及内核 IOService 生命周期和用户态驱动协议，不能通过给 input26 再增加一个 `0x20/0x8a` 虚拟服务完成。当前可靠交付范围保留原始 accel/gyro、`ReportInterval`、`Shake` 和 CoreMotion 单路回调；融合、方向和自动旋转继续保持实验状态。
+### 12.1 磁力计链路
+
+`annibale_sensors_mag_xyz()`、`ANNIBALE_SENSORS_GET_MAG_V1/V2`、SSC `mag` SUID、10 Hz 流配置和 type 21 HID 服务已经接通。`p14mag5` 的 SSC 日志出现 `mag #1` 到 `mag #8`，状态为 3；`p14mag7` 和 `p14mag8` 的用户态首样本为：
+
+```text
+input26: motion mag seq=1 xyz=259481,5558,-304913 sent=1
+input26: magnetometer report interval us=100000
+```
+
+`MotionCheck` 使用公开 `CMMagnetometerData`，5 秒收到 24 到 32 个有效样本，时间戳递增，`invalid=0`、`outOfOrder=0`。这说明 `0xff00/0x0a` 与 type 21 已被 CoreMotion 接受。当前读数是原始磁场，`mag_cal` 的独立校准与航向仍待验证；该字段不能直接当作已校准真北结果。
+
+测试应用已改为持续刷新版本：三路传感器按 10 Hz 订阅，界面每秒更新一次，进入后台时停止；`p14mag9` 的截图 `kernel-12377-p14mag3-p14mag9/run/default-home.png` 记录到 `elapsed=103.0 s`、加速度 647 个、陀螺仪 672 个、磁力计 551 个样本。`deviceMotion` 仍为零，自动旋转没有恢复。
+
+### 12.2 默认参数与显示回归
+
+`p14mag5` 使用 minimal profile 时没有显示参数，内核按旧画布初始化，出现状态栏安全区缺失和灵动岛不显示。`p14mag7` 显式补回 `fbwidth=1206 fbheight=2622 fbpitch=460 fb_flip=2` 后恢复。根因是当前增量源码树没有应用 `xnu26/patches/92-pexpert%gen%bootargs.c.patch`，`boot_defaults=1` 没有进入内核默认值解析；该补丁加入源码并重建后，`p14mag8` 不再需要这些显示参数。
+
+最终的 `p14mag9` 载荷命令行只有 307 字节，没有传感器、显示或 Wi‑Fi 开关。内核日志确认：
+
+```text
+MiniIOMobileFramebuffer: display 1206x2622 on a panel of 1156x2510
+MiniIOMobileFramebuffer: resting island black on the panel at 397,40, 362x106
+sensors-ssc: mag stream config: 10 Hz
+```
+
+`wifi-ready.py` 在 `p14mag9` 报告 `en0` 有 IPv4 和默认路由。SpringBoard、backboardd 保持单 PID，`summary.py` 报告 `panic=0`、`crashes=0`。
+
+### 12.3 默认值落点与仍需验收
+
+`ANNIBALE_BOOT_DEFAULTS` 现在包含 `sensors_accel_diag=1 sensors_gyro_diag=1 sensors_mag_diag=1`，`input26` 的磁力计服务默认启动，显式 `sensors_mag_diag=0` 仍可关闭。默认参数通过内核解析，不再堆在每次载荷的命令行里。
+
+仍需验收：
+
+- 陀螺仪三轴符号和角速度尺度尚未用已知正负 90° 转动标定；当前设备运动样本约 5～6 Hz，动态 SSC 速率和功耗预算尚未接入。
+- 磁力计轴向、硬铁偏置、`mag_cal` 与 `CLHeading` 尚未用可控磁场源校准。
+- 计步、抬手、后置光感和频闪仍只有静态契约，没有接入公开 API 或完成真机行为验收。
+- 接近的主动通话模式、真实遮挡和停流恢复仍待人工操作。
