@@ -186,6 +186,23 @@ class BootClockCases:
                 self.assertFalse(any(args[0] == "stage" for args in self.sent(root)))
                 self.assertFalse((base / "run/staged-payload.bin").exists())
 
+    def test_clock_expansion_requires_both_ends_to_support_long_arguments(self):
+        kernel = b"annibale.bootargs.v3:4096"
+        cmd = (self.CMDLINE + " pad=").ljust(838, "x") + " last=7"
+        for image, capacity in ((b"old", "4096"), (kernel, ""), (kernel, "4096")):
+            with self.subTest(image=image, capacity=capacity), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                base = self.prepare(root, cmdline=cmd, kernel=image)
+                result = self.invoke(root, base, FB_LINE_LENGTH=capacity, FB_AFTER_STOP="returned")
+                if image != kernel or not capacity:
+                    self.assertIn("requires a 4 KiB kernel and loader", result.stderr)
+                    self.assertFalse(any(call[0] == "stage" for call in self.sent(root)))
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr)
+                entries = self.xnup_entries((base / "run/staged-payload.bin").read_bytes())
+                self.assertEqual(entries[b"kernel4k"][24:24+len(image)], image)
+                self.assertTrue(entries[b"cmdline"][24:].rstrip(b"\0").endswith(cmd.encode()))
+
     def test_round_retry_archives_staged_bytes_and_refreshes_epoch(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -51,6 +51,10 @@ screenrec_mtime = Path(screenrec.__file__).stat().st_mtime
 MEMSIZE_ALIGN = 0x02000000
 MEMSIZE_FALLBACK = 0x180000000
 MEMSIZE_MAX = 0x380000000
+# Mirrors xnuloader/mkpayload.py after the worst-case loader additions and NUL.
+LEGACY_MAX = 1024 - 174 - 1
+EXTENDED_MAX = 4096 - 174 - 1
+EXTENDED_ABI = b"annibale.bootargs.v3:4096"
 
 
 def digest(path):
@@ -87,18 +91,26 @@ def payload_entries(path):
                 name = name_raw.split(b"\0", 1)[0].decode("ascii")
             except UnicodeDecodeError as error:
                 raise SystemExit(f"refusing to run: {path} has a non-ASCII entry name") from error
+            extended = name == "kernel4k"
+            if extended:
+                name = "kernel"
             if not name or name in entries or b"\0" not in name_raw:
                 raise SystemExit(f"refusing to run: {path} has an invalid or duplicate entry name")
             hasher = hashlib.sha256()
             value = bytearray() if name in ("cmdline", "memsize") else None
             if value is not None and size > 4096:
                 raise SystemExit(f"refusing to run: oversized {name} entry")
+            can_extend = False
+            tail = b""
             remaining = size
             while remaining:
                 chunk = source.read(min(1 << 20, remaining))
                 if not chunk:
                     raise SystemExit(f"refusing to run: {path} ends inside entry {name}")
                 hasher.update(chunk)
+                if name == "kernel" and not can_extend:
+                    can_extend = EXTENDED_ABI in tail + chunk
+                    tail = chunk[1 - len(EXTENDED_ABI):]
                 if value is not None:
                     value.extend(chunk)
                 remaining -= len(chunk)
@@ -108,6 +120,8 @@ def payload_entries(path):
                 raise SystemExit(f"refusing to run: {path} ends inside entry padding")
             offset += padding
             entries[name] = {"bytes": size, "sha256": hasher.hexdigest()}
+            if name == "kernel":
+                entries[name].update(offset=entry_start, extended=extended, can_extend=can_extend)
             if value is not None:
                 if not value.endswith(b"\0") or b"\0" in value[:-1]:
                     raise SystemExit(f"refusing to run: invalid {name} terminator")
@@ -116,6 +130,11 @@ def payload_entries(path):
                     entries[name]["span"] = (entry_start, offset)
     if not ended:
         raise SystemExit(f"refusing to run: {path} has no final XNUP terminator")
+    if "kernel" in entries and "cmdline" in entries:
+        kernel = entries["kernel"]
+        limit = EXTENDED_MAX if kernel["extended"] else LEGACY_MAX
+        if (kernel["extended"] and not kernel["can_extend"]) or len(entries["cmdline"]["text"]) > limit:
+            raise SystemExit("refusing to run: command line incompatible with kernel entry")
     return entries
 
 
@@ -135,14 +154,17 @@ def clock_cmdline(cmdline, mode, epoch):
     # Put the epoch first so the loader's bounded command-line copy retains it.
     without_epoch = re.sub(pattern + r"[ \t]?", "", cmdline)
     result = f"boot_epoch={epoch} {without_epoch}"
-    # Xnuloader's 1024-byte buffer also needs room for up to 162 loader-supplied bytes.
-    if len(result) > 1023 - 162:
+    if len(result) > EXTENDED_MAX:
         raise SystemExit("refusing to run: the refreshed cmdline leaves no room for loader arguments")
     return result
 
 
 def stage_boot_payload(source_path, destination, entries, source_sha, cmdline):
-    """Stream the checked template, replacing only its XNUP cmdline entry."""
+    """Refresh the command line, selecting the extended kernel entry if needed."""
+    kernel = entries["kernel"]
+    extended = len(cmdline) > LEGACY_MAX
+    if len(cmdline) > EXTENDED_MAX or (extended and not kernel["can_extend"]):
+        raise SystemExit("refusing to stage: command line exceeds kernel capacity")
     entry_start, entry_end = entries["cmdline"]["span"]
     data = cmdline.encode("ascii") + b"\0"
     entry = struct.pack("<16sII", b"cmdline", len(data), 0) + data + bytes(-len(data) % 16)
@@ -174,20 +196,27 @@ def stage_boot_payload(source_path, destination, entries, source_sha, cmdline):
                 count -= len(chunk)
 
         emit(struct.pack("<II", magic, new_size))
-        copy(entry_start - 8)
-        original_hash.update(source.read(entry_end - entry_start))
-        emit(entry)
-        copy(size + 8 - entry_end)
+        changes = [(entry_start, entry_end, entry)]
+        if extended != kernel["extended"]:
+            offset = kernel["offset"]
+            changes.append((offset, offset + 16, struct.pack("<16s", b"kernel4k" if extended else b"kernel")))
+        for start, end, replacement in sorted(changes):
+            copy(start - source.tell())
+            original_hash.update(source.read(end - start))
+            emit(replacement)
+        copy(size + 8 - source.tell())
         if source.read(1) or original_hash.hexdigest() != source_sha:
             raise SystemExit("refusing to run: XNUP template changed before staging")
         draft.flush()
         candidate = Path(draft.name)
         actual_sha = digest(candidate)
         verified = payload_entries(candidate)
+        expected_kernel = dict(kernel, extended=extended)
+        if kernel["offset"] >= entry_end:
+            expected_kernel["offset"] += new_size - size
         if (actual_sha != new_hash.hexdigest()
                 or verified["cmdline"]["text"] != cmdline
-                or {k: v for k, v in verified.items() if k != "cmdline"}
-                != {k: v for k, v in entries.items() if k != "cmdline"}):
+                or verified != {**entries, "cmdline": verified["cmdline"], "kernel": expected_kernel}):
             raise SystemExit("refusing to run: refreshed payload failed readback")
         # Publish the private staging file only after readback. The template stays reusable.
         os.link(draft.name, destination)
@@ -253,7 +282,9 @@ def reuse_payload(source_round, destination, extra):
         private += " wifi_mac=" + address
         cmdline += " wifi_mac=@factory"
         manifest["factory_wifi_cmdline_sha256"] = hashlib.sha256(private.encode()).hexdigest()
-    clock_cmdline(private, "host", 1800000000)
+    refreshed = clock_cmdline(private, "host", 1800000000)
+    if len(refreshed) > LEGACY_MAX and not entries["kernel"]["can_extend"]:
+        raise SystemExit("refusing to reuse: refreshed command line requires a 4 KiB kernel")
     destination.mkdir(mode=0o700)
     prepared = stage_boot_payload(payload, destination / "handoff.bin", entries, manifest["payload"]["sha256"], private)
     prepared["path"] = str(destination / prepared["path"])
@@ -424,6 +455,9 @@ clock_mode = os.environ.get("K90_BOOT_CLOCK", "host")
 clock_sample = time.monotonic()
 boot_epoch = int(time.time()) if clock_mode == "host" else None
 actual_cmdline = clock_cmdline(cmdline, clock_mode, boot_epoch)
+if len(actual_cmdline) > LEGACY_MAX:
+    if not entries["kernel"]["can_extend"] or variable("boot-line-length", check=False) != "4096":
+        raise SystemExit("refusing to stage: long command line requires a 4 KiB kernel and loader")
 if clock_mode == "host":
     payload = run / "staged-payload.bin"
     staged = stage_boot_payload(payload_path, payload, entries, expected["payload"], actual_cmdline)

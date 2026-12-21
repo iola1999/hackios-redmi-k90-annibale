@@ -1388,7 +1388,7 @@ WDS 全程关闭，未取得逐订阅 NAS 或 DSD 读数。`cmcc-slot-one-late-r
 
 #### 12 月 16 日联通单卡开机后无服务
 
-[#20](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20) 使用顶层 `6356a5a`、内核 `80ace49`。该机 UFS 报告 `bRPMB_ReadWriteSize=248`，驱动却将所有设备的单次传输限制为 64 帧。宿主已复现这处读取失败，修复后的基带状态待原机验证。
+[#20](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20) 使用顶层 `6356a5a`、内核 `80ace49`。该机 UFS 报告 `bRPMB_ReadWriteSize=248`，驱动却将所有设备的单次传输限制为 64 帧。宿主已复现这处读取失败。
 
 - 第 40 秒：QTEE 请求读取 82 帧（41,984 字节）。响应能放入 65,536 字节的监听器缓冲区，但 `ufshc_rpmb_xfer()` 在提交 `SECURITY PROTOCOL IN` 前返回 `EINVAL`。日志为 `e=22 num_blks=82 cnt=82 spi_blks=82 req_type=0x04 rel_wr=248`。
 - 第 40 至 43 秒：`CPFM op=4` 共四次返回 `res=20`。首笔 `qteels` 记录为 `status=6 resp=0B send_err=0`，即成功发出了校验失败的应答。
@@ -1397,3 +1397,24 @@ WDS 全程关闭，未取得逐订阅 NAS 或 DSD 读数。`cmcc-slot-one-late-r
 `annibale_ufshc_rpmb.inc` 的传输入口和命令白名单改用同一项长度检查，按设备描述符和 UFS 槽位缓冲区容量限制传输。QTEE 可以跳过 `RPMB_INIT` 直接读取，驱动保留它提供的请求帧。
 
 `test-annibale-qtee.py` 使用实际监听器、RPMB 传输和命令检查代码，模拟控制器。旧代码复现了相同的 `e=22`。修复后，248 帧配置一次读回 82 帧，64 帧配置按两份请求分别读回 64 和 18 帧。超出设备或槽位容量的请求仍被拒绝。
+
+`v0.3.4` 的内核 `9ff16cf3` 已包含修复 `c8102945`。[12 月 18 日原机反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20#issuecomment-7840928978)显示，测试内核下联通单卡大多数时候能持续驻留 5G。偶发无信号时未采到日志，原因待查。
+
+#### 12 月 21 日双卡激活指示复核
+
+[#20 后续反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20#issuecomment-7904150476)涉及移动与联通双卡。内核 `42c4e94f` 已按槽位分别保存 SIM 身份，拔卡时清理未完成的读取，并按订阅分开 NAS 端口。
+
+内核 `42c4e94f` 的 `annibale_bb_activation.h` 将卡预置 TLV `0x50/0x51` 设为 `2`，与 23G90 的逐卡解析结果有冲突。按本地系统镜像中的指令和字符串表计算，两槽结果相同。
+
+| TLV 原值 | 命令驱动写入的值 | CommCenter 的 `CardProvisionedState` | 日志名称 |
+|---|---|---|---|
+| 2 | 1 | 3 | `kCardProvisionedStateProvisioningFailed` |
+| 3 | 2 | 1 | `kCardProvisionedStateProvisioned` |
+
+- `libCommCenterMCommandDrivers.dylib` 在 `0x23e29c320` 和 `0x23e29c694` 分别读取 `0x50` 和 `0x51`。回调 `0x23e29db14` 和 `0x23e29dcac` 从常量 `0x402010300` 中按原值选一个字节，分别写入偏移 8 和 9。
+- `CommCenter` 在 `0x1012e3010` 对 `getCardProvisioningStatusVersion() == 1` 另行处理。逐卡分支在 `0x1012e3110` 选取对应槽位的字节，减一后查 `0x10198f00c` 的表 `{3, 1, 2}`。该表的输入已经过命令驱动转换。
+- `libCommCenterBase.dylib` 的 `subscriber::asString(CardProvisionedState)` 位于 `0x23defa360`，名称表起于 `0x2791b1420`。以上结论仅适用于卡预置字段，服务预置字段 `0x4f` 单独解析。
+
+[外部测试记录](https://github.com/K90Hackios-Dev/hackios-redmi-k90-annibale/blob/3a3e6a83e21ff2e273539086424e2fb8b1648326/docs/analysis/2026-12-21-k90-dualsim-nx789j.md)报告卡 2 数据、VoLTE 和 IMS 短信可用。该轮同时调整了激活时机，启用 `bb_wds_attach=2`。[外部内核](https://github.com/K90Hackios-Dev/hackios-xnu-kernel/commit/bf264d01d774fddf911d538a5d41b2125deb68b9)还指定了联通 APN `3gnet`，向客户端合成 WDS 连接指示。单改预置值的效果和原机实际执行的分支仍待真机确认。
+
+本轮只将两个卡预置字段的值改为 `3`，保留 `0x4f=2` 和原有发送时机。更新后的 `test-annibale-bb-activation.py` 在旧实现上失败，修改后单卡、双卡和仅卡 2 的报文检查均成功。`test-annibale-qtee.py` 及桥接、复用和读取测试也成功。宿主测试未运行原版 CommCenter。

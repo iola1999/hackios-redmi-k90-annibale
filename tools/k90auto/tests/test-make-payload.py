@@ -226,17 +226,18 @@ class MakePayloadValidationTests(unittest.TestCase):
             self.assertEqual(entries_env["identity"], b"v57\0")
             cmdline = entries_env["cmdline"].rstrip(b"\0").decode()
             self.assertEqual([arg for arg in cmdline.split() if arg.startswith("wifi_awdl=")], ["wifi_awdl=1"])
-            self.assertTrue({"pcie=10", "wifi_station=1", "wifi_mac=" + FACTORY, "bt=4", "cam=5",
+            self.assertTrue({"pcie=10", "wifi_station=1", "wifi_ba=1", "wifi_mac=" + FACTORY, "bt=4", "cam=5",
                              "touchscreen=2", "buttons=1", "battery=1", "metal=1",
                              "modem=3", "bb=1", "ipa_data=1", "modem_no_wds=0",
                              "bb_sim_activation=1", "modem_nas_usage=2"}
                             <= set(cmdline.split()))
+            self.assertFalse(any(word.startswith("sensors_") for word in cmdline.split()))
             self.assertNotIn(FACTORY, str(manifest_env))
             self.assertEqual(manifest_env["factory_wifi_cmdline_sha256"], hashlib.sha256(cmdline.encode()).hexdigest())
 
             r_cli = self.invoke(
                 ["--memsize", "300000000", "--identity=v57", "12377-test", "r-cli", "out/pack/root.apfs",
-                 "-v modem=3 modem_no_wds=1 wifi_awdl=0"],
+                 "-v modem=3 modem_no_wds=1 wifi_awdl=0 wifi_ba=0"],
                 {"K90_EVIDENCE": str(evidence)},
                 cwd=root,
             )
@@ -251,6 +252,7 @@ class MakePayloadValidationTests(unittest.TestCase):
             args = entries_cli["cmdline"].rstrip(b"\0").decode().split()
             self.assertEqual([arg for arg in args if arg.startswith("wifi_awdl=")], ["wifi_awdl=0"])
             self.assertIn("wifi_station=1", args)
+            self.assertEqual([arg for arg in args if arg.startswith("wifi_ba=")], ["wifi_ba=0"])
             self.assertEqual(entries_cli["memsize"], b"300000000\0")
             self.assertEqual(entries_cli["identity"], b"v57\0")
 
@@ -276,7 +278,7 @@ class MakePayloadValidationTests(unittest.TestCase):
             args = manifest["cmdline"].split()
             for expected in ("battery=1", "pcie=10", "cam=5", "wifi_awdl=1", "dl_max=1", "modem=3", "bb=1"):
                 self.assertIn(expected, args)
-            for absent in ("touchscreen", "metal", "bt", "wifi_station", "fb_hz", "boot_defaults"):
+            for absent in ("touchscreen", "metal", "bt", "wifi_station", "wifi_ba", "fb_hz", "boot_defaults"):
                 self.assertNotIn(absent, [arg.split("=", 1)[0] for arg in args])
 
             minimal = self.invoke(["--minimal", "12377-test", "min", "out/pack/root.apfs", "pcie=0"], env, cwd=root)

@@ -228,7 +228,11 @@ cmdline = (f"debug=0x10e rootdev=md0 root_apfs=ufs_darwin ufs=2 ufs_native=1 lau
 table = kernel_defaults()
 if not minimal and " ".join(f"{key}={value}" for key, value in table.items()).encode() not in kernel.read_bytes():
     named = boot_options(cmdline)
-    cmdline += "".join(f" {key}={value}" for key, value in table.items() if key not in named)
+    # SPU kernels have carried these three defaults since the provider landed.
+    # Expanding them on older kernels overflows the loader's command line.
+    spu_defaults = {"sensors_accel_diag", "sensors_gyro_diag", "sensors_mag_diag"}
+    cmdline += "".join(f" {key}={value}" for key, value in table.items()
+                       if key not in named and key not in spu_defaults)
     print(f"{kernel} has no ANNIBALE_BOOT_DEFAULTS of this tree: the command line carries them", file=sys.stderr)
 # Fail here rather than discover it 400 seconds into a run: a payload that boots into a desktop with
 # two icons looks exactly like a registration problem, and it took two days to see that the cache

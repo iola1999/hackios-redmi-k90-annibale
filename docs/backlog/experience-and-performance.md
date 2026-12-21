@@ -89,12 +89,13 @@
 | --- | --- | --- |
 | [S3](platform.md) | 超过 35 °C 的 BQ、sysctl 与 IOKit 温度均已核对，powerd 温度分桶待验 | 待验收 |
 | [P2](platform.md) | 触觉反馈与手电档位 | 待验收 |
-| [P3](platform.md) | 四次设置扫描正常完成，噪声与固件一致，已关联发送速率实测 867 Mbit/s。固件取消、超时及高干扰漫游待验 | 待验收 |
+| [P3](platform.md) | 四次设置扫描正常完成，噪声与固件一致，已关联发送速率实测 867 Mbit/s。[#40](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40#issuecomment-7890342332) 收包与重连修复待实测，固件取消、超时及高干扰漫游待验 | 待验收 |
 | [P27](platform.md) | 首次搜索并加入 Wi-Fi 等待约两分钟。已在宿主复现关联时丢弃排队扫描，原场景的耗时分布待查 | 待排查 |
 | [P28](platform.md) | 能扫描到 Wi-Fi，输入密码后提示无法加入网络。待核对故障机的关联请求汇总 | 待排查 |
 | [P13 无卡待机](platform.md) | [#5](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/5) 未复现状态栏持续转圈，待同版本有卡对照 | 待验收 |
 | [P13 RPMB](platform.md) | [#20](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20) 联通单卡开机后无服务，待原机复测基带许可校验与持续注册 | 待验收 |
 | [P13 双卡](platform.md) | [#18](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/18) 电信与广电双卡时运营商显示和业务异常，待同机单卡对照 | 待排查 |
+| [P13 双卡](platform.md) | [#20 后续反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20#issuecomment-7904150476) 移动与联通双卡时卡 2 业务异常，已修改预置值，待真机对照 | 待验收 |
 | [P5](platform.md) | K90 已在 3 Mbaud 收齐短应答，完成固件下载、Reset 和系统交接。耳机配对、重连与持续音频待验 | 待验收 |
 | [P7](platform.md) | 蓝牙名称与扫描条件 | 待验收 |
 | [P8](platform.md) | 充电状态与功率 | 待验收 |

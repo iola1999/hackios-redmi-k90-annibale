@@ -41,9 +41,9 @@ python3 tools/k90auto/gestures.py docs/progress/evidence/k90auto/kernel-NAME-LAB
 python3 tools/k90auto/frame-split.py docs/progress/evidence/k90auto/kernel-NAME-LABEL 120   # 第二个参数是 fb_hz
 ```
 
-`make-payload.py` 把内核、辅助盘和启动参数打成载荷，打印本轮目录。已完成功能的启动参数是内核默认值，见 [`annibale_boot_defaults.h`](../../hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h)；命令行只带 loader、init、launchd 与注入库要读的参数（[`boot_profile.py`](boot_profile.py) 的桌面配置）和基带一组参数。第四个参数覆盖默认值和配置中的同名键。旧内核里没有这份默认值时，`make-payload.py` 把默认值写进命令行。`--minimal` 传 `boot_defaults=0` 关闭内核默认值，只保留必需参数和显式传入的参数，供底层诊断。常规测试直接使用 [`cycle.py`](cycle.py)。
+`make-payload.py` 把内核、辅助盘和启动参数打成载荷，打印本轮目录。已完成功能的启动参数是内核默认值，见 [`annibale_boot_defaults.h`](../../hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h)；命令行只带 loader、init、launchd 与注入库要读的参数（[`boot_profile.py`](boot_profile.py) 的桌面配置）和基带一组参数。第四个参数覆盖默认值和配置中的同名键。旧内核缺少当前默认表时，`make-payload.py` 展开兼容参数。SPU 的三项传感器开关随支持它们的内核提供，仍可在命令行显式指定。`--minimal` 传 `boot_defaults=0` 关闭内核默认值，只保留必需参数和显式传入的参数，供底层诊断。常规测试直接使用 [`cycle.py`](cycle.py)。
 
-`wifi_station=1` 是内核默认值，桌面配置和独立启动镜像在命令行传 `wifi_awdl=1`。接收范围沿用系统设置。对照测试可给 `cycle.py` 传 `--boot-args wifi_awdl=0`，保留普通 Wi-Fi。隔空投送验收前先确认 `kern.annibale.bt_ready=1`，再检查 `awdl0`、发送完成状态和收件内容。
+`wifi_station=1` 和 `wifi_ba=1` 是内核默认值，桌面配置和独立启动镜像在命令行传 `wifi_awdl=1`。接收范围沿用系统设置。对照测试可给 `cycle.py` 传 `--boot-args wifi_awdl=0`，保留普通 Wi-Fi。隔空投送验收前先确认 `kern.annibale.bt_ready=1`，再检查 `awdl0`、发送完成状态和收件内容。
 
 | 变量 | 默认值 | 作用 |
 |---|---|---|
@@ -112,6 +112,19 @@ python3 tools/k90auto/push-tree.py - 本机目录 /private/var/annibale/baseband
 - 速度：`kernel-12377-s2h-s2h` 与 `kernel-12377-s2n-s2n` 两轮的 `commands.jsonl` 中，一个 15 MiB 分片的 `stage` 用时 0.43～0.52 s（约 30 MB/s），annsh 写入这一片用时 32～70 ms；每条 annsh 命令或每次推送的往返中位约 1 s，其中约 0.5 s 是 `run-auto.py` 主循环的固定休眠。逐文件传输每个文件 5 次往返，s2n 推送 323 个传感器小文件平均每个 4.6～5.1 s，s2h 推送基带镜像合计 1.9 MB/s。`run-auto.py` 现在在休眠期间发现请求即提前处理；归档传输的实测速度待上机补充。
 
 `devpush.py` 的 `push_archive` 与 `push_tree` 实现两种传输，`push-weights.py` 也调用 `push_tree`；设备侧解包在 [`annsh_untar.inc`](../../hackios-xnu-userland/userland/src/apps/annsh_untar.inc)。离线检查为 `python3 tools/k90auto/tests/test-push-tree.py`：用模拟的 annsh 与 fastboot 覆盖两种传输的分片、跳过与重传、各类失败的退出码、三种通道，以及 `push-weights.py` 经 `devpush.py` 的推送与核对；模拟手机的 `untar` 运行本机编译的 `annsh_untar.inc`。`hackios-xnu-userland/tools/tests/test-annsh-untar.py` 在 ASan／UBSan 下检查解包规则。
+
+### 3.2 启动命令行容量
+
+长度按实际写入的字节计算，包含展开后的 Wi-Fi 地址和运行时加入的 `boot_epoch`。两种格式均预留 174 字节给 loader，末尾再留一个空字符。
+
+| 载荷参数长度 | XNUP 内核条目 | 使用条件 |
+|---|---|---|
+| 0 至 849 字节 | `kernel` | 沿用第 2 版启动参数布局，可用原驻留 loader |
+| 850 至 3921 字节 | `kernel4k` | 新内核和支持 4096 字节参数区的 loader，用户态也需更新以读取完整的 `kern.bootargs` |
+
+`mkpayload.py` 按内核能力和命令行长度选择格式。第 3 版在 `memSizeActual` 后追加参数区，保留原有字段的偏移。旧 loader 跳过 `kernel4k` 条目，无法启动长命令行载荷。
+
+`run-auto.py` 刷新时间后重新选择格式。长命令行要求 `getvar boot-line-length` 返回 `4096`，能力不足时在上传前停止。使用主机时钟时，模板还要为 `boot_epoch` 和分隔空格留出 22 字节。
 
 ## 4. 判读
 

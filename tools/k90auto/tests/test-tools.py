@@ -91,6 +91,8 @@ elif args[:1] == ["getvar"]:
         say("boot-menu: " + ("active" if state.startswith("idle") and not held else "off"))
     elif key == "build-id":
         say("build-id: " + os.environ.get("FB_BUILD_ID", "unknown"))
+    elif key == "boot-line-length":
+        say("boot-line-length: " + os.environ.get("FB_LINE_LENGTH", ""))
     elif key == "ramdisk-protocol":
         say("ramdisk-protocol: 1")
     elif key == "ramdisk-state":
@@ -655,7 +657,7 @@ class RunAutoTests(BootClockCases, unittest.TestCase):
     CMDLINE = "rootdev=md0 root_apfs=ufs_darwin ufs=2 ufs_native=1"
 
     def prepare(self, root, boot_bytes=4096, payload_entry=None, legacy=False, boot_sha256=None,
-                cmdline=None, manifest_cmdline=None, memsize=None):
+                cmdline=None, manifest_cmdline=None, memsize=None, kernel=b"kernel"):
         cmdline = self.CMDLINE if cmdline is None else cmdline
         manifest_cmdline = cmdline if manifest_cmdline is None else manifest_cmdline
         for path in ("tools/k90auto", "bin", "hackios-xnu-kernel/tools", "hackios-xnu-kernel/out",
@@ -679,7 +681,7 @@ class RunAutoTests(BootClockCases, unittest.TestCase):
         payload = root / "hackios-xnu-kernel/out/payload.bin"
         ramdisk = root / "hackios-xnu-kernel/out/ramdisk.img"
         ramdisk.write_bytes(b"XNUR" + bytes(60))
-        entries = [("kernel", b"kernel"), ("ramdisk", ramdisk.read_bytes()),
+        entries = [("kernel", kernel), ("ramdisk", ramdisk.read_bytes()),
                    ("cmdline", cmdline.encode() + b"\0")]
         if memsize is not None:
             entries.append(("memsize", memsize.encode() + b"\0"))
