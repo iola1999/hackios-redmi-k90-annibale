@@ -1,16 +1,16 @@
 # S12 天气预报加载与桌面组件刷新技术设计
 
-2026-12-21 复核。适用 K90、XNU 12377、原版 iOS 26.6.2（23G90，iPhone18,3，arm64e）。[系统待办](../backlog/system.md) · [静态分析与原始日志索引](../analysis/2026-12-01-rca-s12-weather-fairplay.md)
+2026-12-21 复核并完成第一项修复。适用 K90、XNU 12377、原版 iOS 26.6.2（23G90，iPhone18,3，arm64e）。[系统待办](../backlog/system.md) · [静态分析与原始日志索引](../analysis/2026-12-01-rca-s12-weather-fairplay.md) · [真机基线](../progress/2026-12-21-s12-weather-device-baseline.md)
 
 ## 1. 实施决定
 
-**留存样本中的原版天气本地认证失败，尚无修复实测。当前能直接执行的是离线复核、产物检查和问题分流。** 原有转发草案缺少 23G90 实际调用路径和端到端验证，不能按该草案启用服务或发布。本文保留原文件路径，供已有链接继续使用。
+**2026-12-21 已完成 `input26-service` 的 HID 属性所有权修复并通过真机复测。组件可以完成 CoreLocation 并进入 WeatherDataService；剩余失败点是本地 FairPlay 认证和缓存产品集合不完整。** 原转发草案缺少 23G90 实际调用路径和端到端验证，不能按该草案启用服务或发布。本文保留原文件路径，供已有链接继续使用。
 
 | 交付目标 | 当前判断 | 下一项有判别力的检查 |
 |---|---|---|
 | 点选城市后尽快显示真实预报 | 批 27 两路相隔约 4.20 秒。第二路失败后明确放弃普通重试，主程序经 CloudKit 取得天气 | 在同次操作中关联两路启动、回退结果与首个含温度帧，按 §6 分解耗时 |
-| 组件从无缓存状态获得预报 | `s1d` 定位已成功。取数失败后旧缓存也未满足查询，最后返回错误时间线 | 先确认是否存在一次原生取数成功。只有错误和缓存未命中时，首次取数仍受阻 |
-| 主程序已有预报后，组件可复用有效数据 | 两个可执行文件声明同一应用组。尚未证明读写同一存储、同一产品集合 | 按 §7 做同一固定城市的前后对照。若读取失败，先区分容器、存储与产品覆盖 |
+| 组件从无缓存状态获得预报 | 定位问题已修复。WeatherWidget 随后在本地 JWT 签名处收到 `AMSFairPlayGetHardwareInfo=-42184`，实时请求未发出 | 需要可关联的硬件信息或签名成功响应；不得通过进程替换绕过认证 |
+| 主程序已有预报后，组件可复用有效数据 | 组件已成功读到主程序缓存中的 current、24 条 hourly 和 10 条 daily；仍缺少若干请求产品的显式 unavailable 标记 | 用原生 WeatherDaemon 入口补齐产品集合，按 §10.3 核对缓存命中与画面 |
 | 到期后组件更新 | 普通错误路径申请约五分钟后的刷新。是否按期得到执行未知 | 关联旧时间线、下一次扩展调用、有效条目和桌面显示 |
 | 后台下载能交付给 `weatherd` | 宿主打包和普通测试应用已分别验证 | 单独核对 `weatherd` 自己提交的任务，见 §8 |
 
@@ -34,7 +34,7 @@
 
 - [现有服务](../../hackios-xnu-userland/userland/src/sapd/main.go) 的 `main()` 只注册一个 POST 路由。草案所列两个 GET 健康检查没有实现。先查就绪再请求也无法保证两次操作之间状态不变。
 - `current()` 在互斥区内建立会话，使用独立的两分钟上下文。它不继承客户端的取消信号。等待锁、重新建立和排队时间均不能用这个超时推导端到端上限。`warm()` 失败时自行退避，从五秒起逐次加倍，最多一分钟，首次成功后退出。
-- `discard()` 在释放互斥锁后关闭对象。多个调用者可能已持有同一引用。旧方案仅给单次调用加锁，未定义关闭时在途操作怎样完成。底层是否允许并发需看实现和测试。单独维护就绪布尔值还会引入陈旧状态。
+- ipatool v2.7.0 的 `sap.Signer` 在 `Sign` 和 `Close` 内使用同一互斥量，关闭会等待在途签名完成，现有调用不会产生对象并发破坏。服务层关闭旧 signer 时，排队请求可能收到 closed 错误并触发一次重建；并发路径需要验证重试计数。单独维护就绪布尔值仍会引入陈旧状态。
 - 回环地址只限制网络范围，不能证明本机请求方身份。草案缺少调用方授权，且没有说明为何需要高权限常驻。服务会返回原始错误，日志也可能包含本机路径。现阶段维持现有发布配置。
 
 ### 2.2 构建与恢复约束
@@ -176,7 +176,7 @@ shasum -a 256 "$packed/root.apfs"
 
 ### 5.1 离线分析工具的实现规格
 
-手动复核可直接按 §3、§4 执行。需要批量对照时，在顶层 `tools/k90auto/weather-timing.py` 实现以下离线接口，测试放在 `tools/k90auto/tests/test-weather-timing.py`。这两个是拟新增文件。参考[相机计时工具](../../tools/k90auto/camera-preview-timing.py)的逐行解析与 JSON 输出，避免将相机和天气的事件定义混在一起。
+手动复核可直接按 §3、§4 执行。需要批量对照时，使用顶层 `tools/k90auto/weather-timing.py` 的以下离线接口，测试位于 `tools/k90auto/tests/test-weather-timing.py`。参考[相机计时工具](../../tools/k90auto/camera-preview-timing.py)的逐行解析与 JSON 输出，避免将相机和天气的事件定义混在一起。
 
 | 输入 | 契约 |
 |---|---|
@@ -267,3 +267,78 @@ shasum -a 256 "$packed/root.apfs"
 | 回归 | 对照新城市、保存城市、冷缓存、写后复用、后续刷新与失败恢复 | 异常重启、位置错误、旧预报冒充更新、耗时退化或隐私字段泄漏时停止。恢复上次验证过的整套镜像和配置，复核摘要并重测原场景 |
 
 S12 关闭需要主程序在同口径下改善，组件可在无旧数据时取得真实预报，后续刷新产生有来源和时效的条目，相关回归通过。普通后台测试和独立服务实验均单列。原生认证条件未满足时，只能报告分项结果。
+
+## 10. 2026-12-21 已实施修复与剩余执行项
+
+### 10.1 input26 HID 属性所有权修复
+
+`locationd` 在 WeatherWidget 定位期间收到 `AMSFairPlay` 之前先发生崩溃。真机崩溃报告显示异常线程为 `com.apple.CoreMotion.MotionThread`，`CLIoHidInterface::Apply all dirty device properties` 对 `__NSDictionaryM` 发送 `value`，导致 `SIGABRT` 或 `EXC_BAD_ACCESS`。日志显示 CoreMotion 以 CFDictionary 类型 18 写入 `Shake` 属性。
+
+[`input26_service.c`](../../hackios-xnu-userland/userland/src/services/input26_service.c) 原先将传给 `IOHIDVirtualServiceClientCreateWithCallbacks` 的可变字典保留下来，并在服务回调中继续修改。修复后的约束如下。
+
+- `service.properties` 保存注册时的只读属性快照，创建服务后不再修改。
+- `service.dynamic_properties` 保存运行期属性；首次写入时创建，不替换注册快照。
+- `service_store_property()` 与 `service_copy_property()` 共用 `service_properties_lock`。
+- `service_copy_property()` 在锁内查找并 `CFRetain`，返回后调用方拥有引用；注册属性与动态属性查找顺序为动态表、注册表。
+- `ReportInterval`、`Shake`、`DeviceOpenedByEventSystem` 等回调行为保持不变；本修改只调整属性和 HID 注册数据的存储边界。
+
+宿主回归命令为 `python3 hackios-xnu-userland/tools/tests/test-input26-motion.py`。两个方向都已覆盖：设置动态属性后注册属性计数仍为零，`service_copy_property()` 能返回已设置的值。另运行同目录下其余四个 input26 测试，均成功。
+
+真机验收条件为：修正版辅助盘启动后，主程序请求定位和 WeatherWidget 请求定位期间 `locationd` 保持单 PID；系统日志中不再出现 `userabort: locationd` 或同一崩溃报告；WeatherWidget 日志进入 `CoreLocation fetch was successful`。2026-12-21 的 `input26-props` 与 `widget-only` 两轮满足前三项，详见[验证 §6、§7](../progress/2026-12-21-s12-weather-device-baseline.md#6-2026-12-21-组件定位等待的根因修正)。
+
+### 10.2 组件当前请求与缓存判定
+
+定位修正后，WeatherWidget 的请求顺序已经可核对。`WeatherDataService Starting to generate JWT token request` 之后立即出现 `AMSFairPlayGetHardwareInfo` 返回 `-42184` 和 `AMSMescal` 返回 `AMSErrorDomain Code=12`，没有该请求对应的实时预报 HTTP 响应。WeatherDataService 记录 `Retrying: false` 和 `Request failed` 后回退到缓存。
+
+| 查询产品 | 主程序 CloudKit 写入后的状态 | WeatherWidget 的判定 |
+|---|---|---|
+| `currentWeather` | 有数据 | 成功命中 |
+| `hourlyForecast` | 有 274 条数据 | 24 条切片成功命中 |
+| `dailyForecast` | 有 10～11 日数据 | 成功命中 |
+| `nextHourForecast` | 有 unavailable 标记 | 按预期缺失，不阻断查询 |
+| `airQuality` | 无数据、无 unavailable 标记 | `Cache miss ... (unexpected)` |
+| `weatherChange` | 无数据、无 unavailable 标记 | `Cache miss ... (unexpected)` |
+| `weatherAlerts` | 无数据、无 unavailable 标记 | `Cache miss ... (unexpected)` |
+
+因此，主程序和组件使用同一缓存的事实已经确认。CloudKit 回退请求的产品集合仅为 currentWeather、forecastNextHour、forecastHourly、forecastDaily、historicalComparisons；其余三个组件请求产品没有上游响应来源。
+
+`WeatherDaemon` 提供 `WeatherDataCacheReadConfig.allowsMissingProducts`，WeatherKit 也导出 `WeatherServiceCaching.Options.allowsMissingProducts` 和同名读取配置属性。默认构造器将 WeatherDaemon 的值清零；WeatherWidget 的动态绑定没有引用 WeatherKit 的该选项，并经 `WeatherKit.WeatherService.cachedWeather` 七产品重载进入缓存读取，实际仍按 unexpected 拒绝缺失产品。当前可执行方案分为两条。
+
+- **数据路径**：取得有效授权响应，让服务端为 airQuality、weatherChange、weatherAlerts 返回数据或显式 unavailable 状态。该路径受当前 `AMSFairPlayGetHardwareInfo=-42184` 阻断。
+- **缓存策略路径**：由 WeatherKit/WeatherWidget 调用方显式设置 `allowsMissingProducts=true`。这要求修改系统组件或新建使用 WeatherKit 的组件，属于产品策略决定；当前实现没有改动系统权限、数据库记录或系统组件行为。
+
+### 10.3 剩余任务的执行顺序
+
+| 顺序 | 任务 | 实现入口和约束 | 完成条件 |
+|---|---|---|---|
+| 1 | 确认原生签名可用性 | 记录 `WeatherDataService` 的 AMS 插件和认证服务选择。只有存在 Apple 提供的本地委托接口时才增加签名适配；`sapd` 作为独立服务保留，不通过 dyld interpose、系统二进制替换或伪造授权绕过 FairPlay | 同一请求出现有效的硬件或签名结果、`WeatherDataService` 发出请求、收到有效预报响应；缺失任一项保持外部依赖 |
+| 2 | 组件使用部分缓存 | 可用原生接口是 `WeatherDataCacheReadConfig.allowsMissingProducts`；默认值为假。A 路径取得有效服务响应后写入缺失产品状态；B 路径由组件调用方显式开启缺失产品允许策略。禁止直接写 SQLite、伪造 unavailable 记录或在没有产品确认时修改系统组件 | A 路径以有效服务响应和真实产品状态为准；B 路径需组件返回有效时间线且明确不把缺失的可选产品显示为“无数据” |
+| 3 | 主程序 4.20 秒等待 | 运行配置已确认通用 `network.raceDelayTimeIntervals=[4]`、`requestRacingEnabledV2=true`，命名配置只有 `weatherd`。保留实际配置值和进程名，寻找 Apple 支持的按进程覆盖入口；当前没有可发布的用户设置 | 若存在允许的覆盖入口，在同一城市、网络和缓存下复测两路启动间隔与首个有效帧；若不存在，保留认证依赖，不修改远程配置缓存 |
+| 4 | `sapd` 并发验收 | 给 `/sign` 增加并发请求日志，验证多个客户端同时签名时是否出现 closed-signer 重试。上游 `Signer` 已串行化 `Sign`，服务层只有在日志证明重复重建会影响请求时再增加单飞或引用计数 | 并发请求不产生内存安全错误；每个请求至多重试一次；就绪状态和错误计数可关联 |
+
+缓存策略和网络配置都已有运行值，不再需要猜字段。当前没有找到公开用户开关同时控制 `allowsMissingProducts` 或 Weather/WeatherWidget 的命名网络配置；下一步若要继续，只能选择有效的服务端授权路径，或明确允许修改系统组件/远程配置策略。
+
+### 10.4 复核命令和判据
+
+以下命令在工作区根目录执行，日志路径按对应轮次替换。宿主机上的日志文件名以实际抓取结果为准，避免把本机路径写入文档。
+
+```sh
+python3 hackios-xnu-userland/tools/tests/test-input26-motion.py
+python3 hackios-xnu-userland/tools/tests/test-input26-environment.py
+python3 hackios-xnu-userland/tools/tests/test-input26-hid-queue.py
+python3 hackios-xnu-userland/tools/tests/test-input26-proximity.py
+python3 hackios-xnu-userland/tools/tests/test-input26-als-fields.py
+```
+
+```sh
+rg -a -n -F \
+  -e 'CoreLocation fetch was successful' \
+  -e 'AMSFairPlayGetHardwareInfo' \
+  -e 'AMSMescal' \
+  -e 'WeatherDataService Starting to generate JWT token request' \
+  -e 'Cache miss for airQuality (unexpected)' \
+  -e 'Successfully retrieved currentWeather from cache' \
+  weather-widget-log.txt
+```
+
+通过判定同时包含四项：`locationd` 没有因 WeatherWidget 定位再次出现 `userabort` 或崩溃报告；日志出现 `CoreLocation fetch was successful`；日志能区分签名失败和缓存读取结果；截图属于同一地点且显示有效温度的用户界面。只看到缓存读取成功、只有 `AMSMescal` 错误文本或只有主程序画面都不能替代组件时间线与画面验收。

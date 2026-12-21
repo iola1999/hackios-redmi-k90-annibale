@@ -100,6 +100,8 @@ gz =  2 * (qx * qx + qy * qy) - 1
 
 input26 为每个 SPU usage 绑定连续 registry ID，先按前一个服务推断并调用 `ANNIBALE_SENSORS_SET_SPU_ID`，服务创建后再按实际 `IOHIDServiceClientGetRegistryID` 修正一次。usage 5 的 ReportInterval 写入 `spu6_report_interval_us`，0 停止派发，正值按微秒节流。事件同时调用 `IOHIDVirtualServiceClientDispatchEvent`，并序列化后投递到 `ANNIBALE_SENSORS_SPU_EVENT` 的事件槽。
 
+HID 注册属性与动态属性必须分开保存。2026-12-21 的 WeatherWidget 定位复测发现，CoreMotion 写入 `Shake` 的 CFDictionary 属性后，`CLIoHidInterface::Apply all dirty device properties` 因属性字典被并发改写而反复触发 `locationd` 崩溃。`input26_service.c` 将注册字典保存为只读快照，动态属性写入 `dynamic_properties`，并由 `service_properties_lock` 保护查找、写入和 `CFRetain`。该修改保留既有 usage、ReportInterval 和事件格式；五个 input26 宿主回归及 WeatherWidget 定位真机轮次通过，修正版输入服务 SHA-256 为 `869e83c188373437caedd436ced02c6ed54b72364f3adb5f7c9bf17ebb70efd3`。
+
 ## 6. 构建、测试与真机验收
 
 宿主测试：

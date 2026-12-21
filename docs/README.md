@@ -18,6 +18,8 @@
 - [P13 蜂窝数据接手记录（2026-12-13）](progress/2026-12-13-task9-start-handover.md)：WDS Start 拒绝、档案读写复核、IPA 初始化差异及验收范围。
 - [蜂窝网络与天气的遗留问题和后续方向（2026-12-08）](plan/2026-12-08-cellular-weather-followup.md)：当前基带接入方式、注册停顿、短信、信号格、4G 选项、移动数据、sapd 与 Mescal 转发的现状和候选方向。
 - [S12 天气预报加载与桌面组件刷新技术设计（2026-12-21）](plan/2026-12-20-s12-mescal-forwarding-design.md)涵盖离线复核、请求竞速、旧缓存查询、作业回读与首帧验收。
+- [S12 天气查询延迟与桌面组件异常：根因与解决方案分析（2026-12-21）](analysis/2026-12-21-s12-weather-root-cause-options.md)：汇总 4 秒竞速配置、组件签名与缓存完整性、SAPd 职责以及各解决路径的边界。
+- [S12 天气系统真机基线（2026-12-21）](progress/2026-12-21-s12-weather-device-baseline.md)：现有载荷的主程序 CloudKit 回退、组件 CoreLocation 等待与 chronod watchdog 记录。
 - [待办与候选](backlog/README.md)：按系统、图形、多媒体、外设、工程查找技术细节和候选。
 - [12 月 2 日真机复测](progress/2026-12-02-device-fixes.md)：接近传感器、手电温控、照片后台任务，以及 USB 启动期间的桌面重启。
 - [11-29 批 29 用户可感知问题](progress/2026-11-29-batch29-results.md)：触觉 FIFO 流式播放、后摄对焦马达双向驱动、GPU 地址空间回收、开机管线预热的优先级反转、充电判据与浮充电压、传感器 listener 与基带设备树节点（s1a～s2d）。

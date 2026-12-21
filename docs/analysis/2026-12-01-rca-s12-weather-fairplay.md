@@ -5,7 +5,8 @@
 ## 1. 结论
 
 - 主程序在点选新城市后加载预报。§18 的两路请求都在本地报错，先后相隔约 4.20 秒。框架等到两路都失败后决定不再重试，随后走 CloudKit，约 1.6 秒后取得数据。应用自报加载 6.579906 秒。城市联想另计，见 §15。
-- 组件在 §20 的样本中已取得位置，随后有一条请求启动记录、一次本地错误、19 条缓存读取记录和一条错误时间线。没有测到组件也等待 4.20 秒。
+- 组件最初的 CoreLocation 等待来自 `locationd` 在 CoreMotion/HID 回调中的崩溃。`input26-service` 运行时改写 HID 注册属性字典触发该崩溃；修正后 `locationd` 保持单 PID，组件完成定位并进入 WeatherDataService，见 §24。
+- 组件取得位置后，WeatherDataService 生成本地 JWT 签名时收到 `AMSFairPlayGetHardwareInfo=-42184`。它随后成功读到当前天气、24 条小时预报和 10 日预报，但请求集合中的 `airQuality`、`weatherChange`、`weatherAlerts` 缺少显式 unavailable 标记，缓存整体仍被判为未命中。
 - 两个进程都有本地硬件信息读取失败的记录。原版服务在 K90 上能否完成正常认证仍待验证。当前有资料支持的工作包括检查缓存复用、核对刷新调度和复测首帧。各项结果分开登记。
 
 ## 2. 现象与已有记录
@@ -112,6 +113,7 @@ Apple 公开的 [WeatherKit REST API](https://developer.apple.com/documentation/
 - `k36` 轮把构建产物推送到 `/private/var/annibale-sapd` 并前台启动，日志为 `listening on 127.0.0.1:8099` 和 `SAP session ready in 4.262s`，与 Apple 端点的 SAP 握手在设备上完成。
 - 用 Go 1.26 构建的版本启动即退出，信号为 `SIGILL`，出错指令是 `runtime.procyieldAsm` 中的 `mrs x1, cntfrq_el0`：本机内核在 EL0 拦截该寄存器。构建脚本默认改用 go1.25.5，它的自旋只用 `YIELD`。iPhone 内核是否允许 EL0 读取 `CNTFRQ_EL0`、`CNTVCT_EL0`，本机是否需要对齐，待核。
 - 未完成：设备上还没有发出过 `POST /sign` 请求；天气主程序、组件与 WeatherKit 认证服务把 Mescal 签名转给 `sapd` 的部分未实现，首版转发草稿按 AMS 的 Swift async 符号做 dyld interpose，未构建验证，没有入库；`sapd` 未纳入开机自启。同轮桌面的天气组件仍显示「天气不可用」。
+- ipatool v2.7.0 的 `sap.Signer` 在 `Sign` 和 `Close` 内使用同一互斥量，关闭会等待正在执行的签名完成；现有 `sapd` 不会因这些调用产生内存并发破坏。服务层仍会在关闭旧 signer 时让排队请求收到 closed 错误并触发一次重建，并发验收应记录这个行为。
 
 ## 18. 23G90 天气请求路径的静态还原
 
@@ -131,7 +133,7 @@ Apple 公开的 [WeatherKit REST API](https://developer.apple.com/documentation/
 
 ## 19. 请求竞速、退避和超时
 
-使用 `tools/dsc/dsc.py`（内核子模块）读取 23G90 arm64e 共享缓存。下列地址均未加运行时偏移。静态结果解释了各项配置怎样传递，设备当时选中的数组没有留存。
+使用 `tools/dsc/dsc.py`（内核子模块）读取 23G90 arm64e 共享缓存。下列地址均未加运行时偏移。静态结果解释了各项配置怎样传递；§19.3 补充了 2026-12-21 从设备共享缓存文件读取的运行值。
 
 ### 19.1 按进程选择配置
 
@@ -157,7 +159,19 @@ Apple 公开的 [WeatherKit REST API](https://developer.apple.com/documentation/
 
 - **竞速判定**。`0x1b84b0ef4` 尝试转换成 `WDSNetworkError`。类型引用从 `0x1b865ac20` 经 `0x1b867d94e`、`0x1f263f2b0` 指到协议描述符 `0x1b86783e8`。转换失败或协议表 `+0x28` 的布尔结果为假时，控制流汇合到 `0x1b84b1114`，日志引用在 `0x1b84b120c`。另一方向在 `0x1b84b1340` 引用 `Short circuiting request race`。日志只区分这两个结果，无法分辨进入等待分支的两个条件。
 - **重试判定**。`0x1b84b0bdc` 调用 `0x1b85754e4`，后者在 `0x1b8575590` 起读取三个开关。`0x1b84b0d3c` 引用 `Retrying:`。网络错误检查在 `0x1b84c6d40` 读取 `NSURLErrorDomain`，随后比较 `-1001` 和 `-1005`，还会检查 `userInfo`。`0x1b84b0a80` 引用 `Delaying request`，属于另一个记录点。
-- **批 27 的判断**。两次均进入等待分支，只有一次普通重试决定，结果为假。未发现对应的 `Delaying request`。`raceDelayDurations` 是解释两路间隔的候选。没有读到运行值，无法将调度开销与设定值分开。让本地错误更快返回也不能保证竞速提前结束。
+- **批 27 的判断**。两次均进入等待分支，只有一次普通重试决定，结果为假。未发现对应的 `Delaying request`。§19.3 的应用配置含 `raceDelayTimeIntervals=[4]`，与两路间隔 4203.955～4208.635 ms 相符。让本地错误更快返回仍不会跳过竞速等待。
+
+### 19.3 2026-12-21 运行时配置核对
+
+从 `group.com.apple.weather` 共享容器的 `Library/Caches/AppConfiguration` 只读复制二进制 plist，解出其中的 `weather2ConfigRequest` Keyed Archive，再解压 `gzippedConfigurationData` 得到实际 JSON。容器 UUID、配置标识和用户字段未写入仓库。
+
+| 配置位置 | 运行值 |
+|---|---|
+| 顶层 `network` | `requestRacingEnabledV2=true`、`raceDelayTimeIntervals=[4]`、`raceDelayTimeInterval=4`、`attemptTimeoutTimeIntervals=[8]`、`tokenTimeoutTimeInterval=10`、`retryBackoffTimeIntervals=[0,2.5,5,10]`、`maxRetryCount=5` |
+| 顶层 `network` 重试条件 | `shouldRetry503Errors=false`、`shouldRetryTimeOutsAndLostNetworkConnectionErrors=false`、`shouldRetryInvalidAuthorizationErrors=true` |
+| `namedNetworkConfigurations` | 只有 `weatherd` 一项，`requestRacingEnabledV2=false`；没有 `Weather` 或 `WeatherWidget` 项 |
+
+`Weather` 与 `WeatherWidget` 的进程名没有命名覆盖，按 §19.1 读取通用 `network`。因此主程序两路请求的发起点由配置规定相隔 4 秒；历史日志的 4.20 秒区间中约 0.20 秒为调度、日志采样和计算误差。该值来自 Apple 的远程 AppConfiguration，不是设备嵌入 JSON 或公开用户设置。
 
 ## 20. 主程序回退与组件缓存
 
@@ -233,14 +247,60 @@ Apple 公开的 [WeatherKit REST API](https://developer.apple.com/documentation/
 
 ## 22. 修复条件与验收
 
-执行[技术设计](../plan/2026-12-20-s12-mescal-forwarding-design.md)中的离线检查和分场景验收。当前优先确认主程序成功取数后组件能否读到同一地点的有效预报。若原生请求仍在本地失败且组件无可用缓存，首次取数继续记为未解决。
+执行[技术设计](../plan/2026-12-20-s12-mescal-forwarding-design.md)中的离线检查和分场景验收。`input26-service` 的 HID 属性所有权修复已通过宿主回归和真机复测，`locationd` 不再因 WeatherWidget 定位请求崩溃。剩余验收集中在原生签名、缓存产品完整性和主程序 4.20 秒竞速等待。若原生请求仍在本地失败且组件无完整缓存，首次取数继续记为未解决。
 
 ## 23. 待核事项
 
 | 问题 | 仍缺的材料 |
 |---|---|
-| 两路启动为何相隔约 4.20 秒 | 当轮实际选中的配置和各路调度时间，区分命名配置、通用配置与排队时间 |
-| 组件是否能复用主程序缓存 | 同一地点、时区、语言和数据有效期下的写入结果、读取结果及产品完整性 |
+| 4 秒竞速延迟是否有可发布修改入口 | 运行值已确认来自远程 AppConfiguration 的通用 `network`；没有找到 Weather/WeatherWidget 的命名覆盖或公开用户开关。直接改缓存文件会被远程刷新还原，不能作为发布方案 |
+| 组件能否使用主程序写出的部分缓存 | 当前、小时和日预报已能读取；仍缺少 `airQuality`、`weatherChange`、`weatherAlerts` 的显式 unavailable 标记，需找到原生合法写入入口 |
 | 后续刷新由谁执行 | 错误时间线建议日期、实际扩展再入、数据来源和画面。后台下载另需同一任务的交付记录 |
-| 认证服务是否参与某次查询 | 能关联同一请求的进程记录。同轮启动或框架依赖不足以证明 |
+| 原生认证链是否可用于实时预报 | 需要可关联的 AMSFairPlay 请求、成功签名、WeatherDataService HTTP 请求和有效预报响应；当前收到 `-42184` 和 `AMSErrorDomain Code=12` |
 | 真实改善幅度 | 同一场景的请求时间与首个含温度帧，以及独立的冷、热缓存对照 |
+
+## 24. 2026-12-21 定位崩溃、缓存完整性与实现结果
+
+### 24.1 locationd 崩溃与 input26 属性所有权
+
+早期 `spindump` 只显示 WeatherWidget 主任务和 `WeatherCore.LocationManager.locationActivityQueue` 等待 CoreLocation。后续保留 `locationd` 崩溃报告后，可以确定其直接原因在 `com.apple.CoreMotion.MotionThread`。
+
+| 证据 | 内容 |
+|---|---|
+| 异常报告 | `reuse-s12-location-crash` 中 17:39:54 的 `locationd` 为 `EXC_CRASH`、`SIGABRT`；异常原因为 `-[__NSDictionaryM value]: unrecognized selector sent to instance`。较早的 17:29:53 报告在相同调用点触发 `EXC_BAD_ACCESS` |
+| 崩溃栈 | 最内层调用点位于 `CLIoHidInterface` 的 `Apply all dirty device properties`；外层经过 `CLAccessoryNotifier::numberOfSpectatorsChanged`、`CLSPU` 与 WeatherCore 的定位回调 |
+| 属性输入 | `input26: motion shake property service=0x11e0303c0 type=18` 表明 CoreMotion 以 CFDictionary（type 18）写入 `Shake` 属性 |
+| 所有权问题 | `input26_service.c` 把传给 `IOHIDVirtualServiceClientCreateWithCallbacks` 的可变属性字典继续作为动态属性存储，`service_set_property()` 在锁外修改，`service_copy_property()` 同时读取 |
+
+修正把注册属性归为只读快照，运行期属性写入独立的 `dynamic_properties`；读写由同一互斥量保护，`service_copy_property()` 在锁内保留返回值。该修改不改变事件格式、服务 usage、ReportInterval 语义或 `sapd` 路径，详见[真机验证 §6](../progress/2026-12-21-s12-weather-device-baseline.md#6-2026-12-21-组件定位等待的根因修正)。
+
+五个 input26 宿主回归、用户态编译和辅助盘镜像回读均通过。修正版 `input26-service` SHA-256 为 `869e83c188373437caedd436ced02c6ed54b72364f3adb5f7c9bf17ebb70efd3`。
+
+### 24.2 修正后的天气组件链路
+
+修正版在 `kernel-12377-fb-overlay7-s12-input26-props` 中保持 `locationd` 单 PID；主程序打开天气后显示“我的位置／萧山区”的 3° 预报。`kernel-12377-fb-overlay7-s12-widget-only` 只采集 WeatherWidget 日志，结果如下。
+
+| 阶段 | 可复核日志 |
+|---|---|
+| 定位 | `CoreLocation fetch was successful` 多次出现；`locationd` 保持 PID 70，18 点后无新增崩溃报告 |
+| 认证 | `WeatherDataService` 开始生成 JWT 后，记录 `AMSFairPlayGetHardwareInfo` 返回 `-42184`，`AMSMescal` 返回 `AMSErrorDomain Code=12` |
+| 请求收敛 | WeatherDataService 记录 `Retrying: false` 和 `Request failed`，随后进入旧缓存尝试 |
+| 缓存 | 成功读取 `currentWeather`、24 条 `hourlyForecast` 和 10 条 `dailyForecast` |
+
+组件画面仍为“天气不可用”。该结果消除了 CoreLocation 等待，并把剩余失败点收敛到本地签名和缓存产品完整性；`sapd` 没有出现在这条组件请求中。
+
+### 24.3 缓存产品集合为何仍被拒绝
+
+主程序进入 CloudKit 回退时只请求 `currentWeather`、`forecastNextHour`、`forecastHourly`、`forecastDaily` 和 `historicalComparisons` 五项，缓存因此只包含这些数据，并把 `forecastNextHour` 标为 unavailable。`airQuality`、`weatherChange`、`weatherAlerts` 没有请求，也没有对应的 unavailable 记录。
+
+WeatherDataService 把“没有数据也没有 unavailable 记录”判为异常缓存缺失。组件日志中的 `Cache miss for airQuality (unexpected)`、`Cache miss for weatherChange (unexpected)` 和 `Cache miss for weatherAlerts (unexpected)` 与逻辑一致。`nextHourForecast` 有 unavailable 记录，日志标为 expected。
+
+因此，主程序写入与组件读取已经连到同一缓存，问题落在产品集合完整性。修复方向只能来自 WeatherDaemon 的原生写入入口或带有效授权的请求；直接修改数据库、伪造 unavailable 记录或绕过 FairPlay 认证都不作为实现方案。
+
+### 24.4 缓存读取策略与可用接口
+
+`WeatherDaemon` 导出 `WeatherDataCacheReadConfig.allowsMissingProducts`（getter `0x1b85e2ab0`，结构偏移 `0x1a`）。四参数构造器 `0x1b85e35c0` 及 `0x1b85e35dc` 会把偏移 `0x19`、`0x1a` 两个布尔值清零，默认拒绝缺失产品；只有一个更长的构造器显式接收该参数。
+
+WeatherKit 也导出 `WeatherServiceCaching.Options.allowsMissingProducts`（`0x2420b68ec`）和 `WeatherServiceCacheReadConfig.allowsMissingProducts`。WeatherWidget 可执行文件的动态绑定没有引用该选项；其调用目标是 `WeatherKit.WeatherService.cachedWeather` 七产品泛型重载 `0x24201dea4`。该轮真实日志对缺少 unavailable 记录的产品打印 `Cache miss ... (unexpected)`，表明当前调用路径没有启用该选项。共享配置、用户偏好和已导出 WeatherCore 设置中没有找到控制该参数的公开开关。
+
+WeatherDaemon 还导出 `WeatherDataService.insertIntoCache(requestUrl:responseJson:)`、`DataUnavailable.write(to:)` 和 `WeatherDataStore` 的 unavailable 只读属性。这些接口要求有效的请求 URL、服务响应或原生存储上下文；当前没有服务端响应可提供，不能据此补写 unavailable 记录。
