@@ -1,432 +1,349 @@
 # K90 硬件 GPS／GNSS 接入方案与详细设计（2026-12-20）
 
-跟进：`P14`（[外设待办](../backlog/platform.md)）。适用版本：XNU 12377（`k90-port`）+ 原版 iOS 26.6.2（`23G90`，iPhone18,3／V57AP，arm64e）。文档性质：纯静态分析与详细架构设计，未改动内核或用户态代码。
+2026-12-22 复核，适用于 REDMI K90（annibale、SM8750）、XNU 12377、iOS 26.6.2（23G90）、iPhone18,3／V57AP。归属[外设待办 P14](../backlog/platform.md)。独立卫星定位主链路已包含在 `12377-gps-meas2` 内核中并通过室外真机验证：LOC 位置与原始测量经现有基带桥转换为 PDS 指示，CoreLocation 返回地图位置和 `7/14 m` 水平精度半径。XTRA 星历仍是独立后续项。二进制地址、历史日志、协议版本、上游和完整设备库 ABI 见[静态复核](../analysis/2026-12-21-p14-gnss-contract.md)。
 
-## 1. 目标、约束与核心决策
+## 1. 技术决策与执行前提
 
-本方案的目标是将 REDMI K90（SM8750）高通 MPSS 内部的硬件 GNSS 接收机（QMI LOC 服务 `0x10`）完整接入原生 iOS 定位链路（`gpsd` -> `CoreGPS` -> `locationd` -> `CoreLocation`），在保留现有 Wi-Fi 网络定位的基础上实现独立卫星定位、速度／航向／海拔上报与 XTRA 预测星历冷启动加速。
+**先验证 V57 的原生 PDS 请求，再在现有基带桥内将 PDS 转为高通 LOC。** 应用继续通过 CoreLocation 请求位置，定位授权、精确位置开关、后台调度和多来源融合由原版 iOS 负责。卫星信号不足时，系统仍可使用原有网络定位。
 
-以下五项架构决策影响整体接口与原生对齐边界，建议在进入编码前优先确认。
+| 决策 | 采用的方案 | 改变方案的条件 |
+|---|---|---|
+| iOS 入口 | V57 的 `locationd → CLEurekaController → QMI-PDS`。两轮已读到申请服务 6 失败，先确定请求归属与拒绝原因 | 同轮观测显示使用其他供应方时，按实际身份重新追踪工厂分支。只有选中 `CLGnssDaemonDevice` 且 `gpsd` 建立管理器才评估设备库 |
+| 基带边界 | 在现有 QMUX 中实现受客户端生命周期约束的 PDS 适配。使用现有 MPSS 节点 0 的 LOC 客户端和工作线程 | 发现真实 PDS 服务时保留现有转发，先核对其是否满足 iOS。若只缺 CID 资源，先修资源归还 |
+| 业务范围 | 首批验证日常 `modem=3 bb=1` 下前台独立卫星定位、持续更新与释放。已允许的后台定位按系统请求延续 | 诊断模式 `bb=0` 只验 LOC。紧急定位、网络辅助协议及其他机型需另行定义契约 |
+| 数据接口 | 只经现有受控 QMUX 返回定位和观测，内核内部交换有长度和代次的事件。公开状态限于计数和错误 | XTRA 在独立定位完成后单独评估。其用户态程序只接触星历和有效期 |
+| 交付条件 | 卫星参与解算、PDS 客户端收到同次更新、CoreLocation 通过授权交付、停机和蜂窝回归均有实测 | 任一层只完成静态核对或宿主测试时，P14 保持待验 |
 
-| 决策项 | 推荐方案 | 备选方案 | 取舍依据 |
-|---|---|---|---|
-| `gpsd` 设备接入方式 | 使用 `gpsd` 原生偏好 `ForceGnssDeviceLibraryName` 加载自研 `arm64e` 设备库 `libannibale-gnss.dylib` | 1）协议级模拟 `libolaf.dylib` 经通道 14 与高通固件通信；2）注入 `gpsd` 拦截 `dlopen` 与 `libPCITransport` | `libolaf.dylib` 走苹果专有芯片二进制协议，模拟成本高且无文档；K90 的 `23G90` `gpsd` 原生读取托管偏好 `/private/var/Managed Preferences/mobile/gpsd.plist` 且 K90 已发布原生通道 14，推荐方案可实现 `gpsd` 零注入 |
-| `locationd` 对接策略 | 保持 `locationd` 零注入、零二进制补丁，依靠 `CoreGPS.isAvailable()` 默认 `true` 与在 `PVTM` 同时上报真实 `MeasurementReport` 和 `SvInfo` 通过 `#imag` 校验 | 参照 HakiOS 对 `locationd` 注入库并在内存热补丁跳过 `#imag` 多星座校验 | 实测 `23G90` `CoreGPS.isAvailable()` 默认返回 `true`；阶段 0 反汇编确认 `#imag`（`0x1016e6640` 与 `0x10013f630`）从 `MeasurementReport` 提取星座计数和真实 C/N0，优先以高通 `0x25` 实测卫星数据原生填报通过 |
-| 通道 14 与 `bb` 开关依赖 | 默认在 `modem=3 bb=1` 路径直接复用 `AnnibaleBaseband.cpp` 已发布的 `AppleBasebandPCIInterface("gnss")`；当 `bb=0` 且 `modem>=3` 时由内核补发最小通道 14 占位服务 | 仅支持 `bb=1`，或向 `gpsd` 注入拦截 `libPCITransport` | 当前发布载荷默认 `modem=3 bb=1`，通道 14 已原生可用；补发 `bb=0` 占位可防止单独关闭蜂窝桥时 `gpsd` 因打开通道 14 失败在 70 秒后触发 `QueueHang` 循环退出 |
-| 内核与用户态传输边界 | 沿用 `/dev/annibale-modem` 新增定长只读／控制 ioctl，辅以无坐标隐私的诊断 `sysctl`（`kern.annibale.gnss_status`） | 参照 HakiOS 通过多个 `sysctl` 传递坐标、辅助位置与 XTRA 文件 | `/dev/annibale-modem` 已具备 `suser` 权限校验和现有状态机；在字符设备上区分 `_gpsd`（UID 267）可访问的 GNSS ioctl 与 `root` 专用的蜂窝控制 ioctl，比散落多个可写 `sysctl` 更容易收口权限与生命周期 |
-| 隐私与日志脱敏 | 内核日志、`sysctl` 文本摘要与崩溃诊断永远不输出经纬度、海拔或 NMEA 原文，只记录状态码、精度、卫星数与会话状态 | 调试开关下打印坐标 | 遵守仓库[隐私提交约束](../../AGENTS.md#3-隐私信息提交约束必须遵守)和既有 `annibale_modem_svc.inc` 隐私契约 |
+### 1.1 第一轮必须回答的问题
 
-## 2. 现状与上游对照
+先在相同版本、同一开机内记录桌面空闲、允许定位的地图请求、停止请求三个窗口。由 device 成员按[真机手册](device-test-playbook.md)执行，使用现有系统日志和基带摘要。只在现有记录缺字段时，下一批增加 §7 的脱敏诊断。该步骤不需要测试坐标。
 
-### 2.1 K90 当前基础与缺口
+| 观察结果 | 下一步 |
+|---|---|
+| `CLEurekaController created`、`QMI-PDS` 或 `PdsController created` 与服务 6 的请求时间相符，客户端分配返回 `0x001f`，同一时刻服务 6 未发现、16 已在线 | 继续本方案，先验收服务发现及初始化 |
+| 客户端分配返回 `0x0005` | 对照槽使用、释放和未完成读请求。服务表保持原样，复测到能区分资源耗尽和服务缺失 |
+| 已有服务 6，或分配成功却收不到启动请求 | 查真实服务的版本、事件订阅、状态返回和初始化请求，停在首个失败事务 |
+| 只有开机的分配失败，应用请求没有新增事务 | 检查客户端是否复用或已退出、定位开关及权限、设备选择和注册时序。不能仅据开机日志认定调用方 |
+| 观测到 `#gpsd,CLGnssDaemonDevice ctor`、`GpsdPlatformInfo` 或未知设备 | 先核对实际 product-id、系统 UUID、模拟器判断和工厂调用。见[设备选择与备选 ABI](../analysis/2026-12-21-p14-gnss-contract.md)。不同时启用两套定位后端 |
 
-- **已具备能力**：`hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c:159`、`annibale_modem_poll.inc:485` 与 `annibale_modem_svc.inc:741` 已打通 MPSS QRTR 上的 `QMI_LOC`（`0x10`）能力查询（`0x1e`／`0x1f`／`0x20`）、事件注册（`0x21`，携带 `clientStrId="gps"` 与 `clientType=1`）、会话启停（`0x22`／`0x23`）和 `0x24`／`0x25`／`0x26`／`0x2b`／`0x2c` 诊断解析；历史真机轮次确认注册返回 `result=0` 并收到 `pos_ind` 与 `fix_session_state=1`。[基带与定位进展](../progress/2026-11-20-modem-tftp.md)
-- **已具备系统环境**：`hackios-xnu-userland/userland/mkjobs.py:179` 已放行 `locationd`（并屏蔽阻塞 `SAPInit` 的 `fairplayd.H2`），未屏蔽 `com.apple.gpsd`；`hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bb_board.h:37` 与 `AnnibaleBasebandClients.inc` 已发布 `AppleBasebandPCIInterface` 通道 `14 ("gnss")`；系统卷 `/etc/passwd` 已定义 `_gpsd`（UID 267，GID 267，家目录 `/var/db/gpsd`）。
-- **核心缺口**：内核未实现 `SET_OPERATION_MODE (0x4a)`、粗位置注入（`0x39`）、UTC 时间注入（`0x38`）及 XTRA 星历查询与分片注入（`0x36`／`0x37`／`0x29`／`0xa7`）；内核只把收到的位置与卫星打成诊断计数，未缓存结构化数据供用户态读取；缺少面向 `gpsd` 的 `gnss::Device` 设备库、`/private/var/db/gpsd` 目录初始化、托管偏好文件与 XTRA 获取进程。
-
-### 2.2 上游参考结论（2026-12-20 核查）
-
-| 上游项目 | 当前状态 | 关键实现与可借鉴项 | 与 K90 的关键差异 |
-|---|---|---|---|
-| HakiOS（`oosexgang/hakios-xnu-kernel` `common`） | 已在 SM7325（`redwood`）实测跑通 GNSS 到 Maps，提交 `cfca0a3472` 已验证 XTRA 注入（64,145 B／63 片／168 h） | `drivers/board/loc.c` 实现完整 QMI LOC 状态机与 XTRA 分片注入（使用 `0xa7` 替代被基带以错误 94 拒绝的 `0x35`）；`components/location/gnss_device.cpp` 实现 `gnss::Device` 虚表；`darwin/userland/xtra_fetch.m` 定时下载星历 | 目标为去 PAC 的 `arm64` + iOS 27（`24B119`）：版本号为 `0xa2b`（`2603`），`gnss::Device` 为 62 槽；依赖注入 `gpsd` 假造 `libPCITransport` 并拦截 `dlopen`，且热补丁修改 `locationd` 内存跳过 `#imag` 与 `CoreGPS.isAvailable()` |
-| UniXNU（`UniXNU` 组织全仓） | 尚无真机硬件 GNSS 实现 | `QcomBaseband` 仅在通道表发布空占位通道 `14 ("gnss")`；`UniXNU-sheng` 的 `ShengQrtr.c` 仅登记 `gps/gps_service` 服务定位条目；社区 `dodge.toml` 仅有宿主模型测试（`hardware_tested=false`） | 无可直接复用的真机 GNSS 驱动 |
-
-## 3. iOS 26.6.2（23G90）静态分析依据
-
-以下全部数据来自本工作区 `hackios-xnu-userland/ios26/rootfs/` 中的 `gpsd`、`locationd`、`com.apple.gpsd.plist` 与 `23G90` 共享缓存（`CoreGPS.dylib`、`libolaf.dylib`）的反汇编实测，用于取代跨版本推测。
-
-### 3.1 `gpsd` 权限、偏好加载与设备库选择
-
-- **LaunchDaemon 配置**（`com.apple.gpsd.plist`）：Label 为 `com.apple.gpsd`，以 `_gpsd:_gpsd`（267:267）运行 `/usr/libexec/gpsd`，声明 Mach 服务 `com.apple.gpsd`，`KeepAlive.AfterInitialDemand = true`、`SuccessfulExit = false`。
-- **关键 Entitlements**（`codesign -d --entitlements`）：
-  - 只读路径放行：`/private/var/Managed Preferences/mobile/gpsd.plist`、`/usr/libexec/`。
-  - 读写路径放行：`/private/var/db/gpsd/`、`/dev/cu.gps`、`/private/var/mobile/Library/Logs/CrashReporter/gpsd/`。
-  - 沙盒配置：`com.apple.private.sandbox.profile:embedded = temporary-sandbox`；网络访问 `com.apple.security.network.client = true`；IOKit 用户客户端放行 `AppleBasebandUserClient`、`IOAppleConvergedIPCBBUserClient` 等。
-- **偏好域与设备库选择**（`GpsdPreferences::GpsdPreferences` `0x10010e54c`、`GpsdGnssDeviceDylib::GpsdGnssDeviceDylib` `0x10004b674`）：
-  - `GpsdPreferences` 读取 `standardUserDefaults`，并依次 `addSuiteNamed:@"gpsd"` 与 `addSuiteNamed:@"com.apple.coregps"`。
-  - `GpsdGnssDeviceDylib` 先从 `GpsdPlatformInfo::vendorDylibFullPathName()`（`0x100111dc0`）取得默认库路径（支持 `/usr/lib/libolaf.dylib`、`libfire7.dylib`、`libfire6.dylib`、`libfire3.dylib`、`libindus.dylib` 五类），再读取 `ForceGnssDeviceLibraryName`；该字符串非空时直接覆盖路径并调用 `dlopen(path, RTLD_NOW)`。
-  - `GpsdDaemonManager::init`（`0x1001149ec`）检查 `UseLegacyLibXpc`（默认 `false`），按默认走 CoreGPS NSXPC 服务端。
-
-### 3.2 `gpsd` PCIe 通道 14 打开契约
-
-- `GnssHal::CommPcie::openInternal`（`0x10004c098`）初始化 `TelephonyBasebandPCITransportInitParameters`，写入通道号 `0xe`（14，对应 `gnss`）、超时 `timeout * 1000 ms`、标志位 `|= 5`，注册读完成与事件回调后调用 `TelephonyBasebandPCITransportCreate`。
-- K90 现有 `hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc:260` 对通道 14 的 `BBB_IF_OPEN`、`BBB_IF_CLOSE`、`BBB_IF_WRITE`、`BBB_IF_READ`、`BBB_IF_ABORT_CHANNEL`、`BBB_IF_START_CHANNEL`、`BBB_IF_REGISTER_TIME_EVENT`、`BBB_IF_DEREGISTER_TIME_EVENT` 均返回 `kIOReturnSuccess`，对 `BBB_IF_TIME_SYNC` 返回 `kIOReturnUnsupported`。通道打开成功后 `gpsd` 进入 `newGnssDevice()`，不会触发每 5 秒重试和 70 秒 `QueueHang` 强退。
-
-### 3.3 `libolaf.dylib` 导出、版本号与 `arm64e` 虚表 PAC 契约
-
-- **导出符号**（`libolaf.dylib` 基址 `0x2a4a26000`）：`_getGnssDeviceVersion`（`0x2a4a74e68`）、`_getVersionString`（`0x2a4a71d0c`）、`_newGnssDevice`（`0x2a4a74780`）、`_newGnssDeviceTest`（`0x2a4b6db50`）及基类构造符号。
-- **版本号强校验**：`_getGnssDeviceVersion()` 返回 **`0x9cb`（十进制 `2507`，即 `25.07`）**。`GnssDeviceCommon::deviceVersionCheck()`（`gpsd` `0x10004fe18`）通过虚表槽 0（`getObjectVersionNumber()`，discriminator `0x363a`）取值并执行 `cmp w0, #0x9cb`，不相等直接调用 `GpsdRuntime::bounceExit`。实现时必须返回 `0x9cb`，不得沿用 iOS 27 的 `0xa2b`。
-- **基类虚表规模**：全量扫描 `23G90` `gpsd` 所有 `autda`（`0x9ed2`）+ `blraa` 虚调用点确认，`gnss::Device` 共 **60 个槽位（slot 0～59，`+0x000`～`+0x1d8`）**，比 iOS 27 的 62 槽少 2 槽，缺少 `setAsyncTrackingInsightReport`（原槽 9）与 `setAssistanceInertialOdometry`（原槽 27）。其中 58 个槽位已提取精确 `arm64e` PAC discriminator，仅槽 1（complete destructor `~Device()`）与槽 32（`setConfigNetworkFreqAssistance`）在 `gpsd` 中无直接调用点。
-- **`arm64e` 指针认证约束**：
-  - `vptr` 校验：`gpsd` 每次调用 `gnss::Device` 虚函数前执行 `autda x16, x17`，其中 `x17 = (0x9ed2ULL << 48) | (uint64_t)this`，与 `libolaf.dylib` 构造函数 `0x2a4a6f8f8` 的 `pacda` 完全一致。
-  - 虚表槽调用：`gpsd` 通过 `blraa x8, x16` 跳转，其中 `x16 = (method_disc << 48) | (uint64_t)&vtable[slot]`。在 `arm64e` 平台下，C++ 虚函数参数类型名若与 `gpsd` 声明的 Itanium mangling 存在偏差，编译器生成的 16 位 `method_disc` 会不一致并在运行时触发 PAC 异常。
-
-下表列出从 `23G90` `gpsd` 反汇编实测提取的全部 60 个虚表槽位与 `arm64e` discriminator，供构建期 PAC 校验脚本逐槽比对。
-
-| 槽位 | 偏移 | 方法职责（来自 `gpsd` 调用方符号） | `arm64e` PAC Discriminator |
-|---:|---|---|---|
-| 0 | `+0x000` | `getObjectVersionNumber()` | `0x363a` |
-| 1 | `+0x008` | `~Device()`（complete destructor） | `gpsd` 无直接调用 |
-| 2 | `+0x010` | `~Device()`（deleting destructor） | `0xd2aa` |
-| 3 | `+0x018` | `reset(Done)` | `0x224a` |
-| 4 | `+0x020` | `clear(Done)` | `0xc1c1` |
-| 5 | `+0x028` | `deleteGnssData(uint64_t, Done)` | `0xa9e0` |
-| 6 | `+0x030` | `start(uint64_t, Done, Done)` | `0xb711` |
-| 7 | `+0x038` | `stop(Done, Done)` | `0x9c03` |
-| 8 | `+0x040` | `setPVTMReport(bool x6, PvtmReport, Done)` | `0xa1d7` |
-| 9 | `+0x048` | `injectAssistanceFile(...)` | `0x0204` |
-| 10 | `+0x050` | `injectRtiFile(...)` | `0x099a` |
-| 11 | `+0x058` | `injectSphericalHarmonicIonosphereModel(...)` | `0x22c8` |
-| 12 | `+0x060` | `injectAssistancePosition(...)` | `0x2afc` |
-| 13 | `+0x068` | `injectAssistanceTime(...)` | `0xbacf` |
-| 14 | `+0x070` | `setNmeaHandler(...)` | `0xc26f` |
-| 15 | `+0x078` | `startTimeTransferSession(...)` | `0x7dff` |
-| 16 | `+0x080` | `stopTimeTransferSession(...)` | `0x715f` |
-| 17 | `+0x088` | `setAssistanceAccel(...)` | `0x48f9` |
-| 18 | `+0x090` | `setAssistanceGyro(...)` | `0xb0b1` |
-| 19 | `+0x098` | `setAssistanceDem(...)` | `0x723a` |
-| 20 | `+0x0a0` | `setAssistanceMapVector(...)` | `0x234f` |
-| 21 | `+0x0a8` | `setAssistanceMotionActivityContext(...)` | `0xa2f1` |
-| 22 | `+0x0b0` | `setAssistanceMountState(...)` | `0xbc13` |
-| 23 | `+0x0b8` | `setAssistanceSignalEnvironment(...)` | `0xc099` |
-| 24 | `+0x0c0` | `setAssistanceSpeedConstraint(...)` | `0x5265` |
-| 25 | `+0x0c8` | `setAssistanceAlongTrackVelocity(...)` | `0xa2e0` |
-| 26 | `+0x0d0` | `setThermalRiskState(...)` | `0x8e20` |
-| 27 | `+0x0d8` | `setPowerReport(...)` | `0x9e0c` |
-| 28 | `+0x0e0` | `setConfigSimulatorMode(...)` | `0xa4a8` |
-| 29 | `+0x0e8` | `setConfigEnableGnssConstellations(...)` | `0xadff` |
-| 30 | `+0x0f0` | `setConfigRfBandEnable(...)` | `0x49eb` |
-| 31 | `+0x0f8` | `setConfigDutyCycling(...)` | `0xdffb` |
-| 32 | `+0x100` | `setConfigNetworkFreqAssistance(bool, Done)` | `gpsd` 无直接调用 |
-| 33 | `+0x108` | `setConfigCoexistence(uint64_t, Done)` | `0x7c1e` |
-| 34 | `+0x110` | `startEmergencyPreemptiveSession(uint64_t, Done, Done)` | `0xaf0d` |
-| 35 | `+0x118` | `stopEmergencyPreemptiveSession(Done, Done)` | `0x808c` |
-| 36 | `+0x120` | `setEmergencyConfig(Emergency::Config const&, Done)` | `0x72d3` |
-| 37 | `+0x128` | `setEmergencySessionSummaryReport(..., Done)` | `0xdecb` |
-| 38 | `+0x130` | `setEmergencyPositionReport(..., Done)` | `0xdcec` |
-| 39 | `+0x138` | `setEmergencyMeasurementReport(..., Done)` | `0xf732` |
-| 40 | `+0x140` | `setEmergencyMeasurementWithEstimateReport(..., Done)` | `0x3b30` |
-| 41 | `+0x148` | `startEmergencyPositionRequest(PositionRequest const&, Context const&, Done)` | `0xe036` |
-| 42 | `+0x150` | `startEmergencyPositionRequest(PositionRequest const&, Done)` | `0x57f9` |
-| 43 | `+0x158` | `stopEmergencyPositionRequest(unsigned, Done)` | `0xe7ec` |
-| 44 | `+0x160` | `setNwAssistanceNeededReport(..., Done)` | `0xf4f4` |
-| 45 | `+0x168` | `setNwAssistanceGpsRefTime(GpsReferenceTime const&, Done)` | `0x9c56` |
-| 46 | `+0x170` | `setNwAssistanceRefPosition(ReferenceLocation const&, Done)` | `0x3cca` |
-| 47 | `+0x178` | `setNwAssistanceGpsEphemeris(GpsNavigationModel const&, Done)` | `0x3201` |
-| 48 | `+0x180` | `setNwAssistanceGpsAcquisition(GpsAcqAssistance const&, Done)` | `0x1eed` |
-| 49 | `+0x188` | `setFtAssistanceNeededReport(..., Done)` | `0x1389` |
-| 50 | `+0x190` | `injectFTAssistance(CellFTAssistance const&, Done)` | `0x16aa` |
-| 51 | `+0x198` | `decodeSuplInit(Bytes const&, Emergency::Supl::Init&)` | `0x2130` |
-| 52 | `+0x1a0` | `setSuplInit(Bytes const&, Emergency::Supl::Context const&, Done)` | `0x3943` |
-| 53 | `+0x1a8` | `setSuplInit(Bytes const&, Done)` | `0xc2b7` |
-| 54 | `+0x1b0` | `setSuplLocationIdNeededReport(..., Done)` | `0x480b` |
-| 55 | `+0x1b8` | `setSuplLocationId(Emergency::Supl::LocationId const&, Done)` | `0x2356` |
-| 56 | `+0x1c0` | `abortSuplSession(Done)` | `0xe7c8` |
-| 57 | `+0x1c8` | `setSuplSessionStatusReport(..., Done)` | `0x64e4` |
-| 58 | `+0x1d0` | `setSuplWlanMeasurementNeededReport(..., Done)` | `0x0076` |
-| 59 | `+0x1d8` | `setSuplWlanMeasurements(WlanMeasurementList const&, Done)` | `0x5d45` |
-
-### 3.4 `gnss::Fix` 布局实测（`23G90` `ProtobufUtil::fromProtobuf` `0x100075d54`）
-
-| 偏移 | 类型 | 字段 | 校验要求与填充规则 |
-|---|---|---|---|
-| `+0x00` | `uint64_t` | `gpsNs` | GPS 时间（自 1980-01-06 的纳秒，等于 `(utcMs - 315964800000 + 18000) * 1e6`），不可为 0 |
-| `+0x08` | `float` | `gpsUncNs` | 时间不确定度（纳秒），须 `> 0`（如 `100.0f`） |
-| `+0x0c` | `uint8_t` | `gpsValid` | 置 `1` |
-| `+0x10` | `uint32_t` | `timeField10` | 置 `0` |
-| `+0x18` | `uint64_t` | `clockNs` | 接收机单调时钟（使用 `mach_continuous_time()` 换算纳秒），不可为 `0` 或 `~0ULL` |
-| `+0x30` | `double` | `latitude` | WGS-84 纬度，须满足 `[-90, 90]` |
-| `+0x38` | `double` | `longitude` | WGS-84 经度，须满足 `(-180, 180]` |
-| `+0x40` | `double` | `altWgs84` | 椭球海拔（米） |
-| `+0x48` | `double` | `undulation` | 大地水准面起伏（米），须在 `[-120, 100]` |
-| `+0x50` | `double` | `vertUnc` | 垂直不确定度（米），须 `> 0` |
-| `+0x58` | `double` | `semiMajorHorizUnc` | 水平椭圆长半轴不确定度（米），须 `> 0` |
-| `+0x60` | `double` | `semiMinorHorizUnc` | 水平椭圆短半轴不确定度（米），须 `> 0` |
-| `+0x68` | `double` | `semiMajorAzimuth` | 椭圆方位角，须满足 `[0, 180)` |
-| `+0x74` | `uint32_t` | `reliability` | 允许值经位掩码校验为 `10`／`25`／`50`／`75`，有效定位填 `75` |
-| `+0x78` | `uint64_t` | `assistanceUsed` | 辅助信息掩码（无特殊辅助填 `0`） |
-| `+0x80` | `uint32_t` | `gnssContent` | `locationd` 仅放行 `>= 3` 的定位，填 `3` |
-| `+0x88` | `double` | `speed` | 水平速度（m/s），须 `>= 0` |
-| `+0x90` | `double` | `speedUnc` | 速度不确定度（m/s），须 `> 0` |
-| `+0x98` | `double` | `verticalSpeed` | 垂直速度（m/s），有限值 |
-| `+0xa0` | `double` | `verticalSpeedUnc` | 垂直速度不确定度（m/s），须 `> 0` |
-| `+0xa8` | `double` | `course` | 航向角 `[0, 360)`，未知填 `-1.0` |
-| `+0xb0` | `double` | `courseUnc` | 航向不确定度，须 `> 0` |
-| `+0xb8` | `uint64_t` | `fieldB8` | 置 `0` |
-| `+0xc0` | `uint32_t` | `estTech` | 估计技术枚举，置 `0` |
-
-### 3.5 `CoreGPS.isAvailable()` 与 `locationd` `#imag` 多星座校验
-
-- **`CoreGPS.isAvailable()`**（`CoreGPS.dylib` `0x2331a8294`）：读取 `NSUserDefaults(suiteName: "com.apple.coregps")`，优先级依次为：`ForceCoreGPSAvailable` 存在则直接返回其布尔值；否则 `UseLegacyLibXpc` 存在则返回 `!UseLegacyLibXpc`；两键均不存在时默认返回 **`true`**（`0x2331a87a0: mov w0, #1`）。
-- **`locationd` 传输选择**（`0x101790020`）：读取 `UseLegacyLibXpc` 偏好；未设置时取 `!CoreGPS.isAvailable()`，在 `23G90` 默认值为 `false`，与 `gpsd` 默认的 CoreGPS NSXPC 服务端一致，无需对 `locationd` 注入或改写。
-- **`locationd` `#imag` 多星座与 C/N0 校验**（`0x100130e84` -> `0x1002ab230` -> `0x1016e6640` 与 `0x1001399a4` -> `0x10013f630`）：
-  - 阶段 0 反汇编确认两条校验均依赖 `gpsd` `PVTM` 回调传递的 `MeasurementReportCallbackContents`（由 `GnssDeviceCommon::pvtmCallback` `0x100018684` 和 `gnss::Convert::toProtobuf` `0x10001f4d4` 序列化）：
-    - **多星座计数（`multiConstFake`，`0x1016e6640`）**：遍历 `Fix` 对象 `+0xf8` 的卫星测量表，按系统掩码累加有效信号（`+0x18 > 0.0f` 或 `+0x1c > 0.0f`）的卫星数：`0x1`/`0x10` 计入 GPS+QZSS（`w23`）、`0x2` 计入 GLONASS（`w25`）、`0x4` 计入 Galileo（`w22`）、`0x8` 计入 BeiDou（`w21`）、`0x100` 计入 NavIC（`w24`）；满足 `BeiDou >= 2` **或** `GPS+QZSS >= 2`（经纬度区域检查通过时 `Galileo >= 2` 亦可）即返回 `0`（通过），否则返回 `1`（`multiConstFake,1`）拦截定位并在连续 30 次后标记 `multicon_fail`。
-    - **C/N0 方差与过高检查（`measCn0VarFake`/`cn0HighFake`，`0x10013f630`）**：遍历 `MeasurementReport` `+0x70` 处的 `std::vector<gnss::Measurement>`，要求每条 `gnss::Measurement` 的 `+0xad == 1`（有效标志）、`+0xa8 > 0.0f`（实测 `C/N0` dB-Hz）、`+0x08 != 4`（频段枚举）。使用高通 `0x25` 实测每颗卫星的真实不同 `C/N0` 值上报即可自然具备有效方差。
-  - **`23G90` `MeasurementReport` 与 `SvInfo` 关键实测偏移**：
-    - `gnss::MeasurementReport`（`gpsd` `0x100018780`、`0x1000187c8`）：`+0x20` 接收机时钟信息，`+0x70` `std::vector<gnss::Measurement>`（24 字节至 `+0x88`）。
-    - `gnss::Measurement`（`gpsd` `0x100021580`～`0x100021740` 与 `locationd` `0x10013f6b0`）：`+0x00` 星座与 PRN 标识、`+0x08` band（1 对应 L1/B1/E1，须 `!= 4`）、`+0x09..0x12` 状态标志、`+0x18..0x2f` 时间／观测量、`+0x30` double 观测值、`+0x38` float 不确定度、`+0xa8` float `C/N0`（dB-Hz）、`+0xac` 枚举、`+0xad` uint8 有效标志（须置 `1`）。
-    - `gnss::SvInfo`（`gpsd` `0x10001fed0`、`0x100020094`、`0x1000200d0`、`0x100020160`）：`+0x00` `uint32_t system`、`+0x04` `uint8_t prn`、`+0x06` `int8_t gloFrequency`，总长 `0x90` 字节。
-
-## 4. 总体系统架构与数据流
-
-整条链路分为四层，内核与用户态边界清晰，无浮点计算进入内核，且保留现有蜂窝与 Wi-Fi 定位不受影响。
+### 1.2 数据流与线程边界
 
 ```text
-iOS Apps (Maps / Weather / 第三方导航)
-        |  CoreLocation XPC
-        v
-   /usr/libexec/locationd  (原版未修改，CoreGPS NSXPC)
-        |  com.apple.gpsd (NSXPC / protobuf)
-        v
-   /usr/libexec/gpsd  (原版未修改，读取 Managed Preferences/mobile/gpsd.plist)
-        |-- dlopen("/annibale/lib/libannibale-gnss.dylib") [ForceGnssDeviceLibraryName]
-        |-- 通道 14 ("gnss") -> AnnibaleBaseband AppleBasebandPCIInterface (保持在线)
-        v
-   /annibale/lib/libannibale-gnss.dylib (arm64e, 实现 23G90 60 槽 gnss::Device)
-        |  ioctl(/dev/annibale-modem, ANNIBALE_MODEM_IOC_GNSS_*)
-        |  1) 会话启停 -> QMI_LOC START / STOP
-        |  2) Wi-Fi 粗位置与时间辅助 -> QMI_LOC INJECT_POSITION / INJECT_UTC_TIME
-        |  3) 1 Hz 读取最新定位 + 卫星列表 -> 组装 Fix + MeasurementReport + SvInfo -> PVTM 回调
-        v
-   XNU 内核: annibale_modem_loc.inc (QMI_LOC 0x10 协议引擎，独立模块)
-        ^  ioctl(ANNIBALE_MODEM_IOC_GNSS_XTRA_*)
-        |
-   /annibale/bin/xtra_fetch (开机单次检查任务，下载 50~64 KB Qualcomm XTRA)
-        |
-        v  SMEM GLINK IPCRTR (QRTR node 0, service 0x10)
-   SM8750 MPSS GNSS 引擎 (L1/L5 多星座接收机)
+应用 ⇄ CoreLocation ⇄ locationd / CLEurekaController
+                           ⇅ QMI-PDS 服务 0x06
+              libATCommandStudioDynamic ⇄ CommCenter
+                           ⇅ qmux1 或 qmux2
+            AnnibaleBaseband · bb_lock · PDS 客户端
+                           ⇅ 有界请求与结果
+               modem_worker_thread · LOC 会话
+                           ⇅ QRTR / GLINK
+                   MPSS · LOC 服务 0x10
 ```
 
-## 5. 数据模型与跨层接口定义
+原版 QMI 库有通向 `com.apple.commcenter.atcs.xpc` 的分支。首轮按实际装载的 CommCenter 作业、连接和 QMUX 请求核对代理关系。`bb_lock` 保护客户端、待发响应和读队列，`modem_lock` 保护 LOC 端点、事务和会话。工作线程在两把锁之间交接值副本，任何路径都不得同时持有两把锁。系统回调、用户内存访问、网络请求和等待应答都在锁外完成。
 
-内核侧在 `hackios-xnu-kernel/xnu/files/bsd/sys/annibale_gnss.h`（新建共享头，供内核与用户态共用，防止结构定义失同步）声明所有固定宽度二进制结构体。内核完全不做浮点运算，经纬度（`double`）和精度／速度／航向／信噪比（`float`）按 IEEE 754 原始位模式（`uint64_t`／`uint32_t`）透传，由用户态转换与做有限性校验。
+## 2. QMUX 路由与访问控制
 
-### 5.1 定位快照与卫星列表结构
+### 2.1 服务发现与客户端身份
 
-```c
-#define ANNIBALE_GNSS_ABI_VERSION       1u
-#define ANNIBALE_GNSS_MAX_SVS           64u
+沿用 [annibale_bb_qmux.h](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bb_qmux.h) 的 CTL 分配、释放、撤销和 Sync。复用 [AnnibaleBaseband.cpp](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp) 的现有队列和按槽代次校验。新增路由只作用于 PDS。
 
-#define ANNIBALE_GNSS_HAS_ALT           (1u << 0)
-#define ANNIBALE_GNSS_HAS_VACC          (1u << 1)
-#define ANNIBALE_GNSS_HAS_SPEED         (1u << 2)
-#define ANNIBALE_GNSS_HAS_COURSE        (1u << 3)
-#define ANNIBALE_GNSS_HAS_UTC           (1u << 4)
-#define ANNIBALE_GNSS_HAS_SPEED_UNC     (1u << 5)
-#define ANNIBALE_GNSS_HAS_COURSE_UNC    (1u << 6)
+1. `BBQ_CTL_GET_CLIENT_ID` 从 CTL 请求 `0x22` 的 `0x01` 取服务号。先查 `annibale_qrtr_mpss_server_find(6)`。查到时按原路径处理。查不到时，仅在候选已启用、调用通道可信、选定的 LOC 端点在线时提供本地 PDS。
+2. 以主机通道、服务、CID、客户端槽代次作为键。新增一个路由标志标记由 LOC 提供的 PDS。保存 LOC 的节点、端口和 `server_generation`，对外始终保留服务号 6。`bbq_client_current` 对该路由重新查服务 16 并比对三项，同时检查原生服务 6 是否已出现。
+3. `bbq_host` 完成帧、请求方向、CID 与长度检查后将本地 PDS 分派给独立处理函数。物理 PDS 沿用 `BBQ_FORWARD`。本地 PDS 既不占 NAS 共享端口，也不进入 `bb_private`。直通服务 16 的其他用户须独立管理其端口和事务。
+4. 服务 6 的出现或撤销、LOC 端点变化均通过 `bb_check_servers → bbq_revoke_stale` 结束旧绑定。先撤消订阅和在途操作，再发 CTL 撤销。若原生与转换路径的地址偶合，仍按路由身份变化撤销。下一次 Get Client ID 重新选择。
+5. `bbq_release`、CTL Sync、最后一个相关通道关闭、`annibale_bb_modem_reset` 均触发相同的清理。槽复用前清除待发数据。PDS 响应和指示必须向 `bb_push` 传入有效槽号，出队继续使用 `bbq_queued_client_current`，不得沿用无归属帧的默认参数。
 
-struct annibale_gnss_sv {
-	uint8_t  system;        /* QMI LOC system: 1 GPS, 2 GLONASS, 3 SBAS, 4 Compass/BDS, 5 Galileo, 6 QZSS, 7 NavIC */
-	uint8_t  status;        /* 1 idle, 2 search, 3 track */
-	uint8_t  health;        /* 0 unknown, 1 healthy, 2 unhealthy */
-	uint8_t  valid_mask;    /* bit0: snr, bit1: elev, bit2: azim, bit3: used_in_fix */
-	uint16_t sv_id;         /* QMI gnssSvId (PRN / slot) */
-	uint16_t reserved;
-	uint32_t snr_bits;      /* IEEE float, dB-Hz (C/N0) */
-	uint32_t elev_bits;     /* IEEE float, degrees */
-	uint32_t azim_bits;     /* IEEE float, degrees */
-};
+### 2.2 访问边界与隐私
 
-struct annibale_gnss_snapshot {
-	uint32_t version;           /* ANNIBALE_GNSS_ABI_VERSION */
-	uint32_t fix_seq;           /* 每次新有效定位报告递增，用户态据此防重复上报 */
-	uint32_t sv_seq;            /* 每次新 SV_INFO 指示递增 */
-	uint32_t valid;             /* 1 表示包含合法 lat/lon/hacc */
-	uint32_t session_status;    /* QMI sessionStatus: 0 success, 1 in_progress, 2 fail, 3 timeout */
-	uint32_t technology;        /* qmiLocPosTechMask: 0x1 sat, 0x2 cell, 0x4 wifi ... */
-	uint32_t has;               /* ANNIBALE_GNSS_HAS_* */
-	uint32_t satellites_used;   /* 用于解算的卫星数 */
-	uint64_t lat_bits;          /* IEEE double, WGS-84 degrees */
-	uint64_t lon_bits;          /* IEEE double, WGS-84 degrees */
-	uint32_t alt_bits;          /* IEEE float, metres above ellipsoid */
-	uint32_t hacc_bits;         /* IEEE float, horizontal circular unc, metres */
-	uint32_t vacc_bits;         /* IEEE float, vertical unc, metres */
-	uint32_t speed_bits;        /* IEEE float, m/s */
-	uint32_t speed_unc_bits;    /* IEEE float, m/s */
-	uint32_t course_bits;       /* IEEE float, degrees */
-	uint32_t course_unc_bits;   /* IEEE float, degrees */
-	int64_t  utc_ms;            /* Unix epoch ms */
-	uint64_t fix_mach_ns;       /* 内核收到该帧时的 mach_continuous_time 纳秒 */
-	uint32_t sv_count;          /* 0..ANNIBALE_GNSS_MAX_SVS */
-	uint32_t engine_state;      /* 0 unknown, 1 on, 2 off */
-	struct annibale_gnss_sv svs[ANNIBALE_GNSS_MAX_SVS];
-};
+- 检查 [AppleBasebandPCIUserClient](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandClients.inc) 的打开、读、写和异步完成路径。目前同一 QMUX 通道有共享读队列。CID 只能标识协议客户端，无法证明读者身份。
+- 在实际代理进程上核实系统签名、受控权限、连接归属及 QMI 服务授权。在访问控制完整前只允许观测元数据。若无权限的进程能打开通道、抢读或自行申领定位服务，先限定 QMUX 读写者和代理侧服务请求者，再开启位置交付。拒绝时不分配 CID、不排队、不触发 START。用正常系统客户端与无权限测试客户端分别验收。
+- `bb_trace`、`bb_recent`、LOC 解码器和打包日志只留消息号、结果、长度、相对时间、代次与汇总计数。旧 `modem_loc_handle_rx` 对错误应答会打印 TLV 前缀，扩展协议前先改成字段摘要。清除请求、响应、重组缓存和排队帧中的位置内容。日志不得包含原始 QMI、经纬度、海拔、NMEA、连续轨迹、星历 URL 参数或设备标识。
+- 普通状态读者只读已有 `kern.annibale.modem_loc_status` 的兼容字段。原有基带控制继续要求 root。定位权限及精度限制由 iOS 判定。测试数据只进宿主编解码测试，交付路径只使用实际观测。
+
+### 2.3 事务和资源模型
+
+| 对象 | 保留字段 | 生命周期 |
+|---|---|---|
+| PDS 客户端 | 复用 QMUX 键和端点代次，另存允许服务掩码、事件开关、模式、超时、周期、精度要求、自动跟踪意图、待回复请求 | 自分配至释放、撤销或 Sync。相同通道和 CID 再分配时换代 |
+| LOC 会话 | 端点代次、会话代次、本地 QRTR 端口、非零会话 ID、预期与实际状态、有效订阅掩码、单调时钟截止点 | 首个合格请求至最终停止。实际状态只由应答与指示推进 |
+| 在途操作 | 消息号、非零 16 位事务号、发送结果、响应与指示完成位、会话代次、关联 PDS 请求键 | 每类无法从指示区分事务的操作最多一个在途。到期、端点变更和撤销均完成一次或作废 |
+| 观测批次 | 接收机重置次数、接收机时间、星座、信号种类、主子序号、有效字段掩码、到达时间 | 每次只保留一个正在拼装的历元和一个完整待配对历元。跨会话、复位或超期即清空 |
+
+复用 QMUX 的 6 字节头和服务 SDU 的 7 字节头。CTL 为 8 位事务号，PDS 和 LOC 为 16 位。PDS 响应沿用请求的消息号、事务号、服务和 CID，使用 `bbq_service_message` 生成唯一的结果 TLV。指示使用方向 4 和独立的指示事务语义。禁止直接转发 LOC 的 SDU、CID 或事务号给 PDS 客户端。
+
+## 3. 原版 PDS 控制面
+
+### 3.1 消息和副作用
+
+所有多字节整数为小端。下文 `标签/长度` 的标签用十六进制，长度用十进制字节数。长度只算值。先校验整个帧，再一次性提交状态。未知可选 TLV 按长度跳过并统计，影响模式、授权或定位来源的未知字段须拒绝该请求。
+
+| PDS 消息 | 23G90 依据及负载 | 处理规则 |
+|---|---|---|
+| `0x0000` Reset | `0x1016c89cc` 创建消息 | 清当前客户端配置和订阅，撤回其定位需求，按剩余请求决定停止。不得复位 MPSS |
+| `0x0001` Set Event Report | `0x1016c8d90` 起按标签写单字节开关。[公开定义](https://github.com/linux-mobile-broadband/libqmi/blob/1.34.0/data/qmi-service-pds.json#L29)中 `12/1` 订阅 Parsed Position | 仅更新列出的开关，保留已有其他订阅。记录实际标签集合。订阅与开始跟踪分别处理 |
+| `0x0020` Get Service State 及状态指示 | `0x1016919ac`、`0x101691a00` 读取 `01/2` 与 `10/8`。前者为服务开关和跟踪状态，后者为扩展状态 | 按真实可用性返回，跟踪值 0 未知、1 空闲、2 活跃。扩展位只报告已支持且已授权的范围。实际变化时才发状态指示 |
+| `0x0021` Set Service State | `0x1017f46d8` 写 `01/1`，非零时另写 `10/8` 的允许服务掩码 | 区分服务允许和实际跟踪。先支持普通定位，未知业务位不得扩权。关闭时同步撤销该客户端的定位输出 |
+| `0x002a` Set Default Tracking Session | `0x1016a171c` 调用实参依次为 `0,255,1,400`。`0x1017f49f4` 构造 `01/10`，顺次为模式 u8、超时 u8、周期 u32、精度 u32。V57 打开地图时实测值为模式 0、超时 255、周期 1、精度 400 | 首版只处理已核实的独立模式 0。周期以秒换算为 LOC 毫秒，检查乘法溢出。保留超时和精度原值，实测确认特殊值和约束后执行。结构体内存对齐不能用于传输 |
+| `0x0031` Set Auto Tracking | `0x1017f4a58` 写 `01/1`。`0x1016a1784` 请求开，`0x1016a1970` 请求关 | 维护每个客户端意图。开启须有有效会话配置，关闭立即停止向该客户端派发。首次开启与最后关闭由 §5 驱动实际启停 |
+| `0x0049` Force Receiver Off | `0x1016ca7d0`、`0x1016ca824`，初始化存在开启强制关闭的调用。V57 启动时先发 `01/1=1`，随后发送 Set Service State 开启；代理在 Set Service State 置 1 时解除同一客户端此前的强制关闭，实测可以继续执行模式设置和 LOC START | 记录请求归属、置位与解除次序。显式 `0x49` 置 0 的语义和多客户端优先级仍需验证。强制关闭生效期间不得启动，无法保证其要求时明确返回不支持 |
+| `0x007e` LPP、`0x5557` SV in Fix、`0x5558` DPO | 构造点 `0x1017f9c9c`、`0x1017f532c`、`0x1016cb33c`。前两者的 `01` 分别写 4、1 字节 | 分开处理配置、已用卫星报告和功耗事件。未完成对应语义时返回不支持，观察初始化是否继续。若为必需项，在该项停下补充设计 |
+
+初始化函数 `0x101731a18` 有多个条件分支。可见 Get Service State、Force Receiver Off、LPP、Set Service State、Auto Tracking 关闭、SV in Fix 等调用。启动函数还会申请 DPO。首轮按实际收发的事务顺序记录哪些请求必须成功，不能从代码排列推定固定启动序列。
+
+2026-12-21 在 23G90／iPhone18,3／K90 上收到完整 PDS 请求序列。
+
+- 开机阶段先发 Reset、Get Service State、Force Receiver Off=1、Set Event Report、LPP、多次 Set Service State。
+- 随后出现 `0x27`、`0x57`、`0x68`、`0x40`、`0xa3`、`0x98`、`0x65`、`0x8a`、`0xa1`、`0xb7`、`0xc0`、`0xc1`。
+- 打开地图后出现 Set Default Tracking Session（模式 0、超时 255、周期 1、精度 400）、Auto Tracking=1、`0x5558=1`、`0x37`、`0x8b`、`0xad`、`0x38`、`0x96`。
+- `0x37` 的最大单个 TLV 为 1541 字节，现有 512 字节通用发送缓冲不足以承载；在独立定位验收前保持不转发、不改变接收机状态。详细脱敏计数见[实机链路记录](../analysis/2026-12-21-p14-gnss-contract.md#7-真机链路实测2026-12-21)。
+
+### 3.2 客户端仲裁
+
+- 只有服务已允许、强制关闭已解除、有效配置且请求跟踪的客户端参与仲裁。接收者另须订阅相应事件。单独申请 CID、查询状态或开启事件订阅均不启动接收机。
+- 多个兼容客户端共用一次 LOC 会话，按最短有效周期请求，再按各自周期限速。若新要求无法满足，在改变既有会话前拒绝新要求。相同请求重发复用未完成结果，切勿重复发送 START。
+- 配置写入在本地生效后回复。启停请求分别记录已接受和实际开始、结束。设备未就绪时报告不可用。对需要异步确认的操作用事务表保留原请求，超时只回复一次。重复事务号且负载不同视为冲突。
+- 只有当前槽代次能收取数据。先排必要响应和状态变化，再排测量和位置。队列满时丢弃未交付的整组过期数据，统计丢弃原因。控制响应没有空间时在接受操作前返回资源错误，保留停止与撤销路径。
+
+## 4. 位置与原始测量的转换
+
+### 4.1 解码、表示和时间
+
+- 使用显式小端访问器。每段 QMI 帧都要求 `size == 7 + tlv_len`。逐项检查至少剩余 3 字节头、值长不超剩余空间、定宽字段长度精确匹配、单值标签不重复。数组先检查计数上限，再核对总长。整帧通过后才能替换快照。解析失败不得续用上一帧的可选值。
+- 内核只保存定宽整数、IEEE 754 原始位和有效掩码。位置和测量均按字节编码，禁止强转未对齐的结构体。有限性用指数域判定，正值还要检查符号和非零尾数或指数。经纬度比较绝对值位模式和边界。对数值含义未确认的字段只保留统计。
+- 每个事件同时记录端点代次、会话代次、接收机历元和本地连续时钟到达时刻。UTC 毫秒供应用定位，接收机计数和重置次数用于测量排序，主机连续时钟只用于本地超时。GPS 周内毫秒与 UTC 对照要用本次有效闰秒信息，周切换、过期缓存、时钟复位均须单测。
+- 有效位、长度、时间、来源和数值按顺序检查。首次实现要求会话有效，`sessionStatus == 0`，`sessionId` 匹配，`(technology & 1) != 0`，经纬度有限且合法，存在正的水平精度、真实 UTC 与时间不确定度。以上条件必须同时成立。中间报告只作诊断。纯基站、Wi-Fi、辅助位置回显均不派发。混合定位保留来源位，只计入卫星参与组。
+
+### 4.2 LOC 位置指示到 PDS Event Report
+
+输入为 LOC `0x0024` 指示。输出为 PDS `0x0001` 指示，带 `12/1` 的会话结果和 `13/105` 的 Parsed Position。后者使用清零的 105 字节缓冲，偏移从值的首字节起算。每写一组有效字段才设置对应掩码。完整输入、每个字段、最终缓冲各自验证。
+
+| LOC 标签/长度 | PDS 偏移及有效位 | 含义与转换 |
+|---|---|---|
+| `01/4`、`02/1`、`23/4` | 先判断，`+0x00` 写 u32 有效掩码 | 状态、会话号、技术位。成功的独立卫星解算才可发 PDS 状态 0。失败或无解仅发已确认的状态，不附位置 |
+| 由 UTC 派生 | `+0x04..0x0d`，bit 0 | 日历为年 u16、月、星期、日、时、分、秒各 u8、毫秒 u16。首版仅使用 UTC 时间字段，日历保持无效 |
+| `26/1`、`25/8`、`28/4` | `+0x0e/0x0f/0x17`，bit 2/1/3 | 闰秒、Unix UTC 毫秒 u64、时间不确定度毫秒。LOC 的 f32 毫秒向上取整为 u32，按指数和尾数进行有界整数换算。缺值、非有限、溢出均拒绝该次定位 |
+| `10/8`、`11/8` | `+0x1b/0x23`，bit 4/5 | WGS-84 纬度和经度 f64，必须成对。纬度绝对值至 90，经度绝对值至 180。原始地理坐标交给系统，不做地图偏移 |
+| `1a/4`、`1b/4`、`2d/1` | `+0x2b/0x2f`，bit 6/7 | 椭球高和海拔分别为 f32 米。`0x101698634` 的坐标分支也读取椭球高，首版须有可信的非假定椭球高。海拔缺失则清对应位 |
+| `18/4`、`1f/4`、`20/4` | `+0x33/0x37/0x3b`，bit 8/9/10 | 水平速度、垂直速度为 f32 m/s，航向为 f32 度。水平速度与速度不确定度配对。仅对 `[0,360)` 的有效航向置位 |
+| `12/4`、`14/4`、`13/4`、`15/4` | `+0x3f/0x43/0x47/0x4b`，bit 11～14 | 水平圆半径、长轴、短轴、方位，均 f32。注意输入和输出的长短轴顺序。首版要求圆半径有效，椭圆三项齐全时再附带 |
+| `1c/4`、`19/4`、`2f/12` | `+0x4f/0x53/0x57`，bit 15～17 | 垂直位置精度、水平速度精度、垂直速度精度。最后一项取 ENU 不确定度的 Up 分量，均须有效且为正 |
+| `16/1`、`24/12` | `+0x5b/0x5c/0x60/0x64`，bit 18～21 | 水平置信度百分数及 PDOP、HDOP、VDOP。系统在 `0x10169acfc` 对 95% 有专门处理，按原值传递 |
+| 实际会话模式 | `+0x68`，bit 22 | 已确认 LOC 独立模式 4 时，PDS 填模式 0。`0x101698320` 直接读该字节。模式未知时不派发 |
+| `17/4`、`1d/1`、`1e/4`、`21/4`、`22/4` | 内部校验或后续扩展 | 分别为水平可靠度、垂直置信度、垂直可靠度、航向不确定度、磁偏角。105 字节基础格式没有这些字段的直接位置 |
+| `27/6`、`2b/4`、`2c/变长` | 关联测量、去重和质量统计 | GPS 周 u16 与周内毫秒 u32、会话计数 u32、已用卫星列表。基础列表以 u8 计数，后接 N 个 u16，长度 `1 + 2N`。禁止把可见卫星数填为已用数 |
+
+偏移以 `0x101698340` 的读取点和 [PDS 有效位](https://github.com/linux-mobile-broadband/libqmi/blob/1.34.0/src/libqmi-glib/qmi-enums-pds.h#L120) 交叉核对。未直接读到的日历、垂速、垂速精度和 DOP 先用独立解码器验证再启用。`0x10169ad70` 对状态和位置有效性有检查。地图位置更新还受系统质量策略影响。
+
+### 4.3 卫星概况、原始测量与编号
+
+`0x0025` 只做可见性诊断。基础 TLV `0x10` 的长度为 `1 + 28N`，首字节是 N。每条的字节偏移依次为 0 有效掩码 u32、4 系统 u32、8 星号 u16、10 健康 u8、11 处理状态 u32、15 导航标志 u8、16 仰角 f32、20 方位 f32、24 信号值 f32。有效掩码 bit 0～7 逐一限定这八个字段。健康 0 为不健康、1 为健康。高通 v02 定义处理状态为 1 空闲、2 搜索、3 跟踪，与 libqmi 1.34.0 的枚举存在差异，首轮同时统计原始状态分布。
+
+国际版描述符另有 TLV `0x11` 的扩展列表。与基础列表分别解析和计数，确认重叠规则前不相加。收到未知扩展长度时保留类型与长度，绝不按 28 字节强拆。
+
+| 星座 | LOC 系统值 | LOC `0x24` 已用列表及 `0x86` 基础星号 | PDS `0x91` 系统候选 | 23G90 内部系统位和本地编号 |
+|---|---:|---|---:|---|
+| GPS | 1 | 1～32 | 1 | 1，保留原号 |
+| GLONASS | 5 | 65～96，255 为未知 | 5 | 2，减 64。`0x25` 可使用 1～32 的局部编号，须按来源区分 |
+| Galileo | 2 | 301～336 | 2 | 8，减 300 |
+| BDS | 6 | 201 起，公开旧 IDL 至 237，苹果分支至 263 | 4 | 4，减 200。LOC 4 为旧 Compass 枚举，单独核对 |
+| QZSS | 7 | 193～197 | 6 | 16，保留原号 |
+
+映射来自 `locationd` 的 `0x10171f38c`。表内为普通转换分支，发送时保留完整 u16 星号，局部编号由系统转换。超范围、未知系统、频号无效和新扩展星座单列统计。先以 GPS 验证编号，其他星座按实际数据逐项启用。
+
+### 4.4 LOC 原始测量输入
+
+先完成带测量事件的注册，再发 `0x0088`。只有实际收到 `0x0086`、能解释时钟和信号标识时才开始测量转换。以下列出公开 v02 与同代号样本共有的基础布局。
+
+| LOC `0x86` 字段 | 校验和用途 |
+|---|---|
+| `01/1`、`02/1`、`03/4` | 当前序号、总数、星座。按首序号 1、总数一致、不重复、不缺片重组。若有 `36/1` 和 `37/1`，两者需成对，按同一主序号的子序号归并。首轮先保留原始计数分布，核实发送顺序 |
+| `10/12`、`11/2` | 接收机时钟频偏、不确定度和来源、闰秒与不确定度。仅在时间基准与单位匹配时转换 |
+| `18/18` | 系统 u32、周 u16、周内毫秒 u32、时钟偏差 f32 ms、不确定度 f32 ms。有效时间为周内毫秒减偏差。周 `65535` 为未知。GPS、BDS、Galileo 起算日期不同 |
+| `19/15`、`1a/17`、`1c/4` | GLONASS 时间单独处理。扩展时间为帧计数 u32、RTC 有效标识 u8、RTC 毫秒 u64、时间来源 u32。重置计数变化立即丢弃未完成历元 |
+| `1b`、`2e` | 样本 IDL 类型 66 的基础、追加测量，分别最多 16、8 条。每段均为 u8 数量加 `90N` 字节，解码后按星座、信号和星号去重 |
+| `1e/8` 及其他扩展 | 样本确认字段宽度。信号枚举、射频损耗与频段来源须与本机版本核对。未核准时禁止以星座推断频段 |
+
+**单条 LOC 基础测量**按传输顺序读，偏移为十进制。旧版公开结构和国际版类型 66 的字段宽度一致，内存结构的 112 字节大小不适用于报文。
+
+| 起点 | 字段顺序 |
+|---|---|
+| 0、2、3、7、9、10 | 星号 u16、GLONASS 频号 u8、状态 u32、字段有效掩码 u16、健康 u8、卫星标志 u8 |
+| 11、19、27、29、31 | 状态有效掩码 u64、测量状态 u64、C/N0 u16（0.1 dB-Hz）、GLONASS RF 损耗 u16、延迟 i32 |
+| 35、39、43、47、51、55、56 | 卫星毫秒 u32、亚毫秒 f32、时间不确定度 f32、多普勒与其不确定度各 f32、加速度有效 u8、加速度 f32 |
+| 60、61、65、69、73、81、82、86 | 失锁 u8、多径 f32、精细速度及其不确定度各 f32、载波相位 f64、周跳数 u8、方位和仰角各 f32 |
+
+按[测量定义](https://github.com/os-vector/wire-os/blob/a6e4c3a88da42a08085b084791444f736164b62d/qcom-opensource/location/loc_api/loc_api_v02/location_service_v02.h#L13080)分别检查字段有效掩码和状态有效掩码。测量状态 `0xffc0000000000000` 任一位命中即丢弃。新鲜度 bit 27 需要同时具备有效标识和实际状态。时间不确定度、频偏、健康、失锁逐项按定义检查。原始多普勒以 m/s 表示，转换到其他单位前必须核实载波频率和符号。
+
+### 4.5 PDS 测量输出与顺序
+
+PDS 测量指示为 `0x0091`。`locationd` 的解析器和处理路径见[静态复核 §3](../analysis/2026-12-21-p14-gnss-contract.md#3-两条定位输入如何汇合)。先为下列字段建立独立的读写对照。只有完成语义核对的字段才可置有效位。
+
+| PDS 标签 | 23G90 读取方式及来源 |
+|---|---|
+| `01/1`、`02/1` | `0x101720128` 处理从 1 开始的序号和总数。完成输入重组后按实际输出包数重新编号，每个历元单独开始 |
+| `03/1`、`1e/4` | `0x10171c140`、`0x10171c154` 分别取系统、信号类型。`0x10171f33c` 用 1～20 索引频段表。不能直接复制 LOC 的 8 字节扩展或猜测信号值 |
+| `10/14`、`15/4` | `0x1017275e8` 读取计数 u32、RTC 有效标识 u8、RTC u64 和 1 字节附加值。`0x10171c1c0` 起另读重置次数。只从同一原始历元取值，附加值按其实际枚举核对 |
+| `11/14`、`13/8` | GPS 周 u16、周内毫秒 u32、偏差与不确定度各 f32。另有两项频率字段。见 `0x10171cd78`、`0x10171ce88`。先检查时间和频率来源，有效接收机时钟建立后才发测量 |
+| `1d` | `0x10172170c → 0x10172788c → 0x101727940` 读 u8 条数。单条完整布局消耗 101 字节，目标内存步长为 `0x78`。长度与可选尾部处理用真实样本再核对 |
+| `2f/1` | `0x10171c078` 检查子序号。首版在转换前归并子包，避免将 LOC 的分片编号直接传入 |
+
+**信号映射的静态边界。** 国际版 `libloc_api_v02.so` 在 `0x36f54` 将结构 `+0x820` 作为 `SignalType` 输出，存在标志在 `+0x818`，对应 LOC `0x1e`。`0x3f394` 的频率转换中，掩码 1 和 2 都得到 1575.42 MHz，8 得到 1176.45 MHz。相同载频可能有不同信号。23G90 的 `0x10171f33c` 则索引 `0x101ce4f30`，`0x10171f360` 读取名称表。下表列出非零项，只说明接收端编码。
+
+| PDS 信号枚举 | 1、15 | 4、18 | 5 | 7 | 8 | 10 | 11 | 13、14 | 20 |
+|---|---|---|---|---|---|---|---|---|---|
+| 内部频段 | L1 | L5 | G1 | E1 | E5a | B1i | B1c | B2a | N5 |
+
+首轮只对照系统值 1 的 GPS。可优先核对 LOC 单一位值 8 与 PDS 枚举 4、18 的 L5 对应关系。频率相符仍须区分信号分量。以单星座、单信号记录为第一组输入，同时核对两端的信号种类和载频。多个位同时置位且无法分离时，只计入未知信号，不能复制为多条观测。
+
+在 GPS 组中，LOC `0x18` 的系统值先与组头核对，再取余下的 14 字节作为 PDS `0x11` 的候选值。`0x10171ce9c` 按 `(week × 604800000 + msec − biasMs) × 1000000` 换算纳秒，含舍入和小数余量。`0x10171c840` 起另校验 RTC 和重置次数。LOC `0x1a` 的来源为 u32，PDS `0x10` 尾字段只有 1 字节，先核枚举再编码。
+
+单条 PDS 测量布局由 `0x101727940`、`0x101727c7c`、`0x101727e5c` 逐次取数还原。按字节宽度分组，线上偏移从星号开始。该表用于解析与核对，未确定语义的必需字段会阻塞真实测量发布。
+
+| 字节区间（十进制，含末端） | 各字段宽度 | 已定位的消费方 |
+|---|---|---|
+| 0～11 | 2、8、1、1 | 星号、有效位集合、频号等。内存 `+8` 是有效位集合起点 |
+| 12～23 | 1、1、2、1、2、2、1、2 | 17 处为原始 C/N0，19 处为有符号延迟。`0x10171d6c8` 起用积分时长等字段还原时间窗口 |
+| 24～39 | 4、4、4、4 | 24～27 为卫星毫秒 u32，28～31 为亚毫秒 f32，32～35 为时间不确定度 f32，36～39 为多普勒 f32；候选输入为 LOC 条目 35、39、43、47 |
+| 40～71 | 4、8、4、4、4、8 | 40～43 为多普勒不确定度 f32，44～51 为状态字并解码到内存 `+0x38`，`0x10171d4f0` 检查 bit 27 新鲜度；52～71 保留给余下时钟、状态和相位字段 |
+| 72～100 | 4、4、4、1、4、4、4、4 | 76 和 80 为精细速度及其不确定度候选。尾部扩展随真实支持情况编码 |
+
+`0x10171da2c` 起把内存 `+0x20/24/28` 转成卫星时间和不确定度，`+0x2c/30` 转成频偏与不确定度。系统已对速度取反并换算，传输层保留原始单位。先核对每个字段的符号和来源，特别是 LOC 的延迟为 i32，目标为 i16，溢出时丢弃该条。对端要求的积分时长与次数必须来自真实测量，不能从上报周期推算。
+
+`0x10171d708` 检查 C/N0 有效性，有效位来自目标掩码的 bit 10，线上 C/N0 位于 17～18。`0x10171d808` 读取内存 `+0x18` 并除以 10。`0x10171d4f0` 要求状态字 bit 27 置位后才进入新鲜测量路径。GLONASS 另需真实频号和对应有效位。`0x10171dd28` 追加测量，末包后更新卫星表。用独立解析器往返验证数值、有效位、频段与时间，再比对系统实际接收计数。应用层验收要求所有原生完整性检查保持有效。
+
+**先发完整测量，再发同历元的位置。** 用 GPS 周和周内时间对齐，存在偏差时按实际不确定度区间相交判定。只有唯一匹配才组对。同一会话按解算时刻与会话计数去重。位置先到时最多保留至下一个位置周期或新位置到达，超期或歧义丢弃。无新测量时继续记录 LOC 解算状态，暂停向系统交付依赖该表的位置。不能借用上一历元的数据。
+
+## 5. 内核 LOC 状态机与恢复
+
+### 5.1 现有代码的修改顺序
+
+| 位置 | 现有行为 | 后续修改 |
+|---|---|---|
+| [modem.c](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c) 的 `modem_qmi_server_cb`、`modem_qmi_rx_cb` | LOC 缺少与 UIM 同等级的节点检查和重复公告处理。接收入口允许尾随数据。注册标志在发送前置位 | 使用节点 0、最低有效实例及 QRTR 代次。响应必须命中端点、事务、消息、方向、精确长度和待处理状态。发送成功后才登记在途 |
+| [modem_poll.inc](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_poll.inc) | `bb=1` 仍会查询 DMS 再进入 `loc`。探针在 `modem_loc_probe=1` 时设置 `tick + 600` | 保留能力查询。使用连续时钟控制探针期限，替换循环次数计时。当前工作线程根据待发请求和链路状态睡眠 2、25 或 200 ms，600 次循环时长不固定 |
+| [modem_svc.inc](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_svc.inc) | `0x20` 失败也会置 `rev_done`，诊断中将 `0x20` 指示解释为服务版本 | 分开保存客户版本与实际服务版本。`0x20` 只确认客户端声明，服务版本按 `0x32` 请求和指示读回。升级对应宿主样本 |
+| [modem_dev.inc](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_dev.inc) | `gps_start/gps_stop` 直接发送且忽略返回码，通用 poll 重置各槽的查询状态 | 诊断命令使用相同会话所有权，返回真实提交错误。普通 poll 不打断运行中的定位和事务。占用时诊断开始报 `EBUSY`，诊断结束只撤回自己的意图 |
+| [modem_ssr.inc](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_ssr.inc) | `mpss_qrtr_stop` 撤销链路并重置桥，`modem_ssr_forget_clients` 清部分 LOC 状态 | 在失效时统一清理已订阅事件、待发帧、会话、诊断值、超时、星历传输与测量缓存。上层重新申请后才恢复定位 |
+
+### 5.2 消息序列
+
+| 步骤 | 发送与确认 | 异常处理 |
+|---|---|---|
+| 发现 | 从节点 0 查找服务 `0x10`。同一代次的重复公告幂等。发 `0x1e` 解析完整支持位图，用 `0x1f` 查询拟用消息的字段 | 空列表只说明本次未列出可选项。K90 实测 `0x21` 仍要求客户标识。缺失或截断的位图记为未知 |
+| 版本与订阅 | `0x20` 的 `01/4` 填 2。应答成功后，`0x21` 的 `01/8` 填掩码，`10/4` 为 `67 70 73 00`，`11/4` 为 1。K90 实测接受 `0x01000187`，注册应答成功 | 先用已验证的 `0x187` 作基线。业务基础掩码 `0x183` 含位置、卫星、引擎和会话。测量再加 `0x01000000`，星历请求再加 `0x20`。一次只增加一种事件并记录实际接受的组合 |
+| 测量 | `0x88` 的 `10/8` 是测量星座掩码，GPS 1、GLO 2、BDS 4、GAL 8、QZSS 16。先单星座验证格式，再按支持集合扩展。检查标准响应和同号指示 `01/4`。K90 在 GPS 掩码 1 下收到 `0x86`，室内报文 `seq` 为 3 和 7、`total` 为 10、系统为 1，信号掩码分别为 `0x1` 和 `0x8` | 返回不支持时只保留已验证的功能。仅接受位置事件的 `0x01` 可用于诊断，不能宣告完整能力。无卫星列表的室内报文不能作为测量交付完成依据 |
+| 模式 | 有合格请求时发 `0x4a`，`01/4` 填 4，等待响应和状态指示。需要确认当前模式时用 `0x4b` | 拒绝、超时或无法独占模式时回报失败。不得改变全局定位锁、NAS 策略或蜂窝业务配置 |
+| 启动 | `0x22` 的 `01/1` 使用本轮 ID，`10/4` 为周期 1，`11/4` 高精度 3，`12/4` 为中间报告开关，`13/4` 为毫秒间隔。首次用 1000 ms 与已有探针比较 | 区分请求被接受、会话开始、首个有效解算。无信号时可以处于运行中且无位置 |
+| 停止 | `0x23` 的 `01/1` 使用原 ID。`0x2c` 指示的 `01/4` 为 1 开始、2 结束，`10/1` 可携带会话 ID。`0x2b` 单独报告引擎状态 | 无 ID 的状态只能在唯一在途会话且无歧义时辅助判定。引擎可能有别的用户，单独记录引擎关闭和本会话结束 |
+
+辅助时间 `0x38` 的 `01/8` 和 `02/4` 分别为 Unix UTC 毫秒与不确定度毫秒。辅助位置 `0x39` 使用 `10/8` 纬度、`11/8` 经度、`12/4` 半径、`13/1` 实际置信度、`1b/8` 时间戳、`1d/4` 来源。仅接受原版服务明确给出的有效辅助，来源 3 仅用于已知 Wi-Fi，来源 6 为其他。PDS 辅助请求的时间基准、来源和精度尚未核准时先用独立模式，禁止将定位输出循环回送。
+
+### 5.3 调度、超时和并发
+
+- `annibale_bb_poll` 在 `bb_lock` 内取一条带客户端代次的意图，释放后由工作线程推进 LOC。接收回调只验证、更新数据并唤醒工作线程。返回 PDS 前在 `bb_lock` 内再次检查客户端键和订阅。`annibale_bb_pending` 只报告可立即发送的任务，等待响应时按最近期限唤醒。
+- 保留现有服务发现端口，仅用于 lookup 和公告。会话数据端口在每次建立时使用新的本地 QRTR 端口号，旧端口关闭后拒收迟到帧。注册、模式、START、STOP 必须全在同一个数据端口完成。由工作线程串行开关并在释放前清除回调引用。端口对象可复用，识别依据包括端口号和代次。
+- 用单一的期望状态和实际状态驱动 `离线 → 注册中 → 空闲 → 配置中 → 启动中 → 运行中 → 停止中`。无请求只做发现。首个请求建立数据端口，执行能力检查和注册。START 在途时收到关闭，立即停止派发，若 START 已送达则在可判定结果后安排 STOP。STOP 未完成时的新请求只更新意图，等待旧会话结束。每个请求最多完成一次。
+- `EAGAIN` 说明暂时无可用发送资源，保留同一意图，等待下一次传输机会。发送成功才起算响应期限，排队也设独立总期限。优先级为停止、会话控制、辅助、星历。对需要响应和指示的命令分别保存两项结果，允许指示先到，指示按当前端口、操作种类和分片号匹配。
+- 超时值从现有 iOS 请求时限和首轮测得的延迟确定。首轮可采用明确标记为实验参数的有限总期限，开测前写入轮次清单。超时后停止派发并报告阶段。START 结果未知时按原 ID 尝试停止，未确认释放则转入故障态，禁止盲目重启会话。收到真实结束、端点撤销或新一代基带启动后才解除。
+- 正常关机在接收工作线程和 GLINK 仍工作时请求停止。先拒绝新请求、收回排队位置，再有界等待停止确认，最后沿原有基带静默流程退出。突发 SSR 直接作废旧状态。禁止在 `mpss_qrtr_stop` 断开后再等指示，禁止为恢复定位单独复位基带。
+
+### 5.4 帧容量与背压
+
+[现有发送函数](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_send.inc)的局部缓冲为 512 字节。[QRTR](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_qrtr.c) 发送前加 32 字节头并按 4 字节对齐。MPSS GLINK 重组缓冲为 8192 字节，[本地公布的接收容量](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_boot.inc)还包含 `0x4400` 档。
+
+1. 用 `32 + align4(7 + TLV 总长)` 计算整包大小。国际版样本的最大位置、测量和卫星概况包分别为 7684、5480、9516 字节。大卫星概况可能在 LOC 解析前丢失。上述为 QRTR 版本 1。`qrtr_input` 对首字节为 3 的报文按 `16 + 选项长度` 取头。应分别检查每层实际可用空间，按实际包长和丢弃原因计数。
+2. 大帧须核对 GLINK 首片和续片、QRTR 输入长度、各自缓存以及回调有效期。候选接收容量至少覆盖所选协议上限，使用预分配的接收缓冲并保持长度检查。保持其他服务的发送限额。未知超长帧整帧丢弃，后续帧应可恢复。
+3. 批量数据另用有上限的非栈内存。禁止在持锁区等待网络、长时间分配或做浮点运算。现有 `qrtr_out_packet` 分配使用 `Z_WAITOK`，新增大包路径要在工作线程锁外准备并在完成时比对代次。限流时优先保留 CTL、语音、短信、数据服务和定位 STOP。
+
+## 6. 可选 XTRA 星历
+
+首批独立定位全部通过后再启用星历对照。XTRA 的成功条件是接收机确认新的有效期。冷启动改善须另外测量。
+
+1. 按定位请求或基带 `0x29` 需求触发一次检查。先发 `0x37`，指示 `01/4` 成功后读 `10/10`，为 Unix 起点秒 u64 加时长小时 u16。检查墙钟可信、起点不在未来、计算不溢出。剩余至少 24 小时可按 HakiOS 策略跳过。无可信时间时记录未知。
+2. `0x36` 的 `10/8` 给出文件和分片上限两个 u32。`11` 为 u8 条数加逐项 u8 长度及字节串。拒绝越界、内嵌空字符、缺失或零上限。只接受已核准的 HTTPS 域名和格式，逐次校验重定向或直接禁用重定向。国际版字符串只供核对，见[样本来源](../analysis/2026-12-21-p14-gnss-contract.md#51-同代号-android-样本)。
+3. 用单次运行的低权限程序负责网络下载，禁止附带设备标识和位置。设置请求期限、流式大小上限和失败退出条件。候选上限为 256 KiB，实际取与基带上限的较小值。程序只有星历读写能力，未验证调用方隔离前保持关闭。
+4. 如需专用用户态接口，沿用现有设备命令组 `M`，现有编号 1～9 保留。候选 10 为只读 `XTRA_INFO`，返回版本、端点代次、查询代次、有效时间、两项上限、受信源编号和当前进度。候选 11 为写入 `XTRA_PART`，带版本、端点代次、传输编号、总长 u32、总片数、片号、有效长度各 u16、保留位和定长数据。使用共享头和布局断言。实际编码前重新查编号占用。
+5. 内核只在无其他传输时接受第 1 片，后续严格按同一代次、传输编号和连续片号校验。写入成功只表示入队，状态读回确认该片后才发下一片。拒绝越权、无写权限、错代次、重复、越序、非末片短写及总长不符。超时、调用方退出或 SSR 后清除在途数据。
+6. LOC `0xa7` 发送 `01/4` 总字节、`02/2` 总片数、`03/2` 从 1 开始的片号、`04` 的 u16 长度和数据、可选 `10/4` 的格式 0。带格式时总 QMI 长度为 `36 + 数据长度`，现有 512 字节缓冲最多容纳 476 字节数据。默认先取 `min(476, max_part_bytes)`，若本机要求更大固定片长则单独提供 LOC 缓冲，并检查对端可接收的大小。总片数向上取整且须适配 u16。
+7. 标准应答与 `0xa7` 指示均成功才确认该片。指示中 `01/4` 为状态，`10/2` 为可选片号。缺片号时必须具备唯一在途和无迟到歧义，否则终止。全部确认后重新查询 `0x37`，只接受同一端点下新查询返回的可用时间区间。错误 94 指命令不支持，停止本次传输。网络、格式和协议错误分别计数，均不影响独立定位会话。
+
+## 7. 实施批次与验收
+
+### 7.1 先核对现有输入
+
+在工作区根目录执行。以下命令只检查当前用户态暂存目录和两份已留存的系统日志。目录随打包更新，先与本轮 manifest 和实际载荷核对。没有原始快照时引用[两份历史记录](../analysis/2026-12-21-p14-gnss-contract.md#23-两份-k90-运行记录)，保留历史与新一轮的区别。
+
+```sh
+bundle=hackios-xnu-kernel/out/ios26-resume/bbmetal-device
+ls -lh "$bundle/manifest.json" "$bundle/root/xpc/launchd.plist" "$bundle/root/etc/var.skel"
+plutil -p "$bundle/root/xpc/launchd.plist" | rg -F --max-count 12 -e 'com.apple.commcenter.atcs.xpc' -e 'com.apple.gpsd.plist' -e 'com.apple.locationd.plist'
+rg -F --max-count 2 '/private/var/db/gpsd' "$bundle/root/etc/var.skel"
+for batch in kernel-12377-p13-qtee3-p13-qtee3 kernel-12377-s33-aks3-s33-aks-p2d
+do
+    report="docs/progress/evidence/k90auto/$batch/run/s016.log"
+    ls -lh "$report" || continue
+    rg -anF --max-count 12 -e 'ctl ch 1 msg 0x22 service 0x6 ' -e 'QMI LOC supported_msgs' -e 'QMI LOC REG_EVENTS' "$report"
+done
 ```
 
-### 5.2 辅助注入与 XTRA 状态／传输结构
+进入真机阶段后，由 device 成员按[真机轮运行规则](k90auto-run-protocol.md)在同一开机的各窗口读 `kern.annibale.modem_loc_status`，并按对应日志时间核对 CTL 申请和定位服务。已有摘要中的 `loc_reg` 指事件注册，`loc_sv` 指最近列表计数，`loc_fix` 指最近会话状态。没有定位来源字段时必须补采 §7.4 的最小统计。
 
-```c
-#define ANNIBALE_GNSS_HINT_POSITION     1u
-#define ANNIBALE_GNSS_HINT_TIME         2u
-#define ANNIBALE_GNSS_SRC_WIFI          3u  /* eQMI_LOC_POSITION_SRC_WIFI */
-#define ANNIBALE_GNSS_SRC_OTHER         6u  /* eQMI_LOC_POSITION_SRC_OTHER */
+### 7.2 执行顺序
 
-struct annibale_gnss_hint {
-	uint32_t version;       /* 1 */
-	uint32_t kind;          /* ANNIBALE_GNSS_HINT_* */
-	uint64_t lat_bits;      /* double */
-	uint64_t lon_bits;      /* double */
-	uint32_t hacc_bits;     /* float, metres */
-	uint32_t unc_ms;        /* time uncertainty, ms */
-	int64_t  utc_ms;        /* UTC ms */
-	uint32_t source;        /* ANNIBALE_GNSS_SRC_* */
-	uint32_t reserved;
-};
+| 批次 | 变更范围 | 退出判据 |
+|---|---|---|
+| A · 只读基线 | 按 §1.1 确认实际产品和系统版本、最终启动参数、定位权限、服务 6 与 16、通道和错误码。旧记录只能证明 `slot -1` | 已区分服务未发现、资源耗尽和不同供应方。缺少字段则先做一轮元数据诊断 |
+| B · LOC 独立验证 | 在 `xnu/files/bsd/dev/annibale/` 内集中 LOC 编解码和状态，复用现有发现与收发。先测位置，再加测量，最后核实分片、信号和接收机时钟 | 室外取得含卫星位的新解算，记录本机实际 TLV 类型、长度和状态。能分辨仅有位置、只有卫星概况、完整测量三种结果 |
+| C · PDS 会话 | 在 `annibale_bb_qmux.h` 和 `AnnibaleBaseband.cpp` 增加 §2 路由及 `bb_check_servers` 的失效处理。将 PDS 解析独立于 IOKit 读写，复用原有消息生成函数 | 受信客户端可申请和释放，实际收到初始化、开启、关闭请求，控制结果与基带状态一致。无权限读写失败 |
+| D · 位置交付 | 先在宿主验证 `0x13` 和 `0x91` 的序列化与独立解码，再以真实硬件观测联调 | 原生订阅、GPS 时间、观测历元、定位回调和地图连续移动可关联。授权关闭或停止后无旧帧 |
+| E · 星历与回归 | 在 B～D 单独通过后再做 XTRA 有无对照，复测较长空闲、锁屏、重新定位、正常退出和蜂窝 | 分别报告独立定位、辅助定位与功耗结果。完成原场景和回归后才更新支持状态 |
 
-#define ANNIBALE_GNSS_XTRA_SERVERS      3u
-#define ANNIBALE_GNSS_XTRA_URL_MAX      128u
-#define ANNIBALE_GNSS_XTRA_PART_MAX     1024u
+首版无需新增自定义定位库、系统偏好写入或面向应用的坐标入口。保持日常配置和诊断轮分离。候选仅在独立测试载荷中启用，正式发布前核对[日常入口](../../tools/k90auto/make-payload.py)、[独立启动](../../hackios-xnu-kernel/xnuloader/mkstandalone.py)、[发布合成](../../tools/release/build-release.py)及成品 cmdline。若新增参数，更新参数来源与生成目录。按仓库约定，功能通过验收后默认启用，诊断探针保持显式选择。
 
-struct annibale_gnss_xtra_info {
-	uint32_t version;           /* 1 */
-	uint32_t loc_online;        /* 1 表示 QMI_LOC 端点在线 */
-	int32_t  validity_status;   /* 0 成功，-1 未返回 */
-	uint32_t valid_hours;       /* 有效小时数 */
-	uint64_t valid_from_sec;    /* Unix 秒 */
-	uint32_t max_file_bytes;    /* 基带声明的最大文件字节数 */
-	uint32_t max_part_bytes;    /* 基带声明的单片最大字节数 */
-	uint32_t server_count;
-	char     servers[ANNIBALE_GNSS_XTRA_SERVERS][ANNIBALE_GNSS_XTRA_URL_MAX];
-	uint32_t requests;          /* 收到 0x0029 XTRA 请求指示次数 */
-	int32_t  last_part_status;  /* 最近一次 0x00a7 指示状态，-1 无 */
-	uint32_t last_part_num;
-	uint32_t parts_accepted;
-	uint32_t parts_refused;
-	int32_t  last_refused_err;  /* 最近一次 QMI 错误码 */
-};
+### 7.3 宿主检查与构建
 
-struct annibale_gnss_xtra_part {
-	uint32_t version;           /* 1 */
-	uint32_t total_size;        /* 整文件字节数，上限 256 KiB */
-	uint16_t total_parts;       /* 总分片数 */
-	uint16_t part_num;          /* 1-based 分片编号 */
-	uint16_t part_size;         /* 1..1024 */
-	uint16_t reserved;
-	uint8_t  data[ANNIBALE_GNSS_XTRA_PART_MAX];
-};
+- 在 [桥接测试](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-bridge.py) 及现有 mux、read 测试中覆盖真实服务优先、LOC 未上线、槽耗尽、同 CID 跨通道、释放瞬间回包、同地址新代次、Sync、旧队列丢弃。确认普通 QMUX 转发和其他私有服务仍按原路径处理。
+- [LOC 样本](../../hackios-xnu-kernel/tools/tests/annibale-modem-loader-loc.fixture.c) 当前用 `0x20` 指示更新版本。按 §5 区分客户与服务版本，同步调整 [loader 测试](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-loader.py)、WDS、NAS、Voice/WMS 和 SSR 测试抽取的函数边界和声明。用独立字节样本驱动生产解析器，避免只检查源码字符串。
+- 位置用例包括 `status=0, tech=2`、`status=1, tech=1`、缺技术位、错误 ID、非有限值、负精度、UTC 回退、重复计数、半轴倒置、假定高度和前一帧缺失字段残留。仅完整新鲜的卫星解算可生成完整位置事件。PDS `13` 的 104、105、106 字节应分别拒绝、接受、拒绝。
+- 测量覆盖空列表、缺片、乱序、重放、重复星号不同频段、未知频段、重置计数变化、无效 RTC、失锁、禁止使用标志、整包超过重组容量。检查旧历元不会附着到新位置。星历覆盖零上限、476 与 477 字节边界、ACK 和指示乱序、旧片号、部分接收后超时和原有效期未改变。
+- 在工作区根目录运行以下已有测试入口。新增用例需登记进同一测试集合，检查实际执行数及跳过原因。后续按[开发指南](../development.md)编译、打包并核验产物。内核构建的标准输出和错误全量重定向至批次日志。
+
+```sh
+python3 tools/run-host-tests.py annibale-bb
+python3 tools/run-host-tests.py annibale-modem
+python3 tools/run-host-tests.py qrtr
+python3 tools/bootargs.py --check
+python3 tools/check-docs.py
 ```
 
-### 5.3 `/dev/annibale-modem` 新增 ioctl 与权限边界
+### 7.4 真机观测和故障定位
 
-| ioctl 命令 | 方向 | 负载类型 | 允许调用者 | 语义 |
-|---|---|---|---|---|
-| `ANNIBALE_MODEM_IOC_GNSS_SNAPSHOT` | `_IOR` | `struct annibale_gnss_snapshot` | UID 0 或 UID 267（`_gpsd`） | 拷贝最新定位、引擎状态与可见卫星列表；`QMI_LOC` 未在线时返回 `ENODEV` |
-| `ANNIBALE_MODEM_IOC_GNSS_SESSION` | `_IOW` | `uint32_t`（`0` 停／`1` 启） | UID 0 或 UID 267（`_gpsd`） | 启动或停止周期性 1 Hz 高精度 GNSS 会话；重复启停幂等处理 |
-| `ANNIBALE_MODEM_IOC_GNSS_HINT` | `_IOW` | `struct annibale_gnss_hint` | UID 0 或 UID 267（`_gpsd`） | 经 QMI LOC 注入粗位置（`0x39`）或 UTC 时间（`0x38`） |
-| `ANNIBALE_MODEM_IOC_GNSS_XTRA_INFO` | `_IOR` | `struct annibale_gnss_xtra_info` | UID 0 或 UID 267（`_gpsd`） | 读 XTRA 有效期、服务器列表与分片接收计数；首次调用或超期自动触发一次 `0x36`/`0x37` 查询 |
-| `ANNIBALE_MODEM_IOC_GNSS_XTRA_PART` | `_IOW` | `struct annibale_gnss_xtra_part` | 仅 UID 0（`xtra_fetch`） | 发送单分片 XTRA 数据（`0x00a7`）并同步等待应答／指示或返回最新状态 |
+每批最多三轮，一轮只改变一个条件。保留输入版本、启动参数、测试窗口、设备状态及相对时间。原始资料按[隐私要求](../../AGENTS.md#3-隐私信息提交约束必须遵守)留在本地，专题只登记脱敏结果。涉及户外移动、切换网络或发起通话的测试单独安排。
 
-- **沙盒与权限核查要点**：`com.apple.gpsd` 以 `_gpsd`（UID 267）运行且带 `temporary-sandbox`。首轮验证时需核对 `/dev/annibale-modem` 在沙盒内的 `open(O_RDWR)` 是否被放行；若 `temporary-sandbox` 仅允许打开 `/dev/cu.gps`（entitlement 明确列出 `/dev/cu.gps` 读写权限），则可在内核同步提供权限检查与 `/dev/annibale-modem` 相同的 GNSS 专属字符节点，或在 `MiniSandbox` 中评估对 `/dev/annibale-modem` 的访问边界。
-- **隐私安全诊断 sysctl**：`kern.annibale.gnss_status`（只读字符串），输出格式如 `online=1 run=1 eng=1 sess=1 tech=0x1 fixes=42 used=11 sv_vis=24 sv_trk=14 xtra_h=168 xtra_ok=63 err=0`，不含任何经纬度或 NMEA 原文。
+| 场景 | 最小观测与通过条件 |
+|---|---|
+| 空闲、拒绝与撤权 | 分别记录授权状态、当前合法请求数、活跃会话和派发计数。被拒绝的应用没有位置回调。存在其他合法客户端时按其需求判断接收机状态 |
+| 室内无信号 | 能区分注册、START 应答、会话指示和无解。只有网络位置时，卫星位置派发数为零。停止后能再次请求 |
+| 室外静止 | 从 START 到首个符合 §4.1 的解算记录 TTFF，从请求到首个新 CoreLocation 回调另计。记录可见、跟踪、参与解算数和水平精度。关 Wi-Fi 后仍须核对技术位及时间，排除基站估计和缓存 |
+| 连续移动与重获 | 同一测试窗口内按会话代次、测量序号、解算时刻及回调时间关联。记录更新间隔和与参考位置的距离误差分布。遮挡后旧解算停止，恢复后只派发新历元。地图精度圆只作辅助观察 |
+| 订阅和退出 | 两个客户端先后订阅、其中一个退出、最后一个退出、应用被终止、锁屏和解锁。核实真实 STOP、会话结束及后续空闲功耗，与同一环境的基线对照。无固定的退应用停机秒数假设 |
+| 蜂窝与恢复 | 同时观察数据、IMS、语音、短信、QRTR 重试与丢帧。SSR 先用宿主模拟，真机只在具备恢复条件时验证。切回 loader 时按手册复核静默与空闲三项，正常验收后默认留在 iOS 桌面 |
 
-## 6. 各模块详细设计
+建议每轮汇总以下字段。所有统计按同一开机、同一端点代次分组，不记录位置序列。
 
-### 6.1 内核 QMI LOC 引擎（`annibale_modem_loc.inc`）
+| 现象 | 优先核对 |
+|---|---|
+| CID 失败 | 服务查找结果、端点代次、槽占用、CTL 错误码、是否收到重试 |
+| 有 CID 无启动 | 初始化请求和响应顺序、允许业务位、强制关闭状态、事件标签、自动跟踪开关 |
+| 已启动无卫星 | 模式确认、卫星概况的实际 TLV、GLINK 超长丢弃、原厂同机同环境对照、射频供电与时钟 |
+| 有卫星无解算 | 会话状态、已用列表、技术位、时间来源和精度。星历结果单列 |
+| 有解算无测量 | 注册掩码、`0x88` 指示、`0x86` 主子序号、信号类型、时钟及失效原因 |
+| 有测量无交付 | 比较 LOC 端、PDS 入队、异步读完成、`#gnssmeas`、`PositionDataEvent`、`#imag` 和授权应用的计数。逐层查第一个缺失点 |
+| 结束后仍耗电 | 检查其他合法订阅、未完成 START、STOP 应答与结束指示、队列未清和工作线程唤醒频率 |
 
-为遵守单文件 1200 行上限，将现有分散在 `annibale_modem.c`、`annibale_modem_poll.inc` 与 `annibale_modem_svc.inc` 的 `QMI_LOC` 逻辑抽离到独立的 `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_loc.inc`（约 450～550 行），由 `annibale_modem.c` 统一调度。
+### 7.5 回退与未决条件
 
-- **QMI LOC 消息集与事件掩码**：
-  - 事件注册 `0x0021`：注册掩码 `0x000001a3`（位 0 `POSITION_REPORT`、位 1 `GNSS_SV_INFO`、位 5 `INJECT_PREDICTED_ORBITS_REQ`、位 7 `ENGINE_STATE`、位 8 `FIX_SESSION_STATE`），携带 `TLV 0x10`（`clientStrId = "gps"`）与 `TLV 0x11`（`clientType = 1`）。保留现有 `mask=0x01` 回退逻辑仅在遇到非零错误时触发。
-  - 独立操作模式 `0x004a`（`QMI_LOC_SET_OPERATION_MODE`）：`TLV 0x01` 写入 `uint32_t = 4`（`eQMI_LOC_OPER_MODE_STANDALONE_V02`），防止基带在无 SUPL 辅助服务器时长时间停留在 MS-Based 等待。
-  - 会话启动 `0x0022`（`QMI_LOC_START`）：`TLV 0x01` `sessionId = 1`、`TLV 0x10` `fixRecurrence = 1`（周期定位）、`TLV 0x11` `horizontalAccuracyLevel = 3`（高精度）、`TLV 0x14` `minInterval = 1000`（1000 ms）。启动前若尚未下发 `SET_OPERATION_MODE`，先串行下发一次 `0x004a`。
-  - 会话停止 `0x0023`（`QMI_LOC_STOP`）：`TLV 0x01` `sessionId = 1`。当 `gpsd` 关闭会话、或 `oem stop` 返回 loader 静默基带前必须发 `STOP`，防止接收机长期空耗。
-  - 辅助注入：
-    - `0x0039`（`QMI_LOC_INJECT_POSITION`）：构造 `TLV 0x10`（`latitude` double）、`TLV 0x11`（`longitude` double）、`TLV 0x12`（`horUncCircular` float）、`TLV 0x13`（`horConfidence = 68`）、`TLV 0x19`（`timestampUtc` uint64 ms）、`TLV 0x1b`（`positionSrc = 3` Wi-Fi）。
-    - `0x0038`（`QMI_LOC_INJECT_UTC_TIME`）：`TLV 0x01` `timeUtc`（uint64 ms）、`TLV 0x02` `timeUnc`（uint32 ms）。
-  - XTRA 星历查询与分片注入：
-    - `0x0036`（`GET_PREDICTED_ORBITS_DATA_SOURCE`）解析最大文件长度、最大分片长度与最多 3 个服务器 URL（长度前缀字符串列表）。
-    - `0x0037`（`GET_PREDICTED_ORBITS_DATA_VALIDITY`）解析 `startTimeInUtc` 与 `durationHours`。
-    - `0x00a7`（`QMI_LOC_INJECT_XTRA_DATA`）：编码 `totalSize`、`totalParts`、`partNum`（1-based）与分片字节；每片发送后记录 `0x00a7` 响应与指示状态。如遇错误码 `94`（不支持）记录 `last_refused_err` 供 `xtra_fetch` 切换源或中止。
-- **解析逻辑要点**：
-  - `0x0024`（`POSITION_REPORT_IND`）：校验 `TLV 0x01` `sessionStatus`、`TLV 0x02` `sessionId`，按 TLV 提取纬度（`0x10`）、经度（`0x11`）、水平圆精度（`0x12`）、海拔（`0x15`）、垂直精度（`0x17`）、水平速度（`0x18`）、航向（`0x1a`）、UTC 时间（`0x1b`）、速度／航向精度（`0x21`／`0x22`）、技术掩码（`0x24`）及使用卫星数（`0x27` 数组长度）。**仅当 `tech & 0x1`（含卫星解算）或 `sessionStatus == 0` 且存在有效经纬度与正精度时置 `valid = 1`**，只上报包含卫星解算的定位，防止未收星时的基站粗估位置进入 `locationd`。
-  - `0x0025`（`GNSS_SV_INFO_IND`）：解析 `TLV 0x11` 卫星列表（1 字节 count + N × 28 字节 `qmiLocSvInfoStructT_v02`），提取 `system`、`gnssSvId`、`healthStatus`、`svStatus`、`elevation`、`azimuth`、`snr`，写入 `annibale_gnss_snapshot.svs[]` 并递增 `sv_seq`。
-- **并发与复位处理**：
-  - 所有快照与状态字段由 `modem_lock` 保护，ioctl 读取拷贝至栈／堆临时缓冲后解锁再 `copyout`。
-  - MPSS SSR 或 `modem` 离线时清空 `loc_online`、`valid`、`sv_count` 与 `running`，重启上线后若用户态会话仍处于激活状态，自动重新执行 `REG_EVENTS -> SET_OPERATION_MODE -> START` 恢复会话。
-  - 当 `bb=0` 且 `modem>=3` 时，`annibale_bb` 若未整体启用，提供一个仅发布 `ABPInterfaceProtocol="gnss"` 的极简只开不转发通道，确保 `gpsd` 在独立模式下也能通过 `CommPcie::openInternal()`。
+出现系统服务反复重启、基带复位、无授权交付、蜂窝回归或停止后仍持续输出时停止当前批次。回到已验证的原始载荷，确认原有 Wi-Fi 定位和蜂窝功能恢复。若需退回 loader 或处理闪屏，优先遵守[设备操作约束](../../AGENTS.md#5-真机无人值守约束必须遵守)。
 
-### 6.2 `gpsd` 设备库（`libannibale-gnss.dylib`）
-
-源码放置于 `hackios-xnu-userland/userland/src/services/gnss_device.cpp`（与 `camera_device.c` 同级）及头文件 `gnss_device_abi.h`，按 `-arch arm64e -std=c++17 -fvisibility=hidden` 编译，安装路径为 `/annibale/lib/libannibale-gnss.dylib`，ad-hoc 签名并纳入 trust cache。
-
-- **导出入口**：
-  - `int getGnssDeviceVersion(void)`：返回 **`0x9cb`**（`2507`）。
-  - `const char *getVersionString(void)`：返回 `"host,annibale-gnss 1,FW,SM8750 QMI LOC"`。
-  - `gnss::Device *newGnssDevice(void *hal, void *supl, const gnss::Done *onEvent)` 与 `newGnssDeviceTest(...)`：创建 `AnnibaleGnssDevice` 实例，保留 `gpsd` 传入的 `hal`/`supl` 所有权由 `gpsd` 自行释放；在独立串行队列延迟 100 ms 调用 `(*onEvent)(gnss::kSuccess)`，解除 `gpsd` 初始化屏障。
-- **23G90 60 槽虚表与 `arm64e` PAC 一致性**：
-  - `gnss::Device` 基类严格声明 `23G90` 的 60 个虚函数（slot 0～59），命名空间、枚举名、结构体名与参数类型与 `gpsd` 符号表完全一致，使 Apple Clang 自动生成相同的 `vptr` discriminator（`0x9ed2`）与全部 58 个被调用槽的 `method_disc`。
-  - 槽 0 `getObjectVersionNumber()` 返回 `0x9cb`；生命周期方法 `start`/`stop`/`reset`/`clear`/`setPVTMReport`/`injectAssistancePosition`/`injectAssistanceTime` 实现完整逻辑；不支持的 E911／SUPL／时间传递接口按 `libolaf` 契约在串行队列异步回复 `kNotSupported`（7）或 `kSuccess`（1），不在 `gpsd` 调用栈内同步回调以防锁重入。
-- **1 Hz 上报与卫星映射**：
-  - `start()` 调用 `ANNIBALE_MODEM_IOC_GNSS_SESSION(1)` 并启动 1 秒 `dispatch_source_t` 定时器；`stop()` 取消定时器并调用 `ANNIBALE_MODEM_IOC_GNSS_SESSION(0)`。
-  - 每次 `tick()` 调用 `ANNIBALE_MODEM_IOC_GNSS_SNAPSHOT`：仅当 `valid == 1` 且 `fix_seq != last_sent_seq` 时组装 `gnss::Fix`（校验经纬度、精度、速度、航向均有限且在合法区间，否则按 `Fix::isValid()` 要求补全默认安全值）。
-  - 同步将 `snapshot.svs[]` 映射为 `gnss::MeasurementReport`（填充 `+0x70` 测量向量中每星的星座、PRN、band、真实 `C/N0` 与有效标志 `+0xad=1`）及 `std::vector<gnss::SvInfo>`：
-    - 星座映射：QMI `1 (GPS) -> 0x01`、QMI `2 (GLONASS) -> 0x02`、QMI `5 (Galileo) -> 0x04`、QMI `4 (BeiDou/Compass) -> 0x08`、QMI `6 (QZSS) -> 0x10`、QMI `7 (NavIC) -> 0x20`。
-    - 仅填充 `snr > 0` 的卫星，使 `locationd` `#imag` 的多星座计数（`0x1016e6640`）与 `cn0Stats` 方差统计（`0x10013f630`）均依据高通实测收星原生通过。
-  - 辅助回传：`injectAssistancePosition` 提取 `lat`、`lon`、`semiMajUncM` 后发 `ANNIBALE_MODEM_IOC_GNSS_HINT(POSITION)`；`injectAssistanceTime` 识别 GPS 纳秒、Mach 纳秒与不确定度，折算当前 UTC 毫秒（扣除 18 闰秒）后发 `ANNIBALE_MODEM_IOC_GNSS_HINT(TIME)`。
-- **调试桩（显式隔离）**：仅当存在调试文件 `/private/var/db/gpsd/annibale_fix_test`（`root` 创建、普通发布默认不存在）且内核无真实卫星定位时，允许读取测试坐标与测试卫星用于室内端到端管线回归验证；一旦收到内核真实卫星定位或文件不存在，只上报真实硬件数据。
-
-### 6.3 托管偏好与目录准备（零注入集成）
-
-- 在 `hackios-xnu-userland/userland/var.skel.extra` 与 `init_mount.inc` 中补齐：
-  - `/private/var/db/gpsd`（权限 `0755`，属主 `267:267`）。
-  - `/private/var/Managed Preferences/mobile/gpsd.plist`（只读 `0644`，属主 `0:0`），写入二进制／XML plist：
-    - `ForceGnssDeviceLibraryName` = `"/annibale/lib/libannibale-gnss.dylib"`。
-    - `UseLegacyLibXpc` = `false`（显式固定，与 `CoreGPS` 默认值一致）。
-- 不修改 `mkjobs.py` 对 `gpsd` 的过滤规则（当前已放行），新增断言确认 `com.apple.gpsd` 未被误入 `DENY`。
-
-### 6.4 XTRA 预测星历获取程序（`xtra_fetch`）
-
-源码放置于 `hackios-xnu-userland/userland/src/services/xtra_fetch.m`（约 200 行，Objective-C ARC + `Foundation`），编译为 `/annibale/bin/xtra_fetch`，作为后台开机任务启动（`root` 运行，日志写 `/private/var/log/annibale-xtra.log` 并限制单文件大小）。
-
-- **触发与节流策略**：
-  - 开机后等待网络可达（`en0` 或 `pdp_ip0` 就绪）且 `ANNIBALE_MODEM_IOC_GNSS_XTRA_INFO` 返回 `loc_online == 1`。
-  - 计算 `remaining = valid_from_sec + valid_hours * 3600 - now`。若 `remaining >= 86400`（剩余有效超过 24 小时），直接退出，不做网络请求。
-  - 若不足 24 小时或无数据，先按基带返回的 `servers[]` 顺序尝试 HTTPS/HTTP 下载，失败再回退到 SM8750 原厂 `xtra-daemon` 的公开源列表（需先从 K90 原厂 `/vendor/etc/xtra_root_cert.pem` 或 `xtra-daemon` 配置核实准确 URL 与 XTRA 格式版本，例如 `xtra3Mgrbeji.bin` 等），限制下载体大小 `<= max_file_bytes`（上限 256 KiB）与超时 15 秒。
-  - 按 `min(max_part_bytes, 1024)` 字节切片，顺序调用 `ANNIBALE_MODEM_IOC_GNSS_XTRA_PART`；若某片被基带拒绝（如格式不匹配），中止当前文件并尝试下一个候选 URL；全部被接受后重新读取 `XTRA_INFO` 确认 `valid_hours > 0` 并退出。
-- **后台能耗约束**：`xtra_fetch` 仅在开机检查一次，完成后立即退出，不常驻轮询；如需再次刷新，可由用户手动执行或依赖重启后的单次检查，符合低待机功耗与不主动打扰用户的约束。
-
-## 7. 关键风险、待核契约与兜底方案
-
-编码前和首轮上机前需重点收敛以下五项风险：
-
-| 风险项 | 现状与影响 | 编码前／首轮核查方式 | 兜底方案 |
-|---|---|---|---|
-| `arm64e` 虚表 PAC discriminator 偏差 | 任一槽位 C++ 参数类型与 `23G90` `gpsd` 不一致都会在 `blraa` 触发 PAC 崩溃 | 编写 Python 校验脚本，对比 `gpsd` 全部调用点的 `(slot, disc)` 与编译后 `libannibale-gnss.dylib` `__AUTH_CONST` 的 chained fixup diversity，要求 100% 匹配才通过构建 | 对个别无法确定标准 C++ 原型的非核心槽（如 E911 嵌套类型），反汇编 `gpsd` mangled 符号名还原精确类型声明 |
-| `MeasurementReport` 子字段完整度 | 阶段 0 已确认 `#imag` 读取 `MeasurementReport`，其内部时间与测量子结构仍可能有未覆盖的校验字段导致 `gpsd` 丢弃或 `locationd` 拦截 | 编码阶段在室内端到端测试桩下开启 `gpsd` 与 `locationd` 的 `os_log`，核对 `#imag` 各子项（`multiConstFake`、`measCn0VarFake`、`stfFake`）全为 0 | 按实测日志逐项补齐 `gnss::MeasurementReport` 剩余字段；保留单点最小调整空间 |
-| `gpsd` 沙盒访问 `/dev/annibale-modem` 权限 | `gpsd` 带 `temporary-sandbox`，`open("/dev/annibale-modem")` 可能被沙盒拒绝并返回 `EPERM` | 首轮桌面直接观测 `gpsd` 日志或用 `_gpsd` 身份实测 `open` | 核对 `gpsd` entitlement 已明确放行的 `/dev/cu.gps` 路径或 `MiniSandbox` 策略，采用符合原生权限的设备节点路径 |
-| SM8750 MPSS XTRA 格式与 URL 版本 | 本地 `fw-modem/modem.b29` 不含明文 URL（存放于 Android `/vendor/etc/gps.conf` 与 MPSS NV），拉取不匹配格式会被 `0x00a7` 拒绝 | 运行时首选 MPSS `QMI_LOC 0x0036` 返回的 `servers[]` 列表；下次连接原厂 Android 时只读核对 `/vendor/etc/gps.conf` 补齐备用 URL | 保留仅依靠 `INJECT_POSITION` + `INJECT_UTC_TIME` 的冷启动路径，XTRA 失败不影响正常定位 |
-| 室外收星射频开关／天线状态 | 早期室内 15 秒探测记录 `sv_info count=0`，尚未确认 SM8750 MPSS 在 HackiOS 下 GNSS RF 供电与时钟是否已由基带自管 | 在室外开阔环境实测 `QMI_LOC_START` 60 秒观察 `sv_info count` 与 `best_snr` | 若室外 60 秒仍 `sv_info count=0`，对照原厂 Android `strace`／`diag` 抓包核查 MPSS 启动前的时钟、电源或 `QMI_LOC` 初始化序列（如 `SET_ENGINE_LOCK`／`SET_SERVER`） |
-
-## 8. 分阶段实现与文件拆分规划
-
-整个实现拆为四个可独立验证的阶段，每个文件严格控制在 600 行以内（远低于 1200 行上限）。
-
-1. **阶段 0：编码前静态收口（只读，无代码改动，2026-12-20 已基本完成）**
-   - ✅ 已补全 `23G90` `gpsd` 全部 60 槽（slot 0～59，58 槽有实测 `arm64e` PAC discriminator）与调用方签名，写入 §3.3。
-   - ✅ 已反汇编确认 `locationd` `#imag` 读取 `MeasurementReport` 并提取 `gnss::MeasurementReport`、`gnss::Measurement` 与 `gnss::SvInfo` 关键偏移，写入 §3.5。
-   - 🔍 K90 本地 `fw-modem/modem.b29` 无明文 XTRA URL，当前手机未连机；`xtra_fetch` 以基带运行时 `0x0036` 返回列表为首选，待设备切回 Android 时只读核对 `/vendor/etc/gps.conf` 补齐备用 URL。
-2. **阶段 1：内核 `QMI_LOC` 引擎与宿主回归**
-   - 新增 `hackios-xnu-kernel/xnu/files/bsd/sys/annibale_gnss.h`（共享 ABI 头，约 130 行）。
-   - 新增 `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_loc.inc`（完整 QMI LOC 协议编解码、状态机与 XTRA 分片，约 500 行），精简 `annibale_modem*.{c,inc}` 中旧的零散 LOC 代码。
-   - 扩展 `annibale_modem_dev.inc` 接入 5 个 GNSS ioctl、权限检查与 `kern.annibale.gnss_status` sysctl。
-   - 补齐 `bb=0` 时通道 14 的最小占位发布。
-   - 新增宿主单测 `hackios-xnu-kernel/tools/tests/test-annibale-gnss-loc.py`：覆盖 `0x24` 坐标与精度解析、`0x25` 多星座卫星列表解码、`0x36`/`0x37`/`0x29`/`0xa7` XTRA 状态机、`0x38`/`0x39` 辅助编码、非卫星定位过滤、SSR 状态清空与恢复，以及权限校验（UID 267 放行快照／会话／提示、拒绝 XTRA 写入和蜂窝控制）。
-3. **阶段 2：`libannibale-gnss.dylib` 与零注入用户态集成**
-   - 新增 `hackios-xnu-userland/userland/src/services/gnss_device_abi.h` 与 `gnss_device.cpp`（约 450 行），接入 `userland/build.sh` 编译为 `arm64e` 动态库并加入 trust cache。
-   - 新增宿主 PAC 校验测试 `hackios-xnu-userland/tools/tests/test-gnss-vtable-pac.py`：静态解析编译产物的 `gnss::Device` 虚表指针与全部 58 个已调用槽 diversity（覆盖 60 槽完整布局），与 `23G90` `gpsd` 实测表逐项比对，并校验 `Fix`／`MeasurementReport`／`SvInfo` 的 `offsetof` 静态断言。
-   - 在 `var.skel.extra`、`init_mount.inc` 与构建脚本中部署 `/private/var/db/gpsd` 与 `/private/var/Managed Preferences/mobile/gpsd.plist`；验证 `mkjobs.py` 未过滤 `gpsd`。
-4. **阶段 3：`xtra_fetch` 与真机分层验收**
-   - 新增 `hackios-xnu-userland/userland/src/services/xtra_fetch.m`（约 200 行）并接入启动脚本；编写宿主模拟测试覆盖有效期判断、URL 回退、分片边界与拒绝重试。
-   - 执行第 9 节的室内链路验收与室外真机收星验收，确认无回归后再按提交规范整理合入。
-
-## 9. 测试与验收标准
-
-验收按宿主校验、室内纯链路闭环、室外真实收星、功耗与稳定性回归四层推进，全部依据实测读数判定。
-
-| 验收层级 | 环境 | 动作与观测项 | 通过标准 |
-|---|---|---|---|
-| 1. 宿主与 ABI 门禁 | macOS 宿主 | 运行 `test-annibale-gnss-loc.py`、`test-gnss-vtable-pac.py`、内核与用户态全量编译 | 全部单测成功；`libannibale-gnss.dylib` 60 槽布局（58 个已调用槽 PAC diversity）与 `23G90` `gpsd` 100% 匹配；`getGnssDeviceVersion == 0x9cb`；代码行数在限额内 |
-| 2. 室内端到端管线验收 | K90 真机（室内，`modem=3 bb=1`） | 启动桌面，打开地图触发 `locationd -> gpsd`；读取 `gpsd` 日志、内核 `kern.annibale.gnss_status`；写入受控调试桩 `/private/var/db/gpsd/annibale_fix_test` 验证上报链路 | `gpsd` 单 PID 存活无崩溃、无 `QueueHang`、无 `bounceExit`；日志确认加载 `libannibale-gnss.dylib` 并完成 `onNewGnssDevice(1)` 与 `deviceVersionCheck(0x9cb)`；`locationd` 无 `multiConstFake` 拦截且 `CoreLocation` 收到测试定位；移除测试桩后立刻停止模拟上报 |
-| 3. 室外真机收星与 XTRA 验收 | K90 真机（室外开阔地，移走测试桩） | 联网跑通 `xtra_fetch`；关闭 Wi-Fi 仅凭硬件 GNSS 打开地图观察定位与蓝点移动 | `xtra_fetch` 注入成功且 `kern.annibale.gnss_status` 显示 `xtra_h > 0`；60 秒内收到真实卫星（`sv_vis >= 4`、`sv_trk >= 4`、`tech` 含 `0x1`）；关闭 Wi-Fi 情况下地图显示精确蓝点、精度圆收敛至 `< 20 m`，移动时坐标与速度实时更新 |
-| 4. 会话释放、SSR 与稳定性 | K90 真机 | 退出地图 30 秒后复查会话状态；验证 5G 蜂窝通话／数据共存；执行 `oem stop` 退回空闲 loader | 退出定位应用后 `gpsd` 下发 `stop()`，`kern.annibale.gnss_status` 显示 `run=0`、`eng=2`（接收机关闭，无后台长耗电）；5G 数据与 VoNR 无回归；退回 `xnuloader` 满足 `idle` 硬校验 |
+🔍 未验证/待确认 — 首轮须确认实际 PDS 客户端、分配错误码、控制面的必需扩展和授权边界。下一步可直接执行 A，同时准备 B 的宿主用例。国行 K90 的实际测量扩展、PDS 未解字段和时间关联属于 D 的前置条件。XTRA 的服务器与文件格式只影响 E。任一前置条件缺失，保留对应层的诊断结果，停止向上游交付不完整数据。

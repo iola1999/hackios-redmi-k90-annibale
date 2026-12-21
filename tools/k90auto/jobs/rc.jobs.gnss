@@ -1,0 +1,4 @@
+# Persistent GNSS summaries for an outdoors run whose USB cable is disconnected.
+/annibale/bin/annsh &
+/annibale/bin/trollstorehelper watch &
+/annibale/bin/gnsslog /private/var/tmp/gnss-diag.log &
