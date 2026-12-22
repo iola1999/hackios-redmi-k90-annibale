@@ -1,5 +1,9 @@
 /* libstoretap.dylib — lightweight AppStore NSURLSession observer (no SDK needed)
  * Logs resume/cancel/complete of NSURLSessionTask to /private/var/tmp/storetap.log and fd 2.
+ *
+ * Optional build-time fallback DSID for /md requests when no X-DSID header is
+ * present: -DTAP_FALLBACK_DSID='"<your DSID>"'. The committed default is
+ * empty; never commit a real Apple ID DSID.
  */
 typedef signed char i8;
 typedef unsigned char u8;
@@ -27,6 +31,10 @@ extern long time(long *t);
 extern int snprintf(char *buf, u64 n, const char *fmt, ...);
 extern u64 strlen(const char *s);
 extern void *memcpy(void *d, const void *s, u64 n);
+
+#ifndef TAP_FALLBACK_DSID
+#define TAP_FALLBACK_DSID ""
+#endif
 
 static int g_fd = -2;
 static int g_cfd = -2;
@@ -399,7 +407,7 @@ static void tap_maybe_inject_md(id req, const char *u)
 		tap_log3("MDINJ already ", tap_utf8(ex), "");
 		return;
 	}
-	char dsid[32] = "23158210872";
+	char dsid[32] = TAP_FALLBACK_DSID;
 	u64 dl = strlen(dsid);
 	id ds = ((id (*)(id, SEL, id))tap_strip(g_msgSend))(req, sel_registerName("valueForHTTPHeaderField:"), tap_nsstr("X-DSID"));
 	if (ds) {
@@ -414,6 +422,10 @@ static void tap_maybe_inject_md(id req, const char *u)
 		}
 	}
 	(void)dl;
+	if (!dsid[0]) {
+		tap_log3("MDINJ no-dsid", u, "");
+		return;
+	}
 	char md[512], mdm[512]; int st = 0;
 	int ok = tap_http_get_md(dsid, md, sizeof(md), mdm, sizeof(mdm), &st);
 	char lb[200];
