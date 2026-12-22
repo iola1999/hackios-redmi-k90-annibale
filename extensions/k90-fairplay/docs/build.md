@@ -156,6 +156,26 @@ NDK_CLANG="/path/to/android-ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang
 
 部署路径：`/annibale/lib/libstoretap.dylib`。
 
+> `storetap.c` 的旧源码曾把个人 DSID 写死为 `/md?dsid=` 的兜底值；当前源码已改为 `TAP_FALLBACK_DSID` 宏，默认空字符串。若设备请求不带 `X-DSID` 头且需要注入 `X-Apple-MD`，编译时自行加上 `-DTAP_FALLBACK_DSID='"<本人DSID>"'`；否则该路径会记录 `MDINJ no-dsid` 并跳过。
+
+### 4.3 `libbuysolve.dylib`
+
+设备上的原文件为 iOS 17.0 SDK、arm64e、`-O0` 构建；以下命令可用当前 iPhoneOS SDK 复现同结构产物。`BUYSOLVE_DSID` 必须在构建时传入本人 DSID，仓库中默认是占位符：
+
+```bash
+"$NDK_CLANG" -target arm64-apple-ios17.0 -isysroot "$IOS_SDK" \
+  -dynamiclib -O0 -fblocks \
+  -DBUYSOLVE_DSID='"YOUR_DSID"' \
+  -Wl,-install_name,/private/var/fpdec/libbuysolve.dylib \
+  -lobjc -lSystem \
+  "$K90/buysolve.c" \
+  -o libbuysolve.dylib
+```
+
+部署路径：`/private/var/fpdec/libbuysolve.dylib`。
+
+> 不要将真实 DSID 写入源码、构建脚本或提交记录；如在命令历史中出现，请仅在本机使用。
+
 ## 5. 运行时文件布局
 
 root 只读镜像侧（项目打包布局中的 `root/` 对应运行时 `/`）：
@@ -175,7 +195,7 @@ root 只读镜像侧（项目打包布局中的 `root/` 对应运行时 `/`）�
 |---|---|
 | `fpdec`（由 `redwood_fpdec` 编译） | `/private/var/fpdec/fpdec` |
 | `libredwood26_fp.dylib` | `/private/var/fpdec/libredwood26_fp.dylib` |
-| `libbuysolve.dylib` | `/private/var/fpdec/libbuysolve.dylib`（**源码未随本材料提供**，需用户/维护者另行确认来源） |
+| `libbuysolve.dylib` | `/private/var/fpdec/libbuysolve.dylib`（源码见 `source/k90/buysolve.c`，重建说明见 `docs/source-map.md` 2.4） |
 | 用户 FairPlay 凭证 | `/private/var/hakios/fairplay/*.cred`（不入仓库） |
 | anisette 配置 | `/private/var/hakios_sapd/anisette_url.txt`（运行时生成） |
 | `sapd` | `/private/var/hakios_sapd/sapd/sapd`（由目标仓库已有 `sapd` 源码构建） |
@@ -199,7 +219,7 @@ root 只读镜像侧（项目打包布局中的 `root/` 对应运行时 `/`）�
 
 ## 8. 不在本 PR 材料内的内容
 
-- `libbuysolve.dylib` 源码（目前未找到来源，仅保留部署路径和 `inject.conf` 引用，不能伪造）；
+- `libbuysolve.dylib` 的真实 DSID（源码已提供，构建时用 `-DBUYSOLVE_DSID` 传入本人值）；
 - 任何 `.dylib`、可执行文件、`boot_*.img`、`root_*.apfs`、日志；
 - Apple 系统文件、固件、IPSW 提取物；
 - FairPlay `.cred`、Apple ID、设备 UDID/序列号/IMEI/MAC 等个人数据；

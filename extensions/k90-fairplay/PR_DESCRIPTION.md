@@ -1,7 +1,7 @@
 # [Draft] ext: add opt-in K90 FairPlay/App Store post-install decryption extension
 
 > 关联 Issue：#46
-> 状态：Draft，等待维护者确认目录位置、许可证放置与 `libbuysolve.dylib` 源码缺口后再转正式 PR。
+> 状态：Draft，等待维护者确认目录位置、许可证放置与 `buysolve.c` 重建来源后再转正式 PR。
 > 本 PR **不包含**任何二进制、镜像、日志、Apple 系统文件/固件、FairPlay 凭据或个人设备信息。
 
 ## 1. 这个 PR 做什么
@@ -72,7 +72,7 @@ extensions/k90-fairplay/
 │   ├── launchd-cache-entries.txt
 │   └── launchdaemons/*.plist
 └── source/
-    ├── k90/{atap.c,storetap.c}
+    ├── k90/{atap.c,storetap.c,buysolve.c}
     └── upstream-redwood/
         ├── LICENSE-MPL-2.0
         ├── fairplay_appstore_guide.md
@@ -85,7 +85,8 @@ extensions/k90-fairplay/
 ## 4. 源码来源与许可证
 
 - `source/upstream-redwood/` 来源：`GIT-LINCC/nx789j-hakios-ios26`，commit `2399474bf91ca7bde0b535b628e609440dfd3cf6`；原仓库声明 MPL-2.0，`LICENSE-MPL-2.0` 已原样保留。MPL-2.0 为文件级 copyleft，是否接受在 MIT 仓库内以子目录 vendoring，请维护者确认。
-- `source/k90/atap.c`、`source/k90/storetap.c`：K90 侧适配源码快照（`atap.c` 文件内为 v7 标识，当前设备运行版本未逐字节验证；`storetap.c` 含 v17/v18 适配注释）。
+- `source/k90/atap.c`、`source/k90/storetap.c`：K90 侧适配源码快照（`atap.c` 文件内为 v7 标识，当前设备运行版本未逐字节验证；`storetap.c` 含 v17/v18 适配注释；旧有硬编码个人 DSID 兜底值已移除，改为 `TAP_FALLBACK_DSID` 宏，默认空）。
+- `source/k90/buysolve.c`：按设备回收的 `/private/var/fpdec/libbuysolve.dylib` 重建；默认 DSID 为 `YOUR_DSID` 占位符，构建时通过 `-DBUYSOLVE_DSID` 传入本人 DSID，不提交任何真实 DSID。
 - 构建依赖：apple-auth v0.1.3（`98c862f`, MIT）、MbedTLS v3.6.2（`107ea89`）仅通过构建说明引用，不随 PR 分发。
 - `sapd` 已存在于目标仓库 `hackios-xnu-userland/userland/src/sapd/`，不重复携带。
 - 详细清单与逐文件说明见 `docs/source-map.md`。
@@ -96,14 +97,15 @@ extensions/k90-fairplay/
 
 - `libredwood26_fp.dylib`、`libredwood26_store.dylib`、`fpdec`、`redwood_anisetted`、`redwood_bio_ctl` 的 arm64e 编译命令；
 - K90 `libatap.dylib`、`libstoretap.dylib` 的 NDK clang 21/lld、`-target arm64-apple-ios16.0` 编译说明；
+- K90 `libbuysolve.dylib` 的 arm64e `-O0` 编译命令与 `-DBUYSOLVE_DSID` 脱敏参数说明；
 - root 只读卷与 `/private/var` 数据卷的部署路径对照表；
 - `inject.conf` 5 行纯配置追加、4 个 LaunchDaemon 模板与 launchd 缓存路径。
 
 说明：`atap.c` 源码标识与部署版本的关系尚未逐字节验证，且部分 K90 打包脚本未保留，因此不声称可字节级复现现有设备二进制；若维护者要求，可补最小构建脚本并在干净环境验证。
 
-## 6. 已知缺口与不在本 PR 中的内容
+## 6. 来源说明与不在本 PR 中的内容
 
-- **`libbuysolve.dylib` 源码缺失**：目前只有部署路径与 `inject.conf` 引用，PR 中不伪造源码、不附二进制，需维护者确认是否接受仅保留接口说明，或要求补齐源码后再合并。
+- **`libbuysolve.dylib` 来源说明**：原始临时源码 `/tmp/stage4_build/buysolve.c` 未保留，本 PR 提供的是按设备回收的部署二进制重建的 `source/k90/buysolve.c`；默认 DSID 为占位符，真实 DSID 由使用者编译时自行传入。
 - 不包含任何 `.dylib`、可执行文件、`boot_*.img`、`root_*.apfs`、日志、`.cred` 凭证。
 - 不包含 Apple 系统文件/固件、IPSW 提取物、设备 UDID/序列号/IMEI/MAC、Apple ID 或密码。
 - 不修改 Android `boot_a`、`vendor_boot`、GPT、LUN5、modem/persist 分区，不清 `/private/var` 数据卷。
@@ -131,6 +133,6 @@ extensions/k90-fairplay/
 
 1. 目录放在 `extensions/k90-fairplay/` 是否合适，还是希望改成 `docs/` + `tools/` 分布；
 2. 是否接受 MPL-2.0 的 nx789j 源码以子目录形式随 MIT 仓库提交并保留 `LICENSE-MPL-2.0`；
-3. `libbuysolve.dylib` 无源码时的合并策略；
+3. 是否接受 `buysolve.c` 以“按部署二进制重建源码、默认 DSID 占位”的形式提交；
 4. 是否需要把 `inject_fp26.c` 的 finalize 同步触发正式适配到 K90 路径（属于后续功能，不在当前 Draft 范围）；
 5. `source/k90/atap.c` 是否要按设备实际版本补齐到一致快照后再转 Ready for review。
