@@ -77,7 +77,7 @@ fastboot -s xnuloader getvar result
 ```
 
 - 先上传载荷，再执行 `oem ramdisk` 并上传启动卷。运行前核对 `ramdisk-state` 的已接收长度和总长度均等于启动卷大小。K90 的常规 iOS 26 载荷要求实际窗口至少 6 GiB、按 32 MiB 对齐，且至多为载荷指定的 `memsize`。例如 4 MiB 启动卷和 9 GiB 实际窗口对应 `ready 400000 400000 240000000`。
-- `bootcpu=7` 让内核从 MPIDR `0x10100` 的核启动，loader 留在当前 CPU 上处理 USB。
+- `bootcpu=5` 让内核从 MPIDR `0x500` 的中核启动，loader 留在核 0 上处理 USB。`cpumask=0x3f` 从启动核起依次取核 5、6、4、7、3、2。
 - 结束运行用 `fastboot -s xnuloader oem stop`，或在触摸屏五指同时按住 1.5 秒（`annibale_input.c` 的 `exit_hold_elapsed()`，退回前自动同步 `/private/var` 并停止 Wi-Fi），再查询 `result`。五指只在插着线开机、线仍插着时生效；退回后 loader 停在 Fastboot 不自动重启。
 - 通过 `fastboot -s xnuloader oem "sh ..."` 执行命令时，命令正文长度必须 `<= 119` 字节（建议统一用 `tools/k90auto/rsh.py`），超长包（`> 511` 字节）会导致 DWC3 `USB_EP_OUT` 返回 `CompleteError` 并在本次启动周期内置 `usb_out_lost = 1` 隔离接收端点，详见 [USB 恢复经验 §6.6](../analysis/2026-10-25-usb-recovery-lessons.md#66-oem-sh-超长命令导致-usb_ep_out-端点永久隔离与五指退回问题)。
 - 带 GPU 的载荷（`make-payload.py` 默认 `adreno8=23 adreno8_keep=1 adreno8_return=0`）停止后不返回 loader，约 50 秒后 loader 报 `hung-held`，按第 5、6 节保存日志后复位，过程见[无人值守收尾](../analysis/2026-10-28-unattended-teardown.md)。`GPU_STAGE=0` 打包的载荷不启用 GPU，内核可以返回 loader。

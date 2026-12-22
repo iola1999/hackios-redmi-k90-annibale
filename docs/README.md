@@ -84,6 +84,7 @@
 ## 5. 图形、显示与性能
 
 - [内核帧缓冲性能悬浮窗（2026-12-19）](analysis/2026-12-19-framebuffer-performance-overlay.md)：面板锁存 FPS 口径、方向链路、合成开销和真机验收。
+- [刷新时钟对齐与滚动功率（2026-12-22）](analysis/2026-12-22-display-clock-and-scroll-power.md)：QuartzCore 显示时钟、零拷贝扫描输出、面板与 Wi-Fi 芯片休眠、GPU 帧间断电、大核停用，以及与原厂 Android 的电量计对照。
 - [P23 第二阶段研究计划（2026-12-14，待评审）](plan/2026-12-14-p23-power-and-frame-pacing.md)：同机息屏与亮屏静置功耗、后摄附近温升、两页主屏横滑的帧间隔和跟手延迟。
 - [A830 GPU 启动参考](analysis/2026-10-24-a830-command-startup.md)。
 - [IOMobileFramebuffer 的 selector 名字与 iOS 26.6 完整表](analysis/2026-10-28-iomfb-selector-names.md)。

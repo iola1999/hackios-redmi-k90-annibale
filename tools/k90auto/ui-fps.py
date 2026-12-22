@@ -43,7 +43,6 @@ SCENE_NAMES = {
 
 P_ANY_RE = re.compile(r"tl: p \d+ \d+ \d+ \d+ at (\d+)")
 P_DOWN_RE = re.compile(r"tl: p 1 \d+ \d+ \d+ at (\d+)")
-LATCH_RE = re.compile(r"tl: l (\d+) at (\d+) frame (\d+) source ctl_flush(?:\s|$)")
 SB_RE = re.compile(r"System shell connected: <BKSystemShellClient: 0x[0-9a-f]+; SpringBoard\.(\d+);")
 
 
@@ -53,6 +52,12 @@ def anntouch_cmd(steps_text):
     if len(cmd.encode("utf-8")) > MAX_ANNSH_BYTES:
         raise ValueError(f"anntouch command exceeds {MAX_ANNSH_BYTES} bytes: {cmd!r}")
     return cmd
+
+
+def drag(x0, y0, x1, y1, ms):
+    """A drag with a sample every 4 ms, as a finger on this 240 Hz panel gives. (anntouch's swipe sends one
+    every 8 ms: some refreshes then have no new position and the window server skips them.)"""
+    return f"drag {x0:g} {y0:g} {x1:g} {y1:g} {ms} 0 0 4"
 
 
 def swipe_n_cmds(direction_args, count):
@@ -69,7 +74,7 @@ def swipe_n_cmds(direction_args, count):
 def build_scene_spec(scene, swipe_rounds=3, pull_rounds=4, pages=2, no_shots=False):
     """Return setup, measurement steps, cleanup, labels, and expected period count for SCENE."""
     if scene == "desktop":
-        step = anntouch_cmd("swipe 0.85 0.55 0.15 0.55 400 wait 1.2 swipe 0.15 0.55 0.85 0.55 400")
+        step = anntouch_cmd(f"{drag(.85, .55, .15, .55, 400)} wait 1.2 {drag(.15, .55, .85, .55, 400)}")
         steps = [{"cmds": [(step, 1.2)], "shot": None} for _ in range(swipe_rounds)]
         return {
             "setup": [],
@@ -80,9 +85,9 @@ def build_scene_spec(scene, swipe_rounds=3, pull_rounds=4, pages=2, no_shots=Fal
         }
     if scene == "applib":
         setup = swipe_n_cmds("swipe 0.85 0.55 0.15 0.55 250", pages)
-        up = anntouch_cmd("swipe 0.5 0.78 0.5 0.25 450")
-        down = anntouch_cmd("swipe 0.5 0.35 0.5 0.75 450")
-        both = anntouch_cmd("swipe 0.5 0.78 0.5 0.25 450 wait 1.2 swipe 0.5 0.35 0.5 0.75 450")
+        up = anntouch_cmd(drag(.5, .78, .5, .25, 450))
+        down = anntouch_cmd(drag(.5, .35, .5, .75, 450))
+        both = anntouch_cmd(f"{drag(.5, .78, .5, .25, 450)} wait 1.2 {drag(.5, .35, .5, .75, 450)}")
         steps = []
         for idx in range(swipe_rounds):
             if idx == 0 and not no_shots:
@@ -99,10 +104,8 @@ def build_scene_spec(scene, swipe_rounds=3, pull_rounds=4, pages=2, no_shots=Fal
             "expected_periods": swipe_rounds * 2,
         }
     if scene in ("nc", "cc"):
-        pull_x = "0.3" if scene == "nc" else "0.9"
-        pull_y1 = "0.75" if scene == "nc" else "0.70"
-        pull = anntouch_cmd(f"swipe {pull_x} 0.005 {pull_x} {pull_y1} 450")
-        close = anntouch_cmd("swipe 0.5 0.995 0.5 0.45 250")
+        pull = anntouch_cmd(drag(.3, .005, .3, .75, 450) if scene == "nc" else drag(.9, .005, .9, .70, 450))
+        close = anntouch_cmd(drag(.5, .995, .5, .45, 250))
         steps = []
         for idx in range(pull_rounds):
             steps.append({"cmds": [(pull, 0.8)], "shot": f"{scene}.png" if idx == 0 and not no_shots else None})
@@ -157,7 +160,7 @@ def _summarize_beats(beats_list, beat_us):
 def _collect_animation_beats(text, periods, label_list, hz, pause_ms):
     beat_us = 1e6 / hz
     pause_us = pause_ms * 1000.0
-    latch = {int(m.group(1)): (int(m.group(2)), int(m.group(3))) for m in LATCH_RE.finditer(text)}
+    latch = hitch.latches(text)
     latches = sorted((t, n, fr) for n, (t, fr) in latch.items())
     latch_t = [item[0] for item in latches]
 

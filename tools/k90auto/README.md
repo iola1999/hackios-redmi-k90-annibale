@@ -54,7 +54,7 @@ python3 tools/k90auto/frame-split.py docs/progress/evidence/k90auto/kernel-NAME-
 | `BOOT_IMAGE` | `hackios-xnu-userland/userland/flashboot.apfs` | 启动卷，大小上限 64 MiB（工作区相对路径） |
 | `MEMSIZE`、`IDENTITY` | 直接运行 `make-payload.py` 时必填 | 分别指定窗口请求上限和设备身份，也可用 `--memsize`、`--identity` |
 
-`cycle.py` 新建载荷时默认用 `MEMSIZE=340000000 IDENTITY=v57`，并将 `CPU_ARGS` 设为 `cpus=4 bootcpu=7 small_cores_after=0`。可通过 `MEMSIZE` 指定对照轮的请求上限，`--reuse` 沿用来源载荷。loader 在缺少 memsize 时按 6 GiB 请求，缺少 identity 时使用 iPhone X（d22）身份，曾导致 UIKit 进程弹出 Misconfigured Device。[批 4 记录](../../docs/progress/2026-11-25-batch4-identity.md)
+`cycle.py` 新建载荷时默认用 `MEMSIZE=340000000 IDENTITY=v57`，并将 `CPU_ARGS` 设为 `cpumask=0x3f bootcpu=5 small_cores_after=0`（从中核启动，4 个中核加 2 个大核）。可通过 `MEMSIZE` 指定对照轮的请求上限，`--reuse` 沿用来源载荷。loader 在缺少 memsize 时按 6 GiB 请求，缺少 identity 时使用 iPhone X（d22）身份，曾导致 UIKit 进程弹出 Misconfigured Device。[批 4 记录](../../docs/progress/2026-11-25-batch4-identity.md)
 
 GPU 档位：`1` 固定 160 MHz；`2`～`N` 时内核按负载和触摸在下限（`adreno8_floor`，默认第 3 档）与第 N 档之间切换。第 3～7 档为 342、389、443、525、607 MHz，8～10 档为 660、734、832 MHz，K90 这颗芯片（speed bin 232）另有 11～14 档 900、967、1050、1100 MHz（`adreno8_cx.c` 的 `adreno8_boot_speeds`，`12377-rate5` 起）。超过本芯片档位数的取值截到最高档（`12377-rate6` 起）；`34209c1` 之前的内核只支持 1。`make-payload.py` 默认 3、`cycle.py` 默认 14，对比轮次时要显式写档位。
 
@@ -308,7 +308,7 @@ ANDROID_SERIAL=<序列号> python3 tools/k90auto/cycle.py LABEL --kernel 12377-c
 python3 tools/k90auto/respin.py docs/progress/evidence/k90auto/kernel-NAME-LABEL --env iconservicesagent:-FD_MESA_DEBUG --restart iconservicesagent --wait 30 --tour "home@3*2"
 ```
 
-- 默认值：内核记录由 [`cycle.py`](cycle.py) 的 `KERNEL` 定义，可用 `--kernel` 选择；其余为 `--seconds 900`、`jobs/rc.jobs.interactive`、`GPU_SPEED=14`、CPU 参数 `cpus=4 bootcpu=7 small_cores_after=0`。启动测试轮后最多等 420 s 看到开机解锁，等不到就跳过操作并结束这一轮。
+- 默认值：内核记录由 [`cycle.py`](cycle.py) 的 `KERNEL` 定义，可用 `--kernel` 选择；其余为 `--seconds 900`、`jobs/rc.jobs.interactive`、`GPU_SPEED=14`、CPU 参数 `cpumask=0x3f bootcpu=5 small_cores_after=0`。启动测试轮后最多等 420 s 看到开机解锁，等不到就跳过操作并结束这一轮。
 - 桌面启动参数见 [`boot_profile.py`](boot_profile.py) 与内核默认值 [`annibale_boot_defaults.h`](../../hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h)；`cycle.py` 另启用 `gpu_log=1 touch_lat=1 fb_overlay=1` 并默认指向包含悬浮窗修复的 `12377-fb-overlay7` 内核；前两项参数供报告使用，最后一项在开发轮默认绘制性能悬浮窗。`--boot-args` 覆盖桌面配置或内核默认值中的单个键。`CYCLE_FIXED_ARGS` 整组替换桌面配置并关闭内核默认值，`CYCLE_CPU_ARGS` 和 `GPU_SPEED` 分别设置 CPU 参数与 GPU 档位。`CYCLE_PROGRAMS=路径[:路径]` 往辅助盘的 `/annibale/bin` 添加程序。
 - 默认桌面载荷使用 `modem=0 bb=1 modem_no_wds=1`。可打开原版「设置 → 蜂窝网络」，实体基带保持关闭。对照旧版无入口的桌面时用 `--boot-args 'bb=0'`。从该日常载荷复用并显式启动实体基带时，`bb` 默认改为 `0`；测试原版 CommCenter 接管须显式指定 `bb=1`。
 - `--reuse ROUND_DIR` 从指定轮次复制载荷，只改启动参数，并按需导入出厂 Wi-Fi 地址。原内核、辅助盘和启动卷用哈希核对，重新编译或更换固件时使用 `--kernel`。

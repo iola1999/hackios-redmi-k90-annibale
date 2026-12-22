@@ -250,7 +250,7 @@ def main():
                     and (WORKSPACE / "hackios-xnu-userland/userland/flashboot.apfs").is_file()
                     else "hackios-xnu-kernel/userland/flashboot.apfs")
     payload_env = dict(os.environ, GPU_SPEED=gpu_speed,
-                       CPU_ARGS=os.environ.get("CYCLE_CPU_ARGS", "cpus=4 bootcpu=7 small_cores_after=0"),
+                       CPU_ARGS=os.environ.get("CYCLE_CPU_ARGS", "cpumask=0x3f bootcpu=5 small_cores_after=0"),
                        BOOT_IMAGE=os.environ.get("BOOT_IMAGE", default_boot),
                        K90_EVIDENCE=str(EVIDENCE), MEMSIZE=os.environ.get("MEMSIZE", "340000000"), IDENTITY="v57")
     fixed = os.environ.get("CYCLE_FIXED_ARGS")

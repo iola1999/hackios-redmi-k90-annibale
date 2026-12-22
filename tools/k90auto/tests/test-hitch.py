@@ -66,6 +66,18 @@ class HitchTests(unittest.TestCase):
         _, rows, _ = hitch.analyze(text)
         self.assertEqual([(r['n'], r['beats']) for r in rows], [(11, 1440)])
 
+    def test_frame_info_decides_the_refresh_when_the_counter_was_read_either_side_of_its_step(self):
+        text = trace([(1000, 1, 0, 100), (20000, 2, 0, 110), (28000, 2, 0, 120), (37000, 2, 0, 130),
+                      (45000, 2, 0, 140), (70000, 3, 0, 140)],
+                     [(1, 15500, 10), (2, 22900, 10), (3, 32500, 12), (4, 48500, 14), (5, 48600, 14)])
+        self.assertEqual([(r['n'], r['beats']) for r in hitch.analyze(text)[1]], [(3, 2), (4, 2)])
+        for n, taken in ((1, 14000), (2, 22294), (3, 30589), (4, 47177), (5, 47177), (6, 55472)):
+            text += (f'\ntl: fi {n} taken {taken} shown {taken - 2500} requested {taken} pulse {taken}'
+                     f' period 8294400 at {taken + 100}')
+        _, rows, _ = hitch.analyze(text)
+        self.assertEqual([(r['n'], r['beats'], r['t'] - r['t0']) for r in rows],
+                         [(2, 1, 8294), (3, 1, 8295), (4, 2, 16588)])
+
     def test_source_spans_join_by_swap_and_keep_unattributed_latches(self):
         text = trace([(96000, 1, 0, 0), (110000, 2, 0, 1), (132000, 2, 0, 2),
                       (157000, 2, 0, 3), (190000, 3, 0, 4)],

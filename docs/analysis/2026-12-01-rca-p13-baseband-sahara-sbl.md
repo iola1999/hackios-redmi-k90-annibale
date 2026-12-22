@@ -719,7 +719,7 @@ K90 原厂设备树在 modem remoteproc 节点声明 `crypto_ddr`，SCM 节点�
 
 两轮首次 GW 差异在 UIM 事务 3 的应答中已经存在。所见 DMS 顺序和 RMTFS 分类均无法决定选卡来源。下一次须在首次预配决定前取得现有原厂 QCRIL 或 DIAG 留存，覆盖触发入口及订阅启用决定，再将 AP 的 `0x0038` 请求与匹配结果关联至首份已绑定 UIM 应答。[原厂日志与接口判据](#93-原厂预配记录的采集条件)
 
-`p13-tftp-ce0` 在真机只读 CMD_DB，确认 `CE0` 的 `unit=7935`、`width=8`、`VCD=6`。同次开机的 PAS 38 `AUTH_AND_RESET` 返回 `rc=2`，`res1` 非零，未见 MPSS READY 或 GLINK 上线。软件回收经过 `returned-held`，复位后读到 `xnuloader`、`idle` 及空常驻区。
+`p13-tftp-ce0` 在真机只读 CMD_DB，确认 `CE0` 的 `unit=7935`、`width=8`、`VCD=6`。同次开机的 PAS 38 `AUTH_AND_RESET` 返回 `rc=2`，`res1` 非零，未见 MPSS READY 或 GLINK 上线。软件回收经过 `returned-held`，复位后读到 `xnuloader`、`idle` 及空常驻区。该返回码的含义见[§9.26](#926-安全世界的等待队列)。
 
 `p13-scm-irq-observation` 冷启动时，PAS 38 和 PAS 4 的鉴权均返回 `rc=0`、`res1=0`。MPSS 在 700 毫秒进入 READY，随后建立 GLINK。同次开机通过 Wi-Fi 扫描、`en0` IPv4 及默认路由检查，设备健康运行 99.7 秒并留在 iOS。本轮未触发 WAITQ 观测条件，`INTID 994` 的中断投递仍待确认。
 
@@ -1418,3 +1418,26 @@ WDS 全程关闭，未取得逐订阅 NAS 或 DSD 读数。`cmcc-slot-one-late-r
 [外部测试记录](https://github.com/K90Hackios-Dev/hackios-redmi-k90-annibale/blob/3a3e6a83e21ff2e273539086424e2fb8b1648326/docs/analysis/2026-12-21-k90-dualsim-nx789j.md)报告卡 2 数据、VoLTE 和 IMS 短信可用。该轮同时调整了激活时机，启用 `bb_wds_attach=2`。[外部内核](https://github.com/K90Hackios-Dev/hackios-xnu-kernel/commit/bf264d01d774fddf911d538a5d41b2125deb68b9)还指定了联通 APN `3gnet`，向客户端合成 WDS 连接指示。单改预置值的效果和原机实际执行的分支仍待真机确认。
 
 本轮只将两个卡预置字段的值改为 `3`，保留 `0x4f=2` 和原有发送时机。更新后的 `test-annibale-bb-activation.py` 在旧实现上失败，修改后单卡、双卡和仅卡 2 的报文检查均成功。`test-annibale-qtee.py` 及桥接、复用和读取测试也成功。宿主测试未运行原版 CommCenter。
+
+### 9.26 安全世界的等待队列
+
+适用版本：2026-12-22 起的 XNU 12377 内核，`modem=3`。
+
+`PAS_AUTH_AND_RESET(modem_dtb, pas=38)` 偶发返回 `rc=2`、`res1=0x80000000`，随后记录 `stage failed (dtb_ok=1 fw_ok=0)`，本次开机基带不再启动。`p13-tftp-ce0`、[v0.3.1 首次启动](../progress/2026-12-14-release-v0.3.1.md#31-首次启动)和 12 月 22 日的 `perf1222dd` 都是这一返回码。
+
+`2` 表示安全世界让这次调用睡眠，鉴权尚未结束。原厂内核的 [scm_smc_do_quirk()](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/firmware/qcom_scm-smc.c) 这样处理：
+
+| 应答 `x0` | 其他寄存器 | 调用方的动作 |
+|---|---|---|
+| 2（SLEEP） | `x1` 队列号，`x2` 调用上下文 | 等该队列被唤醒，再以上下文调用 `RESUME`（服务 `0x24` 命令 2） |
+| 3（WAKE） | `x1` 队列号，`x2` 上下文，`x3` 标志 | 唤醒该队列，以上下文调用 `ACK`（命令 1） |
+
+`res1` 的 `0x80000000` 就是队列号。修改前四处封装的处理不同：PAS 调用直接返回，QTEE 按错误返回，ADSP 与 GPU 重发原调用。重发时原调用仍留在队列里。
+
+现在四处共用 [annibale_scm_waitq.inc](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_scm_waitq.inc)。内核每毫秒用快速调用 `GET_WQ_CTX`（命令 3）询问一次，最多等 5 秒，超时后仍按原规则保留 PAS 归属。唤醒中断没有启用。`-3145800` 的处理没有改变，它的来源仍待定位。
+
+验证：
+
+- 制造争用：六个线程在 MPSS 鉴权期间各调用 3000 次 `PAS_IS_SUPPORTED`。18000 次调用中 44 次睡眠，队列号都是 `0x80000000`，约 1 ms 后全部恢复，没有失败，MPSS 在 700 ms 进入 READY。测试代码已移除。
+- 自然争用：最终内核的 `perf1222dk` 开机日志在 PAS 38 鉴权前记录一次 4 ms 的睡眠，随后 PAS 38 与 PAS 4 均返回 0，MPSS 在 700 ms 进入 READY。
+- 宿主测试 `test-annibale-modem-ssr.py` 覆盖恢复、中断后续传、他人队列的唤醒、`WAKE` 应答、超时与固件不支持，`test-annibale-modem-loader.py` 保留未唤醒时的归属检查，均成功。

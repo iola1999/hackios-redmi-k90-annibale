@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Report hardware-latch intervals during finger movement (requires touch_lat=1).
 
+With frame info on (fb_frameinfo=1), a latch is the refresh that took the frame, as the kernel
+computed it from the panel's tear-check counter (tl: fi). Without it, a latch is the moment the
+kernel saw the flush taken and INTF_FRAME_COUNT read then; that counter steps some 4.9 ms after the
+panel takes a frame, so a pair of single refreshes can read as 0 and 2.
+
 Both latches must fall inside the same completed finger-down period. By default,
 any coordinate change by that finger between the latches qualifies, including a
 reversal that ends at its starting position. --all also includes stationary
@@ -46,6 +51,23 @@ def touch_periods(text):
     return sorted(periods, key=lambda p: p[0])
 
 
+def latches(text):
+    """{swap: (time in us, refresh number)} of the frames the panel took."""
+    seen = {int(m[1]): (int(m[2]), int(m[3]))
+            for m in re.finditer(r'tl: l (\d+) at (\d+) frame (\d+) source ctl_flush(?:\s|$)', text)}
+    taken = {int(m[1]): (int(m[2]), int(m[3])) for m in re.finditer(
+        r'tl: fi (\d+) taken (\d+) shown \d+ requested \d+ pulse \d+ period (\d+) at \d+', text)}
+    taken = sorted((at, n, period / 1e3) for n, (at, period) in taken.items() if n in seen and at and period)
+    if not taken:
+        return seen
+    result, refresh, last = {}, 0, taken[0][0]
+    for at, n, period in taken:
+        refresh += round((at - last) / period)
+        last = at
+        result[n] = (at, refresh)
+    return result
+
+
 def source_spans(text, shown):
     spans = collections.defaultdict(set)
     rows = collections.defaultdict(set)
@@ -86,21 +108,20 @@ def analyze(text, moving=True, hz=120):
         completions[swap].add((ready, start, done))
     shown = {swap: next(iter(records)) for swap, records in completions.items() if len(records) == 1}
     source, split = source_spans(text, shown)
-    latch = {int(m.group(1)): (int(m.group(2)), int(m.group(3)))
-             for m in re.finditer(r'tl: l (\d+) at (\d+) frame (\d+) source ctl_flush(?:\s|$)', text)}
+    latch = latches(text)
     subs = sorted({(int(m.group(3)), m.group(2), int(m.group(4)))
                    for m in re.finditer(r'tl: Q (\d+) (\S+) at (\d+): \d+ buffers, \d+ big, (\d+) words', text)})
     sub_t = [s[0] for s in subs]
     periods = touch_periods(text)
-    latches = sorted((t, n) for n, (t, _) in latch.items())
-    latch_t = [t for t, _ in latches]
+    ordered = sorted((t, n) for n, (t, _) in latch.items())
+    latch_t = [t for t, _ in ordered]
 
     rows = {}
     first_latch = {}
     for period, (start, end, moved) in enumerate(periods):
         lo = bisect.bisect_left(latch_t, start)
         hi = bisect.bisect_right(latch_t, end)
-        for t, n in latches[lo:hi]:
+        for t, n in ordered[lo:hi]:
             if n in swaps and start <= swaps[n] <= t:
                 first_latch.setdefault(period, t - start)
             if n in rows or n - 1 not in latch:

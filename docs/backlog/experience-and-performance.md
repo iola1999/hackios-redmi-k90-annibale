@@ -21,7 +21,7 @@
 | [G40](graphics.md#3-已解决归档) | PiliPlus 播放入口 ES3 context 失败与 media_kit 强解包闪退已修复；`g40p6` 播放、音频计数、暂停恢复和退出通过，无新增 `Runner` 崩溃 | 已归档 |
 | [G39](graphics.md#3-已解决归档) | [PiliPlus 文字与图标空白](../analysis/2026-12-14-rca-g39-impeller-binning.md)已在默认硬件分箱下修复。 | 已归档 |
 | [G36](graphics.md#3-已解决归档) | M2Scaler 将接近白色的像素或不透明 Alpha 转为 0。K90 双平面和单平面回归已通过 | 已归档 |
-| [G2](graphics.md) | 大画布双附件与 4× MSAA 已验收。日常驱动的格式 94 玻璃材质及寻址回归通过。memoryless 与整数附件按实际消费者分别验收。[采样修复](../analysis/2026-12-01-rca-g2-fbfetch.md#14-日常驱动的单级线性采样修复) | 条件待办 |
+| [G2](graphics.md) | 大画布双附件与 4× MSAA 已验收。日常驱动的格式 94 玻璃材质及寻址回归通过。CoreAnimation 已使用 memoryless 附件，整数附件按实际消费者验收。[采样修复](../analysis/2026-12-01-rca-g2-fbfetch.md#14-日常驱动的单级线性采样修复) | 条件待办 |
 | [G3](graphics.md) | Mesa `0018` 修复两类误编译；宿主 16/16，两轮 A830 像素匹配 | 已归档 |
 | [G7](graphics.md) | 已覆盖的 tile 样本有宿主结果。余 13 个 Apple4+ 模块待 Tile RenderPipeline 与实际消费者可用 | 条件待办 |
 | [G18](graphics.md) | 后摄预览恢复，返回后打开设置的 104 个连续交换帧中未见横带。冷开及相机返回后的实屏瞬态待验。通知中心盖板场景另在 `b5r59` 通过 | 待验收 |
@@ -29,7 +29,7 @@
 | [G31](graphics.md) | Safari 八标签概览实测 10 张 BGRA 全图 Alpha 为 255。历史格栅仍缺同帧绘制与实屏对照 | 待验收 |
 | [G33](graphics.md) | `8b7953f6` 的等待后回收已过宿主。普通负载下 40 MiB GPU 写入回读通过。`s2d` 高占用场景仍待验 | 待验收 |
 | [G34](graphics.md) | 23G90 已通过归零、父子计数与注销回归。小组件已采进程和全局读数，RenderBox 池内回收时间待测 | 待验收 |
-| [S7](graphics.md) | DPU 按变化行复制已过真机，主屏 73/77 个间隔为一拍。硬件 vsync 待验 | 待验收 |
+| [S7](graphics.md) | 合成节拍已对齐面板，零拷贝扫描输出已启用，翻页稳定段 119.5～120.0 fps。日常使用待验收 | 待验收 |
 | [G10](graphics.md) | 1216×1536 的 Clear／Load 已取得独立 pass 时间，整图像素符合预期。原页面的长帧归属待验 | 待验收 |
 | [G11](graphics.md) | GPU 挂起判据（真机自然挂起观察） | 待验收 |
 | [G12](graphics.md) | 当前画布同龄对照已完成，可选画布待目标尺寸；资源库掉帧见 G27 | 条件待办 |
@@ -93,7 +93,7 @@
 | [P3](platform.md) | 四次设置扫描正常完成，噪声与固件一致，已关联发送速率实测 867 Mbit/s。[#40](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40#issuecomment-7890342332) 收包与重连修复待实测，固件取消、超时及高干扰漫游待验 | 待验收 |
 | [P27](platform.md) | 首次搜索并加入 Wi-Fi 等待约两分钟。已在宿主复现关联时丢弃排队扫描，原场景的耗时分布待查 | 待排查 |
 | [P28](platform.md) | 能扫描到 Wi-Fi，输入密码后提示无法加入网络。待核对故障机的关联请求汇总 | 待排查 |
-| [P13 无卡待机](platform.md) | [#5](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/5) 未复现状态栏持续转圈，待同版本有卡对照 | 待验收 |
+| [P13 无卡待机](platform.md) | [#5](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/5) 已定因一种触发：[基带鉴权遇争用后被放弃](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#926-安全世界的等待队列)，内核已修复，待反馈者用新版本复核 | 待验收 |
 | [P13 RPMB](platform.md) | [#20](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20) 联通单卡开机后无服务，待原机复测基带许可校验与持续注册 | 待验收 |
 | [P13 双卡](platform.md) | [#18](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/18) 电信与广电双卡时运营商显示和业务异常，待同机单卡对照 | 待排查 |
 | [P13 双卡](platform.md) | [#20 后续反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20#issuecomment-7904150476) 移动与联通双卡时卡 2 业务异常，已修改预置值，待真机对照 | 待验收 |
@@ -101,7 +101,7 @@
 | [P7](platform.md) | 蓝牙名称与扫描条件 | 待验收 |
 | [P8](platform.md) | 充电状态与功率 | 待验收 |
 | [S8](platform.md) | 已知驻留 Fastboot 查询可用。待验独立有界复位的新实例、复位来源、用时及 DWC3/DMA 归属 | 待验收 |
-| [P9](platform.md) | 锁屏、唤醒、桌面翻页与联网通过，面板断电和系统休眠待验 | 待验收 |
+| [P9](platform.md) | 锁屏、唤醒、桌面翻页、联网与面板休眠通过，系统休眠待 loader 修改 | 待验收 |
 | [P10](platform.md) | 原生温控服务与传感器 | 待验收 |
 | [P11](platform.md) | 只读 SCMI 档位已与四个逻辑 CPU 的短链读数对照，调速请求和 GPU 时钟仍待验 | 待验收 |
 | [P12](platform.md) | 两次开机已读到 TSENS 缓存命中与仅由缓存提供的峰值。固件温度保护与 ACD 待验 | 待验收 |
@@ -115,7 +115,7 @@
 | [P19](platform.md) | DCS 渐变与 HBM | 待验收 |
 | [P20](platform.md) | iOS 关机与重启后 loader 的处理 | 待验收 |
 | [P22](platform.md) | 设置滚动实测 48.97 帧/秒，两个完整窗口均触及温度上限。限频对帧率的影响待对照 | 待验收 |
-| [P23](platform.md) | 同机息屏、亮屏静置功耗与后摄附近温升，见[第二阶段研究计划](../plan/2026-12-14-p23-power-and-frame-pacing.md) | 待验收 |
+| [P23](platform.md) | 息屏约 0.55 W，静置约 1.1 W，翻页约 3.1～3.3 W，均高于原厂；剩余差距与做法见[滚动功率](../analysis/2026-12-22-display-clock-and-scroll-power.md)。后摄附近温升待复测 | 待验收 |
 | [P4](platform.md) | 单台 K90 跨两轮地址、关联和路由已验；仅余两台同网对照 | 条件待办 |
 | [P6](platform.md) | 已修复启动线程创建失败后的等待及控制连接状态。两份载荷均在首次查询 ROM 版本时发送超时，三个采样点均读到 CTS=0。复位后的 CTS 变化、会话拆除与 IBS 唤醒待查 | 待验收 |
 | [P15](platform.md) | K90 屏下指纹与 Touch ID 客户端接入。Apple 原生硬件路线受限，厂商服务和系统授权仍待核对 | [静态复核与分阶段验收](../plan/2026-12-20-touchid-fingerprint-design.md) |
@@ -163,7 +163,7 @@
 | [ENG-13](engineering.md) | 扩容规划宿主通过；目标镜像超出 16 GiB 后才验证实际迁移 | 条件待办 |
 | [ENG-14](engineering.md#6-已解决归档) | 正式版菜单与同轮查询均为 `v0.2.6`。修复后临时启动的菜单显示 `iOS 26.6.2 (23G90)`，与真机系统卷一致 | 已归档 |
 | [ENG-15](engineering.md) | 六应用各约 20 秒，两分钟内 244 个滑动；压缩、换页均为零，六应用 PID 稳定 | 已归档 |
-| [ENG-16](engineering.md) | 保留默认四核；余后台安装期间的有效四核与七核对照 | 待验收 |
+| [ENG-16](engineering.md) | 默认改为 4 个中核加 2 个平时停用的大核；余后台安装期间的对照 | 待验收 |
 
 ## 6. 历史反馈与独立专题
 
