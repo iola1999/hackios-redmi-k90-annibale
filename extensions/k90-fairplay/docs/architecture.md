@@ -32,7 +32,7 @@ App Store 登录
 | `/private/var/hakios_sapd/sapd/sapd`（数据盘运行） | 守护进程 | 辅助 SAPD 服务（源码在目标仓库 `hackios-xnu-userland/userland/src/sapd/`） |
 | `/annibale/lib/libatap.dylib` | 注入库 | 注入 `AppStore`、`appstored`，拦截/补齐 App Store 请求 |
 | `/annibale/lib/libstoretap.dylib` | 注入库 | 注入 `AppStore` 及测试工具，辅助 Store 请求链路 |
-| `/private/var/fpdec/libbuysolve.dylib` | 注入库 | 注入 `appstored`，处理购买/下载阶段校验 |
+| `/private/var/fpdec/libbuysolve.dylib` | 注入库 | 注入 `appstored`，拦截 `AMSURLSession` 的 `buyProduct` POST；检测授权弹窗后重放 POST 并刷新 Anisette 请求头 |
 | `/private/var/fpdec/libredwood26_fp.dylib` | 注入库 | 注入 `installd`、`installcoordinationd`、`fileproviderd`，放行安装阶段 SINF 校验 |
 | `/private/var/fpdec/fpdec` | 可执行文件 | 读取应用 Mach-O 加密信息，使用 16 字节凭证离线解密 `__TEXT` 加密页 |
 | `/private/var/fpdec/state/` | 数据目录 | fpdec 运行状态 |
@@ -40,7 +40,7 @@ App Store 登录
 | `/private/var/hakios_sapd/anisette_url.txt` | 用户数据 | 由 `redwood_bio_ctl anisette local` 写入，触发本地 Anisette 地址配置 |
 | `/private/var/hakios_sapd/sapd/` | 用户数据 | SAPD 运行状态与 home |
 
-> 源码缺口：`libbuysolve.dylib` 目前未找到源码，本材料仅保留其部署路径与配置引用，不伪造源码、不附二进制；详见 `docs/source-map.md`。
+> 源码位置：`source/k90/buysolve.c`（按设备回收的 `/private/var/fpdec/libbuysolve.dylib` 重建；默认 DSID 为占位符，编译时通过 `-DBUYSOLVE_DSID` 传入），详见 `docs/source-map.md`。
 
 ## 4. `etc/inject.conf` 最小追加行
 
