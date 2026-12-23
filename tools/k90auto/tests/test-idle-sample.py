@@ -18,19 +18,19 @@ class IdleSampleTests(unittest.TestCase):
         ]), duration_s)
 
     def test_usb_and_battery_discharge_contribute_to_load(self):
-        report = self.power("1000 10000 5000000 800000 4400000 -100000 4215 100 100 1 4",
-                            "6000 15000 5000000 600000 4400000 0 4210 100 100 1 4")
+        report = self.power("1000 10000 5000000 800000 4400000 -100000 4215 100 100 1 4 0",
+                            "6000 15000 5000000 600000 4400000 0 4210 100 100 1 4 0")
         self.assertEqual(report["usb_w"], 3.5)
         self.assertEqual(report["battery_w"], -0.22)
         self.assertEqual(report["estimated_load_w"], 3.72)
 
     def test_invalid_usb_and_charge_transitions_leave_raw_samples_only(self):
-        baseline = "1000 10000 5000000 800000 4400000 0 4215 100 100 1 4"
+        baseline = "1000 10000 5000000 800000 4400000 0 4215 100 100 1 4 0"
         for row, limit in (
-            ("6000 15000 0 0 4400000 -100000 4210 100 100 1 4", 96),
-            ("6000 15000 5000000 800000 4400000 100000 4210 100 100 1 1", 96),
-            ("6000 15000 5000000 800000 0 0 4210 100 100 1 4", 96),
-            ("6000 15000 5000000 800000 4400000 0 4210 100 100 1 4", 2),
+            ("6000 15000 0 0 4400000 -100000 4210 100 100 1 4 0", 96),
+            ("6000 15000 5000000 800000 4400000 100000 4210 100 100 1 1 0", 96),
+            ("6000 15000 5000000 800000 0 0 4210 100 100 1 4 0", 96),
+            ("6000 15000 5000000 800000 4400000 0 4210 100 100 1 4 0", 2),
         ):
             with self.subTest(row=row, limit=limit):
                 report = self.power(baseline, row, limit=limit)
@@ -39,10 +39,10 @@ class IdleSampleTests(unittest.TestCase):
                 self.assertNotIn("estimated_load_w", report)
 
     def test_partial_or_gapped_power_window_has_no_average(self):
-        first = "1000 10000 5000000 800000 4400000 0 4215 100 100 1 4"
+        first = "1000 10000 5000000 800000 4400000 0 4215 100 100 1 4 0"
         for last in ("6000 15000", "31000 40000"):
             with self.subTest(last=last):
-                report = self.power(first, f"{last} 5000000 600000 4400000 0 4210 100 100 1 4",
+                report = self.power(first, f"{last} 5000000 600000 4400000 0 4210 100 100 1 4 0",
                                     duration_s=30)
                 self.assertFalse(report["full_usb_window"])
                 self.assertNotIn("estimated_load_w", report)

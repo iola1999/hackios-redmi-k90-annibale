@@ -103,6 +103,24 @@ python3 tools/k90auto/ui.py "$ROUND_DIR" open com.apple.Preferences
 
 冷启动后先等运行器写出 `run/boot-unlocked`。已在运行的轮次要开始联机测试时，先运行 `python3 tools/k90auto/wifi-ready.py "$ROUND_DIR"`，再用 `ui.py ... open`。检查读取 `en0` 的链路、IPv4 和默认路由，不发送探测流量。若截图已显示桌面但解锁确认迟到，等启动活动结束后重跑同一条 `ui.py` 命令。
 
+### 4.2 待机功耗与整片睡眠
+
+接着 USB 时芯片不进入整片睡眠。测量前先用 `ui.py "$ROUND_DIR" lock` 熄屏，写 `kern.annibale.battery_only=1` 只用电池，再让 loader 停止访问 USB：
+
+```sh
+fastboot -s xnuloader oem usb-rest 300   # 1～900 秒，期间手机不响应任何命令
+```
+
+- 时间到后 25 秒内必须发出一条命令，例如 `fastboot -s xnuloader getvar product`。loader 收不到命令会重启手机。
+- 长时间待机在首尾各读一次 `kern.annibale.battery_charge_uah`，中间不采样。电量计分辨率为 1 mAh，时长至少取 15 分钟。
+- `kern.annibale.soc_sleep` 给出晶振停止（`aosd`）和内存自刷新（`ddr`）的次数与时间，`kern.annibale.chip_sleep` 给出整片睡眠次数、各设备的拦截次数和唤醒中断号，带星号的设备当前正在工作。现在的内核在整片睡眠期间让内存保持工作，`aosd` 与 `ddr` 一直为 0 属于正常。
+- 开机后 4～5 分钟内基带的定位会话会让这两项停住。先确认 `kern.annibale.subsystem_sleep` 中 modem 的次数在增加。
+- `fastboot -s xnuloader getvar core-sleep` 给出 loader 所在核心的睡眠统计。`oem core-sleep off|core|cluster|system` 在同一次开机内限制它能请求的深度，用于对照。
+- 查找唤醒来源时，把观察时长（毫秒）写入 `kern.annibale.thread_wakes_ms`，再读 `kern.annibale.thread_wakes`，得到这段时间内切换次数最多的线程及运行时间。`kern.annibale.task_io` 列出各进程启动以来的存储读写量。
+- 测完写 `kern.annibale.battery_only=0` 恢复充电。
+
+计数的含义与原厂对照见[息屏待机功耗与芯片级睡眠](../analysis/2026-12-23-soc-sleep-standby.md)。
+
 ## 5. 读取日志和截图
 
 常规轮次从 `run/` 读取运行器采集的 `sNNN.log`、`reboot.json` 和截图。用 `python3 tools/k90auto/ui.py "$ROUND_DIR" shot NAME` 拍一张并导出 PNG。采样期间由运行器处理；`cycle.py` 留机后脚本直接读取 USB，此时不要并发运行其他设备命令。需要执行设备命令时用 `rsh.py "$ROUND_DIR" ...`。

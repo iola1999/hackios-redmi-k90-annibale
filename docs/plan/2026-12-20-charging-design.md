@@ -532,8 +532,9 @@ QC 上限来自 `mca_strategy_quick_charge`，只作协议检查。
 |---|---|---|
 | `/annibale/bin/battery_test` 无参数 | IOPS、供电来源、IORegistry 电池属性 | 只取相关字段并脱敏。`publish` 会创建测试电源，`open` 会启动应用 |
 | `kern.annibale.battery_soc`、`battery_voltage_mv`、`battery_current_ma`、`battery_temperature_c` | 显示百分比、mV、带符号 mA、取整 °C | 后三项沿用同一前缀。分次读取可能跨样本 |
+| `kern.annibale.battery_charge_uah` | 电量计的当前电量，单位 µAh，分辨率 1 mAh | `0` 表示未知。长时间待机用首尾两次读数计算，中间不采样 |
 | `kern.annibale.battery_charger_present`、`battery_charging`、`battery_charger_action` | 外电、充电与状态枚举 | 最后一项是 `b->status`，取值 1 充电、2 放电、3 未充电、4 满充 |
-| `kern.annibale.battery_power_report` | 已存在的内存窗口，最多 96 行，包含单调时间、USB 和电池 µV／µA、温度、原始与显示 SOC、外电和状态 | `rows=0` 表示没有样本。USB 两项任一无效时都填零，不能解释成测得 0 W |
+| `kern.annibale.battery_power_report` | 已存在的内存窗口，最多 512 行，包含单调时间、USB 和电池 µV／µA、温度、原始与显示 SOC、外电、状态和整片睡眠的累计毫秒数 | `rows=0` 表示没有样本。USB 两项任一无效时都填零，不能解释成测得 0 W |
 | `kern.annibale.battery_trace` | 读取返回跟踪开关，已有样本在 `/private/var/root/battery-trace.log` | 开启会额外读寄存器、请求全部属性并写 Data 卷。`battery_power_capture` 写入也会改变采样行为。两者的开启不属于只读步骤 |
 
 功率计算先转有符号 64 位。`P_input_W = usb_uV × usb_uA / 10^12`，`P_batt_W = battery_uV × battery_uA / 10^12`。只比较同会话同轮有效样本。电池正值为净充入，负值为净放电。输入与电池功率之差还包含系统负载，不能直接计算 CP 转换效率。接入 CP 后需先用外部功率计核对 IBUS 的测点是否覆盖两路输入。

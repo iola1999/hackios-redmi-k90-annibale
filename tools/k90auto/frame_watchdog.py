@@ -39,8 +39,13 @@ def frame_progress(path):
         newest = max(newest, max(map(int, METAL_HEARTBEAT.findall(text)), default=0))
     gaps = [(b - a) / 1e6 for a, b in zip(done, done[1:]) if b >= a]
     return {"frame_id": ids[last] if last is not None else None, "frame_done_us": frame_done or None,
-            "newest_tl_us": newest, "panel_off": panel_off,
+            "newest_tl_us": newest, "panel_off": panel_off, "log_tail": hash(text[-2000:]),
             "max_gap_seconds": round(max(gaps), 3) if gaps else 0.0, "quiet_seconds": quiet}
+
+
+# With the panel off nothing draws and the compositors keep quiet; the kernel still says something at
+# least once a minute (the summary of the buttons' reads).
+PANEL_OFF_SECONDS = 90
 
 
 class FrameWatchdog:
@@ -49,6 +54,7 @@ class FrameWatchdog:
         self.last_progress = None
         self.panel_off = False
         self.last_clock = 0
+        self.last_tail = None
         self.wake_clock = 0
         self.wake_wall = None
 
@@ -58,8 +64,10 @@ class FrameWatchdog:
         if self.panel_off and not off:
             self.wake_wall, self.wake_clock = now, clock
             self.last_progress = now
-        if off and (not self.panel_off or clock > self.last_clock):
+        tail = reading.get("log_tail")
+        if off and (not self.panel_off or clock > self.last_clock or tail != self.last_tail):
             self.last_progress = now
+        self.last_tail = tail
         self.panel_off = off
         self.last_clock = max(self.last_clock, clock)
         if reading["frame_id"] is not None and self.frame_id != reading["frame_id"]:
@@ -72,6 +80,8 @@ class FrameWatchdog:
         quiet = 0 if off else reading["quiet_seconds"]
         if self.wake_wall is not None:
             quiet = min(quiet, now - self.wake_wall)
+        if off:
+            timeout = max(timeout, PANEL_OFF_SECONDS)
         if max(no_new or 0, trailing, quiet) < timeout:
             return None
         return {"last_frame_id": self.frame_id, "no_new_frame_seconds": None if no_new is None else round(no_new, 2),

@@ -2,7 +2,7 @@
 
 本文由 `tools/bootargs.py` 从 `hackios-xnu-kernel` 的 `xnu/files/`、`xnu26/files/` 与 `xnu26/patches/` 生成，不要手工修改。参数的取值与作用见「读取位置」列出的源文件。运行时拼出的参数名和经由其他封装函数读取的参数不在表内。命令行没有给出的参数，内核取 `xnu/files/pexpert/gen/annibale_boot_defaults.h` 中的默认值；命令行带 `boot_defaults=0` 时不取默认值。
 
-共 237 个参数。
+共 235 个参数。
 
 | 参数 | 读取位置 |
 |---|---|
@@ -87,7 +87,6 @@
 | `buttons_hv_steps` | `bsd/dev/annibale/annibale_buttons.c` |
 | `cam` | `bsd/dev/annibale/annibale_camera.c` |
 | `cam_after` | `bsd/dev/annibale/annibale_camera.c` |
-| `cam_bcm` | `bsd/dev/annibale/annibale_camera.c` |
 | `cam_hw` | `bsd/dev/annibale/annibale_camera.c` |
 | `cam_keep_stream` | `bsd/dev/annibale/annibale_camera.c` |
 | `cam_pdaf` | `bsd/dev/annibale/annibale_camera.c` |
@@ -180,7 +179,6 @@
 | `pcie_smps_hpm` | `bsd/dev/mhi/mhi_pcie_power.c` |
 | `pon_log` | `bsd/dev/annibale/annibale_pon_log.inc` |
 | `prox_near` | `bsd/dev/annibale/annibale_sensors.c` |
-| `psci_cl5` | `osfmk/arm64/psci_smp.c` |
 | `psci_idle` | `osfmk/arm64/psci_smp.c` |
 | `qrtr_answer` | `bsd/dev/annibale/annibale_qrtr.c` |
 | `rd` | `bsd/kern/bsd_init.c`、`iokit/bsddev/IOKitBSDInit.cpp` |
@@ -199,6 +197,7 @@
 | `sensors_rails` | `bsd/dev/annibale/annibale_sensors.c` |
 | `sensors_scan` | `bsd/dev/annibale/annibale_sensors_scan.inc` |
 | `small_cores_after` | `iokit/Kernel/GenericARMPE.cpp` |
+| `soccp` | `bsd/dev/annibale/annibale_soccp.inc` |
 | `surfprobe_of` | `iokit/Kernel/MiniIOSurface.cpp` |
 | `surftrace_of` | `iokit/Kernel/MiniIOSurface.cpp` |
 | `syssleep` | `iokit/Kernel/IOPMrootDomain.cpp` |
@@ -214,7 +213,6 @@
 | `touch_spi_hz` | `bsd/dev/annibale/annibale_goodix.c` |
 | `touchscreen` | `bsd/dev/adreno8/adreno8_rpmh.c`、`bsd/dev/annibale/annibale_goodix.c` |
 | `ufs_bench` | `bsd/dev/annibale/annibale_ufs.c` |
-| `ufs_bw_idle_timer` | `bsd/dev/annibale/annibale_ufshc.c` |
 | `ufs_check` | `bsd/dev/annibale/annibale_ufs.c` |
 | `ufs_coherent` | `bsd/dev/annibale/annibale_ufshc.c` |
 | `ufs_native` | `bsd/dev/annibale/annibale_ufs.c` |

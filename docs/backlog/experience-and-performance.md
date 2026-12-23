@@ -101,7 +101,7 @@
 | [P7](platform.md) | 蓝牙名称与扫描条件 | 待验收 |
 | [P8](platform.md) | 充电状态与功率 | 待验收 |
 | [S8](platform.md) | 已知驻留 Fastboot 查询可用。待验独立有界复位的新实例、复位来源、用时及 DWC3/DMA 归属 | 待验收 |
-| [P9](platform.md) | 锁屏、唤醒、桌面翻页、联网与面板休眠通过，系统休眠待 loader 修改 | 待验收 |
+| [P9](platform.md) | 锁屏、唤醒、桌面翻页、联网、面板休眠与整片睡眠通过，iOS 自身的系统休眠未接入 | 待验收 |
 | [P10](platform.md) | 原生温控服务与传感器 | 待验收 |
 | [P11](platform.md) | 只读 SCMI 档位已与四个逻辑 CPU 的短链读数对照，调速请求和 GPU 时钟仍待验 | 待验收 |
 | [P12](platform.md) | 两次开机已读到 TSENS 缓存命中与仅由缓存提供的峰值。固件温度保护与 ACD 待验 | 待验收 |
@@ -115,7 +115,7 @@
 | [P19](platform.md) | DCS 渐变与 HBM | 待验收 |
 | [P20](platform.md) | iOS 关机与重启后 loader 的处理 | 待验收 |
 | [P22](platform.md) | 设置滚动实测 48.97 帧/秒，两个完整窗口均触及温度上限。限频对帧率的影响待对照 | 待验收 |
-| [P23](platform.md) | 息屏约 0.55 W，静置约 1.1 W，翻页约 3.1～3.3 W，均高于原厂；剩余差距与做法见[滚动功率](../analysis/2026-12-22-display-clock-and-scroll-power.md)。后摄附近温升待复测 | 待验收 |
+| [P23](platform.md) | 息屏正常待机 15 分钟平均 0.26～0.35 W，合计 0.29 W，静置约 1.1 W，翻页约 3.1～3.3 W，均高于原厂；见[息屏待机](../analysis/2026-12-23-soc-sleep-standby.md)与[滚动功率](../analysis/2026-12-22-display-clock-and-scroll-power.md)。后摄附近温升待复测 | 待验收 |
 | [P4](platform.md) | 单台 K90 跨两轮地址、关联和路由已验；仅余两台同网对照 | 条件待办 |
 | [P6](platform.md) | 已修复启动线程创建失败后的等待及控制连接状态。两份载荷均在首次查询 ROM 版本时发送超时，三个采样点均读到 CTS=0。复位后的 CTS 变化、会话拆除与 IBS 唤醒待查 | 待验收 |
 | [P15](platform.md) | K90 屏下指纹与 Touch ID 客户端接入。Apple 原生硬件路线受限，厂商服务和系统授权仍待核对 | [静态复核与分阶段验收](../plan/2026-12-20-touchid-fingerprint-design.md) |

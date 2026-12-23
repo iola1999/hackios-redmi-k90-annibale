@@ -38,8 +38,9 @@ class FrameWatchdogTest(unittest.TestCase):
 
     def test_dark_panel_with_stopped_clock(self):
         self.assertIsNone(self.observe(0, OFF, 1000000))
-        reason = self.observe(21, OFF, 1000000)
-        self.assertEqual(reason["no_new_frame_seconds"], 21)
+        self.assertIsNone(self.observe(21, OFF, 1000000))
+        reason = self.observe(91, OFF, 1000000)
+        self.assertEqual(reason["no_new_frame_seconds"], 91)
         self.assertTrue(reason["panel_off"])
 
     def test_locked_compositor_heartbeat(self):
@@ -47,8 +48,16 @@ class FrameWatchdogTest(unittest.TestCase):
         self.assertIsNone(self.observe(0, data, 1000000))
         data += "say 38 backboardd: annibalemetal[backboardd 38]: tl: cnt 0 0 0 0 0 24000000\n"
         self.assertIsNone(self.observe(23, data, 1000000))
-        data += "unrelated: tl: cnt 0 0 0 0 0 60000000\n"
-        self.assertIsNotNone(self.observe(45, data, 1000000))
+        self.assertIsNone(self.observe(112, data, 1000000))
+        self.assertIsNotNone(self.observe(114, data, 1000000))
+
+    def test_dark_kernel_still_talks(self):
+        data = FRAME + OFF
+        self.assertIsNone(self.observe(0, data, 1000000))
+        data += "annibale-buttons: 60 reads\n"
+        self.assertIsNone(self.observe(80, data, 1000000))
+        self.assertIsNone(self.observe(160, data, 1000000))
+        self.assertIsNotNone(self.observe(171, data, 1000000))
 
     def test_old_quiet_notice_and_fresh_frame(self):
         data = "framewatch: still no frames, 24 s at 800000\n" + FRAME

@@ -19,7 +19,7 @@ UFS_COUNTERS = ("interrupts", "requests", "bytes", "writes", "write_bytes")
 UFS_COMMAND = "\n".join(f"sysctl kern.annibale.ufs_native_{key}" for key in UFS_COUNTERS)
 POWER_CAPTURE = "kern.annibale.battery_power_capture"
 POWER_REPORT = "kern.annibale.battery_power_report"
-POWER_COLUMNS = "uptime_ms utc_ms usb_uV usb_uA battery_uV battery_uA temp_centiC soc shown ext status"
+POWER_COLUMNS = "uptime_ms utc_ms usb_uV usb_uA battery_uV battery_uA temp_centiC soc shown ext status slept_ms"
 BATTERY_STATUS_FULL = 4
 # Allow the kernel's 5 s poll interval plus scheduling and PMIC response delay.
 POWER_MAX_GAP_MS = 7000
