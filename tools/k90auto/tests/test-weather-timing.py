@@ -88,6 +88,98 @@ class WeatherTimingTests(unittest.TestCase):
             result = run_tool("--log", log, "--action", "preview", "--frames", Path(temporary) / "missing")
             self.assertEqual(result.returncode, 2)
 
+    def test_lines_window_constrains_touch_up_in_multi_action_log(self):
+        with tempfile.TemporaryDirectory(prefix="weather-timing-") as temporary:
+            root = Path(temporary)
+            log = root / "run.log"
+            frames = root / "frames.jsonl"
+            log.write_text(
+                "tl: p 3 0 0 0 at 2000000\n"
+                "say 1 Weather: oslog default: Starting request: R1 for resource: PRIVATE\n"
+                "say 1 Weather: oslog default: User witnessed 1.2s of loading\n"
+                "tl: p 3 0 0 0 at 5000000\n"
+                "say 1 Weather: oslog default: Starting request: R2 for resource: PRIVATE\n"
+                "say 1 Weather: oslog default: User witnessed 1.5s of loading\n",
+                encoding="utf-8",
+            )
+            frames.write_text(
+                json.dumps({"n": 2, "kernel_s": 3.2}) + "\n"
+                + json.dumps({"n": 5, "kernel_s": 6.5}) + "\n",
+                encoding="utf-8",
+            )
+            first = run_tool("--log", log, "--action", "preview", "--lines", "1-3",
+                             "--frames", frames, "--first-valid-frame", "2")
+            self.assertEqual(first.returncode, 0, first.stderr)
+            out1 = json.loads(first.stdout)
+            self.assertTrue(out1["complete"])
+            self.assertEqual(out1["first_frame_ms"], 1200.0)
+            self.assertEqual(out1["reported_load_ms"], 1200.0)
+            self.assertEqual(out1["counts"]["request_start"], 1)
+            self.assertNotIn("multiple touch-up events in the selected lines", out1["warnings"])
+
+            second = run_tool("--log", log, "--action", "reopen", "--lines", "4-6",
+                              "--frames", frames, "--first-valid-frame", "5")
+            self.assertEqual(second.returncode, 0, second.stderr)
+            out2 = json.loads(second.stdout)
+            self.assertTrue(out2["complete"])
+            self.assertEqual(out2["first_frame_ms"], 1500.0)
+            self.assertEqual(out2["reported_load_ms"], 1500.0)
+
+    def test_negative_frame_duration_is_rejected_not_clamped_to_zero(self):
+        with tempfile.TemporaryDirectory(prefix="weather-timing-") as temporary:
+            root = Path(temporary)
+            log = root / "run.log"
+            frames = root / "frames.jsonl"
+            log.write_text(
+                "tl: p 3 0 0 0 at 3000000\n"
+                "say 1 Weather: oslog default: Starting request: R1 for resource: PRIVATE\n",
+                encoding="utf-8",
+            )
+            frames.write_text(json.dumps({"n": 2, "kernel_s": 2.5}) + "\n", encoding="utf-8")
+            result = run_tool("--log", log, "--action", "preview", "--lines", "1-2",
+                              "--frames", frames, "--first-valid-frame", "2")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = json.loads(result.stdout)
+            self.assertFalse(output["complete"])
+            self.assertIsNone(output["first_frame_ms"])
+            self.assertIn("first valid frame precedes touch-up", output["missing"])
+
+    def test_cross_process_events_do_not_mix_complete_load_or_retry(self):
+        with tempfile.TemporaryDirectory(prefix="weather-timing-") as temporary:
+            root = Path(temporary)
+            log = root / "run.log"
+            log.write_text(
+                "say 2 WeatherWidget: oslog default: About to fetch cached weather data; location=PRIVATE\n"
+                "say 2 WeatherWidget: oslog default: Retrying: true request W1 due to error: X\n"
+                "say 2 WeatherWidget: oslog default: User witnessed 9.5s of loading\n"
+                "say 3 weatherd: oslog default: Retrying: false request D1 due to error: X\n"
+                "say 3 weatherd: oslog default: User witnessed 4.0s of loading\n",
+                encoding="utf-8",
+            )
+            missing_target = run_tool("--log", log, "--action", "preview", "--lines", "1-5")
+            self.assertEqual(missing_target.returncode, 0, missing_target.stderr)
+            out_missing = json.loads(missing_target.stdout)
+            self.assertFalse(out_missing["complete"])
+            self.assertEqual(sum(out_missing["counts"].values()), 0)
+            self.assertIsNone(out_missing["reported_load_ms"])
+            self.assertEqual(out_missing["warnings"], [])
+
+            log.write_text(
+                log.read_text(encoding="utf-8")
+                + "say 1 Weather: oslog default: Starting request: R1 for resource: PRIVATE\n"
+                + "say 1 Weather: oslog default: Retrying: false request R1 due to error: X\n"
+                + "say 1 Weather: oslog default: User witnessed 1.25s of loading\n",
+                encoding="utf-8",
+            )
+            with_target = run_tool("--log", log, "--action", "preview", "--lines", "1-8")
+            self.assertEqual(with_target.returncode, 0, with_target.stderr)
+            out_target = json.loads(with_target.stdout)
+            self.assertTrue(out_target["complete"])
+            self.assertEqual(out_target["reported_load_ms"], 1250.0)
+            self.assertEqual(out_target["counts"]["retry_false"], 1)
+            self.assertEqual(out_target["counts"]["retry_true"], 0)
+            self.assertNotIn("both retry decisions were observed", out_target["warnings"])
+
 
 if __name__ == "__main__":
     unittest.main()

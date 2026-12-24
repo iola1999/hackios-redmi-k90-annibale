@@ -3,8 +3,11 @@
 import contextlib
 import io
 import json
+import os
 import plistlib
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -126,6 +129,57 @@ class AssembleWifiTest(unittest.TestCase):
                 assemble.build(args)
             self.assertEqual(sealer.call_count, 1)
             self.assertEqual((output / "boot-ios.img").read_bytes(), b"personal")
+
+    def test_build_under_umask_077_keeps_root_inode_0755_and_child_modes(self):
+        apfs_dir = str(assemble.U / "tools/apfs")
+        if apfs_dir not in sys.path:
+            sys.path.insert(0, apfs_dir)
+        import apfs
+
+        for name in assemble.DMGS:
+            (self.work / f"{name}.dmg").write_bytes(b"x")
+        self.address.write_text(self.example + "\n")
+        output = self.work / "out"
+        args = SimpleNamespace(ipsw=self.work, modem=self.address, bluetooth=self.address, zap=self.address,
+                               iris=None, output=output, wifi_mac_file=None)
+        ref = self.work / "ref"
+        (ref / "etc/secret").mkdir(parents=True)
+        (ref / "etc").chmod(0o755)
+        (ref / "etc/secret").chmod(0o700)
+        manifest = {
+            "requires_factory_wifi_mac": False,
+            "root": {"entries": [["etc", "dir", 0o755, ""], ["etc/secret", "dir", 0o700, ""]]},
+            "volume": "test",
+            "ios": {"dmg_bytes": dict.fromkeys(assemble.DMGS, 1)},
+            "expected": {
+                "tree_sha256": assemble.localfiles.tree_digest(ref),
+                "root_sha256": "skip-generic-match",
+                "boot_sha256": "unused",
+                "zlib": "test",
+                "firmware_sha256": {},
+            },
+        }
+        old_umask = os.umask(0o077)
+        try:
+            with (patch.object(assemble, "load_release", return_value=(manifest, [])),
+                  patch.object(assemble, "seven_zip", return_value="7zz"), patch.object(assemble, "extract_ios"),
+                  patch.object(assemble, "var_skeleton"), patch.object(assemble, "firmware", return_value={}),
+                  patch.object(assemble, "seal_boot", side_effect=lambda r, p, img, a=None: img.write_bytes(b"boot")),
+                  contextlib.redirect_stdout(io.StringIO())):
+                assemble.build(args)
+        finally:
+            os.umask(old_umask)
+
+        c = apfs.Container(str(output / "root.apfs"))
+        try:
+            vol = c.volumes()[0]
+            self.assertEqual(stat.S_IMODE(vol.inode(apfs.ROOT_DIR_INO_NUM).mode), 0o755)
+            etc_id, _ = vol.lookup("/etc")
+            secret_id, _ = vol.lookup("/etc/secret")
+            self.assertEqual(stat.S_IMODE(vol.inode(etc_id).mode), 0o755)
+            self.assertEqual(stat.S_IMODE(vol.inode(secret_id).mode), 0o700)
+        finally:
+            c.close()
 
 
 if __name__ == "__main__":

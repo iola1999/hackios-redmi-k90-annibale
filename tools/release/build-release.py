@@ -404,6 +404,7 @@ def main():
     if bundle.exists():
         shutil.rmtree(bundle)
     (bundle / "root").mkdir(parents=True)
+    (bundle / "root").chmod(0o755)
     for rel, kind, mode, target in entries:
         dest = bundle / "root" / rel
         if kind == "dir":

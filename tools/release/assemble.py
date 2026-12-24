@@ -266,6 +266,8 @@ def build(args):
         say("making the root image")
         staging = work / "root"
         staging.mkdir()
+        # Keep the APFS volume root traversable regardless of host umask while leaving temp dirs private.
+        staging.chmod(0o755)
         by_path = {r["path"]: r for r in recipes}
         entries = manifest["root"]["entries"]
         for rel, kind, mode, target in entries:

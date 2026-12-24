@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the host tests of hackios-xnu-kernel and hackios-xnu-userland without a device.
+"""Run the host tests of top-level tools, hackios-xnu-kernel and hackios-xnu-userland without a device.
 
 Each test runs as its own process from its repository root. fastboot and adb on PATH are
 replaced by stubs that fail and record the call, and ANDROID_SERIAL is cleared: a test
@@ -58,22 +58,39 @@ exit 1
 """
 
 
+# Non-host CLI probes or tests whose external fixtures/anchors live outside host CI.
+TOP_EXCLUDED = {
+    "test-background-urlsession.py",
+    "test-device-boot-once.py",
+    "test-metal-texture-lifetime.py",
+    "test-package-weatherd-urlsession.py",
+    "test-video-combined-nir.py",
+    "test_backlight_window.py",
+}
+
+
 def discover():
     tests = []
     for repo, patterns in (
-        (ROOT, ["tools/tests/test-batch-clean.py"]),
+        (ROOT, ["tools/tests/test-*.py", "tools/k90auto/tests/test[-_]*.py",
+                "tools/release/test-*.py", "tools/test-*.py"]),
         (KERNEL, ["tools/tests/test[-_]*.py", "xnuloader/test_*.py", "tools/tests/guard-test.sh",
                   "tools/tests/guard-volume-test.sh", "tools/qmi-test/run.sh", "tools/wpa-test/run.sh"]),
         (USERLAND, ["tools/tests/test-*.py", "userland/test_*.py", "tools/apfs/test_wfs_random.py", "tools/apfs/test_annfs.py",
                     "tools/apfs/run-tests.sh", "tools/mesa/tests/test-*.py"]),
     ):
         for pattern in patterns:
-            tests += [(repo, path) for path in sorted(repo.glob(pattern))]
+            for path in sorted(repo.glob(pattern)):
+                if repo is ROOT and path.name in TOP_EXCLUDED:
+                    continue
+                tests.append((repo, path))
     return tests
 
 
 def run(repo, path, scratch, env):
     command = ["bash", str(path)] if path.suffix == ".sh" else [sys.executable, str(path)]
+    if path.name == "test-package-bluetooth.py" and not (USERLAND / "ios26/rootfs/usr/sbin/bluetoothd").is_file():
+        return SKIP, "missing ios26/rootfs/usr/sbin/bluetoothd", 0.0
     missing = []
     for variable, flag in INPUTS.get(path.name, []):
         if os.environ.get(variable):

@@ -113,6 +113,7 @@ fastboot -s "$ANDROID_SERIAL" boot payload/loader-shell.img
 - 手册用到的脚本 `hackios-xnu-kernel/tools/userdata-dual-carve.py` 已在 Release 包的同一路径下。
 - 手册第一步编译的 `f2fs-resize` 不用自己编译，改为推送 Release 包里的 `android/f2fs-resize`。
 - 手册里的 `sda34`、`dm-55`、LBA 等数值来自测试机，以本机实际读到的值和脚本打印的命令为准。
+- 如果放了 `segment_info-before.txt` 且 `userdata-dual-carve.py` 提示 `segments past new boundary`，表示待划出的 `/data` 尾部段里仍有有效数据。此时可先清理 `/data` 空间并执行 `fstrim /data`、等待 f2fs GC 腾空尾部后重导 `segment_info-before.txt`，或改小 `--var-gib` 避开尾部占用，也可以备份数据并格式化 `userdata` 后重试。
 
 ## 9. 写入系统盘与建立数据卷
 

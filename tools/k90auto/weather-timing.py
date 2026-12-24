@@ -81,10 +81,11 @@ def parse_log(path, first=None, last=None):
     events = defaultdict(lambda: defaultdict(list))
     timeline = []
     touch_up = []
-    counts = Counter()
-    reported_load = None
+    reported_loads = {}
     with open(path, errors="replace") as stream:
         for number, line in enumerate(stream, 1):
+            if (first is not None and number < first) or (last is not None and number > last):
+                continue
             touch = TOUCH_UP.match(line)
             if touch:
                 touch_up.append((number, int(touch.group("us"))))
@@ -94,28 +95,27 @@ def parse_log(path, first=None, last=None):
             match = LINE.match(line)
             if not match:
                 continue
-            if (first is not None and number < first) or (last is not None and number > last):
-                continue
             process = match.group("process").strip()
             text = match.group("text")
             load = REPORTED_LOAD.search(text)
             if load:
                 try:
-                    reported_load = round(float(load.group(1)) * 1000.0, 3)
+                    reported_loads[process] = round(float(load.group(1)) * 1000.0, 3)
                 except ValueError:
                     pass
             for kind in classify(text):
                 events[process][kind].append(number)
-                counts[kind] += 1
-    return events, timeline, touch_up, counts, reported_load
+    return events, timeline, touch_up, reported_loads
 
 
-def frame_duration(log, frames, first_valid):
+def frame_duration(log, frames, first_valid, first=None, last=None):
     if not frames or first_valid is None:
         return None
     touch = None
     with open(log, errors="replace") as stream:
         for number, line in enumerate(stream, 1):
+            if (first is not None and number < first) or (last is not None and number > last):
+                continue
             match = TOUCH_UP.match(line)
             if match:
                 touch = int(match.group("us"))
@@ -175,22 +175,32 @@ def main(argv=None):
         print("weather-timing: --frames must be a readable file", file=sys.stderr)
         return 1
     try:
-        events, timeline, touch_up, counts, reported_load = parse_log(args.log, first, last)
+        events, timeline, touch_up, reported_loads = parse_log(args.log, first, last)
     except OSError as error:
         print(f"weather-timing: cannot read log: {error.__class__.__name__}", file=sys.stderr)
         return 1
     process = choose_process(args.action)
     if process is not None:
         selected = events.get(process, {})
+        reported_load = reported_loads.get(process)
     else:
         selected = defaultdict(list)
         for values in events.values():
             for kind, lines in values.items():
                 selected[kind].extend(lines)
+        reported_load = next(iter(reported_loads.values()), None)
     manifest = read_manifest(args.manifest) if args.manifest else {}
-    frame_ms = frame_duration(args.log, args.frames, args.first_valid_frame) if args.frames else None
-    if frame_ms is not None:
-        frame_ms = max(0.0, frame_ms)
+    frame_ms = frame_duration(args.log, args.frames, args.first_valid_frame, first, last) if args.frames else None
+    complete = True
+    missing = []
+    warnings = []
+    if frame_ms is not None and frame_ms < 0:
+        frame_ms = None
+        complete = False
+        missing.append("first valid frame precedes touch-up")
+    elif args.frames is not None and frame_ms is None:
+        complete = False
+        missing.append("missing touch-up or first valid frame")
     result = {
         "schema": 1,
         "action": args.action,
@@ -205,15 +215,17 @@ def main(argv=None):
         "manifest": {key: (value if key != "jobs_effective" else len(value)) for key, value in manifest.items()},
         "reported_load_ms": reported_load,
         "first_frame_ms": frame_ms,
-        "complete": True,
-        "missing": [],
-        "warnings": [],
+        "complete": complete,
+        "missing": missing,
+        "warnings": warnings,
     }
-    if not events:
+    if not selected:
         result["complete"] = False
-        result["missing"].append("no weather oslog events in the selected lines")
-    if counts.get("retry_false") and counts.get("retry_true"):
+        result["missing"].append("no weather oslog events for the target process in the selected lines")
+    if selected.get("retry_false") and selected.get("retry_true"):
         result["warnings"].append("both retry decisions were observed")
+    if len(touch_up) > 1:
+        result["warnings"].append("multiple touch-up events in the selected lines")
     if touch_up and args.frames is None:
         result["warnings"].append("touch-up events were found but no frame index was supplied")
     print(json.dumps(result, sort_keys=True))
