@@ -1,6 +1,6 @@
 # 内核帧缓冲性能悬浮窗
 
-适用版本：REDMI K90，iOS 26.6.2（23G90），初始实现见内核 `xnu12377-fb-overlay7.bin`（提交 `4aae580f`），用户态 `35b0533`；2026-12-24 于 `12377-fb-frametime2`（轮次 `frametime2`）升级为单帧制作耗时反推等效 FPS 口径。
+适用版本：REDMI K90，iOS 26.6.2（23G90），初始实现见内核 `xnu12377-fb-overlay7.bin`（提交 `4aae580f`），用户态 `35b0533`；2026-12-24 于 `12377-fb-frametime2`（轮次 `frametime2`）升级为单帧制作耗时反推等效 FPS 口径，随后于 `12377-fb-frametime3`（轮次 `frametime3b`）改为 125 ms（8 Hz）采样重绘与时间桶聚合柱图。
 
 ## 1. 功能与开关
 
@@ -19,11 +19,11 @@ K90 的扫描缓冲始终保持面板原生竖屏几何。横屏应用的画面�
 
 - `orientd` 在用户态读取 SpringBoardServices 的 `SBGetInterfaceOrientation`。悬浮窗开启时约 250 ms 查询一次方向，方向变化或距上次写入约 1 s 时写入 `kern.annibale.fb_orientation`。
 - 悬浮窗关闭时，`orientd` 约 1 s 检查一次开关，不查询方向。
-- `orientd` 数据缺失或超过 3 秒未更新时，内核才在 250 ms 采样周期内读取加速度传感器估计方向；`orientd` 正常在岗时不访问 `sensors_lck`。
+- `orientd` 数据缺失或超过 3 秒未更新时，内核才在 125 ms 采样周期内读取加速度传感器估计方向；`orientd` 正常在岗时不访问 `sensors_lck`。
 
 底层像素通过普通内存镜像保存，避免逐像素回读写合并显存。在 `drawRows()` 的非灵动岛行中，缩放路径按水平三段直写，只将悬浮窗覆盖的水平跨度写入镜像再拷向扫描缓冲，不把整行 1156 像素拖进 `islandRow` 中转。横屏下覆盖高度 440 行但宽度仅 150 像素，三段直写把横屏行中转搬运量压低约 87%。
 
-悬浮窗内容最多每 250 ms 重绘一次，背景主体按行分段填充，只在四个 16×16 圆角区做圆角判定。透明合成仅在本帧底层确实绘制（`!flip.ready || flip.drew`）时执行，使用无除法精确位运算的 4 像素向量化行混合（`fb_pixel_src_over_opaque_row`）写满普通内存行缓冲后整行 `memcpy` 到扫描缓冲。无变化帧（`dirtyBand()` 返回 `false`）直接跳过，不触发翻页，也不会拉宽下一帧的 `flip.stale`。
+悬浮窗内容最多每 125 ms（8 Hz）重绘一次，背景主体按行分段填充，只在四个 16×16 圆角区做圆角判定。透明合成仅在本帧底层确实绘制（`!flip.ready || flip.drew`）时执行，使用无除法精确位运算的 4 像素向量化行混合（`fb_pixel_src_over_opaque_row`）写满普通内存行缓冲后整行 `memcpy` 到扫描缓冲。无变化帧（`dirtyBand()` 返回 `false`）直接跳过，不触发翻页，也不会拉宽下一帧的 `flip.stale`。
 
 切方向或首次开启遇到全屏重绘时，`overlayPrepareMirror()` 先擦除后台缓冲的旧区域并将镜像直接指向新布局，整屏绘制完成后直接标为有效，省去 66,000 像素的写合并显存回读。位图、旋转缓存和两个扫描目标镜像合计约 1.0 MiB 内核内存。
 
@@ -35,7 +35,7 @@ K90 的扫描缓冲始终保持面板原生竖屏几何。横屏应用的画面�
 - 每帧等效周期先按刷新周期下限钳位为 `eff_us = max(work_us, budget_us)`（120 Hz 时 `budget_us = 8333 µs`），避免多帧快帧平均后掩盖单帧掉帧。
 - 直接复用 `showLayers()` 已计算的脏区行数（`fLastBy0`、`fLastBy1`、`fLastAllDirty`）：当连续两帧及以上发生大面积更新（改动高度达到面板 1/3 以上，或 YUV 全屏层）且相邻帧间隔 `< 250 ms` 时，将 `eff_us` 进一步取 `max(eff_us, gap_us)`，确保 25／30／60 fps 的全屏游戏与视频如实显示自身帧率，同时桌面时钟秒针（约 190 行局部脏区）与静止页面维持 120 fps。
 - 主窗口为最近 **500 ms** 内实际绘制的帧（48 槽环形缓冲），按 `count * 100000000 / sum(eff_us)` 计算滑动平均等效 FPS 并封顶至 `refreshHz()`；超过 500 ms 无新帧时保留最近一帧读数不归零，无变化帧直接跳过合成不推进空柱。
-- 顶部并排显示最近 48 帧真实制作耗时的 `P95`（超单帧预算按黄／红着色），主数字下方展示窗口平均的 `CA` 与 `FB` 分段毫秒数；趋势柱图按最近 48 个绘制帧的等效 FPS 在 **0～120 fps** 线性量程绘制（30 / 60 / 90 fps 参考虚线）。
+- 顶部并排显示最近 48 帧真实制作耗时的 `P95`（超单帧预算按黄／红着色），主数字下方展示窗口平均的 `CA` 与 `FB` 分段毫秒数；趋势柱图独立维护 48 格历史缓冲 `chart_history[48]`，每次 125 ms 采样仅在本周期有新帧到达时按 `bucket_frames * 100000000 / bucket_eff_us` 聚合推入 1 格（48 格跨度约 6 秒，0～120 fps 线性量程，含 30 / 60 / 90 fps 参考虚线），静止无新帧时自动冻结不推进空柱。
 - GPU 忙时通过 `__atomic_load_n` / `__atomic_fetch_add` 读写 `adreno8_retired_total`，CPU 占用率由各核 `ml_cpu_idle_time()` 差值求和得出，内存占用按 `max_mem - (vm_page_free_count + vm_page_pageable_external_count) * PAGE_SIZE` 估算。
 
 ## 4. 合成开销实测
@@ -77,8 +77,8 @@ K90 的扫描缓冲始终保持面板原生竖屏几何。横屏应用的画面�
 | 活跃滑动与 0～120 柱图 | 桌面翻页瞬间拉升至 109 fps（巡回中 106～120 fps），趋势图在 10 fps 与 110 fps 间切换迅速 | `../progress/evidence/k90auto/kernel-12377-fb-overlay7-fbov5/run/fbov5-active-swipe.png` |
 | 横屏方向与渲染 | 王者荣耀启动后 `kern.annibale.fb_orientation` 变为 3，横屏悬浮窗文字方向与游戏一致，25 fps 在 0～120 柱图可见 | `../progress/evidence/k90auto/kernel-12377-fb-overlay7-fbov5/run/fbov5-smoba-landscape-view.jpg` |
 | 退回桌面恢复 | 退出王者荣耀回桌面后 `kern.annibale.fb_orientation` 恢复 1，竖屏布局正常、横屏位置无残留 | `../progress/evidence/k90auto/kernel-12377-fb-overlay7-fbov5/run/fbov5-after-smoba-home.png` |
-
-| 退出游戏恢复（`frametime2`） | `12377-fb-frametime2` 下静止桌面含 10 Hz 秒针稳定显示 `120 /120`（`P95 5.5MS`、`CA2.2 FB0.7`），翻页滑动反映负载为 `98 /120`（`P95 10.4MS`、`CA4.4 FB3.5`），王者荣耀横屏 25 fps 开场动画准确显示 `25 /120`，退出回桌面后恢复 `120 /120` | `../progress/evidence/k90auto/kernel-12377-fb-frametime2-frametime2/run/efps-idle.png`、`efps-swipe.png`、`efps-smoba.png`、`efps-after-home.png` |
+| 等效 FPS 切换（`frametime2`） | `12377-fb-frametime2` 下静止桌面含 10 Hz 秒针稳定显示 `120 /120`（`P95 5.5MS`、`CA2.2 FB0.7`），翻页滑动反映负载为 `98 /120`（`P95 10.4MS`、`CA4.4 FB3.5`），王者荣耀横屏 25 fps 开场动画准确显示 `25 /120`，退出回桌面后恢复 `120 /120` | `../progress/evidence/k90auto/kernel-12377-fb-frametime2-frametime2/run/efps-idle.png`、`efps-swipe.png`、`efps-smoba.png`、`efps-after-home.png` |
+| 125 ms 时间桶与 8 Hz 刷新（`frametime3b`） | `12377-fb-frametime3` 下桌面待机 `120 /120`（`CPU 1%` @ 384 MHz、`GPU 1%` @ 160 MHz、`FB 1.2 ms`），间隔 0.8 s 连续 3 次横滑的波动低谷同时保留在 48 格柱图内且回稳 2 秒后仍可见，无重启或 GPU 报错 | `../progress/evidence/k90auto/kernel-12377-fb-frametime3-frametime3b/run/bucket-idle.png`、`bucket-swipe1.png`、`bucket-swipe-seq.png`、`bucket-static.png` |
 
 ## 6. 使用边界
 
