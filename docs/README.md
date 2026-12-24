@@ -6,6 +6,7 @@
 
 - [更新日志与升级说明](../CHANGELOG.md)：按版本查看改动、下载发布包，按已安装的版本选择升级步骤。
 - [接近传感器近态掩码与模式处理（2026-12-21）](progress/2026-12-21-sensors-proximity-mask.md)：`0x440` 在 passive HID 路径的 near/far 真机结果，模式变化与剩余验收。
+- [一加平板 2 Pro macOS 参考项吸收与验证进展（2026-12-25）](progress/2026-12-25-erhai-macos-absorption.md)：参考对照候选项的吸收、跳过与真机验证状态。
 - [v0.3.5 发布记录（2026-12-25）](progress/2026-12-25-release-v0.3.5.md)：待机功耗、桌面流畅度、传感器与定位、蓝牙耳机，发布包校验与唤醒回归。
 - [v0.3.4 发布记录（2026-12-20）](progress/2026-12-20-release-v0.3.4.md)：锁屏密码、蓝牙、基带、录屏与游戏渲染的验证范围，发布包构建和合成校验。
 - [v0.3.3 发布记录（2026-12-16）](progress/2026-12-16-release-v0.3.3.md)：亮度跳变、PiliPlus 播放和照片墙纸修复，发布包校验与 120 Hz 手势复测。
@@ -167,6 +168,7 @@
 - [K90 蓝牙 HCI、配对与 A2DP 接入方案与详细设计（2026-12-20）](plan/2026-12-20-bluetooth-design.md) 记录 23G90 的 H4 字节流、Skywalk 选项、配对存储和音频等待判据，附 115200 与 3 Mbaud 同载荷对照、故障定位和回退命令。
 - [K90 显示：硬件 VSync 与 HBM／EDR 亮度详细设计（2026-12-20）](plan/2026-12-20-display-vsync-brightness-design.md)：`TEAR_COUNT` 高低 16 位语义、硬件刷新通知的传递路径、HBM 命令对与正常档分界、`edr-max-nits`／headroom 发布、温控限幅与逐帧亮度契约，含文件落点、开关与分轮验收判据。
 - [K90 非苹果标准外设接入方案与详细设计（2026-12-20）](plan/2026-12-20-nonstandard-peripherals-design.md) 给出红外 HAL 波形与 SE15 发送、NFC 资源归属和标签读取、23G90 原生服务依赖、Type-C 模拟开关、HL7603 升压旁路与功放分型的实施和验收步骤。
+- [K90 红外遥控：编码来源、App 与内核接口（2026-12-25）](plan/2026-12-25-ir-remote-app-design.md)：小米电视协议与按键码、移动机顶盒 4 套候选码、试码未命中时的获取方法、驱动与 App 的代码位置、对原内核设计的调整，以及真机验证步骤。
 - [BBUpdater 第二阶段与 Sahara 通道只读分析（2026-11-30）](analysis/2026-11-30-ro-baseband-sahara.md)：Sahara 包格式、第二阶段时序与超时、libPCITransport 通道参数，以及在桥里模拟 SBL 的最小路径和边界。
 - [传感器 HID 接入契约只读分析（2026-11-30）](analysis/2026-11-30-ro-sensor-hid-contract.md)：backboardd 与 CoreMotion 的传感器匹配条件、加速度计与陀螺仪事件字段、`ReportInterval` 单位、V57AP 传感器节点，以及接近传感器 usage 偏差。
 - [充电触感与苹果马达模型只读分析（2026-11-30）](analysis/2026-11-30-ro-charging-haptics.md)：SpringBoard 充电提示的触发条件与 AHAP 参数、`AUHapticsProtection` 马达模型参数来源、`com.apple.audio.hapticd` 的初始化条件。
@@ -231,7 +233,7 @@
 - [上游与同类项目近期更新对照（2026-11-12）](analysis/2026-11-12-upstream-review.md)。
 - [上游 HakiOS 与 UniXNU 专题与工程对照（2026-12-01）](analysis/2026-12-01-upstream-review.md)：拆解 HakiOS `tools/sapd`，对照 APNs、App Store、FairPlay 天气签名与原生 USB 的三方现状及边界，并梳理两家上游的工具链与工程实践。
 - [上游 hackios uefi 0.8.0 与 darwin 分支对照（2026-12-18）](analysis/2026-12-18-upstream-uefi-0.8-review.md)：`fb_calm_hz` 空闲限帧、热限频联动背光与 scanout 生命周期为可借鉴项，零拷贝 scanout 与固件分区直读需适配，`rdtail`、metallib 镜像修复、装机链路等无需跟进；候选均未排期。
-- [一加平板 2 Pro macOS 移植（v0.6～v0.15.0）与 TurnipMetal 对 K90 iOS 26 的参考对照（2026-12-24）](analysis/2026-12-24-erhai-macos-reference.md)：分层评估 TurnipMetal 在 iOS 26 上的参考价值（Mesa `ir3` 补丁、内核 GPU 单一所有权与 512 GiB VA、`A830Governor`、`MTLCompilerService` 边界），并汇总蓝牙、Iris 视频、Wi-Fi／AWDL、ARM64 微架构、调度与 `s2idle` 休眠的可借鉴项；候选均未排期。
+- [一加平板 2 Pro macOS 移植（v0.6～v0.15.0）与 TurnipMetal 对 K90 iOS 26 的参考对照（2026-12-24）](analysis/2026-12-24-erhai-macos-reference.md)：分层评估 TurnipMetal 在 iOS 26 上的参考价值（Mesa `ir3` 补丁、内核 GPU 单一所有权与 512 GiB VA、`A830Governor`、`MTLCompilerService` 边界），并汇总蓝牙、Iris 视频、Wi-Fi／AWDL、ARM64 微架构、调度与 `s2idle` 休眠的可借鉴项及 12-25 吸收结果。
 
 ## 9. 跨主题问题与阶段交接
 

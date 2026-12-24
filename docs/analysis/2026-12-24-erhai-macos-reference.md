@@ -1,6 +1,6 @@
 # 一加平板 2 Pro macOS 移植（v0.6～v0.15.0）与 TurnipMetal 对 K90 iOS 26 的参考对照（2026-12-24）
 
-本轮核查 [yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) 从早期版本（`v0.6`～`v0.14.1`）到新版 `v0.15.0`（提交 `c5dee36f`，及 `dev` 分支 `742018e5`）的架构演进与驱动源码，重点评估其自研图形栈 TurnipMetal 在 REDMI K90（`annibale`，SM8750）iOS 26.6.2 移植上的参考价值，并系统梳理其余子系统中可借鉴项与无需跟进项。本轮为纯静态源码核查：未构建对方代码、未在真机运行、未修改本仓代码。文中所有候选均未排期，落地前须单独评审与实测。
+本轮核查 [yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) 从早期版本（`v0.6`～`v0.14.1`）到新版 `v0.15.0`（提交 `c5dee36f`，及 `dev` 分支 `742018e5`）的架构演进与驱动源码，重点评估其自研图形栈 TurnipMetal 在 REDMI K90（`annibale`，SM8750）iOS 26.6.2 移植上的参考价值，并系统梳理其余子系统中可借鉴项与无需跟进项。12 月 24 日初版为纯静态源码核查，12 月 25 日已完成候选项的分层吸收与宿主验证，实施结果见第 7 节与[吸收与验证进展](../progress/2026-12-25-erhai-macos-absorption.md)。
 
 ## 1. 核对范围与双方基线
 
@@ -139,16 +139,28 @@ K90 在 2026-12-23 已实现芯片普通空闲下的 `cxsd` 整片睡眠（平�
 
 ## 6. 候选项优先级、决策点与验收要求
 
-本轮仅完成静态核查，以下候选项在排期前均需明确前置决策并按独立批次验收：
+下表记录 12 月 24 日确定的优先级与前置条件，以及 12 月 25 日吸收与宿主验证结果（详情见[吸收与验证进展](../progress/2026-12-25-erhai-macos-absorption.md)）：
 
-| 优先级 | 候选项 | 对应 K90 问题 | 动手前的决策与前置检查 | 验收要求 |
-|---|---|---|---|---|
-| 高 | Mesa `ir3` 8 项补丁（`0012`～`0019`）与 A830 退化三角形规避 | G37／G43／G45 | 逐条对照 K90 当前 Mesa 26.2.5 源码确认尚未包含的补丁 | 宿主编译与 `ir3` 单元测试通过；王者荣耀／原神长时对局与照片分析无新增崩溃或挂起 |
-| 高 | ARM64 微架构补丁（SSBS、Inner Shareable、`FEAT_*`）与共享库读盘重试 | P22／系统流畅度 | 确认在 K90 XNU 12377 4 KiB／16 KiB 配置下无安全边界或兼容冲突 | Geekbench／访存微基准对照、120 Hz 手势回归与长时间多应用稳定性通过 |
-| 高 | 内核 GPU 512 GiB VA、单一所有权回收与 `A830Governor` 调频 | G33／G43／G30／P11／P22 | 评估与 `AnnibaleGPU` 现有 `adreno8` 架构的接口切分，避免破坏已有 16 槽隔离 | 宿主覆盖大块分配、挂起隔离与周期无关调频；真机验照片分析无 SMMU fault 0x8、滚动功耗下降且帧率不回退 |
-| 中 | 蓝牙 HCI 垫片改进（LE 特性裁剪、512 B MTU、SCO 语音链路） | P5／P6 | 对照 23G90 `bluetoothd` 实测需求，避免引入与 WCN7850 冲突的过滤位 | 蓝牙耳机 A2DP + HFP 通话、蓝牙键鼠配对与跨重启重连通过 |
-| 中 | Iris VPU 多路预算、VP9／AV1／多参数集与非对齐零拷贝 | M1／M10／M12 | 核对 `annibale_iris` 现有会话表与 `VideoToolbox` 插件的并发锁边界 | 多路同时解码（含 Safari 与第三方视频流）、VP9 播放与录屏／相机录像帧率回归通过 |
-| 中 | Wi-Fi AWDL 聚合帧修复与一致性 DMA | P3／P17 | 确认 WCN7850 `ath12k` 路径与对方 WCN7860 差异，先抓开启 AirDrop 时的真实吞吐基线 | 开启 AirDrop 期间下载速率无骤降、5 GHz 单流吞吐提升且无空载唤醒回归 |
-| 中 | `MTLCompilerService` 进程外编译插件可行性验证 | G29／G41／启动速度 | 先做静态与单点探针验证 iOS 26 沙盒加载路径、信任缓存与私有 API 签名 | 若可行再立项；验收应用冷启动耗时、系统着色器缓存跨重启命中与 `[[stitchable]]` 原生反射 |
-| 中 | `s2idle` 系统休眠骨架与 LLCC／SMEM 阻塞诊断 | P9／P23 | 先用 SMEM／DDR 统计与 BCM 撤票核查完成当前 DDR 休眠复位定因，再接 iOS 原生休眠 | 全部功能启用下连续 10 万次 DDR 休眠不复位，熄屏待机电流进一步贴近原厂 |
-| 低 | `AppleSMC` 枚举核查、软件 `SecureEnclave` 对照、协议契约自动校验 | S33／S34／工程质量 | 检查 `PerfPowerServices` 在 K90 上是否存在高 CPU 空转后再决定是否改动 | 对应宿主测试入库，系统无新增空转守护进程 |
+| 优先级 | 候选项 | 对应 K90 问题 | 动手前的决策与前置检查 | 验收要求 | 实施状态（2026-12-25） |
+|---|---|---|---|---|---|
+| 高 | Mesa `ir3` 8 项补丁（`0012`～`0019`）与 A830 退化三角形规避 | G37／G43／G45 | 逐条对照 K90 当前 Mesa 26.2.5 源码确认尚未包含的补丁 | 宿主编译与 `ir3` 单元测试通过；王者荣耀／原神长时对局与照片分析无新增崩溃或挂起 | ✅ 真机探针全通过（`0041`～`0049` 均通过 `gpu_erhai_probe`；跳过 Turnip 3D store） |
+| 高 | ARM64 微架构补丁（SSBS、Inner Shareable、`FEAT_*`）与共享库读盘重试 | P22／系统流畅度 | 确认在 K90 XNU 12377 4 KiB／16 KiB 配置下无安全边界或兼容冲突 | Geekbench／访存微基准对照、120 Hz 手势回归与长时间多应用稳定性通过 | ✅ 微架构、work interval／persona、EL0 快速路径与 UFS 监控真机全通过；共享库读盘重试 ❌ 不适用 |
+| 高 | 内核 GPU 512 GiB VA、单一所有权回收与 `A830Governor` 调频 | G33／G43／G30／P11／P22 | 评估与 `AnnibaleGPU` 现有 `adreno8` 架构的接口切分，避免破坏已有 16 槽隔离 | 宿主覆盖大块分配、挂起隔离与周期无关调频；真机验照片分析无 SMMU fault 0x8、滚动功耗下降且帧率不回退 | ✅ 60 GiB VA、多槽延迟释放与跨槽写后读真机通过；⚠️ B3 恢复收尾待查、B4 对照后维持默认 0；512 GiB 分区与替换 MSM GEM ❌ 跳过 |
+| 中 | 蓝牙 HCI 垫片改进（LE 特性裁剪、512 B MTU、SCO 语音链路） | P5／P6 | 对照 23G90 `bluetoothd` 实测需求，避免引入与 WCN7850 冲突的过滤位 | 蓝牙耳机 A2DP + HFP 通话、蓝牙键鼠配对与跨重启重连通过 | ✅ LE bit 40 裁剪真机生效（`le_mask_edits=1`）；SCO 重写 ⚠️ 待通话实测；WBS、512 B MTU 与 BT 5.0 扩展广播 ❌ 跳过 |
+| 中 | Iris VPU 多路预算、VP9／AV1／多参数集与非对齐零拷贝 | M1／M10／M12 | 核对 `annibale_iris` 现有会话表与 `VideoToolbox` 插件的并发锁边界 | 多路同时解码（含 Safari 与第三方视频流）、VP9 播放与录屏／相机录像帧率回归通过 | ✅ 真机全项通过（轮次 C 含 AV1 12/12、VP9 18/18、16 路、OPP、3 路硬编）；物理页零拷贝与 HEIC 网格 ❌ 跳过 |
+| 中 | Wi-Fi AWDL 聚合帧修复与一致性 DMA | P3／P17 | 确认 WCN7850 `ath12k` 路径与对方 WCN7860 差异，先抓开启 AirDrop 时的真实吞吐基线 | 开启 AirDrop 期间下载速率无骤降、5 GHz 单流吞吐提升且无空载唤醒回归 | ✅ AWDL 无服务唤醒真机通过（`Oerrs=4`、0 离信道 ROC）；聚合帧 ❌ 不适用，一致性 DMA、校验和卸载与 WPA3-SAE ❌ 跳过 |
+| 中 | `MTLCompilerService` 进程外编译插件可行性验证 | G29／G41／启动速度 | 先做静态与单点探针验证 iOS 26 沙盒加载路径、信任缓存与私有 API 签名 | 若可行再立项；验收应用冷启动耗时、系统着色器缓存跨重启命中与 `[[stitchable]]` 原生反射 | ❌ 跳过（23G90 契约核查成立，受 Gallium `freedreno` 后端模型限制暂不接入） |
+| 中 | `s2idle` 系统休眠骨架与 LLCC／SMEM 阻塞诊断 | P9／P23 | 先用 SMEM／DDR 统计与 BCM 撤票核查完成当前 DDR 休眠复位定因，再接 iOS 原生休眠 | 全部功能启用下连续 10 万次 DDR 休眠不复位，熄屏待机电流进一步贴近原厂 | ✅ SMEM 实时时长与 `rpmh_sleep_tcs` 诊断真机可读；`s2idle` 骨架 ❌ 跳过 |
+| 低 | `AppleSMC` 枚举核查、软件 `SecureEnclave` 对照、协议契约自动校验 | S33／S34／工程质量 | 检查 `PerfPowerServices` 在 K90 上是否存在高 CPU 空转后再决定是否改动 | 对应宿主测试入库，系统无新增空转守护进程 | ✅ `AnnibaleSMC` 已有等价实现（`3c7f1352`），协议契约脚本已随集成构建通过 |
+
+## 7. 实施进展（2026-12-25）
+
+2026-12-25 本轮完成全部候选项的逐项核对、代码吸收、独立审阅、集成编译（`12377-erhai-absorb1`～`absorb3` 与 `root.apfs`）与多轮真机专项探针验收；详细文件清单、宿主测试名、实测读数、失败修复记录与跳过根因见[吸收与验证进展](../progress/2026-12-25-erhai-macos-absorption.md)。
+
+- **真机专项通过（图形与编译）**：Mesa `ir3` 补丁 `0041`～`0049`（含 A830 35000 退化三角形与 `17x5` 非对齐线性导入）、GPU 60 GiB VA（8 块 592 MiB 零跨 4 GiB）、多槽延迟 BO 释放（48 轮零故障）与跨槽 `IOSurface` 写后读（`gpu_erhai_probe` 7/7 项 94 ms 通过）；只读 Metal 协议契约脚本 `test-metal-driver-contract.py` 随集成构建通过。
+- **真机专项通过（内核与系统）**：ARM64 微架构（SSBS 2M 先写后读 3.22～3.91 ms vs 关闭 7.44～18.17 ms、AES 944～995 MB/s、SHA256 1360～1521 MB/s）、work interval op 6/7/8 与 persona op 10、EL0 24 MHz 快速路径（74.7～83.7 ns/call）、UFS `UHES`／`UHXS` 监控（`ah8_err=0`）与休眠诊断（`subsystem_sleep` `+asleep` 与 `rpmh_sleep_tcs`）。
+- **真机专项通过（无线与视频）**：蓝牙 LE bit 40 裁剪（`le_mask_edits=1`）、Wi-Fi AWDL 无服务唤醒抑制（0 离信道 ROC）；Iris 全项真机通过（轮次 C `12377-erhai-absorb3`，含 H.264 POC1、HEVC 10-bit、854x480 `'420f'`、VP9 alt-ref 18/18 与 `no_output`、AV1 12/12 零错、4:2:2 `-12910` 零硬件打开、16 路解码、6 路 VP9、15x1080p60 OPP 与 3 路并发编码）。
+- **真机部分验证或待续**：B3 挂起测试在真机证实 10 秒超时归因（`10091–11149 ms`）与 GMU 复位至 `gbif qsb`，已静态定因缺少 GBIF halt 与 GX 掉电复位；B4 `adreno8_governor` 已完成显示侧接入与桌面滑屏对照（`0` 档 110.1 fps / `over_50ms=0` 优于 `1` 档 98.6 fps / `over_50ms=2`），维持默认 0；HFP 通话 SCO 重写待真机通话交互验证。
+- **已有等价实现**：`AnnibaleSMC` 枚举终止（`3c7f1352`）、蓝牙 Erroneous Data Reporting 与全 MTU ACL 透传、Wi-Fi AWDL 按需 MO 过滤与中断驱动 `wifi_lpi=3`。
+- **跳过或不适用**：`MTLCompilerService` 进程外编译插件（受 Gallium `freedreno` 后端模型限制）、GPU 512 GiB 独立分区与替换 MSM GEM 核心对象模型、共享库 16 KiB 邻页重试、AMP 双簇放置、`s2idle` 骨架、UFS per-bank SMMU ASID、蓝牙 WBS／512 B ATT／BT 5.0 扩展广播、Wi-Fi `mpdu_start` 聚合帧／一致性 DMA／校验和卸载／WPA3-SAE、Iris 内核直连 `IOSurface` SMMU 物理页零拷贝与 HEIC 网格硬解。
+
