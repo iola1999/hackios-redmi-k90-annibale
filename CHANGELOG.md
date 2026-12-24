@@ -17,7 +17,7 @@
 
 ## 2. v0.3.x
 
-### [v0.3.5](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.5)
+### [v0.3.5](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.5)（2026-12-25）
 
 [主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.4...v0.3.5) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel/compare/v0.3.4...v0.3.5) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland/compare/v0.3.4...v0.3.5)
 
@@ -63,7 +63,13 @@
 - 划分分区时如果 Android 数据占用了末尾空间，脚本会说明占用范围和处理方法 [#25](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/25)。
 - 引导程序支持最长 4 KiB 的启动参数 [#44](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/44)，旧格式的镜像仍可启动。
 - 系统日志归档可以还原系统框架的日志文本。天气计时脚本和主机测试入口的问题已修正 [#45](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/45)。
+- 蓝牙服务程序改为由 `assemble.py` 从用户自己的 IPSW 生成，发布包不再携带。
 - 新增[一加平板 2 Pro macOS 移植的参考对照](docs/analysis/2026-12-24-erhai-macos-reference.md)，其中的候选项均未排期。
+
+#### 已知问题
+
+- 安装或复制很大的文件时，其他应用可能停顿十几秒，蓝牙服务可能因此重启，已连接的耳机可能断开。旧版本同样存在。[原因](docs/analysis/2026-11-16-apfs-write-path.md#51-克隆大文件时其他进程的等待)
+- 系统更新服务 `mobileassetd` 开机后可能崩溃一两次，目前没有发现它影响日常使用。
 
 ### [v0.3.4](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.4)（2026-12-20）
 
