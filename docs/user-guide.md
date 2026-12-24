@@ -178,5 +178,7 @@ Android 系统更新对双系统的影响分三种情况。
 
 - 锁屏密码仅保护系统界面。K90 没有 Apple SEP，iOS 数据卷未启用原生文件数据保护。请勿依靠锁屏密码防止离线读取。[验证范围](analysis/2026-12-19-s33-passcode-ratchet.md)
 - 请暂时避开「还原所有设置」。[v0.2.8 用户反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10#issuecomment-7608078041)操作后手机停在苹果标志和进度条超过 20 分钟。若已遇到，请保留原数据卷，记录是否看到开机菜单重新出现，并在 Issue 中反馈。
+- 手电筒点亮约 30 秒后自动熄灭，界面仍显示开启。关闭后重新打开即可再次点亮，见 [#59](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/59)。
+- 熄屏时五指退出手势无效，先点亮屏幕再操作。
 - 只在一台测试机上验证过；屏幕、存储容量或 HyperOS 版本不同的机器可能无法显示或启动，先按第 7 步检查。
 - 功能完成情况见 [README](../README.md) 的进展表，排查方法见[排查与协作手册](plan/debugging-and-collaboration.md)。

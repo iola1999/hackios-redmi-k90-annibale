@@ -8,7 +8,7 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.3`、`v0.3.4-rpmb.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.4`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
@@ -16,6 +16,54 @@
 若升级期间更新过 Android，刷入前先按[槽位轮换说明](docs/plan/dual-boot-setup.md#6-android-系统内更新ota与槽位轮换)确认当前闲置槽位。
 
 ## 2. v0.3.x
+
+### [v0.3.5](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.5)
+
+[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.4...v0.3.5) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel/compare/v0.3.4...v0.3.5) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland/compare/v0.3.4...v0.3.5)
+
+沿用 iOS 26.6.2（23G90）。从 v0.3.4 或测试包 v0.3.5-g48.1 升级，只需重新合成并刷入引导镜像。其他版本见[升级说明](#1-升级说明)。
+
+#### 待机、功耗与流畅度
+
+- 熄屏待机 [#37](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/37)、[#54](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/54)：熄屏空闲时整颗芯片进入睡眠，屏幕、触控、相机、传感器、Wi-Fi 和蓝牙在不使用时停止工作。测试机改用电池供电，九段各 15 分钟的熄屏待机平均 0.29 W，范围 0.26～0.35 W。整晚待机仍待用户复测。[待机实测](docs/analysis/2026-12-23-soc-sleep-standby.md)
+- 桌面翻页：画面节拍与屏幕刷新对齐，由显示硬件直接读取并缩放系统画面，处理器不再逐帧拷贝。稳定段由约 108 fps 提高到 119.5～120 fps，电池供电下的功耗由约 3.8 W 降到 3.1～3.3 W。[翻页实测](docs/analysis/2026-12-22-display-clock-and-scroll-power.md)
+- 修复熄屏较久后点击屏幕要等几秒才亮、连点两下又熄屏的问题。熄屏点击改用 iOS 的点击唤醒，模拟点击约 0.15 秒开始点亮。[分析](docs/analysis/2026-12-23-soc-sleep-standby.md#1015-熄屏较久后点击唤醒慢)
+- 修复读取碎片很多的大文件时每次都从头查找位置的问题。它会占满存储、拖慢其他应用并增加耗电。
+
+#### 传感器与定位
+
+- 应用可以读取加速度计、陀螺仪和设备姿态，已验证 Safari 随手机转为横屏。[传感器分析](docs/analysis/2026-12-21-p14-device-motion-spu.md)
+- 支持卫星定位。室外测试最多有 24 颗卫星参与定位，地图能显示当前位置，系统报告的水平精度半径为 7 米和 14 米。[定位实测](docs/analysis/2026-12-21-p14-gnss-contract.md)
+- 修复天气小组件请求定位时定位服务崩溃的问题。
+
+#### 蓝牙、通话与网络
+
+- 蓝牙耳机 [#33](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/33)：修复播放断断续续，以及播放约 5 分钟后蓝牙卡死的问题。测试机连续播放超过 10 分钟，暂停、恢复和断开重连正常，反馈者也已在测试包上确认。
+- 通话声音默认从听筒输出，可在通话中切换扬声器。由 [Myer921](https://github.com/Myer921) 贡献。
+- Wi-Fi [#40](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40)：修复接收停住的几种情况，包括信号对端编号为 0、接收缓冲补充失败和断开时的残留数据。连上后无法上网的场景仍待反馈者复测。
+- 双卡 [#20](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20)：修正副卡的激活参数，双卡同时驻网仍待真机验收。
+
+#### 图形、显示与应用
+
+- 修复使用 OpenGL ES 的应用画面上下颠倒 [#38](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/38)。反馈者已确认《星露谷物语》、《植物大战僵尸》和网易云音乐歌词正常。
+- 修复哔哩哔哩多数页面闪退、视频黑屏 [#53](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/53)。
+- 修复截屏有声音但不生成图片 [#52](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/52)，以及拨号 `*#06#` 后不显示条码 [#50](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/50)。
+- 修复相机切换到「视频」时退回桌面 [#39](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/39)。录像保存仍有问题，在 [#34](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/34) 跟进。
+- 修复横屏时液态玻璃背景错位 [#57](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/57)，以及动态活动出现时灵动岛重叠显示 [#32](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/32)。
+- [性能面板](docs/analysis/2026-12-19-framebuffer-performance-overlay.md)改为按每帧实际耗时计算帧率，静止画面不再误报低帧率，曲线覆盖最近 6 秒。正式版仍默认关闭。
+
+#### 文件与设置
+
+- 修复库乐队无法新建和保存工程 [#42](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/42)。
+- 修复设置中的电池用量一直加载、「iPhone 储存空间」不显示应用占用、屏幕使用时间没有数据 [#56](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/56)。
+
+#### 安装与开发
+
+- 电脑的 `umask` 为 `077` 时，合成的镜像不再出现无法进入系统的问题 [#13](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/13)。
+- 划分分区时如果 Android 数据占用了末尾空间，脚本会说明占用范围和处理方法 [#25](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/25)。
+- 引导程序支持最长 4 KiB 的启动参数 [#44](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/44)，旧格式的镜像仍可启动。
+- 系统日志归档可以还原系统框架的日志文本。天气计时脚本和主机测试入口的问题已修正 [#45](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/45)。
+- 新增[一加平板 2 Pro macOS 移植的参考对照](docs/analysis/2026-12-24-erhai-macos-reference.md)，其中的候选项均未排期。
 
 ### [v0.3.4](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.4)（2026-12-20）
 

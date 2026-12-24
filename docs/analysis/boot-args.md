@@ -211,7 +211,7 @@
 | `touch_poll_us` | `bsd/dev/annibale/annibale_goodix.c` |
 | `touch_rate` | `bsd/dev/annibale/annibale_goodix.c` |
 | `touch_spi_hz` | `bsd/dev/annibale/annibale_goodix.c` |
-| `touchscreen` | `bsd/dev/adreno8/adreno8_rpmh.c`、`bsd/dev/annibale/annibale_goodix.c` |
+| `touchscreen` | `bsd/dev/adreno8/adreno8_rpmh.c`、`bsd/dev/annibale/annibale_goodix.c`、`iokit/Kernel/GenericARMPE.cpp` |
 | `ufs_bench` | `bsd/dev/annibale/annibale_ufs.c` |
 | `ufs_check` | `bsd/dev/annibale/annibale_ufs.c` |
 | `ufs_coherent` | `bsd/dev/annibale/annibale_ufshc.c` |

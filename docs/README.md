@@ -230,6 +230,7 @@
 - [上游与同类项目近期更新对照（2026-11-12）](analysis/2026-11-12-upstream-review.md)。
 - [上游 HakiOS 与 UniXNU 专题与工程对照（2026-12-01）](analysis/2026-12-01-upstream-review.md)：拆解 HakiOS `tools/sapd`，对照 APNs、App Store、FairPlay 天气签名与原生 USB 的三方现状及边界，并梳理两家上游的工具链与工程实践。
 - [上游 hackios uefi 0.8.0 与 darwin 分支对照（2026-12-18）](analysis/2026-12-18-upstream-uefi-0.8-review.md)：`fb_calm_hz` 空闲限帧、热限频联动背光与 scanout 生命周期为可借鉴项，零拷贝 scanout 与固件分区直读需适配，`rdtail`、metallib 镜像修复、装机链路等无需跟进；候选均未排期。
+- [一加平板 2 Pro macOS 移植（v0.6～v0.15.0）与 TurnipMetal 对 K90 iOS 26 的参考对照（2026-12-24）](analysis/2026-12-24-erhai-macos-reference.md)：分层评估 TurnipMetal 在 iOS 26 上的参考价值（Mesa `ir3` 补丁、内核 GPU 单一所有权与 512 GiB VA、`A830Governor`、`MTLCompilerService` 边界），并汇总蓝牙、Iris 视频、Wi-Fi／AWDL、ARM64 微架构、调度与 `s2idle` 休眠的可借鉴项；候选均未排期。
 
 ## 9. 跨主题问题与阶段交接
 
