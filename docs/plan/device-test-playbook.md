@@ -121,6 +121,20 @@ fastboot -s xnuloader oem usb-rest 300   # 1～900 秒，期间手机不响应�
 
 计数的含义与原厂对照见[息屏待机功耗与芯片级睡眠](../analysis/2026-12-23-soc-sleep-standby.md)。
 
+### 4.3 锁屏与唤醒回归
+
+刷写或发布前必须做一次。待机轮次全程熄屏，不会执行 SpringBoard 的亮屏代码，不能代替这项检查。
+
+```sh
+python3 tools/k90auto/rsh.py - ps                                  # 记下 SpringBoard 与 backboardd 的进程号
+python3 tools/k90auto/rsh.py - "/annibale/bin/anntouch button lock"  # 熄屏，等待几秒
+python3 tools/k90auto/rsh.py - "/annibale/bin/anntouch button lock"  # 亮屏，等待 3 秒后再读一次进程号
+```
+
+- 至少重复三次，其中一次熄屏 20 秒以上。两个进程号都不变为成功。
+- 再列出 `/private/var/mobile/Library/Logs/CrashReporter`，确认没有新的 `SpringBoard-*.ips`。
+- 模拟按键不经过按键和触控芯片的中断。手指单击和实体电源键仍需用手各试一次。
+
 ## 5. 读取日志和截图
 
 常规轮次从 `run/` 读取运行器采集的 `sNNN.log`、`reboot.json` 和截图。用 `python3 tools/k90auto/ui.py "$ROUND_DIR" shot NAME` 拍一张并导出 PNG。采样期间由运行器处理；`cycle.py` 留机后脚本直接读取 USB，此时不要并发运行其他设备命令。需要执行设备命令时用 `rsh.py "$ROUND_DIR" ...`。

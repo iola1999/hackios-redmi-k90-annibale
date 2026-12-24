@@ -96,6 +96,8 @@ gz =  2 * (qx * qx + qy * qy) - 1
 
 内核 provider 的属性包括 `Built-In=true`、`Transport=SPU`、`HIDServiceSupport=true`、`UsagePercent=100`、`QueueSize=0x4000`。`IOCFPlugInTypes` 同时提供 AppleSPULib 的 `7ACF5332-1A35-4893-87CB-BA64E1887FAE`、`3BC5CC87-845E-48AB-A9C2-9436001BA68A` 和 IOHIDLib 的 `0B842ADD-C395-4352-95F6-6585EB515623`。
 
+`AppleSPUTimesync` 的 `timesync` 字典必须同时有 `ap`、`ap-cont`、`spu` 和 `calendar` 四个键，单位均为纳秒，每次读取时取当前时钟。本机事件使用 AP 时间，所以 `spu` 与 `ap` 相同。`SBWakeLogger`（SpringBoardFoundation）把取出的值直接交给 `CFNumberGetValue`，不检查空值；AppleSPULib 和 liblog_aop 也读取其中的键。
+
 `AppleSPUHIDDeviceUserClient` 接受 `ashd` 与 FastPath 类型 `2`，内存类型 0 共享 16 KiB 缓冲区，selector 0、1、2 分别处理 open、close 和队列复制。selector 2 的共享布局为 `uint32_t length` 加序列化 `IOHIDEvent`；当前系统构建不调用该 selector，保留它是为了兼容同一 ABI 的 FastPath 客户端。
 
 input26 为每个 SPU usage 绑定连续 registry ID，先按前一个服务推断并调用 `ANNIBALE_SENSORS_SET_SPU_ID`，服务创建后再按实际 `IOHIDServiceClientGetRegistryID` 修正一次。usage 5 的 ReportInterval 写入 `spu6_report_interval_us`，0 停止派发，正值按微秒节流。事件同时调用 `IOHIDVirtualServiceClientDispatchEvent`，并序列化后投递到 `ANNIBALE_SENSORS_SPU_EVENT` 的事件槽。
@@ -150,6 +152,7 @@ MotionCheck PNG 截图位于 `docs/progress/evidence/k90auto/kernel-12377-p14spu
 | 现象 | 根因 | 核对点 |
 |---|---|---|
 | `deviceMotionAvailable=1` 但 mode 为 0 | 没有选择 SPU 融合服务 | 读取 `CMMotionManager` 的 mode，确认 provider、usage 5 服务和 registry ID |
+| 熄屏后唤醒时 SpringBoard 崩溃，屏幕转菊花 | `timesync` 字典缺 `ap-cont` 和 `calendar`，`-[SBWakeLogger _lock_wakeDidBegin:]` 读到空值；`f0ace833` 引入，内核 `e8fb589b` 补齐键（[GitHub #48](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/48)），`d5fea95d` 改为真实时钟 | 按[真机调试手册 §4.3](device-test-playbook.md#43-锁屏与唤醒回归)核对唤醒前后的进程号 |
 | `variant,2,status,0` | 写入了 type 4 或全零状态 | 改为 type 3、`status=0x0100`、非零 `clientID` |
 | handler 为零但日志有 SPU 样本 | 事件缺少 initialized 位或字段偏移错误 | 核对 52 字节布局、w 在最后、userAcceleration 在 `0x28` |
 | gravity 与原始加速度不一致 | 使用了轮询时间、错误符号或未归一化四元数 | 比较 `g_meas`、预测重力和 `received_at`；检查 `q` 的模长 |
