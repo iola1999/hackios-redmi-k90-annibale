@@ -133,6 +133,7 @@ python3 tools/k90auto/rsh.py - "/annibale/bin/anntouch button lock"  # 亮屏，
 
 - 至少重复三次，其中一次熄屏 20 秒以上。两个进程号都不变为成功。
 - 再列出 `/private/var/mobile/Library/Logs/CrashReporter`，确认没有新的 `SpringBoard-*.ips`。
+- 熄屏后用 `anntouch tap 0.5 0.4 wait 0.3 tap 0.5 0.4` 连点两次，屏幕应点亮并保持。日志应有 `received tapToWake`，不应有 `[Button] Lock`。
 - 模拟按键不经过按键和触控芯片的中断。手指单击和实体电源键仍需用手各试一次。
 
 ## 5. 读取日志和截图
