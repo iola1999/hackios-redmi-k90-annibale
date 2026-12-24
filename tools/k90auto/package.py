@@ -302,13 +302,14 @@ JOBS_DIR = HERE / "jobs"
 # appprotectiond), ran its cores at 3 GHz, reached 77 C and dropped the GPU to 160 MHz.
 REST = os.environ.get("REST", "1") == "1"
 REST_DIR = OUT / "rest-jobs"
-# mkjobs.py's DENY was written on iOS 16.5; for this boot it changes in two places.
+# mkjobs.py's DENY was written on iOS 16.5; for this boot it changes in one place:
 # - com.apple.dmd is let through. DeviceManagement's clients reconnect to it without a pause when
 #   it is not registered: on kernel-12377-cmd24-rest1 appprotectiond and ScreenTimeAgent each spent
 #   about a fifth of a processor in Catalyst's connection code, both with dmd denied.
-# - PerfPowerServices is left out. On the same round it spent half a processor inside a
-#   dispatch_once that walks the SMC keys (libSMC SMCGetKeyFromIndex, PowerlogLiteOperators), which
-#   this kernel's SMC does not end.
+# - com.apple.PerfPowerServices was previously held back because AnnibaleSMC returned 0x84 instead
+#   of 0xB8 (kSMCKeyIndexRangeError) for kSMCGetKeyFromIndex, looping PowerlogLiteOperators; with
+#   AnnibaleSMC terminating key enumeration and answering '#KEY' = 0, PerfPowerServices is allowed so
+#   CurrentPowerlog.PLSQL is created for powerlogHelperd and Settings > Battery.
 # REST_ALLOW="word ..." lets more of DENY through for one round. duetexpertd is the candidate for the
 # wallpaper: it serves com.apple.proactive.FaceSuggestions.xpc, and on kernel-12377-cmd40-bo16
 # PosterBoard's gallery update got 4099 (connection invalid) from it and every extension's
@@ -332,7 +333,7 @@ BLUETOOL_SOURCES = ["userland/src/services/bluetool.c"]
 BLUETOOL_FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror", "-fblocks"]
 REST_TRIAL = (os.environ.get("REST_ALLOW", "").split() + (["audio"] if AUDIO else []) + (["bluetooth"] if BLUETOOTH else []))
 REST_ALLOW = ["com.apple.dmd"] + REST_TRIAL
-REST_DENY = ["com.apple.PerfPowerServices", "com.apple.syncdefaultsd"]
+REST_DENY = ["com.apple.syncdefaultsd"]
 # BB_PATCH_COMM_CENTER stages the mkcommcenter.py copy of the stock CommCenter at lib/CommCenter and points both
 # com.apple.CommCenter jobs at it in add_rest_jobs. Default on (device-verified 2026-12-12); BB_PATCH_COMM_CENTER=0 keeps the stock binary.
 BB_PATCH_COMM_CENTER = os.environ.get("BB_PATCH_COMM_CENTER", "1") == "1"
