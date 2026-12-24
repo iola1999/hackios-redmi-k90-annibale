@@ -161,7 +161,7 @@ python3 hackios-xnu-kernel/tools/reseal-loader-img.py \
 
 Release 只放本项目的文件。根盘里来自 IPSW 的文件（launchd 任务与缓存、`/private/var` 模板和少量原样复制的系统文件）和手机厂商固件不进 Release，改为记录生成方法，由用户在本地用 `tools/release/assemble.py` 从自己的 IPSW 和手机重新生成。
 
-1. 三个仓库的改动都已提交并推送，然后在本机重新克隆一份，目录不限。`xnu26/build-macos.sh` 与 `tools/mk-ath12k.sh` 用 `-ffile-prefix-map` 把内核里 `__FILE__` 的路径改成相对源码目录的路径，产物里不再有本机目录；`build-release.py` 仍会检查，发现本机用户目录时拒绝生成 Release 包。已有构建树里旧的目标文件不会因为参数变化自动重新编译，所以要用新克隆。
+1. 三个仓库的改动都已提交并推送，然后在本机重新克隆一份，目录不限。从日常工作区的本地路径克隆，再把 `origin` 改回 GitHub 地址并核对提交，比从 GitHub 下载快得多。`xnu26/build-macos.sh` 与 `tools/mk-ath12k.sh` 用 `-ffile-prefix-map` 把内核里 `__FILE__` 的路径改成相对源码目录的路径，产物里不再有本机目录；`build-release.py` 仍会检查，发现本机用户目录时拒绝生成 Release 包。已有构建树里旧的目标文件不会因为参数变化自动重新编译，所以要用新克隆。
 2. 准备仓库之外的输入：第 3 节的 IPSW 镜像与提取结果、第 4 节的手机固件、参考 loader 镜像 `hackios-xnu-kernel/out/handoff-loader-limit.img`（UEFI 没有改动时沿用上一版的，否则按第 8 节重建）。日常工作区已有这些输入时，在新克隆根目录执行下面的命令复用，不用重新下载和提取。镜像用硬链接，提取结果用 APFS 克隆（`cp -c`），都不占额外空间，构建对提取结果的改动也不会影响日常工作区。
 
 ```sh
@@ -175,6 +175,20 @@ touch hackios-xnu-userland/ios26/rootfs/.file && chmod 000 hackios-xnu-userland/
 cp -R "$W"/hackios-xnu-userland/{fw-gpu,fw-camera} hackios-xnu-userland/
 cp -R "$W"/hackios-xnu-kernel/out/{fw-wifi,fw-bt,fw-iris,fw-camera,handoff-loader-limit.img} hackios-xnu-kernel/out/   # fw-camera：用户态仓库里同名的是指向这里的链接
 ```
+
+构建还会下载 XNU、Mesa、Linux 与 FreeBSD 源码和几个 Apple 组件。日常工作区已有同版本时先放进新克隆，脚本仍按固定提交或 SHA-256 校验。源码包用 APFS 克隆，不用硬链接：下载工具会直接写入同名文件，共用的那一份随之损坏。
+
+```sh
+B=hackios-xnu-kernel/xnu-deps
+mkdir -p $B/26/src $B/build/ath12k $B/build/mesa
+for d in AvailabilityVersions libdispatch libpthread theo-xnu; do cp -c -R "$W/$B/26/src/$d" $B/26/src/; done
+cp -c "$W/$B"/build/ath12k/{linux-7.0.14.tar.xz,freebsd-15.1-src.txz} $B/build/ath12k/
+cp -c -R "$W/$B/build/ath12k/awdl" $B/build/ath12k/
+cp -c "$W/$B/build/mesa/mesa-26.2.5.tar.xz" $B/build/mesa/
+export XNU_URL=<已有 xnu-12377.121.6 标签的本地 XNU 仓库>
+```
+
+`apfstool` 步骤在 `ubuntu:24.04` 容器里用 apt 安装编译工具。`ports.ubuntu.com` 很慢时，在容器命令里临时把软件源换成就近的镜像站，apt 仍按 Ubuntu 的签名校验软件包。
 
 3. 在新克隆根目录执行 `RELEASE_VERSION=vX.Y.Z tools/release/build-all.sh`，按第 3～8 节构建全部产物，loader 步骤把 `RELEASE_VERSION` 作为 `LOADER_VERSION` 传给 `build.sh`：内核在后台构建，同时构建用户态、启动卷和 AIR 库，再打包根盘、封装 loader，最后编译安卓端分区工具和数据盘迁移用的 `apfs-tool`。`apfs-tool` 的 macOS 版（arm64 与 x86_64，最低 macOS 13）在本机编译，Linux 版在 `ubuntu:24.04` 容器里静态链接，产物在 `out/apfs-tool/`。每一步的日志在 `out/release-build/`，失败时脚本停下并打印日志末尾。只重跑某几步时把步骤名作为参数，例如 `tools/release/build-all.sh package loader`。
 4. 在工作区根目录执行：
@@ -190,7 +204,7 @@ python3 tools/release/build-release.py vX.Y.Z \
 
 - 检查三个仓库没有未提交的改动，记录各自的提交。
 - 从 `hackios-xnu-kernel/xnuloader/loader-phone.efi` 读出 loader 版本（镜像里 `XNULOADER-VERSION:` 之后的文字），与命令行的版本号不一致时停止，提示用 `RELEASE_VERSION=vX.Y.Z tools/release/build-all.sh loader` 重建。
-- 把根盘目录拆成本项目文件和生成方法：与 IPSW 文件逐字节相同的文件、由 iOS 原文件加上本项目改动得到的 plist、launchd 缓存、`/private/var` 模板、手机固件。
+- 把根盘目录拆成本项目文件和生成方法：与 IPSW 文件逐字节相同的文件、改过指令的 iOS 程序（`CommCenter`、`bluetoothd`）、由 iOS 原文件加上本项目改动得到的 plist、launchd 缓存、`/private/var` 模板、手机固件。
 - 用本机的 IPSW 提取结果按生成方法重新生成每个文件，重新打包根盘，结果必须与 `package.py` 输出的 `root.apfs` 逐字节相同。
 - 把参考 loader 镜像的载荷换成只含 loader 的最小载荷，用作 Release 里的 loader 外壳；用外壳与参考镜像分别封装，结果必须相同，给了 `--expect-boot` 时还要与它相同。
 - 检查包内没有 ssh 密钥和本机用户目录，输出 `out/release/hackios-k90-vX.Y.Z.tar.gz` 与 `.sha256`。末尾的 review 行列出名称来自 Apple、但按本项目文件放入 Release 的文件，发布前逐个确认来源。
@@ -207,10 +221,11 @@ gh release create vX.Y.Z out/release/hackios-k90-vX.Y.Z.tar.gz out/release/hacki
 
 ### 发布配方的维护
 
-`build-all.sh` 与 `build-release.py` 对下面三种情况会停止并给出处理方法。
+`build-all.sh` 与 `build-release.py` 对下面几种情况会停止并给出处理方法。
 
 - 新克隆没有内核检出里指向用户态仓库的未跟踪链接（`userland`、`ios26`、`tools/apfs`、`tools/mesa`），`package.py` 启动时补建。
 - Mesa 构建树不是当前补丁打出来的，`build-air.py` 拒绝构建，处理见第 7 节。
+- 根盘里有改过指令的 iOS 程序，但没有生成方法。`build-release.py` 按 `LC_UUID` 与 IPSW 提取结果比对，改指令和重签名不会改变它。处理方法是在 `localfiles.py` 的 `PATCHERS` 登记修改脚本，在 `build-release.py` 的 `PATCHED_BINARIES` 登记根盘路径和 iOS 原文件；脚本要能在 Linux 上运行，签名用 `mkcommcenter.py` 的 `rehash_codesig` 原地更新页哈希。
 - 根盘 `fw/` 里有 `build-release.py` 不认识的文件。手机来源的文件加进 `VENDOR_FIRMWARE`，需要额外生成参数的同时加进 `CAMERA_PROFILES` 这类表，再给 `assemble.py` 加对应输入，并更新体验说明第 5、6 步。
 
 由 iOS 文件改出来的 plist 只能人工确认。这类文件不在 `LaunchDaemons/`、文件名也不以 `com.apple.` 开头时，会被当作本项目文件整份放进发布包，相机的 `AVCaptureSession.plist` 曾是这种情况。新增这类文件时把它在根盘的目录和 iOS 原目录加进 `PLIST_SOURCES`（目前是 `lib/CMCaptureResources/V57/`）；发布前对照上一版，检查输出末尾「property list edits carry N bytes」有没有明显增大。

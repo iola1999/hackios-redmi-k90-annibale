@@ -9,7 +9,9 @@ IPSW and phone, and is described here as recipes (local-files.plist in the relea
              each under the key iOS's cache gives that name, then the edit list
   skeleton   the /private/var template: ios26/full-system.py skeleton of the root volume listing,
              with this project's lines inserted
-  commcenter the stock iOS CommCenter binary patched and rehashed locally (userland/mkcommcenter.py)
+  commcenter, bluetoothd
+             that iOS program with this project's instruction changes and its code signature's page
+             hashes updated, made by the script PATCHERS names
   firmware   a file read out of the phone's partitions
 
 An edit list holds only the project's changes: ["del", keys], ["set", keys, value] and
@@ -19,14 +21,19 @@ produce, and make() checks it, so a different IPSW or a changed recipe stops the
 """
 import difflib
 import hashlib
+import importlib.util
 import os
 import plistlib
 import stat
 from pathlib import Path
 
-FORMAT = 3
+FORMAT = 4
 CACHE_JOB_PREFIX = "/System/Library/LaunchDaemons/"
 CACHE_ANGEL_PREFIX = "/System/Library/LaunchAngels/"
+# recipe kind -> (script, function): the function takes the iOS program's bytes and returns the patched
+# bytes and a record of the change
+PATCHERS = {"commcenter": ("hackios-xnu-userland/userland/mkcommcenter.py", "patch_commcenter_bytes"),
+            "bluetoothd": ("tools/k90auto/package_bluetooth.py", "patch_bluetoothd_bytes")}
 
 
 def sha256(data):
@@ -124,14 +131,25 @@ def apply_skeleton(base_text, edits):
     return "".join("".join(base[e[1]:e[2]]) if e[0] == "copy" else e[1] for e in edits)
 
 
-def make(recipe, ios_file, skeleton_text, jobs, firmware_file, commcenter_patch=None):
+def binary_patcher(base):
+    """patch(kind, data) with the scripts of the workspace or unpacked release at base."""
+    def patch(kind, data):
+        script, function = PATCHERS[kind]
+        spec = importlib.util.spec_from_file_location(Path(script).stem, Path(base) / script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return getattr(module, function)(data)[0]
+    return patch
+
+
+def make(recipe, ios_file, skeleton_text, jobs, firmware_file, patch=None):
     """The bytes of one recipe's file.
 
     ios_file(path) reads an iOS file ("os:", "systemos:" or "appos:" and the path in that volume),
     skeleton_text is full-system.py's skeleton of the root volume, jobs maps every LaunchDaemons/
     name of the image to its bytes (needed by "cache" only), firmware_file(name) reads a firmware
-    file, commcenter_patch(data) patches and rehashes CommCenter bytes in memory. Raises ValueError
-    when the result is not the file the release was made with.
+    file, patch(kind, data) is binary_patcher()'s function (needed by the kinds of PATCHERS only).
+    Raises ValueError when the result is not the file the release was made with.
     """
     kind = recipe["kind"]
     if kind == "copy":
@@ -142,10 +160,10 @@ def make(recipe, ios_file, skeleton_text, jobs, firmware_file, commcenter_patch=
         data = dump_plist(apply_edits(cache_base(ios_file(recipe["from"]), jobs), recipe["edits"]))
     elif kind == "skeleton":
         data = apply_skeleton(skeleton_text, recipe["edits"]).encode()
-    elif kind == "commcenter":
-        if commcenter_patch is None:
-            raise ValueError(f"{recipe['path']}: commcenter recipe requires commcenter_patch")
-        data = commcenter_patch(ios_file(recipe["from"]))
+    elif kind in PATCHERS:
+        if patch is None:
+            raise ValueError(f"{recipe['path']}: {kind} recipe requires patch")
+        data = patch(kind, ios_file(recipe["from"]))
     elif kind == "firmware":
         data = firmware_file(recipe["name"])
         return data  # the phone's own firmware may be another version than the release's

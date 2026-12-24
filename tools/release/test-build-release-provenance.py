@@ -3,8 +3,10 @@
 import importlib.util
 import json
 from pathlib import Path
+import struct
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("build_release", HERE / "build-release.py")
@@ -168,14 +170,36 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
         for rel in BR.BUNDLED_TOOLS:
             self.assertTrue((BR.REPO / rel).exists(), f"bundled file missing: {rel}")
 
-    def test_commcenter_bundled_tool_and_refused_in_bundle_root(self):
-        self.assertIn("hackios-xnu-userland/userland/mkcommcenter.py", BR.BUNDLED_TOOLS)
+    def test_patched_programs_have_bundled_tools_and_are_refused_in_bundle_root(self):
+        self.assertEqual({kind for kind, _ in BR.PATCHED_BINARIES.values()}, set(BR.localfiles.PATCHERS))
+        for script, _ in BR.localfiles.PATCHERS.values():
+            self.assertIn(script, BR.BUNDLED_TOOLS)
+        for rel, (kind, _) in BR.PATCHED_BINARIES.items():
+            with tempfile.TemporaryDirectory() as tmp:
+                program = Path(tmp) / "root" / rel
+                program.parent.mkdir(parents=True)
+                program.write_bytes(b"apple-binary")
+                with self.assertRaisesRegex(SystemExit, f"{kind} recipe"):
+                    BR.private(Path(tmp))
+
+    def test_changed_ios_program_is_refused_by_its_uuid(self):
+        def program(uuid, body):
+            commands = struct.pack("<4I", 0x32, 16, 0, 0) + struct.pack("<2I", 0x1B, 24) + uuid
+            return struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 2, 2, 2, len(commands), 0, 0) + commands + body
+
         with tempfile.TemporaryDirectory() as tmp:
-            bundle = Path(tmp)
-            (bundle / "root/lib").mkdir(parents=True)
-            (bundle / "root/lib/CommCenter").write_bytes(b"apple-binary")
-            with self.assertRaisesRegex(SystemExit, "commcenter recipe"):
-                BR.private(bundle)
+            ios, root = Path(tmp) / "ios", Path(tmp) / "root"
+            (ios / "usr/sbin").mkdir(parents=True)
+            root.mkdir()
+            (ios / "usr/sbin/stock").write_bytes(program(b"A" * 16, b"original"))
+            (ios / "usr/sbin/list").write_bytes(b"text")
+            own, changed = root / "own", root / "changed"
+            own.write_bytes(program(b"B" * 16, b"own"))
+            changed.write_bytes(program(b"A" * 16, b"patched and signed again"))
+            with mock.patch.object(BR, "IOS_VOLUMES", {"os": ios}):
+                BR.refuse_apple_programs({"bin/own": own})
+                with self.assertRaisesRegex(SystemExit, "bin/changed: iOS's os:usr/sbin/stock"):
+                    BR.refuse_apple_programs({"bin/own": own, "bin/changed": changed})
 
 
 if __name__ == "__main__":

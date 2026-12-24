@@ -48,6 +48,7 @@
 - 报「firmware this script does not know」时，根盘 `fw/` 里多了手机来源的文件，按开发指南第 10 节「发布配方的维护」补生成配方、`assemble.py` 的输入和体验说明第 5 步。改动先在日常工作区提交推送，克隆里 `git pull` 和 `git submodule update` 后再生成；改之前可以把改过的脚本复制进克隆，用 `--allow-dirty -o out/release-trial` 试跑，试跑后还原。
 
 - 解包核对文件清单：新增的脚本和程序都在包里（v0.2.0 起包括 `annfs-to-apfs.py`、`build-apfsck.sh`、`apfsprogs-host.patch`、`avbtool.py` 和三个 `apfs-tool`），`manifest.json` 的三个提交与已推送的提交一致。
+- 与上一版的发布包逐项比对文件清单，新增的每个文件都要确认来源。
 - 末尾的 review 行逐个确认来源，「property list edits carry N bytes」与上一版对照没有明显增大。
 - 生成手机固件的脚本（`camsensor.py`、`camtuning.py`）在 `userland/build.sh` 里的参数有变化时，同步 `build-release.py` 的 `CAMERA_PROFILES`、`CAMERA_TUNINGS` 和 `assemble.py` 的调用。`build-release.py` 不重新生成这些文件，参数不一致只在第 6 节合成时报「the phone's firmware differs」。
 - `assemble.py` 或 `localfiles.py` 有改动时，按开发指南第 10 节第 5 步在 Linux 容器里解包合成一次。
@@ -110,3 +111,6 @@
 | v0.3.3 | 新克隆的内核步骤在 `mk-ath12k.sh` 下载 FreeBSD 源码包时失败退出，`curl -s` 不输出原因，`kernel.log` 只留下启动 `mk-ath12k.sh` 的一行 | 把日常工作区 `hackios-xnu-kernel/xnu-deps/build/ath12k/` 下的 `freebsd-15.1-src.txz` 硬链接进新克隆，脚本仍校验 SHA-256，再只重跑 `kernel loader android apfstool` 四步 |
 | v0.3.3 | `mkstandalone.py` 开始读取内核默认值头文件，发布包没有带上它，解包后 `assemble.py build` 在封装引导镜像时报找不到 `annibale_boot_defaults.h` | 头文件加入 `build-release.py` 的 `BUNDLED_TOOLS`；`test-build-release-provenance.py` 检查 `mkstandalone.py` 读取的头文件在清单里。第 5 节解包后的合成必须在发布前跑通 |
 | v0.3.4 | 干净构建的基础盘已有 `com.annibale.orientd.plist`，打包仍要求它是新增文件，校验失败却只显示 `unexpected files: []` | 计算新增作业时扣除基础盘已有路径。失败时分别列出意外新增和缺少的文件，继续检查 `orientd` 摘要、作业属性和启动缓存 |
+| v0.3.5 | 准备阶段用时远超以往：从 GitHub 克隆用了 591 秒，容器里的 apt 从 `ports.ubuntu.com` 下载只有约 150 KB/s，Mesa 源码包也重新下载 | 从本地路径克隆，源码包和依赖先从日常工作区复制，apt 换就近镜像站（同一批软件包 12 秒装完），命令见[开发指南第 10 节](../development.md#10-生成-release)第 1、2 步 |
+| v0.3.5 | 把日常工作区的 Mesa 源码包硬链接进新克隆后，容器没有及时看到该文件，`curl` 又下载一次并写进同一个文件，日常工作区的源码包被截断 | 从另一份独立副本恢复并校验 SHA-256。下载工具可能写入的文件一律用 APFS 克隆（`cp -c`）复制 |
+| v0.3.5 | 根盘的 `bin/bluetoothd` 是改过两条指令并重签名的 iOS 程序，被当作本项目文件放进发布包。预发布包 `v0.3.5-g48.1` 已带有它，正式版在发布前与上一版比对文件清单时发现 | 改为由用户从自己的 IPSW 生成（`FORMAT=4`）。`build-release.py` 按 `LC_UUID` 检查包内程序，发现改过的 iOS 程序即停止。第 5 节仍要与上一版逐项比对文件清单 |

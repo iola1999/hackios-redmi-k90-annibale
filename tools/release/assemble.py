@@ -21,7 +21,6 @@ Needs Python 3.10 or newer and 7-Zip 23 or newer (7zz or 7z) on PATH; `ipsw` als
 Python package cryptography. The wifi-mac command uses adb to read wlan0 on stock Android.
 """
 import argparse
-import importlib.util
 import json
 import os
 import plistlib
@@ -233,14 +232,6 @@ def check_wifi_mac_input(manifest, path):
         raise SystemExit("this release predates factory Wi-Fi address import")
 
 
-def commcenter_patcher():
-    script = U / "userland/mkcommcenter.py"
-    spec = importlib.util.spec_from_file_location("mkcommcenter", script)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return lambda raw: mod.patch_commcenter_bytes(raw)[0]
-
-
 def build(args):
     manifest, recipes = load_release()
     check_wifi_mac_input(manifest, args.wifi_mac_file)
@@ -279,12 +270,12 @@ def build(args):
             elif rel not in by_path:
                 shutil.copyfile(RELEASE / "root" / rel, dest)
         jobs_dir = staging / "LaunchDaemons"
-        patch_cc = commcenter_patcher() if any(r["kind"] == "commcenter" for r in recipes) else None
+        patch = localfiles.binary_patcher(RELEASE)
         order = sorted(recipes, key=lambda r: r["kind"] == "cache")  # the cache reads every finished job
         for r in order:
             jobs = {p.name: p.read_bytes() for p in jobs_dir.glob("*.plist")} if r["kind"] == "cache" else {}
             data = localfiles.make(r, lambda ref: ios[ref].read_bytes(), skeleton, jobs,
-                                   lambda name: fw[name], patch_cc)
+                                   lambda name: fw[name], patch)
             (staging / r["path"]).write_bytes(data)
         for rel, kind, mode, _ in reversed(entries):
             if kind != "link":

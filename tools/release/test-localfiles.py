@@ -87,18 +87,25 @@ class TestMake(unittest.TestCase):
                   "sha256": localfiles.sha256(localfiles.dump_plist(wanted))}
         self.assertEqual(plistlib.loads(localfiles.make(recipe, lambda ref: apple, "", jobs, None)), wanted)
 
-    def test_commcenter_recipe_uses_patch_callback_and_checks_sha(self):
-        raw = b"stock-commcenter"
-        patched = b"patched-commcenter"
-        recipe = {"path": "lib/CommCenter", "kind": "commcenter",
-                  "from": "os:System/Library/Frameworks/CoreTelephony.framework/Support/CommCenter",
-                  "sha256": localfiles.sha256(patched)}
-        with self.assertRaises(ValueError):
-            localfiles.make(recipe, lambda ref: raw, "", {}, None)
-        made = localfiles.make(recipe, lambda ref: raw, "", {}, None, lambda data: data.replace(b"stock", b"patched"))
-        self.assertEqual(made, patched)
-        with self.assertRaises(ValueError):
-            localfiles.make(recipe, lambda ref: raw, "", {}, None, lambda data: data)
+    def test_patched_program_recipe_uses_patch_callback_and_checks_sha(self):
+        raw = b"stock-program"
+        patched = b"patched-program"
+        for kind in localfiles.PATCHERS:
+            recipe = {"path": "bin/program", "kind": kind, "from": "os:usr/sbin/program",
+                      "sha256": localfiles.sha256(patched)}
+            with self.assertRaises(ValueError):
+                localfiles.make(recipe, lambda ref: raw, "", {}, None)
+            made = localfiles.make(recipe, lambda ref: raw, "", {}, None,
+                                   lambda asked, data: data.replace(b"stock", b"patched") if asked == kind else data)
+            self.assertEqual(made, patched)
+            with self.assertRaises(ValueError):
+                localfiles.make(recipe, lambda ref: raw, "", {}, None, lambda asked, data: data)
+
+    def test_patchers_name_existing_functions(self):
+        patch = localfiles.binary_patcher(Path(__file__).resolve().parents[2])
+        for kind in localfiles.PATCHERS:
+            with self.assertRaises(ValueError):  # the script loads and refuses bytes of another program
+                patch(kind, b"another program" * 8)
 
 
 class TestTree(unittest.TestCase):

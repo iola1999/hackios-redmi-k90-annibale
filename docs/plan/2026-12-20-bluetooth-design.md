@@ -79,7 +79,7 @@
 | Label | 实际入口与约束 |
 |---|---|
 | `com.apple.BlueTool` | root，`/annibale/bin/bluetool`。`userland/src/services/bluetool.c` 启动即注册 XPC。每个请求每 50 ms 查 `bt_ready`、`bt_ended`，累计等待上限 40000 ms。就绪回 0、manufacturer 15 和固件描述。失败回 1，boot/init 异步延后 5 秒。保留节流，状态 1 会触发进程内重试 |
-| `com.apple.bluetoothd` | mobile，`/annibale/bin/bluetoothd` 来自 D 的 23G90 副本；`package_bluetooth.py` 校验源摘要，跳过默认关闭启动中的 `power_on`/`power_off` 两次调用并保留 entitlements 重签。launchd 使用 `KeepAlive=false`、`RunAtLoad=true`；保留 `BT_HCI_TRANSPORT=H4:POSIX`、`BT_CHIP=ACI BT`，无 `BT_BAUDRATE` |
+| `com.apple.bluetoothd` | mobile，`/annibale/bin/bluetoothd` 来自 D 的 23G90 副本；`package_bluetooth.py` 校验源摘要，跳过默认关闭启动中的 `power_on`/`power_off` 两次调用，原地更新签名的页哈希，entitlements 不变。launchd 使用 `KeepAlive=false`、`RunAtLoad=true`；保留 `BT_HCI_TRANSPORT=H4:POSIX`、`BT_CHIP=ACI BT`，无 `BT_BAUDRATE` |
 | `com.apple.audiomxd` | mobile，`/usr/libexec/audiomxd`，签名标识 `com.apple.audiomxd`。自定义插件与系统蓝牙插件分别核对 |
 | `com.apple.bluetoothaudiod` | mobile，`/usr/sbin/bluetoothaudiod`，已有按需作业。无需另复制程序或新增 `BT_LE_AUDIO` 开关 |
 
@@ -394,7 +394,7 @@ python3 tools/k90auto/ios-state.py "$BT_HIGH" --bluetooth --output "$BT_HIGH/bt-
 - 控制 socket 已校验 `{slot,tx,rx}` 请求与实际 provider 能力，并实现 72 B termios 的 GET/SET。K90 实测请求为 `1024/63/63`，实际 provider 为 `2048/128/128`，termios 请求 3 Mbaud 成功。
 - 已增加 `kern.annibale.btstat`，并让 `ios-state.py --bluetooth` 采集。字段覆盖会话、主机和线侧字节、命令/ACL/SCO 帧、控制器完成包数、本地回复、坏 H4、旧会话丢弃字节、附着失败、TX 布局错误、IRQ 与 pump 次数。
 - 2026-12-22 的 `12377-bt-2026122205` 轮次在持久化蓝牙开启状态下读到 `bt_ready=1 bt_ended=0 bt_uart_baud=3000000`，`bluetoothd` 保持 PID 47、`session=1`，坏 H4、RX 溢出、附着失败和 TX 布局错误均为 0。重启后仍能读取已配对设备 `SN01` 的设置，配对记录跨启动保留。
-- 关闭态启动问题已定位到 23G90 `bluetoothd` 的 `sub_100581080`：`defaultPoweredState=off` 分支仍依次调用 `power_on` 和 `power_off`，后台按需拉起时会让 Settings 短暂读到开启状态。`tools/k90auto/package_bluetooth.py` 在核对 23G90 SHA-256 后把偏移 `0x581208`、`0x581210` 两条调用替换为 NOP，保留原 entitlements 并重新 ad-hoc 签名；打包配置使用 `KeepAlive=False`。
+- 关闭态启动问题已定位到 23G90 `bluetoothd` 的 `sub_100581080`：`defaultPoweredState=off` 分支仍依次调用 `power_on` 和 `power_off`，后台按需拉起时会让 Settings 短暂读到开启状态。`tools/k90auto/package_bluetooth.py` 在核对 23G90 SHA-256 后把偏移 `0x581208`、`0x581210` 两条调用替换为 NOP，再原地更新签名的页哈希，entitlements 不变；发布包不带这个程序，由 `assemble.py` 从用户的 IPSW 生成；打包配置使用 `KeepAlive=False`。
 - 真机在持久化关闭状态启动后，`bluetoothd` 常驻、`session=0`、HCI 流量为 0，设置页稳定显示关闭。打开一次后状态变为 `on`、`session=1`；再次关闭、等待、再打开以及快速关开均成功。关闭路径仍会让旧进程退出并由按需启动拉起一次，但新进程停在关闭态，不再产生瞬时开启或设置页卡住。
 - A2DP 真机连续播放超过 10 分钟，耳机连接期间累计 `acl_tx=44226`、`acl_completed=44226`，`bluetoothd` PID 391 未变化，`session=3`，坏 H4、RX 溢出、RX 附着失败和 TX 布局错误均为 0。暂停后 ACL 停止增长，恢复后继续增长；断开 SN01 再手动连接成功，PID 与会话保持不变。
 - 最终源码在已测 `12377-bt-2026122207` 上补充单控制 socket 所有权和 `ring_init(NULL)` 清理，重新构建为 `12377-bt-2026122208`（SHA-256 `8405362d…3cc1c`）。宿主测试和打包已通过，设备被其他验证占用，最终镜像尚待一次开机与短时音频 smoke。

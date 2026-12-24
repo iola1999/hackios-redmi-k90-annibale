@@ -13,8 +13,8 @@ release keeps (out/handoff-loader-vN.img, or a boot image made from one); --expe
 image made from the same inputs, for a byte-for-byte comparison.
 
 The root tree is split into what this project wrote (the release's root/) and recipes for the rest
-(local-files.plist, see localfiles.py): files identical to an iOS file, launchd jobs and the launchd
-cache made from iOS's, the /private/var template, and the phone's firmware. Before anything is
+(local-files.plist, see localfiles.py): files identical to an iOS file, iOS programs with changed
+instructions, launchd jobs and the launchd cache made from iOS's, the /private/var template, and the phone's firmware. Before anything is
 written, the split is checked by making every recipe again from the local extraction and packing
 the root image, which has to come out as the root.apfs package.py made.
 
@@ -29,6 +29,7 @@ import plistlib
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -72,9 +73,10 @@ CAMERA_TUNINGS = {"camera-ov20b40.isp": ("com.qti.tuned.annibale_sunny_ov20b40_f
 # directories of the root image holding iOS property lists with the project's edits, other than the
 # jobs: root directory -> the iOS directory (userland/mkcameraresources.py)
 PLIST_SOURCES = {"lib/CMCaptureResources/V57/": "os:System/Library/PrivateFrameworks/CMCapture.framework/V57/"}
-# patched Apple binaries recreated locally from the user's IPSW rather than shipped in the release
-COMM_CENTER_ROOT = "lib/CommCenter"
-COMM_CENTER_REF = "os:System/Library/Frameworks/CoreTelephony.framework/Support/CommCenter"
+# patched Apple programs, made again from the user's IPSW: root file -> (recipe kind, iOS file)
+PATCHED_BINARIES = {
+    "lib/CommCenter": ("commcenter", "os:System/Library/Frameworks/CoreTelephony.framework/Support/CommCenter"),
+    "bin/bluetoothd": ("bluetoothd", "os:usr/sbin/bluetoothd")}
 # fw/ files a release may carry: the GPU firmware of firmware-gen8/ (Qualcomm's redistribution
 # licence beside it) and package.py's own InterfaceNamer preference
 RELEASE_FIRMWARE = {"gen80000_aqe.fw", "gen80000_gmu.bin", "gen80000_sqe.fw", "LICENSE.qcom.txt", "NOTICE.qcom.txt",
@@ -93,7 +95,7 @@ BUNDLED_TOOLS = ["tools/release/assemble.py", "tools/release/localfiles.py",
                  "hackios-xnu-kernel/tools/camsensor_v5.py", "hackios-xnu-kernel/tools/camtuning.py",
                  "hackios-xnu-kernel/tools/userdata-dual-carve.py",
                  "hackios-xnu-userland/tools/apfs/mkapfs.py", "hackios-xnu-userland/ios26/full-system.py",
-                 "hackios-xnu-userland/userland/mkcommcenter.py",
+                 *(script for script, _ in localfiles.PATCHERS.values()),
                  "hackios-xnu-kernel/prebuilt/avb/avbtool.py",
                  "hackios-xnu-userland/tools/apfs/annfs-to-apfs.py", "hackios-xnu-userland/tools/apfs/build-apfsck.sh",
                  "hackios-xnu-userland/tools/apfs/apfsprogs-host.patch"]
@@ -213,8 +215,9 @@ def split(root):
             recipes[rel] = {"kind": "cache", "from": "os:System/Library/xpc/launchd.plist"}
         elif rel == "etc/var.skel":
             recipes[rel] = {"kind": "skeleton"}
-        elif rel == COMM_CENTER_ROOT:
-            recipes[rel] = {"kind": "commcenter", "from": COMM_CENTER_REF}
+        elif rel in PATCHED_BINARIES:
+            kind, ref = PATCHED_BINARIES[rel]
+            recipes[rel] = {"kind": kind, "from": ref}
         elif any(rel.startswith(d) for d in PLIST_SOURCES):
             d = next(d for d in PLIST_SOURCES if rel.startswith(d))
             recipes[rel] = {"kind": "plist", "from": PLIST_SOURCES[d] + rel[len(d):]}
@@ -227,22 +230,47 @@ def split(root):
         if rel not in recipes and name.startswith("com.apple.") and not rel.startswith("var/") \
                 and name not in RELEASE_FIRMWARE:
             review.append(rel)
+    refuse_apple_programs({rel: path for rel, path in files.items() if rel not in recipes})
     return recipes, review
 
 
-def commcenter_patcher():
-    import importlib.util
-    script = REPO / "hackios-xnu-userland/userland/mkcommcenter.py"
-    spec = importlib.util.spec_from_file_location("mkcommcenter", script)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return lambda raw: mod.patch_commcenter_bytes(raw)[0]
+def macho_uuid(path):
+    """LC_UUID of a 64-bit Mach-O file, which patching and signing it again leave as it was; None for others."""
+    with open(path, "rb") as f:
+        header = f.read(32)
+        if len(header) < 32 or header[:4] != b"\xcf\xfa\xed\xfe":
+            return None
+        count, size = struct.unpack_from("<2I", header, 16)
+        commands = f.read(size)
+    offset = 0
+    for _ in range(count):
+        command, length = struct.unpack_from("<2I", commands, offset)
+        if command == 0x1B:
+            return commands[offset + 8:offset + 24]
+        offset += length
+    return None
+
+
+def refuse_apple_programs(files):
+    """Refuse a release file (name -> path) that is an iOS program, changed or not."""
+    ours = {uuid: rel for rel, path in files.items() if (uuid := macho_uuid(path))}
+    for volume, base in IOS_VOLUMES.items():
+        for directory, _, names in os.walk(base):
+            for name in names:
+                path = os.path.join(directory, name)
+                st = os.lstat(path)
+                if not stat.S_ISREG(st.st_mode) or st.st_size < 32:
+                    continue
+                rel = ours.get(macho_uuid(path))
+                if rel:
+                    raise SystemExit(f"{rel}: iOS's {volume}:{os.path.relpath(path, base)} with changes; "
+                                     "a release makes it from the user's IPSW, add it to PATCHED_BINARIES")
 
 
 def fill_edits(root, recipes, skeleton_text):
     """The edit lists, then every recipe made again and compared with the root tree."""
     jobs = {p.name: p.read_bytes() for p in sorted((root / "LaunchDaemons").glob("*.plist"))}
-    patch_cc = commcenter_patcher() if any(r["kind"] == "commcenter" for r in recipes.values()) else None
+    patch = localfiles.binary_patcher(REPO)
     for rel, recipe in recipes.items():
         wanted = (root / rel).read_bytes()
         recipe["path"] = rel
@@ -256,7 +284,7 @@ def fill_edits(root, recipes, skeleton_text):
             recipe["edits"] = localfiles.skeleton_edits(skeleton_text, wanted.decode())
     for rel, recipe in recipes.items():
         made = localfiles.make(recipe, read_ios, skeleton_text, jobs,
-                               lambda name: (root / "fw" / name).read_bytes(), patch_cc)
+                               lambda name: (root / "fw" / name).read_bytes(), patch)
         if made != (root / rel).read_bytes():
             raise SystemExit(f"{rel}: the recipe does not make the file back")
 
@@ -344,8 +372,9 @@ def private(bundle):
     """Refuse a bundle with an ssh key (userland/build.sh without SHARE=1), Apple binaries, or this machine's home path."""
     home = str(Path.home()).encode()
     verify_release_root(bundle / "root")
-    if (bundle / "root" / COMM_CENTER_ROOT).exists():
-        raise SystemExit(f"{bundle / 'root' / COMM_CENTER_ROOT}: patched Apple binary must come from a commcenter recipe")
+    for rel, (kind, _) in PATCHED_BINARIES.items():
+        if (bundle / "root" / rel).exists():
+            raise SystemExit(f"{bundle / 'root' / rel}: patched Apple binary must come from a {kind} recipe")
     for path in bundle.rglob("*"):
         if ".ssh" in path.parts or path.name.startswith("ssh_host_"):
             raise SystemExit(f"{path}: an ssh key; build the userland with SHARE=1")
