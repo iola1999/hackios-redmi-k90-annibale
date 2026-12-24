@@ -100,6 +100,8 @@
 
 ## 4. SE15 时钟、中断与恢复
 
+⚠️ 真机上 SE15 的 FIFO 接口由固件关闭（`+0x064 bit0` 为 1），§4.2 的 FIFO 发送不可用，且 `0x0089e000` 及以后的页不可读写。现行实现改用 SE 自带 DMA，见[红外遥控设计 §6.4](2026-12-25-ir-remote-app-design.md#64-发送通道)。时钟、引脚与恢复要求仍适用。
+
 ### 4.1 上电前检查和时钟选择
 
 [小米 gcc-sun.c](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/clk/qcom/gcc-sun.c#L2899) 明确指定 `BIT(17)`、`BRANCH_HALT_VOTED` 和 `0x1e8a8`。同文件第 1355 行给出 `cmd_rcgr=0x1e8b8`，第 3650 行注册 DFS。蓝牙 s6 使用 bit10，s7 的编号不连续。

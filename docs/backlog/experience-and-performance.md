@@ -121,6 +121,8 @@
 | [P15](platform.md) | K90 屏下指纹与 Touch ID 客户端接入。Apple 原生硬件路线受限，厂商服务和系统授权仍待核对 | [静态复核与分阶段验收](../plan/2026-12-20-touchid-fingerprint-design.md) |
 | [P24](platform.md) | 自动锁定与空闲定时器；真机空闲熄屏及连续交互通过 | 已归档 |
 | [P21](platform.md) | Wi-Fi 主动关联成功，断开后约 6 秒自动重连 | 已归档 |
+| [P33](platform.md) | 拔线后亮屏操作中黑屏，随后卡死重启；[现象与记录](../plan/2026-12-25-ir-remote-app-design.md#71-待查测试期间的黑屏与重启) | 待定因 |
+| [P34](platform.md) | 红外遥控小米电视与移动机顶盒，用户确认可用；机顶盒编码方案与电源键重复测试待登记 | 待验收 |
 | [P25](platform.md) | 开机后插入的数据线无法连接 loader，取日志需插线开机 | 待研究，暂缓 |
 | [P26](platform.md) | CarPlay 连接与交互 | [无线车辆搜索和合成画面编码已实测](../analysis/2026-12-14-p26-carplay.md)，待接收端验证配对、iAP2 和交互，有线另验 |
 
