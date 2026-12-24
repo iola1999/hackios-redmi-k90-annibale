@@ -228,13 +228,14 @@ def build_dsc_uuidtext(
     dsc_cache, dsc_macho = _import_dsc_tools()
     cache = dsc_cache.Cache(str(cache_dir))
 
-    selected_images = cache.images
+    selected_images = list(cache.images)
     if image_filter:
         wanted = set(image_filter)
         selected_images = [
-            img for img in cache.images
+            img for img in selected_images
             if img.path in wanted or Path(img.path).name in wanted
         ]
+    selected_images.sort(key=lambda img: img.address)
 
     uuid_records: list[tuple[int, int, bytes, str]] = []
     range_records: list[tuple[int, int, bytes]] = []
@@ -273,14 +274,17 @@ def build_dsc_uuidtext(
         chunks.append(struct.pack("<QIIQ", dsc_text_off, data_cursor, len(blob), uuid_idx))
         data_cursor += len(blob)
 
-    for img_text_off, text_size, uuid_bytes, _path in uuid_records:
-        chunks.append(struct.pack("<QII16s", img_text_off, text_size, 0, uuid_bytes))
+    path_blobs: list[bytes] = []
+    for img_text_off, text_size, uuid_bytes, img_path in uuid_records:
+        path_b = img_path.encode("utf-8") + b"\x00"
+        chunks.append(struct.pack("<QI16sI", img_text_off, text_size, uuid_bytes, data_cursor))
+        path_blobs.append(path_b)
+        data_cursor += len(path_b)
 
     for _dsc_text_off, _uuid_idx, blob in range_records:
         chunks.append(blob)
 
-    for _img_text_off, _text_size, _uuid_bytes, img_path in uuid_records:
-        chunks.append(img_path.encode("utf-8") + b"\x00")
+    chunks.extend(path_blobs)
 
     dsc_out_dir = out_dir / "dsc"
     dsc_out_dir.mkdir(parents=True, exist_ok=True)

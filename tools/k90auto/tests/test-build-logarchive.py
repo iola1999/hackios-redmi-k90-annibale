@@ -166,19 +166,21 @@ class BuildLogarchiveTest(unittest.TestCase):
                 expected_data_off += text_sz
 
             seen_uuids = set()
+            prev_img_off = -1
+            decoded_paths = set()
             for j in range(got_uuids):
-                img_off, img_sz, path_field, uuid_b = struct.unpack_from(
-                    "<QII16s", raw, 16 + got_ranges * 24 + j * 32
+                img_off, img_sz, uuid_b, path_off = struct.unpack_from(
+                    "<QI16sI", raw, 16 + got_ranges * 24 + j * 32
                 )
                 self.assertGreater(img_sz, 0)
                 self.assertGreater(img_off, 0)
-                self.assertEqual(path_field, 0)
+                self.assertGreaterEqual(img_off, prev_img_off)
+                prev_img_off = img_off
+                self.assertGreaterEqual(path_off, expected_data_off)
+                end_nul = raw.index(b"\x00", path_off)
+                decoded_paths.add(raw[path_off:end_nul].decode("utf-8"))
                 seen_uuids.add(uuid_b)
             self.assertEqual(len(seen_uuids), got_uuids)
-
-            trailing_paths = raw[expected_data_off:].split(b"\x00")[:-1]
-            self.assertEqual(len(trailing_paths), got_uuids)
-            decoded_paths = {p.decode("utf-8") for p in trailing_paths}
             self.assertEqual(decoded_paths, set(targets))
 
     def test_ios26_standalone_rootfs_binary_extraction(self):
