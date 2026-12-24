@@ -1,10 +1,10 @@
 # 内核帧缓冲性能悬浮窗
 
-适用版本：REDMI K90，iOS 26.6.2（23G90），内核 `xnu12377-fb-overlay7.bin`（SHA-256 `56850863b25bdc78688611f6d6856100af60d18e2eb4245ffdf08b878af11711`，提交 `4aae580f`），用户态 `35b0533`。实测日期：2026-12-19。
+适用版本：REDMI K90，iOS 26.6.2（23G90），初始实现见内核 `xnu12377-fb-overlay7.bin`（提交 `4aae580f`），用户态 `35b0533`；2026-12-24 于 `12377-fb-frametime2`（轮次 `frametime2`）升级为单帧制作耗时反推等效 FPS 口径。
 
 ## 1. 功能与开关
 
-悬浮窗尺寸为 440×150，在面板扫描输出前由内核直接合成。面板显示 FPS 与 0～120 fps 趋势柱图，并列出 CPU/GPU 占用、内存占用和频率。CPU 频率分两簇，温度分 CPU、GPU、电池三项。
+悬浮窗尺寸为 440×150，在面板扫描输出前由内核直接合成。面板显示等效 FPS、0～120 fps 趋势柱图、最近 48 帧的 `P95` 耗时与 `CA`／`FB` 分段耗时，并列出 CPU/GPU 占用、内存占用和频率。CPU 频率分两簇，温度分 CPU、GPU、电池三项。
 
 - 开发轮次经 `fb_overlay=1` 默认开启，`cycle.py` 已将该参数加入诊断启动参数并默认指向 `12377-fb-overlay7`。
 - release 与日常载荷默认关闭，运行中可用 `sysctl kern.annibale.fb_overlay=1` 开启，`sysctl kern.annibale.fb_overlay=0` 关闭。
@@ -29,15 +29,13 @@ K90 的扫描缓冲始终保持面板原生竖屏几何。横屏应用的画面�
 
 ## 3. FPS 与指标采样口径
 
-FPS 统计面板实际锁存帧，链路为 `noteLatch()`、`INTF_FRAME_COUNT` 差值、刷新率换算、`overlayNoteFrame()`。统计对象是最终扫描输出，游戏引擎提交率和 CoreAnimation 提交时间戳不参与该口径。
+早期版本直接按面板锁存间隔倒数计算 FPS；由于 iOS 按需刷新，静止页面归零、桌面时钟秒针 10 Hz 局部刷新显示 10 fps，容易将空闲误判为卡顿。2026-12-24 起改为「单帧制作耗时反推等效 FPS + 大面积连续更新帧间隔封顶」口径：
 
-统计规则如下：
-
-- 有效样本存储在 128 槽环形缓冲（每条记录微秒时间戳与硬件刷新间隔），120 Hz 时一拍为 8.33 ms。
-- 主窗口为最近 **500 ms** 内的锁存帧，按 `count * 100000000 / sum_interval_us` 计算时间加权 FPS；持续低于 4 fps 时自动回退到 1000 ms 窗口。
-- 100～249 ms 的真实掉帧卡顿和 10 fps 刷新如实计入样本；单个 250 ms 以上间隔按动画停顿边界处理，不将停顿时间混入新动画起手帧率，连续两个 250 ms 以上间隔按真实极低帧率统计。
-- 超过 500 ms 无新帧（或极低速刷新下超过 1000 ms 无新帧）时 FPS 归零。从 10 fps 切回 120 fps 滑动时，旧低速样本在 500 ms 内滑出时间窗。
-- 趋势柱图采用 **0～120 fps** 线性量程（30 / 60 / 90 fps 参考虚线），30～60 fps 游戏区间与 60～120 fps 高刷区间均可分辨走势。
+- `kFBMethodSwapBegin` 在悬浮窗开启时以无锁 16 槽环形表记录 `swap_id -> begin_ts`（关闭时不增加计时调用）；`show()` 扣除 `gOnTheBeat` 节拍睡眠后，在 `overlayAfterLayers()` 中仅对实际发生绘制的帧以 O(1) 记录 `CA = ready - swap_begin`（CoreAnimation 编码提交与 GPU 完成等待）和 `FB = now - copy_began`（内核面板拷贝与合成），单帧制作耗时 `work_us = CA + FB`。
+- 每帧等效周期先按刷新周期下限钳位为 `eff_us = max(work_us, budget_us)`（120 Hz 时 `budget_us = 8333 µs`），避免多帧快帧平均后掩盖单帧掉帧。
+- 直接复用 `showLayers()` 已计算的脏区行数（`fLastBy0`、`fLastBy1`、`fLastAllDirty`）：当连续两帧及以上发生大面积更新（改动高度达到面板 1/3 以上，或 YUV 全屏层）且相邻帧间隔 `< 250 ms` 时，将 `eff_us` 进一步取 `max(eff_us, gap_us)`，确保 25／30／60 fps 的全屏游戏与视频如实显示自身帧率，同时桌面时钟秒针（约 190 行局部脏区）与静止页面维持 120 fps。
+- 主窗口为最近 **500 ms** 内实际绘制的帧（48 槽环形缓冲），按 `count * 100000000 / sum(eff_us)` 计算滑动平均等效 FPS 并封顶至 `refreshHz()`；超过 500 ms 无新帧时保留最近一帧读数不归零，无变化帧直接跳过合成不推进空柱。
+- 顶部并排显示最近 48 帧真实制作耗时的 `P95`（超单帧预算按黄／红着色），主数字下方展示窗口平均的 `CA` 与 `FB` 分段毫秒数；趋势柱图按最近 48 个绘制帧的等效 FPS 在 **0～120 fps** 线性量程绘制（30 / 60 / 90 fps 参考虚线）。
 - GPU 忙时通过 `__atomic_load_n` / `__atomic_fetch_add` 读写 `adreno8_retired_total`，CPU 占用率由各核 `ml_cpu_idle_time()` 差值求和得出，内存占用按 `max_mem - (vm_page_free_count + vm_page_pageable_external_count) * PAGE_SIZE` 估算。
 
 ## 4. 合成开销实测
@@ -80,10 +78,12 @@ FPS 统计面板实际锁存帧，链路为 `noteLatch()`、`INTF_FRAME_COUNT` �
 | 横屏方向与渲染 | 王者荣耀启动后 `kern.annibale.fb_orientation` 变为 3，横屏悬浮窗文字方向与游戏一致，25 fps 在 0～120 柱图可见 | `../progress/evidence/k90auto/kernel-12377-fb-overlay7-fbov5/run/fbov5-smoba-landscape-view.jpg` |
 | 退回桌面恢复 | 退出王者荣耀回桌面后 `kern.annibale.fb_orientation` 恢复 1，竖屏布局正常、横屏位置无残留 | `../progress/evidence/k90auto/kernel-12377-fb-overlay7-fbov5/run/fbov5-after-smoba-home.png` |
 
+| 退出游戏恢复（`frametime2`） | `12377-fb-frametime2` 下静止桌面含 10 Hz 秒针稳定显示 `120 /120`（`P95 5.5MS`、`CA2.2 FB0.7`），翻页滑动反映负载为 `98 /120`（`P95 10.4MS`、`CA4.4 FB3.5`），王者荣耀横屏 25 fps 开场动画准确显示 `25 /120`，退出回桌面后恢复 `120 /120` | `../progress/evidence/k90auto/kernel-12377-fb-frametime2-frametime2/run/efps-idle.png`、`efps-swipe.png`、`efps-smoba.png`、`efps-after-home.png` |
+
 ## 6. 使用边界
 
 - 尽管每帧净开销已压低至 0.05～0.11 ms，做严格帧率基线对比前仍建议 `sysctl kern.annibale.fb_overlay=0` 关闭后测量。
-- FPS 只适合与同一锁存口径比较；低于游戏内计数器时，需区分提交帧率与面板实际锁存帧率。
+- 等效 FPS 结合单帧制作耗时与大面积连续刷帧间隔；局部小区域低频动画（改动高度低于面板 1/3）若合成耗时在单帧预算内将显示满帧，全屏游戏与视频按实际帧间隔如实封顶。
 - 面板完全不出新帧时不会主动制造扫描帧重绘悬浮窗；运行时关闭悬浮窗会原地擦除当前显示缓冲，无需等待新帧。
 - 内存占用基于 `max_mem` 减去空闲页与外部可分页缓存，未扣除 speculative 与 purgeable 页，基线高于 iOS App 内存压力口径，适合观察趋势变化。
 - 方向依赖 SpringBoardServices 私有接口；接口失效时加速度兜底仍覆盖主要横屏场景，倒置竖屏按普通竖屏处理。
