@@ -229,7 +229,7 @@
 | 仓库问题 | 已核对的结论及后续范围 |
 | --- | --- |
 | P13 基带接管 | [P13 接管](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)已有内核投递与宿主生命周期记录；Sahara 设备端已实现并通过宿主与整核链接（内核 SHA `78f5a6b7…`）。单变量真机验收使用 `bb=1 modem=3`，核对 Sahara 收发、engage 自动运行、约 44 客户端创建与节点 0 往返、getSIMStatus 注册表填充，K90 Apple 用户态回调同轮核对。[接管进展与共享通道复测](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#910-12-月-5-日离线恢复) |
-| S8 原生 USB | [S8](../analysis/2026-12-01-rca-s8-native-usb.md)已知首次喂狗成功，驻留查询仅覆盖当前 Fastboot 实例。独立复位须证明新实例、复位来源和有界耗时。 |
+| S8 原生 USB | [S8](../analysis/2026-12-01-rca-s8-native-usb.md)已知首次喂狗成功，驻留查询仅覆盖当前 Fastboot 实例。loader 的限时复位可用于首轮接管试验，控制器停止后的复位仍须证明新实例、复位来源和有界耗时，见[可行性与门槛](../analysis/2026-12-25-native-usb-feasibility.md)。 |
 | G22、G25、U7、U14 | [G22、G25](graphics.md#3-已解决归档)与[U7、U14](../progress/2026-11-21-user-test-issues.md#64-验证)按原故障归档。U14 超过旧等待限的四次对照使用缩小后的释放表。 |
 | G27 资源库翻页 | [G27](../analysis/2026-12-01-rca-g27-app-library-paging.md)已合入行绘制定时。四线程未缩短资源库三拍，融合缩放在宿主更慢。保留有明确变更的候选对照。 |
 | P14 传感器 | [P14](../analysis/2026-12-01-rca-p14-sensors-last-mile.md)已用真机 A/B 确认正式 Data 清单重复会阻止采样，恢复单份后取得样本。待验实际光照、遮挡、运动和原生客户端。 |

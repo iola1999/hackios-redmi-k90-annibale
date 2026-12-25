@@ -1,8 +1,10 @@
-# S8 原生 USB 根因排查（2026-12-01，2026-12-20 复核）
+# S8 原生 USB 根因排查（2026-12-01，2026-12-25 复核）
 
 ## 1. 结论与适用范围
 
-K90 目前由 loader 运行 Fastboot。23G90 的 USB Device 组件可以划出独立的静态依赖范围，现有 K90 内核和上游预链接器不能直接组合启动。阻断点包括内核重定位输入、认证指针处理、驻留区冲突和缺少主动启动 XDCI 的入口。固件控制权及复位条件另见第 9 节。
+K90 目前由 loader 运行 Fastboot。23G90 的 USB Device 组件可以划出独立的静态依赖范围，现有 K90 内核和上游预链接器不能直接组合启动。上游预链接路线的阻断点是内核重定位输入、fileset 修正代码遇到认证项即停止、驻留区冲突和缺少主动启动 XDCI 的入口。固件控制权及复位条件另见第 9 节。
+
+12 月 25 日的[可行性与门槛](2026-12-25-native-usb-feasibility.md)给 448 个内核目标全部命名，核对了虚表与类大小，并提出不经过 fileset 的填入方式，该方式已于当日选定。当前判断以该文为准，本文保留地址、板级参数和计算过程。
 
 [技术设计](../plan/2026-12-20-native-usb-design.md)给出实现顺序、接口与验收条件。[平台待办](../backlog/platform.md#2-电源与尚未完成的硬件能力)保留 S8 状态。本次只读分析未生成 KC，未操作设备。本文的内核源码路径相对 `hackios-xnu-kernel/`，XNU 源文件相对其 `xnu-src/xnu-12377.121.6/`。
 
@@ -53,7 +55,7 @@ K90 目前由 loader 运行 Fastboot。23G90 的 USB Device 组件可以划出�
 
 - 共 3200 个链项，2793 个需要认证。2239 个位置指向 448 个不同的内核地址，其中 412 个在 `__TEXT_EXEC`、22 个在 `__DATA_CONST`、14 个在 `__DATA`。2755 处直接分支指向 186 个内核地址，全部包含在这 448 个地址内。448 是待绑定目标全集的静态统计，尚未在新内核上取得逐项匹配报告。
 - 共解析 4624 处 PC 相对数据引用，均落在各自组件内。4625 条 ADRP 中 4623 条有直线消费者。另两条在 `0xfffffe0009697c1c`、`0xfffffe0009697dec`，分别经 x25、x20 访问 `0xfffffe000b437038`，仍在 Common 的 `__DATA`。这两个位置在移动 Common 数据页时也要处理。
-- 原版内核和四个组件的 `LC_SYMTAB.nsyms` 均为零，外层 `imports_count=0`。`__auth_got` 中是链式编码。内核原地址只能从这些引用、函数体、元类和调用点辨认。删去 XDCI 后仍有 426 个不同内核目标，单独重写控制器驱动只能减少 22 个。
+- 原版内核和四个组件的 `LC_SYMTAB.nsyms` 均为零，外层 `imports_count=0`。`__auth_got` 中是链式编码。iOS 镜像自身没有内核地址的名字，可用同代 macOS 内核缓存的符号对照命名，见[可行性 §4.2](2026-12-25-native-usb-feasibility.md#42-无名地址可以自动命名)。删去 XDCI 后仍有 426 个不同内核目标，单独重写控制器驱动只能减少 22 个。
 
 复算摘要使用 SHA-256。原 VA 均按 8 字节小端无符号整数连续编码，无头部或分隔符。
 
@@ -117,7 +119,7 @@ loader 的 `boot_args.virtBase=0xfffffff004000000`。原内核最高段末端相
 |---|---|
 | `osfmk/arm64/start.s:751`、`osfmk/arm/arm_init.c:240` | 内层 `_mh_execute_header` 要有 `MH_DYLIB_IN_CACHE`，首条命令为 `LC_SEGMENT_64` 的 `__TEXT`。由当前头址减该段 VM 地址求 slide，再加 `VM_KERNEL_LINK_ADDRESS` 找外层头。loader 的 VA 到 PA 差值另算 |
 | `osfmk/mach/dyld_kernel_fixups.h:114`、`:298` | 非 `HAS_APPLE_PAC` 分支遇到 `isAuth` 设置 stop，在写目标值前返回。外层停止遍历后续页与段。`arm_init.c:267` 调用处未检查返回值，日志宏为空。此时还没到 `loader_checkpoint(10)` |
-| `xnu26/files/pexpert/pexpert/arm64/BCM2837.h:25` | 当前策略仅为运行 arm64e 用户态。四组件中静态可见 2876 条 BLRAA、263 条 BRAA、575 条 RETAB。认证调用、类指针、构造器、回调和内核侧编译 ABI 都需要一致 |
+| `xnu26/files/pexpert/pexpert/arm64/BCM2837.h:25` | 内核编译为 arm64，`SCTLR_EL1` 的四个认证使能位清零，EL1 与 EL0 都不做认证。四组件中静态可见 2876 条 BLRAA、263 条 BRAA、575 条 RETAB，此时按普通跳转执行，指针须以未签名形式写入。QEMU 的 EL1 测试见[可行性 §4.1](2026-12-25-native-usb-feasibility.md#41-指针认证不再是障碍) |
 | `osfmk/arm64/arm_vm_init.c:2025` | 内层 `__PLK_TEXT_EXEC`、`__PLK_DATA_CONST`、`__PRELINK_DATA`、`__PRELINK_TEXT`、`__PRELINK_INFO` 保留有效地址与零长度。代码、常量与可写区从外层范围和内层边界导出。要求 `__LAST` 有地址、`__LASTDATA_CONST` 非空、`__PRELINK_TEXT` 小于 `0x03000000`。代码与常量区须同时成立 |
 | `libsa/bootstrap.cpp:195`、`:244`、`:572` | 从 primary KC 读取非空 `__PRELINK_INFO,__info`，解 XML 后调用 `addKextsFromKextCollection`。引导器按名单加载内核组件、KEC，再发送 personality。登记扩展和启动其 C++ 运行时是两个步骤 |
 | `libkern/c++/OSKext.cpp:2055`、`:6928`、`:8426` | 载入地址、长度、来源地址和 kmod 必须有效。fileset 内的扩展跳过单独 slide。`OSRuntimeInitializeCPP` 成功后才调用 `kmod_info->start`。`iokit/Kernel/IOCatalogue.cpp:636` 通过匹配项触发模块加载 |
@@ -147,18 +149,18 @@ loader 的 `boot_args.virtBase=0xfffffff004000000`。原内核最高段末端相
 
 ### 5.2 平台虚方法
 
-编号从地址点的第 0 项开始。名称沿用 [QcomDwc3.cpp](https://github.com/UniXNU/QcomDwc3/blob/094920db1ce8348b079add904d037b815867c1b3/QcomDwc3.cpp#L521)，原型参考 [gen-usb27-abi.py](https://github.com/UniXNU/UniXNU-sheng/blob/bdf1634c1dd5a153018588325080877a752880af/scripts/gen-usb27-abi.py)。23G90 的七个纯虚项都指向第 3 节的 `__cxa_pure_virtual`。每个槽还要保留原始 target、认证类型、key、地址参与标志和 diversity。
+编号从地址点的第 0 项开始。方法名取自 macOS 26.6.2（25G83）内核缓存中 AppleUSBXDCI 与 AppleUSBXDCIARM 的符号，按 diversity 对应到 23G90 的槽。返回类型不在符号里，参考 [QcomDwc3.cpp](https://github.com/UniXNU/QcomDwc3/blob/094920db1ce8348b079add904d037b815867c1b3/QcomDwc3.cpp#L521) 和 [gen-usb27-abi.py](https://github.com/UniXNU/UniXNU-sheng/blob/bdf1634c1dd5a153018588325080877a752880af/scripts/gen-usb27-abi.py)，括号内为该上游自拟的名称。23G90 的七个纯虚项都指向第 3 节的 `__cxa_pure_virtual`。每个槽还要保留原始 target、认证类型、key、地址参与标志和 diversity。
 
-| 槽 | diversity | 参考签名（省略 XDCI_） | 23G90 行为或调用点 |
+| 槽 | diversity | 方法（上游名称，省略 XDCI_） | 23G90 行为或调用点 |
 |---:|---|---|---|
-| 179 | `0x0e01` | `bool KEEP_CONFIGURATIONS()` | 纯虚，Family 在 `0xfffffe000a101a84` 选择配置处理路径 |
-| 227 | `0x8455` | `uint32_t DESIRED_POWER()` | 原实现 `0xfffffe000a0fb2d8`，Family 在 `0xfffffe000a0fa6ac` 调用 |
-| 267 | `0x2ece` | `bool TRANSPORT_ACTIVE()` | 纯虚，`0xfffffe000a12046c` |
-| 268、269 | `0xe49c`、`0xdb0b` | `IOReturn POWER_ON()`、`IOReturn POWER_OFF()` | 纯虚，`0xfffffe000a11974c`、`0xfffffe000a119ca0` |
-| 270 | `0x57aa` | `void PARAMETERS()` | 纯虚，`0xfffffe000a110434` 调用，随后检查参数首字 |
-| 275 | `0x7bca` | `IOReturn CONTROLLER_RESET()` | 原实现 `0xfffffe000a11d42c`，`0xfffffe000a11dc64` 调用并检查返回值 |
-| 276 | `0x9f75` | `uint32_t`、无参数 | `0xfffffe000a127f90` 返回计数是否非零，上游保留此实现 |
-| 277、278 | `0x2ab9`、`0xa1a7` | `uint32_t PERIODIC_USAGE()`、`void PERIODIC_SET(uint32_t)` | 纯虚，`0xfffffe000a115948` 返回值传给 `0xfffffe000a115984` |
+| 179 | `0x0e01` | `bool connectedWithAccessoryCable()`（KEEP_CONFIGURATIONS） | 纯虚，Family 在 `0xfffffe000a101a84` 选择配置处理路径 |
+| 227 | `0x8455` | `uint32_t IOUSBDeviceController::defaultPowerState()`（DESIRED_POWER） | 原实现 `0xfffffe000a0fb2d8`，Family 在 `0xfffffe000a0fa6ac` 调用 |
+| 267 | `0x2ece` | `bool connectedToUSBHost()`（TRANSPORT_ACTIVE） | 纯虚，`0xfffffe000a12046c` |
+| 268、269 | `0xe49c`、`0xdb0b` | `IOReturn powerOn()`、`IOReturn powerOff()`（POWER_ON、POWER_OFF） | 纯虚，`0xfffffe000a11974c`、`0xfffffe000a119ca0` |
+| 270 | `0x57aa` | `void initializePlatformSettings()`（PARAMETERS） | 纯虚，`0xfffffe000a110434` 调用，随后检查参数首字 |
+| 275 | `0x7bca` | `IOReturn controllerReset()`（CONTROLLER_RESET） | 原实现 `0xfffffe000a11d42c`，`0xfffffe000a11dc64` 调用并检查返回值 |
+| 276 | `0x9f75` | `uint32_t periodicTrafficActive()` | `0xfffffe000a127f90` 返回计数是否非零，上游保留此实现 |
+| 277、278 | `0x2ab9`、`0xa1a7` | `uint32_t getPeriodicBandwidthUsage()`、`void updateSystemPowerManagement(XDCIPeriodicBandwidthUsage)`（PERIODIC_USAGE、PERIODIC_SET） | 纯虚，`0xfffffe000a115948` 返回值传给 `0xfffffe000a115984` |
 
 ### 5.3 延迟注册所需的现成能力
 
@@ -173,7 +175,7 @@ loader 的 `boot_args.virtBase=0xfffffff004000000`。原内核最高段末端相
 ### 6.1 Mapper 查询
 
 - 父类 start 在 `0xfffffe000a0f88d0` 保存 provider，`0xfffffe000a0f8cfc` 以该对象调用 `0xfffffe000adf7120`，结果存入 `this+0x3d8`。目标以索引 0 进入 `0xfffffe000adf712c` 并查询 `iommu-parent`。与 `iokit/Kernel/IOMapper.cpp:168` 对照一致。
-- 有 mapper 时读虚表偏移 `0x548`，发布 `MapperPageSize`。无 mapper 分支可以继续到 `0xfffffe000a0f8f30`。XDCI 在 `0xfffffe000a110498`、`0xfffffe000a1104b4` 把它传给两次分配，Family 在 `0xfffffe000a0fd35c` 将其放入 x6 传给 DMA 命令创建路径。默认回退可能绕开设备私有映射，因此应在进入 start 前检查。
+- 有 mapper 时读虚表偏移 `0x548`，发布 `MapperPageSize`。无 mapper 分支可以继续到 `0xfffffe000a0f8f30`。XDCI 在 `0xfffffe000a110498`、`0xfffffe000a1104b4` 把它传给两次分配，Family 在 `0xfffffe000a0fd35c` 将其放入 x6 传给 DMA 命令创建路径。已选定的[恒等映射](../plan/2026-12-20-native-usb-design.md#63-恒等映射)使用无 mapper 分支，进入 start 前要确认没有全局 mapper。
 - `IOMapper::copyMapperForDeviceWithIndex` 接受直接的 IOMapper 对象，传 OSData 时查 `gIOMapperIDKey` 并等待匹配。`IOMapper::start` 仅在 `fIsSystem` 为真时替换 `gSystem`。`IODMACommand.cpp:293` 在未给 mapper 且允许映射时查询全局 mapper。
 
 ### 6.2 描述符与命令
@@ -190,6 +192,7 @@ loader 的 `boot_args.virtBase=0xfffffff004000000`。原内核最高段末端相
 `AppleUSBDeviceMux` 的 `newSession` 在 `0xfffffe00096a33bc` 构造长度 16、AF_INET 的 sockaddr，从会话 `+0x18` 复制两字节端口，写入小端字 `0x0100007f`，即 IPv4 回环 `127.0.0.1`。`0xfffffe00096a33ec` 调用第 3 节的连接函数。端口来自会话，62078 只用于 lockdown 入口。组件还包含 `handleMuxVersionInput`、`handleMuxTCPInput`、`IOSocketEventSource` 和接口激活、停用消息。
 
 - 原版 `lockdownd` 在 `0x1000173d4` 匹配并释放 `AppleUSBDeviceMux` 服务，`0x100025f40` 注册通知，`0x100025fc0` 匹配 `IOUSBDeviceInterface`。唯一直接 `IOServiceOpen` 调用 `0x1000abeb4` 遍历从 `0x10011e808` 开始、步长 `0xa8` 的存储控制器表。`0x10008f328` 和 `0x10008f41c` 的结构体调用属于 CoreDebugTunnel 路径。
+- `lockdownd` 接受回环连接前检查对端进程号为 0，并要求 `AppleUSBDeviceMux` 服务存在，用户态转发会被拒绝，见[可行性 §6](2026-12-25-native-usb-feasibility.md#6-配对对连接来源的要求)。
 - 原版启动事件包含 `com.apple.lockdown.USBHost`，匹配 `IOResources` 的 `AppleUSBCableType=USBHost`，另三项 USB2.Device、USB3.Device、KIS 匹配 `IOPortTransportState`。`userland/build.sh:91` 在未显式传 JOBS 时加入 lockdown。`mkjobs.py:335` 保留 Unix socket、限制两种 IP 回环并删除 RemoteServices、LaunchEvents、RunAtLoad。缺少继承的 IP socket 会导致自行监听通配地址，见该处注释和 `userland/test_mkjobs.py`。
 - 本地 `userland/root/xpc/launchd.plist` 是 30 项的基础缓存，含 lockdown，未见 configd。`tools/k90auto/package.py:add_rest_jobs` 默认另跑 `mkjobs.py --rest` 并检查标签和 Mach 服务冲突。该路径删除 KeepAlive 等启动条件。基础缓存、原版 plist 和最终载荷分开核对。
 
