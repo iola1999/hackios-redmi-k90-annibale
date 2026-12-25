@@ -1,8 +1,8 @@
-# 当前刷入 iOS 启用 Touch ID 的可行性与门槛（2026-12-25）
+# 当前刷入 iOS 启用 Touch ID 的可行性、门槛与实现进展（2026-12-25）
 
 [P15 外设待办](../backlog/platform.md) · [Touch ID 分阶段设计](../plan/2026-12-20-touchid-fingerprint-design.md) · [S33 软件锁屏密码](2026-12-19-s33-passcode-ratchet.md) · [NFC 可行性（共用 QTEE 通道）](2026-12-25-nfc-access-card-feasibility.md)
 
-本文在 [2026-12-20 设计](../plan/2026-12-20-touchid-fingerprint-design.md) 只读分析的基础上，补齐同版原厂分区、高通 `devcfg`/`keymaster64`/TA 与 iOS 26.6.2 锁屏解锁及 `BiometricSupport` 反编译核对，给出能否启用、门槛位置、精确契约与各等级改造范围。全程未操作真机。
+本文第 1～9 节在 [2026-12-20 设计](../plan/2026-12-20-touchid-fingerprint-design.md) 只读分析的基础上，补齐同版原厂分区、高通 `devcfg`/`keymaster64`/TA 与 iOS 26.6.2 锁屏解锁及 `BiometricSupport` 反编译核对；第 10 节记录 2026-12-25 至 12-26 的内核／用户态落地与五批真机实测结果。
 
 ## 1. 结论
 
@@ -11,11 +11,11 @@ K90 的屏下指纹是高通超声波方案，采集、特征提取、比对与�
 | 目标 | 判断 | 门槛所在 |
 |---|---|---|
 | 沿用 Apple 原生 Mesa 传感器与 SEP | ❌ 不可行 | K90 无 Apple Mesa 传感器、无 SEP、无 Apple 签名指纹固件 |
-| 超声波硬件 bring-up（上电、IRQ/IPC、屏下提示区） | 🔍 原厂依据已核实 | `ldob16`（3300 mV）+ GPIO164（1.8 V）+ GPIO85 下降沿 IPC 已定因；`QUPv3_1 SE4` 为 `AC_TZ` 静态独占，无需 HLOS 让出 SPI |
-| `BiometricKit` 识别设备、录入、比对（Level 1A） | 🔍 契约已核实，待编码与真机验证 | 需内核 `loadFromRegion` 外部 TA 加载、APFS 持久化 SFS 域与指纹控制面驱动；用户态需继承 `BiometricKitXPCServer` 的 `libBKDM1.dylib`、单文件 `bindfs` 部署、`mesa` 任务与 loader `mesa` 节点 |
-| 设置页录入 + 应用 `LAContext` 生物识别（Level 1B） | 🔍 令牌链与 ACM 接口已定位 | 经 `keymaster64` 两步共享 HMAC 协商 + 独立非零 UID 槽位获取 `hw_auth_token_t`；`MiniACM` 补齐生物识别凭据校验 |
-| 锁屏指纹解锁（Level 2，已定目标） | ✅ 目标锁定，调用链已静态打通 | 无 SEP，解锁凭据由软件信任产生，安全等级低于原生 iPhone；`MiniAppleKeyStore` 支持 `sls = 7`（`BioUnlocked`）两段式空口令解锁，落地路径见第 9 节 |
-| 钥匙串生物识别 ACL（Level 2 后续） | 🔍 后续部分 | 需 `MiniACM` 在存在可信匹配时按 `biometryCurrentSet`/`biometryAny` 放行 |
+| 超声波硬件 bring-up（上电、IRQ/IPC、屏下提示区） | ✅ 真机已验证 | `ldob16`（3300 mV）+ GPIO164（1.8 V）+ GPIO85 下降沿 IPC + Goodix `0xd2`（`GOODIX_CMD_FOD_ATTN`）驱动 `TIC`/`INTR2` 引脚；`fpapp` 读回 `chip_id = 0x2400100`，`fingerpr_ann` 握手 `QFP Sensor:100x110` 正常 |
+| `BiometricKit` 识别设备、录入、比对（Level 1A） | 🔍 栈已落地并完成裸玻璃 BGE 校准，待人工手指完成全流程录入 | 已落地 `loadFromRegion` 分段 MBN 加载、`lid 0x0a` + `lid 0x7000` APFS 持久化、`PANEL_ID="P11"` 分阶段初始化、裸玻璃 20 基向量 BGE 自动校准、`libBKDM1.dylib` 与 `/arm-io/mesa` 节点 |
+| 设置页录入 + 应用 `LAContext` 生物识别（Level 1B） | 🔍 令牌链已真机闭环，待人工手指复测录入与鉴权 | `keymaster64` 两步共享 HMAC 协商 + QCBOR `uid = 501` Gatekeeper 80 字节 `verify_auth_token` 已在真机通过 `fingerpr_ann` 验签；`MiniACM` 生物识别凭据校验已通过宿主单测 |
+| 锁屏指纹解锁（Level 2，已定目标） | 🔍 内核与服务链路已就绪，待人工手指录入后实测 | `MiniAppleKeyStore` `sls = 7`（`BioUnlocked`）两段式空口令解锁与冷启动 BFU 密码拦截已落地，待录入模板后实测锁屏一触即解 |
+| 钥匙串生物识别 ACL（Level 2 后续） | 🔍 内核策略已落地，待随录入模板一并实测 | `MiniACM` `VerifyAclConstraint*` 已按 `biometryCurrentSet`/`biometryAny` 与集合哈希校验，宿主单测成功 |
 
 **2026-12-25 已定目标：做到锁屏指纹解锁。** 用户确认不追求绝对安全，接受本机无法实现 Apple SEP、解锁凭据由软件信任产生、安全等级低于原生 iPhone 的前提。Apple Pay、硬件证明与 SEP 绑定密钥不在范围，钥匙串生物识别 ACL 作为 Level 2 的后续部分。落地路径与软件信任边界见第 9 节。
 
@@ -176,4 +176,24 @@ K90 的屏下指纹是高通超声波方案，采集、特征提取、比对与�
 
 ### 9.5 推进顺序与真机边界
 
-离线阶段可先完成全部宿主测试与编译验证：`MiniAppleKeyStore` `BioUnlocked`（`sls = 7`）两段式握手及异常边界宿主测试、`MiniACM` 生物识别凭据分支宿主测试、`libBKDM1` 骨架与 3060 字节对齐数据生成测试，以及 APFS 持久化 SFS 映射与 `loadFromRegion` 编译检查。涉及真机的四项验证（第 8 节清单）及后续录入/解锁实测，执行前均先向用户确认，不在本轮进行。
+离线阶段可先完成全部宿主测试与编译验证：`MiniAppleKeyStore` `BioUnlocked`（`sls = 7`）两段式握手及异常边界宿主测试、`MiniACM` 生物识别凭据分支宿主测试、`libBKDM1` 骨架与 3060 字节对齐数据生成测试，以及 APFS 持久化 SFS 映射与 `loadFromRegion` 编译检查。涉及真机的四项验证（第 8 节清单）及后续录入/解锁实测，执行前均先向用户确认。
+
+## 10. 2026-12-25 至 12-26 实现与真机分批验证
+
+获得真机验证授权后，按第 7～9 节架构在内核、用户态与打包脚本落地完整 Touch ID 软件栈（默认 `mesa=1`），经 6 组宿主单测（`test-annibale-fp.py`、`test-annibale-qtee.py`、`test-mini-aks.py`、`test-mini-acm.py`、`test-annibale-chip-sleep.py`、`test-bkdm1-align.py`）与五批真机轮次（`fp-stage1..3`、`fp-b2r1..3`、`fp-b3r1..3`、`fp-b4r1..3`、`fp-b5r1..3`）逐步打通并修正五项实测协议契约：
+
+- **双监听器存储与 64 KiB 分块 APFS 落盘**：
+  - `fingerpr_ann` 同时访问 `lid 0x0a`（`FSStorage`，读写 `/persist/fingerprint/*`）与 `lid 0x7000`（`GPFILE_SERVICE`，`cmnlib` 的 `qsee_sfs_*` 将加密模板写入 `app_fp_ios/`）。
+  - `annibale_qtee_fs.inc` 与 `annibale_qtee_persist.inc` 同时承接两路监听器，按 64 KiB 分块同步写入 `/private/var/annibale/fingerprint/sfs_{a,b}.bin` 与 `persist_{a,b}.bin`，原厂 UFS `persist` 分区全程保持只读。
+  - 内存 VFS 拒绝创建 `/data/vendor/fpdump*` 调试目录以保持 `bge_cal_directory` 指向 `/persist/fingerprint`，且对 `/persist/fingerprint/meta/bge_00000*` 的删除操作不写跨重启墓碑记录。
+- **`keymaster64` 加载顺序与 QCBOR `uid = 501` 80 字节令牌链**：
+  - `GET_AUTH_TOKEN_KEY`（`0x205`）要求 `fingerpr_ann`（Mink 应用名 `fingerprint`）先通过页对齐 `loadFromRegion` 驻留于 QTEE，随后执行两步共享 HMAC 协商（`0x20e`、`0x20f`）与跨 TA 密钥封装。
+  - `keymaster64` 的 `GK_ENROLL`（`0x21001`）采用不定长 QCBOR map（`0xbf ... 0xff`），产出句柄持久化于 `/private/var/annibale/fingerprint/gk_ios_501.bin`（112 字节）。
+  - `fingerpr_ann` 的 `exec_verify_auth_token`（`cmd 312`）请求体为 80 字节（偏移 `+4` 为 1 字节版本 `1`、偏移 `+8` 为 69 字节 `hw_auth_token_t`、偏移 `+76` 为长度 `69`），已在真机通过验签。
+- **Goodix `0xd2` FOD 按压联动与 `nodevis.c` v3 单调节点契约**：QFS4008 配置 `intr2-side-config = "TIC"`，手指落入 `TEAV` 超声波采样窗 `(479, 1817)–(675, 1999)` 时，`annibale_goodix.c` 下发 `0xd2`（`GOODIX_CMD_FOD_ATTN`）拉动硬件 `TIC`/`INTR2` 线并保留真实触点坐标，`fp-b4r1` 实测首次完成超声波特征入库并触发设置页录入震动（`cap = 2, pct = 6%, rem = 14/16`）。随后定位设置闪退来自 `BiometricKit` 的 `nodevis.c`（`sub_1CB07A5CC`）要求每次 `pullAlignmentData` 的 `num_nodes` 严格单调递增 `+1`（`new_node_idx == num_nodes - 1`），`bkdm1_alignment.h` 改为逐次递增 1 个节点后闪退消除。
+- **出厂 13 基向量 BGE 矩阵被删根因**：`fp-b5r2` 追踪确认连续报 `cap = -2`（「完全覆盖主屏幕按钮」）的原因是出厂 UFS `persist` 分区的 4 份超声波背景回波减除矩阵 `bge_00000{0,1,2,3}00.dat`（各 `152,392` 字节，`OS3.0.24.0` 产线标定）采用 13 基向量，而 `OS3.0.303.0` 版 `fingerpr_ann.elf` 将小米策略 `0x23b`（`SCAN_POLICY_BGE_CALIB_NUM_BASIS_VECTORS`）固定为 20，在 `load_bge_bins`（`cmd 384`）校验 `13 != 20` 时将 4 份旧文件全部删除，导致内存无裸玻璃背景减除矩阵。
+- **`fp-b5r3` 分阶段 `PANEL_ID="P11"` 与裸玻璃校准实测闭环**：
+  - `annibale_fp_km.inc` 改用分阶段 `open_framework_ver`（`cmd 379` v2），在 Stage 1 初始化配置表后、Stage 2 `Ontario_Initialize` 读取面板参数前经 `set_config_value_ver`（`cmd 303` v1）写入 `PANEL_ID="P11"`，消除 `overwrite_apply_emi_workaround` 报错（`ta_diag[init] errs=0`）。
+  - 检测到 `bge_00000{0,1,2,3}00.dat` 缺失且无手指按压（`fod_down == 0`）时，驱动自动调用 `exec_calib_and_test_ver`（`cmd 335` v1，`test_id = 0` 与 `test_id = 16` `bge_engine_calibration`，`buf_ver = 11`，长度 268 字节）。
+  - `fp-b5r3` 真机首次 `fptool probe` 经 16 轮裸玻璃采样生成 4 份 20 基向量 BGE 矩阵（单文件 `234,376` 字节，`persist_a.bin` 共 `939,757` 字节落盘 APFS）并以 `iters=4` 载入内存；第二次 `fptool probe` 耗时 `938 ms`，直接以 `load_bge_bins st=0 prog=1000 iters=4 has_bins=1` 载入全部矩阵且零 `unlink`，探针结束后传感器断电回归 `powered=0`。
+- **剩余人工手指验收项**：设备已留机在 iOS 运行态（已设置 6 位锁屏密码，20 基向量 BGE 矩阵已持久化），待人工手指按压屏下感应区完成设置页 16 步录入与二阶段握姿扩展、锁屏一触指纹解锁（`sls = 7`）、`LAContext` 应用生物识别、重启后模板恢复及切回 B 槽 Android 双系统互不影响实测。

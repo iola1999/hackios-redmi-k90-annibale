@@ -35,7 +35,7 @@ import subprocess
 import sys
 import zlib
 
-import package_bluetooth, package_video
+import package_bluetooth, package_touchid, package_video
 from package_diagnostics import enabled_probes, extension_environment
 
 HERE = Path(__file__).resolve().parent        # tools/k90auto/
@@ -248,12 +248,13 @@ EXTRA_JOBS = ["com.apple.chronod.plist", "com.apple.PosterBoard.plist",
               "com.apple.replicatord.plist", "com.apple.mobile.installd.plist",
               "com.apple.biomed.plist", "com.apple.ReportCrash.plist", "com.apple.linkd.plist",
               "com.apple.contextstored.plist", "com.apple.dasd.plist",
-              "com.apple.appprotectiond.plist", ORIENTD_JOB]
+              "com.apple.appprotectiond.plist",
+              *([package_touchid.JOB] if package_touchid.ENABLED else []), ORIENTD_JOB]
 # Keep Apple's on-demand MachService/ExceptionServer triggers without forcing RunAtLoad (biomed,
-# ReportCrash, linkd, contextstored, dasd, appprotectiond); com.apple.biomesyncd is omitted.
+# ReportCrash, linkd, contextstored, dasd, appprotectiond, biometrickitd.mesa); com.apple.biomesyncd is omitted.
 ON_DEMAND_JOBS = {"com.apple.biomed.plist", "com.apple.ReportCrash.plist", "com.apple.linkd.plist",
                   "com.apple.contextstored.plist", "com.apple.dasd.plist",
-                  "com.apple.appprotectiond.plist"}
+                  "com.apple.appprotectiond.plist", package_touchid.JOB}
 # installd's stock plist specifies _installd, which is absent in the boot skeleton; run as root so
 # LaunchServices and pluginkit can resolve application and widget extension records.
 JOB_USERS = {"com.apple.mobile.installd.plist": "root"}
@@ -757,6 +758,10 @@ def main():
     bluetool = OUT / "bluetool"
     if BLUETOOTH:
         commands["bluetool"] = build(BLUETOOL_SOURCES, "", BLUETOOL_FLAGS, bluetool, dynamic=False)
+    bkdm1, fptool = OUT / "libBKDM1.dylib", OUT / "fptool"
+    if package_touchid.ENABLED:
+        bkdm1, fptool, fp_cmds = package_touchid.build_all(build, sha, SRC_ROOT, OUT)
+        commands.update(fp_cmds)
     ax = OUT / "libannibale-ax.dylib"
     if AX_PROCESSES:
         commands["ax"] = build(AX_SOURCES, "/annibale/lib/libannibale-ax.dylib", AX_FLAGS, ax)
@@ -787,6 +792,7 @@ def main():
                             *(MESCAL_SOURCES + MESCAL_HEADERS + SAPD_INPUTS if MESCAL else []),
                             *(AUDIO_SOURCES + ["userland/src/services/audio_plugin_actuator.inc"] if AUDIO else []),
                             *(BLUETOOL_SOURCES if BLUETOOTH else []), *(["userland/mkcommcenter.py"] if BB_PATCH_COMM_CENTER else []),
+                            *(package_touchid.BKDM1_SOURCES + package_touchid.FPTOOL_SOURCES + package_touchid.HEADERS if package_touchid.ENABLED else []),
                             "userland/src/inject/inject_sb26_airdrop.inc",
                             "userland/src/inject/inject_sb26_loc.inc", "userland/src/inject/inject_sb26_layers_extra.inc",
                             "userland/src/inject/sb_metal_registration_sequence.inc",
@@ -892,6 +898,9 @@ def main():
     if BLUETOOTH:
         shutil.copy2(bluetool, dest / "bin/bluetool")
         package_bluetooth.patch_bluetoothd(WORKSPACE / "ios26/rootfs/usr/sbin/bluetoothd", dest / "bin/bluetoothd")
+    if package_touchid.ENABLED:
+        shutil.copy2(bkdm1, dest / "lib/libBKDM1.dylib")
+        shutil.copy2(fptool, dest / "bin/fptool")
     if BB_PATCH_COMM_CENTER:
         with (OUT / "mkcommcenter.log").open("w") as log:
             subprocess.run([sys.executable, str(SRC_ROOT / "userland/mkcommcenter.py"), str(COMM_CENTER_SOURCE), str(OUT / "CommCenter.bbpatched")], stdout=log, stderr=log, check=True, cwd=SRC_ROOT)
@@ -1004,12 +1013,14 @@ def main():
                           ("/lib/libannibalemetal.dylib", driver),
                           ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd),
                           ("/lib/libannibale-app.dylib", app),
+                          *([("/lib/libBKDM1.dylib", bkdm1), ("/bin/fptool", fptool)] if package_touchid.ENABLED else ()),
                           *([("/lib/libannibale-mescal.dylib", mescal)] if MESCAL else ())):
         assert after[name]["sha256"] == sha(product), \
             f"{name} in root.apfs is not what this pack built"
     added = (added_job_paths(before)
              | ({"/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/video_encode_test"} - set(before)) | ({"/bin/lsprobe"} if PROBE and "/bin/lsprobe" not in before else set())
              | ({"/bin/bluetool", "/bin/bluetoothd"} - set(before) if BLUETOOTH else set()) | ({"/lib/CommCenter"} - set(before) if BB_PATCH_COMM_CENTER else set())
+             | ({"/lib/libBKDM1.dylib", "/bin/fptool"} - set(before) if package_touchid.ENABLED else set())
              | (({"/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test", "/bin/metal_reflection_test"} | ({"/share/av-test-4s.mp4"} if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else set())) - set(before))
              | ({"/fw"} - set(before) if (WIFI_FW or BT_FW or IRIS_FW) else set())
              | ({"/fw/" + name for name in [*WIFI_FW_FILES, WIFI_CONTROL]} - set(before) if WIFI_FW else set())
@@ -1042,6 +1053,7 @@ def main():
                 *(["/lib", "/lib/libannibale-mescal.dylib"] if MESCAL else []),
                 *([AUDIO_PLUGIN] if AUDIO else []),
                 *(["/bin/bluetool", "/bin/bluetoothd"] if BLUETOOTH else []), *(["/lib/CommCenter"] if BB_PATCH_COMM_CENTER else []),
+                *(["/lib", "/lib/libBKDM1.dylib", "/bin", "/bin/fptool"] if package_touchid.ENABLED else []),
                 "/etc/inject.conf",
                 "/etc/rc.jobs", "/" + JOB, *(["/" + ICON_JOB] if ICON_METAL else []),
                 "/xpc/launchd.plist", *["/bin/" + program.name for program in EXTRA_PROGRAMS],
@@ -1088,7 +1100,7 @@ def main():
             continue
         extra = plistlib.loads(bodies["/LaunchDaemons/" + name])
         if name in ON_DEMAND_JOBS:
-            assert "RunAtLoad" not in extra and extra["EnablePressuredExit"] is True, name
+            assert "RunAtLoad" not in extra and extra["EnablePressuredExit"] is (name != package_touchid.JOB), name
             assert extra["MachServices"], name
             continue
         assert extra["KeepAlive"] is (name == ORIENTD_JOB), name
