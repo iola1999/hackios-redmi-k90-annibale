@@ -167,6 +167,7 @@
 - [K90 原生 USB 设备模式技术设计（2026-12-20）](plan/2026-12-20-native-usb-design.md)：23G90 预链接限制与紧凑布局、XDCI 延迟注册、固件交接与复位、USB2 设备模式及 P26 验收顺序。镜像引用、板级参数和用户态调用见 [S8 静态分析](analysis/2026-12-01-rca-s8-native-usb.md)。
 - [K90 蓝牙 HCI、配对与 A2DP 接入方案与详细设计（2026-12-20）](plan/2026-12-20-bluetooth-design.md) 记录 23G90 的 H4 字节流、Skywalk 选项、配对存储和音频等待判据，附 115200 与 3 Mbaud 同载荷对照、故障定位和回退命令。
 - [K90 显示：硬件 VSync 与 HBM／EDR 亮度详细设计（2026-12-20）](plan/2026-12-20-display-vsync-brightness-design.md)：`TEAR_COUNT` 高低 16 位语义、硬件刷新通知的传递路径、HBM 命令对与正常档分界、`edr-max-nits`／headroom 发布、温控限幅与逐帧亮度契约，含文件落点、开关与分轮验收判据。
+- [iOS 模拟门禁卡的可行性评估与实施方案（2026-12-25）](analysis/2026-12-25-nfc-access-card-feasibility.md)：评估原生 Apple Wallet 路径、独立 iOS 卡片管理（备选）与 SN220U 上电初始化及 eSE 静默刷卡（当前主线），给出 QTEE N0 归属查询、开漏 I2C、最小 NCI 2.x 监听序列与分步验证顺序。
 - [K90 非苹果标准外设接入方案与详细设计（2026-12-20）](plan/2026-12-20-nonstandard-peripherals-design.md) 给出红外 HAL 波形与 SE15 发送、NFC 资源归属和标签读取、23G90 原生服务依赖、Type-C 模拟开关、HL7603 升压旁路与功放分型的实施和验收步骤。
 - [K90 红外遥控：编码来源、App 与内核接口（2026-12-25）](plan/2026-12-25-ir-remote-app-design.md)：小米电视协议与按键码、移动机顶盒 4 套候选码、试码未命中时的获取方法、驱动与 App 的代码位置、对原内核设计的调整，以及真机验证步骤。
 - [BBUpdater 第二阶段与 Sahara 通道只读分析（2026-11-30）](analysis/2026-11-30-ro-baseband-sahara.md)：Sahara 包格式、第二阶段时序与超时、libPCITransport 通道参数，以及在桥里模拟 SBL 的最小路径和边界。
