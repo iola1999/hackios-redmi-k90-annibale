@@ -1,6 +1,6 @@
 # iOS 模拟门禁卡的可行性评估与实施方案
 
-2026-12-25 的静态深入分析，适用范围为 REDMI K90（`annibale`、SM8750、NXP SN220U）、XNU 12377 与 iOS 26.6.2（23G90、V57AP），全程未操作真机硬件。交通卡与银行卡不在评估范围内。硬件资源总表、归属查询前置规范与普通标签读取设计见[外设设计 §5～§7](../plan/2026-12-20-nonstandard-peripherals-design.md#5-nfc-资源与传输)及[硬件图谱 §8](annibale-hw-map.md#8-i2c--spi-总线总表qup-geni-序列引擎)。
+2026-12-25 的可行性评估、实施方案与首批无卡实机联调记录，适用范围为 REDMI K90（`annibale`、SM8750、NXP SN220U）、XNU 12377 与 iOS 26.6.2（23G90、V57AP）。交通卡与银行卡不在评估范围内。硬件资源总表、归属查询前置规范与普通标签读取设计见[外设设计 §5～§7](../plan/2026-12-20-nonstandard-peripherals-design.md#5-nfc-资源与传输)及[硬件图谱 §8](annibale-hw-map.md#8-i2c--spi-总线总表qup-geni-序列引擎)。
 
 ## 1. 结论与决策建议
 
@@ -10,7 +10,7 @@
 | 方向二（路径 A）：独立 iOS App 写入、复制或删除 SN220U eSE 门禁卡 | ❌ 不可行 | SN220U JCOP eSE 的虚拟卡创建、扇区个性化与删除强制要求 SCP03／SEMS／M4M 双向认证，密钥仅存于小米远程 TSM 服务器（第 3.2 节） |
 | 方向二（路径 A）：独立 iOS App 查看并切换 Android 已开通的 eSE 卡片 | ⚠️ 部分可能，🔍 未实测 | GlobalPlatform CRS（`A00000015143525300`）列表查询与切卡无需 SCP 认证，但仅返回原始 AID（无钱包名称），且依赖 K90 `eSE2` 通道可达性与小米虚拟卡 CRS 策略（第 3.2 节） |
 | 方向二（路径 B）：独立 iOS App 通过 NFCC／DH HCE 管理门禁卡 | ⚠️ 仅限特定卡型 | 纯 UID 卡与无密钥或已知密钥的 ISO-DEP Type 4A 卡支持 ✅ 本地增删改查；未加密（默认密钥 `FF..FF`）与加密 MIFARE Classic 均 ❌ 不可行，监听模式 Crypto1 与加密 9 位奇偶校验无法发往 DH（第 3.3 节） |
-| 方向三：iOS 最小化 NFC 上电与 eSE 路由初始化，静默刷 Android 默认门禁卡 | ✅ 推荐基线（当前主线，优先推进） | 刷卡由 SN220U 与内置 eSE 自主应答。先按第 6 节步骤 0 核实关机卡模拟重启后是否直接可用，再按步骤 1～3 补齐 QTEE N0、开漏 I2C 与最小 NCI 2.x 监听路由（第 4～5 节） |
+| 方向三：iOS 最小化 NFC 上电与 eSE 路由初始化，静默刷 Android 默认门禁卡 | ✅ 推荐基线（当前主线，优先推进） | 刷卡由 SN220U 与内置 eSE 自主应答。步骤 1～3 无卡控制面（QTEE N0、开漏 I2C 与最小 NCI 2.x 监听路由）已在 K90 实机通过，待按第 6 节补测步骤 0 开卡基线与真实门禁刷卡（第 4～6 节） |
 
 125 kHz ID 卡频率不同，本机 13.56 MHz 射频硬件无法模拟；受未知发卡方或 SAM 密钥保护的 CPU／DESFire 卡无法复制。
 
@@ -83,7 +83,7 @@ K90 现有启动配置下，`SecureElement` 与 `NFCRadio` 均返回假。
 | 终端名 | 物理与协议通路 | 原厂配置依据 | XNU 可达性与待核项 |
 |---|---|---|---|
 | `eSE1` | SPI 经 QTEE／TrustZone | `android.hardware.secure_element-service.qti` + `libGPQeSE.so`；`libnfc-nxp.conf` 中 `NXP_SPI_SE_TERMINAL_NUM="eSE1"`、`NXP_P61_LS/JCOP_DEFAULT_INTERFACE=0x02` | 无 HLOS `/dev/p73` 节点，走 QTEE 转发，XNU 侧不具备现成接口 |
-| `eSE2` | NCI Wired Mode 经 I2C `/dev/nq-nci` | `NXP_NFC_SE_TERMINAL_NUM="eSE2"`、`DEVICE_HOST_ALLOW_LIST={02, 80, 81, C0}`、`OFF_HOST_ESE_PIPE_ID=0x16`、`NXP_GP_AMD_I_SEMS_SUPPORTED=0x01` 与 `A0 EC 01 01`、`A0 ED 01 01` | 按 NXP 栈（`WiredSe.cpp`、`phNxpNciHal_WiredSeIface.cc`），AP 可经同一条 I2C 总线通过 NCI HCI（`0x01`）APDU 门 `0xF0` 与 eSE 主机 `0xC0` 收发 ISO-7816-4 APDU；🔍 需在 N1 读出 `62 00` 后实测是否受 `eSE1` 状态限制 |
+| `eSE2` | NCI Wired Mode 经 I2C `/dev/nq-nci` | `NXP_NFC_SE_TERMINAL_NUM="eSE2"`、`DEVICE_HOST_ALLOW_LIST={02, 80, 81, C0}`、`OFF_HOST_ESE_PIPE_ID=0x16`、`NXP_GP_AMD_I_SEMS_SUPPORTED=0x01` 与 `A0 EC 01 01`、`A0 ED 01 01` | 实测 `CORE_INIT_RSP` 报 `hci_net=0`，`62 00` 返回 `0x80`（`hci_host_id=0x02`）与 `0xC0`（`hci_host_id=0xC0`、`pwr_supply=0x01`）的协议列表均为空（`protos=[]`、`wired=0`），出厂默认配置未直接向 DH 暴露 NCI Wired Mode／APDU 通道；🔍 方向二 CRS 路径后续需核实是否依赖额外厂商扩展配置或 `eSE1` 通道 |
 
 ### 3.2 路径 A：SN220U eSE 卡片查看、切换与写入边界
 
@@ -138,16 +138,16 @@ Android 正常关机或重启且 NFC 开启时，`phNxpNciHal_configDiscShutdown
 
 `annibale.dts.gz`（24594～24607 行）中 `nq@28` 只列出 `reg = <0x28>`、`qcom,sn-irq = <&tlmm 75 0>`、`qcom,sn-ven = <&tlmm 34 0>`、`qcom,sn-clkreq = <&tlmm 35 0>`、`qcom,sn-szone = "enable"` 与 pinctrl `0x69e..0x6a1`，没有 `qcom,sn-vdd-1p8-supply`、`qcom,sn-firm` 和 `clocks` 属性。反汇编 `nxp-nci.ko` 的 `nfc_ldo_config`（`0x1dbc..0x1e48`）证实，缺少 regulator 属性时驱动直接置 `reg = NULL` 并返回 `0`。
 
-SN220U 的 `VBAT` 来自常在电池轨 `VPH_PWR`，1.8 V I/O 来自板级常开或共享轨（DTS 8860 行 `pm_v8f_l3` `L3F` 1800 mV 常开，XNU 也已投票开启 `ldob12` 与 `ldob15`；🔍 N0／N1 核查 GPIO32／33 空闲高电平确认 1.8 V 在线）。外部 38.4 MHz PLL 由硬件 `CLKREQ` 线（GPIO35）向 PMK8550 申请，`nxp-nci.ko` `nfc_post_init`（`0xd04..0xd98`）仅调用 `msm_gpio_mpm_wake_set(35, 1)`。`annibale_rpmh_sleep.inc:130` 在休眠初始化时将 `xo.lvl` 设为 `0`（同时保留 `MC0`／`SH0` 唤醒）；🔍 实机须在亮屏与 `SS3` 芯片休眠下确认无 `CORE_RESET_NTF` 触发码 `0xA4`（`INPUT_CLOCK_LOST`，`phNxpNciHal.h:71`）。
+SN220U 的 `VBAT` 来自常在电池轨 `VPH_PWR`，1.8 V I/O 来自板级常开或共享轨（DTS 8860 行 `pm_v8f_l3` `L3F` 1800 mV 常开，XNU 也已投票开启 `ldob12` 与 `ldob15`）。实机 N0／N1 已确认无需额外 RPMh 供电投票即可经 GPIO32／33 正常通信。外部 38.4 MHz PLL 由硬件 `CLKREQ` 线（GPIO35）向 PMK8550 申请，`nxp-nci.ko` `nfc_post_init`（`0xd04..0xd98`）仅调用 `msm_gpio_mpm_wake_set(35, 1)`。亮屏、熄屏锁屏与 20 s `usb-rest` 期间零 `0xA4`（`INPUT_CLOCK_LOST`）；`annibale_rpmh_sleep.inc:130` 在深睡时将 `xo.lvl` 设为 `0`，🔍 长待机进入 `SS3` 深度芯片休眠（`slept > 0`）后是否仍零 `0xA4` 待补测。
 
-TLMM 基址 `0x0f100000`（`CFG = pin × 0x1000`，`IO = +4`）。DTS 1251 行 `qcom,gpios-reserved` 为 `<36 37 38 39 74 48 49 50 51>`，不含 NFC 五个引脚；相邻 GPIO74 为 TZ 保留引脚，严禁触碰。各引脚经 `annibale.dts.gz` 与主线 `pinctrl-sm8750.c` 核对见下表。
+TLMM 基址 `0x0f100000`（`CFG = pin × 0x1000`，`IO = +4`）。DTS 1251 行 `qcom,gpios-reserved` 为 `<36 37 38 39 74 48 49 50 51>`，不含 NFC 五个引脚；相邻 GPIO74 为 TZ 保留引脚，驱动不映射也不触碰。核对 Linux 主线 `pinctrl-sm8750.c`、`pinctrl-msm.c`（`msm_pinmux_set_mux`）与本机实测冷态（`GPIO32..35 = 0x00000801`、`GPIO75 = 0x00000001`）后确认，bit 11（`0x800`）为只读 `EGPIO_PRESENT` 能力位，bit 12（`0x1000`）为可读写 `EGPIO_ENABLE`（`1` 交由 APSS TLMM，`0` 为冷复位／岛域态），bit 13（`0x2000`）为可读写 `I2C_PULL`（片上 2.2 kΩ 强上拉）。各引脚配置见下表。
 
-| 引脚与信号 | DTS 复用与电气配置 | `egpio` 能力 | XNU 访问约束与冲突核查 |
+| 引脚与信号 | DTS 复用与电气配置 | `egpio` 能力 | XNU 访问约束与实测核查 |
 |---|---|---|---|
-| GPIO32（SDA）／GPIO33（SCL） | 活动态 `qup1_se0` func 1、2 mA、上拉 `qcom,i2c_pull`；休眠态 func 0 | 支持（bit 11／12） | 操作前须确认 bit 11 == 0，严禁强写 bit 12；每次事务前后保存并恢复配置 |
-| GPIO34（VEN） | func 0、2 mA、无上下拉 | 支持（bit 11／12） | 仅在 N0 确认 AP 归属且 bit 11 == 0 后驱动输出 |
-| GPIO35（CLKREQ） | func 0、2 mA、无上下拉 | 支持（bit 11／12） | 现有内核引用全为只读（`annibale_sensors.c:364,855`、`annibale_sensors_probe.inc:115`、`annibale_sensors_scan.inc:310-311`），后置光感走 ADSP SSC（`is_dri=0`），无写入冲突；NFC 驱动保持只读，不改复用与方向 |
-| GPIO75（IRQ） | func 0、2 mA、下拉、高电平触发（`nxp-nci.ko:0x36a0` `flags=4`） | 无 | 同引脚 `qupv3_hub_i2c5`（`i2c@994000`，DTS 25834～25850 行，pinctrl 5082～5110 行）为 `disabled` |
+| GPIO32（SDA）／GPIO33（SCL） | 活动态 `qup1_se0` func 1、2 mA、`bias-pull-up` + `qcom,i2c_pull`；休眠态 func 0 | 支持（bit 11 RO、bit 12 R/W、bit 13 `I2C_PULL`） | 冷态 `0x00000801`（`PULL_DOWN=1`、`EGPIO_ENABLE=0`、`I2C_PULL=0`），故只读 N0 阶段 `io=0` 正常；N0 确认归属后开漏释放高电平写 `0x00003803`（`EGPIO_ENABLE=1`、`I2C_PULL=1`、`PULL_UP=3`），帧间停泊 `0x3803`，停机与无锁 `loader_return` 恢复冷态 `0x00000801` |
+| GPIO34（VEN） | func 0、2 mA、无上下拉 | 支持（bit 11 RO、bit 12 R/W） | 冷态 `0x00000801`；N0 确认 AP 归属与 `FUNC==0` 后先切 `EGPIO_ENABLE=1`（输入态）再写 `IO` 与 `OE=1`，校验读回 |
+| GPIO35（CLKREQ） | func 0、2 mA、无上下拉 | 支持（bit 11 RO、bit 12 R/W） | 实测全程保持 `0x00000801` 未改写；后置光感 `stk6a2x` 正常，无写入冲突 |
+| GPIO75（IRQ） | func 0、2 mA、下拉、高电平触发（`nxp-nci.ko:0x36a0` `flags=4`） | 无（bit 11 == 0） | 实测冷态即 `0x00000001`（与 `nfc_int_active` 一致）；NFC 驱动只读，同引脚 `qupv3_hub_i2c5` 为 `disabled` |
 
 ### 4.3 QUP1 SE0 时钟与 I2C 传输选型
 
@@ -157,7 +157,7 @@ TLMM 基址 `0x0f100000`（`CFG = pin × 0x1000`，`IO = +4`）。DTS 1251 行 `
 - SE0 时钟状态与根时钟：halt／CBCR 为 `GCC + 0x18004`（bit 31 = `CLK_OFF`），RCG 为 `GCC + 0x18014`（支持 DFS，`mnd_width=16`、`hid_width=5`，父源 0=XO 19.2 MHz、1=GPLL0 600 MHz、6=GPLL0_EVEN 300 MHz）。
 - 共享资源风险：`GCC + 0x52008` 目前被 `mhi_pcie_power.c:510,578,641`（bit 0..6）与 `annibale_touch_bus_private.h:175,220,227`（bit 18..21、24）以无锁 RMW 写入，`annibale_rpmh_sleep.inc:104` 在芯片休眠时还会把 `QUP1` 降为 `BCM_GONE`。参考 SE15 红外实测，GENI 引擎若被固件禁 FIFO 则须改走 SE DMA 与 SMMU 旁路。
 
-首批传输选用专用开漏 GPIO32／33 软件位翻转 I2C（与 `annibale_battery.c` 和 `annibale_audio_amp.c` 一致），避开 `GCC + 0x52008` 锁竞争与 GENI FIFO 风险。静默刷卡初始化仅需约 10 包 4～40 字节报文（100 kHz 下总耗时低于 30 ms），亮熄屏切换仅 4 字节（约 0.4 ms）。切入位翻转前须确认 `GCC + 0x18004` bit 31 在 1 s 内持续为 1 且 GPIO32／33 的 `egpio` bit 11 == 0，仅在 I2C 传输期间持 `annibale_busy(ANNIBALE_BUSY_NFC, true)`。驱动内部保留 `nfc_i2c_read/write` 边界，后续若有高吞吐读卡或 HCE 需求，再统一 `GCC + 0x52008` 锁并切换至 GENI SE0。
+首批传输采用专用开漏 GPIO32／33 软件位翻转 I2C（`annibale_nfc_i2c.inc`），避开 `GCC + 0x52008` 锁竞争与 GENI FIFO 风险。切入前由只读 N0 确认 `GCC + 0x18004` bit 31 在 1 s 内持续为 1（本机实测持续为 `0x88004000`）且 GPIO32／33／34 无复用冲突（`FUNC <= 1`、`VEN FUNC == 0`），仅在活跃 I2C／VEN 事务期间持 `annibale_busy(ANNIBALE_BUSY_NFC, true)`。实机 `nfctool init` 仅耗时 107～124 ms，`ce-start` 耗时 154～219 ms，待机 NACK 唤醒重试均一次通过且零短包。驱动内部保留 `nfc_i2c_read/write` 边界，后续若有高吞吐读卡或 HCE 需求，再统一 `GCC + 0x52008` 锁并切换至 GENI SE0。
 
 SN220U 线序核自 `nxp-nci.ko` 的 `i2c_read`（`0x29b0..0x2dd4`）与 `i2c_write`（`0x2ddc..0x30ac`）：7 位从地址 `0x28`（写 `0x50`、读 `0x51`），无寄存器偏移字节；读包分两段，先读 3 字节 NCI 头再连续读 `hdr[2]` 字节负载，第二段不再等 IRQ；写前若 GPIO75 为高则最多等待 5 次 × 3 ms；写遇 NACK 最多重试 5 次 × 3 ms，用于从待机唤醒芯片。
 
@@ -171,7 +171,13 @@ SN220U 线序核自 `nxp-nci.ko` 的 `i2c_read`（`0x29b0..0x2dd4`）与 `i2c_wr
 
 `qtee_invoke()`（`annibale_qtee.c:567-571`）会把 `bo[i].out_len` 截断为 `MIN((size_t)rlen, bo[i].size)`。为在保持线上 `bo[0].size = 1`（匹配 `nxp-nci.ko:0x454,0x470`）的同时检出 `rlen == 0` 与 `rlen > 1`，在 `struct qtee_buf_arg` 新增 `size_t raw_len` 保存原始 `rlen`。
 
-遵循[外设设计 §5.1](../plan/2026-12-20-nonstandard-peripherals-design.md#51-先判定是否允许接管)的默认拒绝原则，只有 `transport_err == 0 && open_res == 0 && invoke_res == 0 && raw_len == 1 && nfc_sec_state == 0` 映射为 `ANNIBALE_NFC_SEC_AP`。原厂驱动在 `open_res == 12`（`0x3c0`）和 `invoke_res == 10`（`0x4ac`）时分支返回可用（本地头文件无对应宏名，🔍 实机确认），N0 阶段仍一律归为 `ANNIBALE_NFC_SEC_UNKNOWN` 并记录完整五元组 `(transport_err, open_res, invoke_res, raw_len, nfc_sec_state)`，人工复核后再决定是否放行 N1。
+遵循[外设设计 §5.1](../plan/2026-12-20-nonstandard-peripherals-design.md#51-先判定是否允许接管)的默认拒绝原则，结合原厂 `nxp-nci.ko`（`.data+0x0` `secure_peripheral_not_found = 1`、`0x334..0x500` 与 `0x375c..0x379c`）反汇编及 K90 Round 1 实机读数（`transport_err=0, open_res=0 (obj=11), invoke_res=10, raw_len=0`），UID `0x108` 打开成功且 op `1` 对 `0x506` 返回 `10`（`0x0a`，Mink `Object_ERROR_USERBASE`，设备不在 TZ 安全外设表内）时，原厂在 `0x4ac` 保持 `secure_peripheral_not_found = 1` 并返回 `0`（`nfc secure_zone = false`），随后正常执行 `nfc_post_init()`。
+
+`annibale_qtee_nfc_secure_check()` 按以下三档返回归属判定并记录完整五元组。
+
+- `AP`：`transport_err == 0`、`open_res == 0`，且满足 `invoke_res == 0 && raw_len == 1 && sec_state == 0`，或 `invoke_res == 10`。
+- `SECURE`：`transport_err == 0`、`open_res == 0`、`invoke_res == 0`、`raw_len == 1` 且 `sec_state == 1`。
+- `UNKNOWN`：其余所有结果（含 `open_res == 12`、其他非零 `invoke_res`、异常长度或传输错误），一律拒绝后续操作。
 
 ## 5. 静默刷卡最小 NCI 2.x 序列与内核生命周期
 
@@ -183,49 +189,58 @@ SN220U 线序核自 `nxp-nci.ko` 的 `i2c_read`（`0x29b0..0x2dd4`）与 `i2c_wr
 2. `CORE_RESET_CMD`（强制保留配置）：发 `20 00 01 00` 后等 10 ms，严禁发 `0x01`（会清除 SN220U 闪存 RF 校准、38.4 MHz PLL 配置 `A0 11` 与 Android 路由）。收 RSP `40 00 01 00` 与 NTF `60 00 <len> 02 00 <ver>=0x20 <mfr_id> <mfr_len> <mfr_info...>`；遇到下载模式帧或 `0xA4`（时钟丢失）立即中止。
 3. `CORE_INIT_CMD`（NCI 2.x）：发 `20 01 02 00 00`，收 `40 01 <len> 00 <features[4]> ...`，确认 `status = 0x00`、最大控制负载长度与功耗子状态支持位。
 4. `RF_GET_LISTEN_MODE_ROUTING_CMD`：发 `21 02 00`，收 `41 02 01 00` 与 `61 02 ...`，用于诊断 Android 闪存路由留存情况并交叉核对线上 eSE `NFCEE_ID`。
-5. 动态发现 eSE（禁止硬编码 `NFCEE_ID`）：发 `22 00 00`（NCI 2.0 负载为 0 字节），收 `42 00 02 00 <num_nfcee>` 及对应条数 `62 00 <len> <nfcee_id> <status> ...`。`libnfc-nxp.conf` 逻辑 ID `0x01` 对应 eSE，线上 `NFCEE_ID` 通常为 `0xC0`、`0x82` 或 `0x86`（跳过 `0x01` HCI 网络与 `0x10` T4T NFCEE，🔍 N1 实测确认）。
-6. 启用 eSE（`NFCEE_MODE_SET_CMD`）：若 `<status> == 0x01`（已连接但停用），发 `22 01 02 <ese_id> 01`，收 RSP `42 01 01 00` 后必须等待 NTF `62 01 01 00`（`phNxpNciHal_ext.cc:332-337`），并收集 `RF_NFCEE_DISCOVERY_REQ_NTF`（`61 0A`）。电源链接默认保持 `0x00`，仅在 `61 0A` 要求时下发 `22 03 02 <ese_id> 01`。
-7. `RF_SET_LISTEN_MODE_ROUTING_CMD`：按 `61 0A` 报告的能力筛选技术项，功耗掩码采用原厂 `0x3B`，空 AID 默认兜底项采用 NCI 2.0 前缀匹配类型 `0x12`（`NFC_ROUTE_TAG_AID 0x02 | NCI_ROUTE_QUAL_LONG_SELECT 0x10`，核自 `RoutingManager.cpp:69,982-983` 与 `nfa_ee_act.cc:484-494`；启用 `NFA_AID_BLOCK_ROUTE` 时加 `0x40` 为 `0x52`）。典型 5 项完整报文（26 字节负载 `0x1A`：Tech A／B／F、Proto ISO-DEP `0x04`、空 AID 前缀兜底）见下方代码块，期望收 `41 01 01 00`。
-8. `RF_DISCOVER_CMD`（纯监听，零轮询）：发 `21 03 07 03  80 01  81 01  82 01`（Listen A、Listen B、Listen F，无 Poll 项，不主动发射射频场以降低待机功耗，对齐 `phNxpNciHal.cc:2684-2685`），期望收 `41 03 01 00`。
+5. 动态发现 eSE（禁止硬编码 `NFCEE_ID`）：发 `22 00 00`（NCI 2.0 负载为 0 字节），收 `42 00 02 00 <num_nfcee>` 及对应条数 `62 00 <len> <nfcee_id> <status> ...`。K90 实测返回 2 条 `62 00`：`0x80`（`DISABLED`、`protos=[]`、`hci_host_id=0x02`、`pwr_supply=0x00`）与 `0xC0`（`DISABLED`、`protos=[]`、`hci_host_id=0xC0`、`pwr_supply=0x01`），驱动动态选中 `0xC0`（跳过 `0x01`、`0x10` 与 `0x80`）。
+6. 启用 eSE（`NFCEE_MODE_SET_CMD`）：若 `<status> == 0x01`（已连接但停用），发 `22 01 02 <ese_id> 01`，收 RSP `42 01 01 00` 后必须等待 NTF `62 01 01 00`（`phNxpNciHal_ext.cc:332-337`），并收集 `RF_NFCEE_DISCOVERY_REQ_NTF`（`61 0A`）。K90 实测在 `42 01 01 00` 与 `62 01 01 00` 之间依次上报三条 `61 0A`（Listen A `0x80`／ISO-DEP `0x04`、Listen B `0x81`／ISO-DEP `0x04`、Listen F `0x82`／T3T `0x03`）。电源链接默认保持 `0x00`。
+7. `RF_SET_LISTEN_MODE_ROUTING_CMD`：按 `61 0A` 报告的能力筛选技术项，功耗掩码采用原厂 `0x3B`，空 AID 默认兜底项采用 NCI 2.0 前缀匹配类型 `0x12`（`NFC_ROUTE_TAG_AID 0x02 | NCI_ROUTE_QUAL_LONG_SELECT 0x10`）。Round 2 实机验证 SN220U 严格校验条目优先级顺序，须按 AID（`0x12`）-> Proto（`0x01`）-> Tech（`0x00`）排列（与 HyperOS 闪存路由表顺序一致）；将 Tech 排在 Proto／AID 之前会返回 `41 01 01 03`（`STATUS_FAILED`）。完整 5 项报文（26 字节负载 `0x1A`）见下方代码块，实测返回 `41 01 01 00` 且回读一致。
+8. `RF_DISCOVER_CMD`（纯监听，零轮询）：发 `21 03 07 03  80 01  81 01  82 01`（Listen A、Listen B、Listen F，无 Poll 项，不主动发射射频场以降低待机功耗，对齐 `phNxpNciHal.cc:2684-2685`），实测返回 `41 03 01 00`。
 
 ```text
-# 步骤 7：5 项 Listen 路由（Tech A/B/F + ISO-DEP 0x04 + 空 AID 前缀兜底 0x12，功耗 0x3B）
-TX: 21 01 1A 00 05  00 03 <ese_id> 3B 00  00 03 <ese_id> 3B 01  00 03 <ese_id> 3B 02  01 03 <ese_id> 3B 04  12 02 <ese_id> 3B
+# 步骤 7：5 项 Listen 路由（严格按 AID 0x12 -> ISO-DEP 0x04 -> Tech A/B/F 顺序，功耗 0x3B）
+TX: 21 01 1A 00 05  12 02 <ese_id> 3B  01 03 <ese_id> 3B 04  00 03 <ese_id> 3B 00  00 03 <ese_id> 3B 01  00 03 <ese_id> 3B 02
 RX: 41 01 01 00
 ```
 
 ### 5.2 亮熄屏切换、休眠与退回 loader 静默
 
-- 亮熄屏子状态：挂接 `annibale_panel_power(bool on)`（`annibale_rest.c:36`，由 `MiniFramebufferUserClient.inc:288` 调用）唤醒异步 NFC 工作线程，不在显示回调内执行阻塞 I2C。亮屏发 `20 09 01 00`（`SCREEN_STATE_ON_UNLOCKED`），熄屏发 `20 09 01 03`（`SCREEN_STATE_OFF_LOCKED`，由 `0x3B` bit 5 放行），均期望收 `40 09 01 00`。
+- 亮熄屏子状态：挂接 `annibale_panel_power(bool on)`（`annibale_rest.c:37`，由 `MiniFramebufferUserClient.inc:288` 调用）唤醒异步 NFC 工作线程，不在显示回调内执行阻塞 I2C。亮屏发 `20 09 01 00`（`SCREEN_STATE_ON_UNLOCKED`），熄屏发 `20 09 01 03`（`SCREEN_STATE_OFF_LOCKED`，由 `0x3B` bit 5 放行），均期望收 `40 09 01 00`。
 - 休眠与通知排空：静默刷卡模式下不把 GPIO75 设为 PDC 唤醒源，避免熄屏刷卡唤醒 AP；在系统清醒时读空待处理的 `RF_NFCEE_ACTION_NTF`（`61 09`）。🔍 步骤 3 需验证休眠期间未读出的 `61 09` 会否阻塞连续多次刷卡。
-- 退回 loader 静默（`loader_return.c`）：正常停机阶段（`loader_stop_poll`／`loader_return_timer`，与 `annibale_wifi_stop()` 并列）停止 NFC 工作线程，发送 `21 06 01 00` -> `21 03 07 03 80 01 81 01 82 01`（或保留配置 `20 00 01 00`）以保留关机刷卡，恢复 GPIO32／33 休眠配置并清除 `ANNIBALE_BUSY_NFC`。最终无锁 `loader_return()`（`loader_return.c:917`，与 `annibale_ir_quiesce()` 并列）仅在 `nfc_pins_borrowed` 置位时经有界无锁 MMIO 恢复借用的 GPIO32／33。
+- 退回 loader 静默（`loader_return.c`）：正常停机阶段（`loader_stop_poll`／`loader_return_timer`，与 `annibale_wifi_stop()` 并列）停止 NFC 工作线程，发送 `21 06 01 00` -> `21 03 07 03 80 01 81 01 82 01`（或保留配置 `20 00 01 00`）以保留关机刷卡，恢复 GPIO32／33 休眠配置并清除 `ANNIBALE_BUSY_NFC`。最终无锁 `loader_return()`（`loader_return.c:920`，与 `annibale_ir_quiesce()` 并列）仅在 `nfc_pins_borrowed` 置位时经有界无锁 MMIO 恢复借用的 GPIO32／33。
 
 ### 5.3 与后续读卡及纯 UID 模拟的统一接口
 
-`/dev/annibale-nfc` 按[外设设计 §5.3](../plan/2026-12-20-nonstandard-peripherals-design.md#53-设备接口与-i2c)暴露原始 NCI 包读写与 ioctl。无用户态独占打开时，由内核静默配置（或启动一次性 `nfctool ce-init`）保持 eSE 纯监听；用户态打开 `/dev/annibale-nfc` 后暂停静默会话并接管原始 NCI 通道，既可切入纯 UID 模拟（写 `NFCC_CONFIG_CONTROL 0x85 = 0x00`、`0x30`～`0x33`、Tech A 路由至 DH `0x00` 与 Listen A），也可执行普通标签读取（`RF_DISCOVER_MAP`、Poll `RF_DISCOVER` 与 `ConnID 0` 收发），关闭设备后发送 `RF_DEACTIVATE(Idle)`，并按需恢复 `0x85 = 0x01` 与 eSE 纯监听。
+`/dev/annibale-nfc` 按[外设设计 §5.3](../plan/2026-12-20-nonstandard-peripherals-design.md#53-设备接口与-i2c)暴露原始 NCI 包读写与 ioctl。无用户态独占打开时，由内核静默配置（或启动一次性 `nfctool ce-start`）保持 eSE 纯监听；用户态打开 `/dev/annibale-nfc` 后暂停静默会话并接管原始 NCI 通道，既可切入纯 UID 模拟（写 `NFCC_CONFIG_CONTROL 0x85 = 0x00`、`0x30`～`0x33`、Tech A 路由至 DH `0x00` 与 Listen A），也可执行普通标签读取（`RF_DISCOVER_MAP`、Poll `RF_DISCOVER` 与 `ConnID 0` 收发），关闭设备后发送 `RF_DEACTIVATE(Idle)`，并按需恢复 `0x85 = 0x01` 与 eSE 纯监听。
 
-## 6. 实机验证顺序与待核实项
+## 6. 实机验证记录与待核实项
 
-### 6.1 分步验证计划
+### 6.1 无卡实机联调结果（2026-12-25，3 轮）
 
-| 步骤 | 执行内容 | 通过标准与停止条件 |
+以下三轮无卡联调均使用 `nfc=1` 显式启动，基带 QTEE CPFM（UID 119 `handle=10`）、后置光感／GPIO35（全程保持 `0x00000801`）、Goodix 触摸、Wi-Fi（`en0` UP）与运行态桌面巡检（`render-report.txt` 0 重启／0 GPU 停转／0 合并缺口）均无回归。原始串口流已按工作区规范清理，摘要留存在对应 `docs/progress/evidence/k90auto/` 目录。
+
+| 轮次与内核 | 覆盖步骤 | 实机结论与关键读数 |
 |---|---|---|
-| 0（零代码基线） | 在 Android 小米钱包开启 NFC 并启用默认门卡，确认亮屏／熄屏刷门禁后正常重启到 iOS，依次在亮屏、熄屏、待机及暖重启后刷门禁 | 确认关机卡模拟重启后是否直接可用及实际读卡距离，同时核实解锁 BL + KernelSU 下小米钱包开卡条件。刷不上只说明需要 iOS 初始化，不构成不可行结论 |
-| 1（N0 归属与冷态只读，1 轮） | 在 `annibale_qtee.c` 合入 `annibale_qtee_nfc_secure_check()` 与只读探测（零引脚／总线写入） | 确认五元组判定为 `AP` 且基带 `qtee_pfm_ok` 无回归；GPIO32／33／34／35／75 冷态 `egpio` bit 11 == 0 且 GPIO32／33 上拉为高（1.8 V 在线）；`GCC + 0x18004` 在 1 s 内持续停钟。任一项不满足立即停止 |
-| 2（N1 VEN + 开漏 I2C + NCI 初始化，1 轮） | 实现 `/dev/annibale-nfc` 开漏 I2C（含待机 NACK 重试与 `loader_return.c` 静默）及 `nfctool init`，执行 `CORE_RESET(0)` -> `CORE_INIT` -> `RF_GET_LISTEN_MODE_ROUTING` -> `NFCEE_DISCOVER` | 确认 SN220U NCI 2.x 版本、零 `0xA4` 时钟丢失、线上 eSE `NFCEE_ID` 与闪存路由状态，以及后置光感／GPIO35、Goodix 触摸、PCIe 无回归 |
-| 3（静默刷卡与休眠验收，1～2 轮） | 启用 eSE NFCEE、下发 `0x3B` 监听路由、开启纯监听 `RF_DISCOVER(80/81/82)` 并挂接 `annibale_panel_power()` | 真实门禁通过连续 5 次亮屏刷卡、熄屏刷卡、芯片深度休眠（`kern.annibale.chip_sleep` `slept > 0` 且无 `nfc` 唤醒阻塞）刷卡，以及 `oem stop`／`loader_return` 收敛至 `result: idle` |
+| Round 1（`kernel-12377-nfc1-nfc-r1`） | N0 只读归属与冷态快照 | ✅ 零引脚／总线写入停在 N0 门控；采得实时五元组 `qtee=(0,0,10,0,0xffffffff)`、冷态 `GPIO32..35=0x00000801`、`GPIO75=0x00000001` 与 `se0_cbcr=0x88004000`（`se0_clk_seen_on=0`），据此反汇编 `nxp-nci.ko:0x4ac` 并核对 `pinctrl-sm8750.c` bit 11／12／13 |
+| Round 2（`kernel-12377-nfc2-nfc-r2`） | N0 + N1 `nfctool init` + `ce-start` 排障 | ✅ N0 与 N1 全通（124 ms、`tx=4 rx=8`、零 `0xA4`）：读出 SN220U `nci_ver=0x20`、`mfr_id=0x04`、`mfr_info=11 c1 01 01 3f`、`features=0x00063e3a`（`hci_net=0`、`switched_off=1`、`pwr_substate=1`）、6 个 RF 接口（`0x00/0x01/0x02/0x80/0x81/0x83`）、9 条 HyperOS NV 路由及 `NFCEE 0x80`/`0xC0`（`protos=[]`、`hci_host_id=0xC0`、`pwr_supply=0x01`）；经 `nfctool raw` 定位 `RF_SET_LISTEN_MODE_ROUTING` 必须采用 `AID -> PROTO -> TECH` 顺序（原 `TECH -> PROTO -> AID` 返回 `0x03`） |
+| Round 3（`kernel-12377-nfc3-nfc-r3`，`xnu12377-nfc3.bin`） | N0 + N1 + `ce-start` + 亮熄屏切换 + 休眠检查 + `loader_return` | ✅ 全链路通过：Round 2 `recover-loader.py` 经 `annibale_nfc_stop()` 收敛至 `result: idle`；N1（107 ms、`wired=0`）读回 SN220U 持久化的 5 条路由；`ce-start`（154 ms）返回 `CE_ACTIVE`（`ese_id=0xc0`、`pwr=0x3b`、`routing_entries=5`）；反复锁屏／亮屏异步更新 `ce_screen_state`（`OFF_LOCKED 0x3` <-> `ON_UNLOCKED 0x0`，累计 `power_updates=8`、`errors=0`、`clock_lost=0`、`timeouts=0`、`short_io=0`、`i2c_nack_retries=6`）；`ce-stop`（15 ms）-> `ce-start`（219 ms）通过；20 s `oem usb-rest` 下 `kern.annibale.chip_sleep` 中 `nfc` 阻塞计数为 `0` 且空闲无标星 |
 
-### 6.2 待实机核实清单
+### 6.2 分步验证计划与待核实清单
 
-1. 🔍 Android 开卡与关机刷卡基线：HyperOS `OS3.0.303.0.WPKCNXM` 在 `_b` 槽解锁 BL 与 KernelSU 下，小米钱包能否直接开通门禁卡，以及正常重启进入 iOS 后的关机卡模拟可用性与耦合距离。
-2. 🔍 N0 归属与电学冷态：QTEE UID `0x108` op `1` 输入 `0x506` 的实机返回五元组（含若返回 `10`／`12` 时的实际语义）、GPIO32／33 上拉 1.8 V 是否无需额外 RPMh 投票、GPIO32／33／34 的 `egpio` bit 11 是否为 0，以及 `GCC + 0x18004` 在 1 s 内是否保持停钟。
-3. 🔍 N1 控制器发现与 38.4 MHz 时钟行为：`NFCEE_DISCOVER_NTF`（`62 00`）与 `RF_GET_LISTEN_MODE_ROUTING_NTF`（`61 02`）报告的线上 eSE `NFCEE_ID` 与支持接口，以及亮屏和 `SS3` 芯片休眠（`xo.lvl = 0`）期间是否始终不出现 `0xA4`（`INPUT_CLOCK_LOST`）。
-4. 🔍 连续刷卡与可选扩展边界：AP 休眠期间未读空的 `RF_NFCEE_ACTION_NTF`（`61 09`）会否阻塞连续刷卡；仅在未来考虑独立管理 App 时，另测 `eSE2` NCI Wired Mode 是否可直达且不与 `eSE1` 冲突、小米 MIFARE 虚拟卡是否支持 CRS 查询／切换（不返回 `6985`），以及 `libsn220u_fw.so` 是否接受 `LA_SEL_INFO = 0x08` 与熄屏锁屏态下 DH Tech A `0x39` 路由。
+| 步骤 | 执行内容 | 状态与通过标准 |
+|---|---|---|
+| 0（零代码基线） | 在 Android 小米钱包开启 NFC 并启用默认门卡，确认亮屏／熄屏刷门禁后正常重启到 iOS，依次在亮屏、熄屏、待机及暖重启后刷门禁 | 🔍 待持卡实测：确认关机卡模拟重启后是否直接可用及实际读卡距离，同时核实解锁 BL + KernelSU 下小米钱包开卡条件 |
+| 1（N0 归属与冷态只读） | `annibale_qtee_nfc_secure_check()` 与只读 TLMM／CBCR 探测（零写入） | ✅ 已通过（Round 1～3）：`owner=AP`（`invoke_res=10`）、`egpio_blocked_mask=0`、`se0_cbcr=0x88004000` 持续停钟、基带 `qtee_pfm_ok` 无回归 |
+| 2（N1 VEN + 开漏 I2C + NCI 初始化） | `/dev/annibale-nfc` 开漏 I2C（含待机 NACK 重试与 `loader_return.c` 静默）及 `nfctool init` | ✅ 已通过（Round 2～3）：SN220U NCI `0x20`、`mfr_id=0x04`、零 `0xA4`、动态选中 `0xC0`、GPIO35／后置光感／触摸／Wi-Fi 无回归 |
+| 3（静默刷卡与休眠验收） | 启用 eSE `0xC0`、下发 `0x3B` 监听路由（`AID -> PROTO -> TECH`）、纯监听 `RF_DISCOVER(80/81/82)` 与 `annibale_panel_power()` | ⚠️ 无卡控制面 ✅ 已通过（Round 3）；🔍 待补测真实门禁连续 5 次亮屏／熄屏／深度休眠刷卡，以及开机 5 min 后长待机 `slept > 0`（`SS3`、`xo.lvl=0`）下零 `0xA4` 与未读 `61 09` 连续刷卡表现 |
+
+### 6.3 剩余待实机核实项
+
+1. 🔍 Android 开卡与关机刷卡基线（步骤 0）：HyperOS `OS3.0.303.0.WPKCNXM` 在 `_b` 槽解锁 BL 与 KernelSU 下，小米钱包能否直接开通门禁卡，以及正常重启进入 iOS 后的关机卡模拟（PLM）可用性与耦合距离。
+2. 🔍 真实门禁刷卡与深睡时钟／通知表现（步骤 3 尾项）：开机 5 min 后进入 `kern.annibale.chip_sleep` `slept > 0` 深度 `SS3` 芯片休眠（`xo.lvl = 0`）期间是否仍零 `0xA4`（`INPUT_CLOCK_LOST`），AP 休眠期间未读出的 `RF_NFCEE_ACTION_NTF`（`61 09`）会否阻塞连续多次刷卡，以及亮屏／熄屏／深睡态真实门禁刷卡通过率。
+3. 🔍 方向二备选扩展边界（仅在未来考虑独立管理 App 时核实）：实测 `62 00` 报 `protos=[]` 与 `hci_net=0`，需核实 K90 `eSE2` NCI Wired Mode 是否需要厂商私有配置开启、小米 MIFARE 虚拟卡是否支持 CRS 查询／切换（不返回 `6985`），以及 `libsn220u_fw.so` 是否接受 `LA_SEL_INFO = 0x08` 与熄屏锁屏态下 DH Tech A `0x39` 路由。
 
 ## 7. 静态资料来源与核对范围
 
 - 顶层文档与板级数据：`docs/plan/2026-12-20-nonstandard-peripherals-design.md`、`docs/analysis/annibale-hw-map.md`、`docs/analysis/data/annibale.dts.gz` 与 `annibale-backup/README.md`。
-- 内核与用户态子模块：`hackios-xnu-kernel`（`annibale_qtee.c`、`annibale_modem_qteels.inc`、`annibale_sensors*.{c,inc}`、`annibale_touch_bus_private.h`、`mhi_pcie_power.c`、`annibale_rpmh_sleep.inc`、`annibale_rest.c`、`loader_return.c` 与 `xnuloader/identity_v57.h`）以及 `hackios-xnu-userland`（`mkjobs.py`、`init_mount.inc` 与 `inject_sb26.c`）。
+- 内核与用户态子模块：`hackios-xnu-kernel`（`annibale_qtee.{c,h}`、`annibale_nfc.{c,h}`、`annibale_nfc_{i2c,ce}.inc`、`annibale_modem_qteels.inc`、`annibale_sensors*.{c,inc}`、`annibale_touch_bus_private.h`、`mhi_pcie_power.c`、`annibale_rpmh_sleep.inc`、`annibale_rest.{c,h}`、`loader_return.c` 与 `xnuloader/identity_v57.h`）以及 `hackios-xnu-userland`（`nfctool.c`、`nfc_nci.h`、`mkjobs.py`、`init_mount.inc` 与 `inject_sb26.c`）。
 - iOS 26.6.2（23G90）系统二进制：`23G90__iPhone18,3` `dyld_shared_cache`（`SpringBoard.framework`、`NearField.framework`、`PassKitCore.framework`、`PassKitUI.framework`、`libMobileGestalt.dylib`、`libPN548_API.dylib`）与 `rootfs`（`passd`、`nfcd`、`seserviced`、`com.apple.passd.plist`、`com.apple.nfcd.plist`）。
 - 原厂驱动与板级配置：本地 `OS3.0.303.0.WPKCNXM` `vendor_dlkm.img` 提取的 `nxp-nci.ko`（SHA-256 `4a1a36f9a49e768124f754142b72efade2bd9144498fd2b6af315081c762f293`）；公开 `annibale` 提取树 `SM8750-AB/vendor_xiaomi_annibale@5d498c3f` 与 `soytony/proprietary_vendor_xiaomi_annibale@1e150983` 的 `vendor/etc/libnfc-nxp.conf`、`vendor/etc/libnfc-nci.conf`、`vendor/libnfc-nxp_RF.conf` 与 VINTF 清单。
-- 上游驱动与协议规范：小米 `gcc-sun.c`（`f66f8c8b`）、Linux 主线 `pinctrl-sm8750.c`、AOSP `android16-release`（`hardware/nxp/nfc`、`hardware/nxp/secure_element`、`packages/modules/Nfc`、`packages/apps/SecureElement`）、`NXPNFCProject`（`nfcandroid_wiredse`、`NFC_NCIHAL_Nfc`）以及 GlobalPlatform Card Specification Amendment C。
+- 上游驱动与协议规范：小米 `gcc-sun.c`（`f66f8c8b`）、Linux 主线 `pinctrl-sm8750.c` 与 `pinctrl-msm.c`、AOSP `android16-release`（`hardware/nxp/nfc`、`hardware/nxp/secure_element`、`packages/modules/Nfc`、`packages/apps/SecureElement`）、`NXPNFCProject`（`nfcandroid_wiredse`、`NFC_NCIHAL_Nfc`）以及 GlobalPlatform Card Specification Amendment C。
