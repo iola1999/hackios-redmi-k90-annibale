@@ -6,6 +6,7 @@
 
 - [更新日志与升级说明](../CHANGELOG.md)：按版本查看改动、下载发布包，按已安装的版本选择升级步骤。
 - [接近传感器近态掩码与模式处理（2026-12-21）](progress/2026-12-21-sensors-proximity-mask.md)：`0x440` 在 passive HID 路径的 near/far 真机结果，模式变化与剩余验收。
+- [UniXNU 参考项吸收进展（2026-12-25）](progress/2026-12-25-unixnu-absorption.md)：图形、无线、相机、亮度、内核与基带共 11 项改动的实现状态、离线验证与真机验收步骤，均未上机。
 - [一加平板 2 Pro macOS 参考项吸收与验证进展（2026-12-25）](progress/2026-12-25-erhai-macos-absorption.md)：参考对照候选项的吸收、跳过与真机验证状态。
 - [v0.3.5 发布记录（2026-12-25）](progress/2026-12-25-release-v0.3.5.md)：待机功耗、桌面流畅度、传感器与定位、蓝牙耳机，发布包校验与唤醒回归。
 - [v0.3.4 发布记录（2026-12-20）](progress/2026-12-20-release-v0.3.4.md)：锁屏密码、蓝牙、基带、录屏与游戏渲染的验证范围，发布包构建和合成校验。
@@ -19,7 +20,7 @@
 - [进度表](plan/2026-10-23-tracking.md)：项目状态与已完成阶段。
 - [P13 蜂窝数据接手记录（2026-12-13）](progress/2026-12-13-task9-start-handover.md)：WDS Start 拒绝、档案读写复核、IPA 初始化差异及验收范围。
 - [蜂窝网络与天气的遗留问题和后续方向（2026-12-08）](plan/2026-12-08-cellular-weather-followup.md)：当前基带接入方式、注册停顿、短信、信号格、4G 选项、移动数据、sapd 与 Mescal 转发的现状和候选方向。
-- [S12 天气预报加载与桌面组件刷新技术设计（2026-12-21）](plan/2026-12-20-s12-mescal-forwarding-design.md)涵盖离线复核、请求竞速、旧缓存查询、作业回读与首帧验收。
+- [S12 天气预报加载与桌面组件刷新技术设计（2026-12-21）](plan/2026-12-20-s12-mescal-forwarding-design.md)涵盖离线复核、请求竞速、旧缓存查询、作业回读与首帧验收；§11 记录 12-25 天气签名本机化立项（例外条文草案待确认，不实现）。
 - [S12 天气查询延迟与桌面组件异常：根因与解决方案分析（2026-12-21）](analysis/2026-12-21-s12-weather-root-cause-options.md)：汇总 4 秒竞速配置、组件签名与缓存完整性、SAPd 职责以及各解决路径的边界。
 - [S12 天气系统真机基线（2026-12-21）](progress/2026-12-21-s12-weather-device-baseline.md)：现有载荷的主程序 CloudKit 回退、组件 CoreLocation 等待与 chronod watchdog 记录。
 - [待办与候选](backlog/README.md)：按系统、图形、多媒体、外设、工程查找技术细节和候选。
@@ -135,6 +136,7 @@
 
 - [S32 还原所有设置后进度条停滞（2026-12-14）](analysis/2026-12-14-s32-reset-settings.md)。
 - [S33 锁屏密码设置入口无界面（2026-12-19）](analysis/2026-12-19-s33-passcode-ratchet.md)：iOS 26 密码修改授权链、`DimpleKey_PassChange` ratchet 分支、`AppleCredentialManager` 缺失与上游 keybag 对照。
+- [钥匙串类密钥真实加密设计（2026-12-25）](plan/2026-12-25-keychain-class-key-design.md)：AES-256 密钥包装、TrustZone HWKM 与设备密码派生、keybag 迁移不变量与分阶段验收（S23）；HWKM 可用性等待真机核实，本批不实现。
 - [桌面只有 2 个图标：启动参数丢了 launchd 缓存（2026-10-28）](analysis/2026-10-28-ios26-icon-model-and-launchd-cache.md)。
 - [iOS 26 镜像里「job 在、程序不在」的全量对照](analysis/2026-10-28-launchd-programs-audit.md)。
 - [inheritance port 失败的来源：16.5 launchd 与 26 内核的线上格式错配（2026-10-29）](analysis/2026-10-29-inheritance-port-16v26.md)。
@@ -149,12 +151,14 @@
 - [FairPlay 与 App Store 可行性及第三方仓库调研（2026-11-27）](analysis/2026-11-27-fairplay-appstore-feasibility.md)：含 11-29 补充的爱思助手、AltStore、SideStore 与 TrollApps 评估。
 - [K90 自定义应用商店备选方案（2026-12-11）](analysis/2026-12-11-appstore-alternative.md)：APP、iPadn 与 NX789J Wave 43 的适用范围，以及全程在 K90 完成的授权缺口。
 - [NX789J APNs 方案与 K90 移植边界（2026-12-11）](analysis/2026-12-11-nx789j-apns.md)：设备侧 `apsd` 身份路径、一次性外部 macOS 初始化、NX789J 已记录的验证范围及 K90 尚缺条件。
+- [APNs 推送本机化设计（2026-12-25）](plan/2026-12-25-apns-design.md)：第三方应用远程推送的身份签发路线、设备侧 `apsd` 接入、进程内替换的例外条文草案与可行性卡点（S22）。
 
 ## 7. 硬件、网络与多媒体
 
 - [iOS 26 CommCenter 与基带桥接设计（2026-11-29）](analysis/2026-11-29-baseband-commcenter.md)：ABM 查找的 IOKit 服务与通道、QMUX 与 QRTR 的转发、设备树 `baseband` 节点判据、固件目录与分轮验证方案。
 - [K90 电源、系统休眠与 USB 热插拔详细设计（2026-12-21）](plan/2026-12-21-power-sleep-usb-design.md)覆盖 P9 多核下线与唤醒、P11 面板命令和 DSI 传输、P23 联网功耗对照，以及 P25 固件事件与资源归属。
 - [K90 指纹（Touch ID）能力可行性与详细设计（2026-12-20）](plan/2026-12-20-touchid-fingerprint-design.md)整理了小米 `mi_fp.ko` 与板级资源、23G90 平台判定和服务端调用链，列出真实录入、应用认证与锁屏各自的前提及验收步骤。
+- [当前刷入 iOS 启用 Touch ID 的可行性与门槛（2026-12-25）](analysis/2026-12-25-touchid-feasibility.md)用同版 OTA 的厂商 HAL 与 TA 定因：采集与模板在 TrustZone 内，`mesa` 设备树节点是平台判定的单一开关，给出硬件 bring-up、`BiometricKit` 直连、应用认证与锁屏解锁的门槛分级和所需改造。
 - [P13 蜂窝尾项技术设计：IPA Q6 GSI 停机、MPSS SSR 与剩余验收（2026-12-20）](plan/2026-12-20-cellular-p13-remainder-design.md)：IPA 5.5 Q6 EE1 通道表、`gsi_halt_channel_ee` 寄存器序列、SSR 重启判定、弱信号／无卡／RPMB／界面验收矩阵与回退顺序。
 - [P14 传感器两条主线：IMU 与环境光／接近的详细分析与设计（2026-12-20）](plan/2026-12-20-sensors-imu-als-design.md)：SSC 现有订阅与公开数据面、CoreMotion／CoreBrightness／backboardd 消费契约、上游 HakiOS 对照、运动环形缓冲与采样率策略、后置光感与 registry 持久化设计。
 - [运动传感器 HID 接入与方向服务隔离（2026-12-21）](progress/2026-12-21-sensors-motion-hid.md)：accel/gyro/mag 虚拟服务、CoreMotion 属性请求、公开 `CMMotionManager` 与 `CMMagnetometerData` 回调、SPU 6-axis provider、`CMDeviceMotion` 与 Safari 横屏最终真机结果，以及独立方向服务隔离记录。
@@ -236,6 +240,8 @@
 - [上游 HakiOS 与 UniXNU 专题与工程对照（2026-12-01）](analysis/2026-12-01-upstream-review.md)：拆解 HakiOS `tools/sapd`，对照 APNs、App Store、FairPlay 天气签名与原生 USB 的三方现状及边界，并梳理两家上游的工具链与工程实践。
 - [上游 hackios uefi 0.8.0 与 darwin 分支对照（2026-12-18）](analysis/2026-12-18-upstream-uefi-0.8-review.md)：`fb_calm_hz` 空闲限帧、热限频联动背光与 scanout 生命周期为可借鉴项，零拷贝 scanout 与固件分区直读需适配，`rdtail`、metallib 镜像修复、装机链路等无需跟进；候选均未排期。
 - [一加平板 2 Pro macOS 移植（v0.6～v0.15.0）与 TurnipMetal 对 K90 iOS 26 的参考对照（2026-12-24）](analysis/2026-12-24-erhai-macos-reference.md)：分层评估 TurnipMetal 在 iOS 26 上的参考价值（Mesa `ir3` 补丁、内核 GPU 单一所有权与 512 GiB VA、`A830Governor`、`MTLCompilerService` 边界），并汇总蓝牙、Iris 视频、Wi-Fi／AWDL、ARM64 微架构、调度与 `s2idle` 休眠的可借鉴项及 12-25 吸收结果。
+- [UniXNU NativeMetal 核查与对 K90 的参考价值（2026-12-25）](analysis/2026-12-25-unixnu-nativemetal.md)：NativeMetal 的构成、支持范围、A830 与 iOS 26 移植现状和第三方实测，建议保留现有驱动并按项吸收；含 G49、G50 两处行为差异和 UniXNU 本地仓库的路径约定。
+- [UniXNU 近期更新与 K90 对照（2026-12-25）](analysis/2026-12-25-unixnu-changelog-review.md)：逐项核对 12 条更新日志，并补查 11-29～12-25 的显示、内核、多媒体、无线、基带与账号服务改动，列出已吸收项、立项与约束例外和仍待核查的候选。
 
 ## 9. 跨主题问题与阶段交接
 

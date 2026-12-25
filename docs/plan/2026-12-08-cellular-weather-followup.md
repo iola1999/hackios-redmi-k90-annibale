@@ -96,14 +96,11 @@
 - `compile_targets.py` 对对象目录顶层的动态 Mach-O 检查 arm64e。构建和实际产物的限制见 [S12 设计 §2.2](2026-12-20-s12-mescal-forwarding-design.md#22-构建与恢复约束)。
 - Unicorn 以 GPL-2.0 静态链接，随镜像分发 `sapd` 时须同时提供对应源码。
 
-### 3.2 Mescal 签名转发 ❌
+### 3.2 Mescal 签名转发 🔍
 
-- 12 月 21 日[实施审查](2026-12-20-s12-mescal-forwarding-design.md)确认旧草案缺少实际调用与端到端结果。后续按主程序预报、组件缓存复用和刷新调度分别验收。
-- 天气主程序、组件和 WeatherKit 认证服务把 Mescal 签名转给 `sapd` 的部分没有实现，桌面组件仍显示「天气不可用」。
-- HakiOS 的转发库挂接 `-[AMSMescalSession signData:bag:error:]` 与 `+[AMSMescal signaturePromiseFromData:type:bag:]`（[上游对照 §2.1](../analysis/2026-12-01-upstream-review.md#21-工作原理与上下游配合)）；23G90 的对应入口还需在共享缓存中确认。
-- 本地首版草稿按 AMS 的 Swift async 符号做 dyld interpose，未构建验证，放在 Git 忽略的 `docs/analysis/local/weather-mescal-draft/`。两次子任务分析均被安全审核中止。
-- 需要确认的取舍：转发要在天气相关进程内替换 AMS 签名入口，[上游对照 §3.1](../analysis/2026-12-01-upstream-review.md#31-fairplay-天气签名与小组件)记录了这项与原生对齐约定的关系。
-- 验收：组件取到真实预报并按时刷新，分别记录搜城与预报耗时（[S12](../analysis/2026-12-01-rca-s12-weather-fairplay.md#17-本机-sapd-签名服务)）。
+- 2026-12-25 立项：在 `Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice` 进程内替换 Mescal 签名方法，转发到本机 `sapd`，失败回原方法。方案、服务边界分析与例外条文草案见 [S12 设计 §11](2026-12-20-s12-mescal-forwarding-design.md#11-天气签名本机化方案立项)，例外须用户确认后写入 AGENTS.md 第 6 节。
+- 转发部分尚未实现，桌面组件仍显示「天气不可用」；23G90 的目标方法入口须在共享缓存反汇编中确认。
+- 验收：组件取到真实预报并按时刷新，分别记录搜城与预报耗时（[S12 根因](../analysis/2026-12-01-rca-s12-weather-fairplay.md#17-本机-sapd-签名服务)）。
 
 ## 4. 功耗
 

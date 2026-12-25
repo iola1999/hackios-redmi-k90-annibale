@@ -27,7 +27,7 @@
 
 - **物理段导出与 DMA 引用计数**：新增内核接口 `minisurf_lookup_and_pin_pages(uint32_t surface_id, struct minisurf_pseg *segs, uint32_t *nseg_inout)` 与 `minisurf_unpin_pages(uint32_t surface_id)`。表面在 DPU 扫描或 Iris/CAMSS DMA 写入期间，通过原子 `dma_pin_count` 延长底层 `IOMemoryDescriptor` 物理页生命周期，防止用户态提前释放表面引发 SMMU 故障。
 - **高通 UBWC v4/v5 压缩布局模式**：新增 `MiniIOSurfaceLayout.inc`，对齐 Mesa Turnip `fdl6_layout` 与高通 `VENUS_BUFFER_SIZE` 硬件公式：
-  - `BGRA8`/`RGBA8`：宏块 `64 × 16`，分配 `[meta, data]` 两段 `4096 B` 对齐区（`meta_stride = align(DIV_ROUND_UP(w, 64), 64)`，`data_stride = align(w * 4, 256)`）。
+  - `BGRA8`/`RGBA8`：压缩块 `16 × 4`，分配 `[meta, data]` 两段 `4096 B` 对齐区（`meta_stride = align(DIV_ROUND_UP(w, 16), 64)`，`data_stride = align(w * 4, 256)`）。
   - `NV12`（`420v`/`420f`）：按 `[Y_meta, Y_data, UV_meta, UV_data]` 四段 `4096 B` 对齐布局分配（`Y` 宏块 `32 × 8`、`UV` 宏块 `16 × 8`，步幅 `128 B` 对齐）。
   - **启用条件**：仅在 DPU SSPP 硬件直扫（第 2 批 §3.1）上线后，对无 CPU 直接像素锁定的 GPU/显示/视频表面默认开启 UBWC（可控参数 `surf_ubwc=1`）；若进程对 UBWC 表面调用 `IOSurfaceLock` 请求 CPU 读写，按需触发单次 GPU 解铺平或对带 CPU 访问提示的表面保持线性分配。
 

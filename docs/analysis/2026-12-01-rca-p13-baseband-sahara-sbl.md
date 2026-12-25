@@ -1441,3 +1441,25 @@ WDS 全程关闭，未取得逐订阅 NAS 或 DSD 读数。`cmcc-slot-one-late-r
 - 制造争用：六个线程在 MPSS 鉴权期间各调用 3000 次 `PAS_IS_SUPPORTED`。18000 次调用中 44 次睡眠，队列号都是 `0x80000000`，约 1 ms 后全部恢复，没有失败，MPSS 在 700 ms 进入 READY。测试代码已移除。
 - 自然争用：最终内核的 `perf1222dk` 开机日志在 PAS 38 鉴权前记录一次 4 ms 的睡眠，随后 PAS 38 与 PAS 4 均返回 0，MPSS 在 700 ms 进入 READY。
 - 宿主测试 `test-annibale-modem-ssr.py` 覆盖恢复、中断后续传、他人队列的唤醒、`WAKE` 应答、超时与固件不支持，`test-annibale-modem-loader.py` 保留未唤醒时的归属检查，均成功。
+
+### 9.27 CommCenter 注入库的运行时替换项
+
+`libannibale-bb.dylib` 由内核的 `exec_inject` 列表载入 CommCenter，随 `BB_INJECT=1` 默认启用。12 月 25 日用户授权把必需的部分写入[基带接管例外](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守)，允许范围以下表为准。源码为 [inject_bb.c](../../hackios-xnu-userland/userland/src/inject/inject_bb.c) 与 [inject_bb_cxx.cpp](../../hackios-xnu-userland/userland/src/inject/inject_bb_cxx.cpp)。
+
+**为什么需要。** iPhone 的蜂窝语音默认由基带处理音频，CommCenter 通过 QMI 服务与基带绑定媒体会话。K90 的 MPSS 不应答这类绑定请求，VoNR 的 RTP 由应用处理器上的 `avconferenced` 收发。
+
+**为什么不能用二进制副本。** 判断函数和配置合并函数都在 dyld 共享缓存的 `libCommCenterBase.dylib`、`libIPTelephony.dylib` 与 `CarrierBundleUtilities.dylib` 中，没有可单独替换的文件。直接修改运营商包会使其签名校验失败。
+
+| 替换点 | 原行为 | 替换后 | 理由 |
+|---|---|---|---|
+| `sd::IMSSubscriberConfigInterface::shouldUseAPMediaStack`（23G90 地址 `0x23dead87c`） | 电路域返回假。其余情况取 Wi-Fi、仅 AP 模式和机型能力三者之或 | 非电路域一律返回真 | 蜂窝语音选用应用处理器的媒体栈 |
+| `IMSConfig` 中的 `Media/VoiceOnAP/EnableAPOnlyMode`、`Internal/UseAPMediaStack`、`Internal/AllowRTPStackHandover` | 按运营商包取值 | 真、真、假 | 与上一项一致，并禁止通话中切回基带媒体栈 |
+| `RTPManager` 的基带控制器表项 | 指向基带媒体栈控制器 | 指向 `AVCRTPStackController` | LTE 空闲时仍会请求基带控制器，触发 K90 基带不应答的 QMI MS（`0x52`）绑定 |
+| `IMSConfig` 中已有的 `SMS/TransportFallback` | 按运营商包取值 | 真 | 🔍 必要性没有单独验证，见下文 |
+
+配置项经 `CFPropertyListCreateWithData`、`CFPropertyListCreateWithStream` 和 `dictAfterMergingPlistsAtPath` 三个入口改写。`VerifyCarrierBundleSignature` 的两个入口只做计数，保证签名校验读到原值，不改变返回结果。`RTPManager` 一项依赖函数序言解码，字节与预期不符时自动停用。
+
+`supportedPDPContextCount` 和 `getPacketFilteringVersion` 的取值覆盖由 `BB_LAND_MASK` 控制，默认关闭，不在允许范围内。
+
+- ✅ VoNR 主被叫、IMS 注册和短信均在启用注入库的配置下通过。
+- 🔍 没有做过关闭注入库的真机对照，上表的必要性来自反汇编与源码。下一次基带真机轮单独去掉 `SMS/TransportFallback`，短信收发不受影响就删除该项。

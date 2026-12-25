@@ -43,6 +43,13 @@
 
 同日公开 `hackios-mu-silicium` 前检查了 `k90-port` 相对上游导入的全部差异与提交说明，没有本机路径、主机名或设备序列号；三笔作者为本机用户名的提交改为项目的提交署名后再推送。
 
+2026-12-25 发现设备树导出 `docs/analysis/data/annibale.fdt` 与 `annibale.dts.gz` 的启动命令行里带有本机屏幕面板标识 `msm_drm.panel_cell_id` 和白点校准值 `msm_drm.oled_wp`。
+
+- 处理：两个值等长替换为 `0`，文件大小、行号和偏移不变。三个仓库的当前跟踪文件里已没有原值。
+- 历史：两个值自首个提交 `297ca93` 起就在公开历史里，本次没有改写历史，旧提交里仍能读到。
+- 对刷机的影响：没有代码读取这两个文件，它们只作分析资料。loader 使用自带的板级设备树，其中不含这两项。
+- 每台手机的值由各自的 LK 在启动 Android 时写进内核命令行，需要查看时在已取得 root 的 Android 里读 `/proc/cmdline`，不要提交原值。
+
 已有其他 checkout 在继续推送前需要重新同步清理后的分支。旧 checkout 合并旧提交可能再次引入个人标识，推送前应检查所包含的历史。GitHub 的服务器备份及其他克隆副本无法通过仓库访问测试确认是否已清除，参见 [GitHub 历史清理说明](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository)。
 
 ## 4. fork 关系与仓库信息
