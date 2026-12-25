@@ -230,7 +230,8 @@ class PackageInjectSplitTests(unittest.TestCase):
         tree = ast.parse(PACKAGE.read_text(), filename=str(PACKAGE))
         wanted = {"LOG_PROBES", "EXT_ENV", "DEFAULT_GUI_INJECT",
                   "AX_PROCESSES", "STATUSBAR_PROCESSES", "POSTER_METAL", "TOUCH_LAT",
-                  "SB26_EXTRA", "INJECT", "AX_SOURCES", "STATUSBAR_SOURCES"}
+                  "SB26_EXTRA", "INJECT", "AX_SOURCES", "STATUSBAR_SOURCES",
+                  "MESCAL", "MESCAL_PROCESSES", "MESCAL_JOB_LINE"}
         selected = [node for node in tree.body
                     if isinstance(node, ast.Assign)
                     and any(isinstance(t, ast.Name) and t.id in wanted for t in node.targets)]
@@ -247,6 +248,18 @@ class PackageInjectSplitTests(unittest.TestCase):
         self.assertLess(len(inject.rstrip("\n ").encode()), 4095)
         self.assertIn("/annibale/lib/libannibale-ax.dylib SpringBoard ", inject)
         self.assertIn("/annibale/lib/libannibale-statusbar.dylib SpringBoard ", inject)
+
+    def test_mescal_injects_only_weather_processes_by_default_and_can_be_disabled(self):
+        cfg = self.eval_inject_config({})
+        inject = cfg["INJECT"]
+        line = next(l for l in inject.splitlines() if l.startswith("/annibale/lib/libannibale-mescal.dylib "))
+        self.assertEqual(line.split()[1:],
+                         ["Weather", "WeatherWidget", "com.apple.weatherkit.authservice"])
+        self.assertEqual(cfg["MESCAL_JOB_LINE"],
+                         "/private/preboot/bin/sapd -home /private/var/annibale-sapd/sapd-home &\n")
+        self.assertLess(len(inject.rstrip("\n ").encode()), 4095)
+        self.assertNotIn("libannibale-mescal", self.eval_inject_config({"MESCAL": "0"})["INJECT"])
+        self.assertNotIn("libannibale-mescal", self.eval_inject_config({"MESCAL": ""})["INJECT"])
 
     def test_airplay_uses_in_process_video_encoder(self):
         inject = self.eval_inject_config({})["INJECT"]

@@ -4,13 +4,13 @@
 
 ## 1. 实施决定
 
-**2026-12-21 已完成 `input26-service` 的 HID 属性所有权修复并通过真机复测。组件可以完成 CoreLocation 并进入 WeatherDataService；剩余失败点是本地 FairPlay 认证和缓存产品集合不完整。2026-12-25 天气签名转发立项，方案见 §11：在天气进程内替换 Mescal 签名方法转发到本机 `sapd`，须用户确认例外后接入。** 旧转发草案（未构建验证的 Swift async 符号 dyld interpose）作废；新方案的目标方法经共享缓存反汇编确认后最终定，端到端仍待测，接入与发布以 §11、§10.3 的阶段验收为准。受 12-25 立项更新的旧表述与仍成立的旧约束逐条见 §11.1，正文中被推翻的 §1 表、§10.3 第 1 项、§9、§2.1 已就地改正。本文保留原文件路径，供已有链接继续使用。
+**2026-12-21 已完成 `input26-service` 的 HID 属性所有权修复并通过真机复测；2026-12-25 完成天气进程内 20 字节 `SHA-1` 摘要转发启动卷内置 `sapd`（`MESCAL=1` 默认开启），真机验证主屏天气小组件冷启动显示、搜新城市即时返回及空缓存首次联网自动拉取 Apple 资产全部通过（见 §11）。** 旧转发草案（未构建验证的 Swift async 符号 dyld interpose）作废。受 12-25 立项更新的旧表述与仍成立的旧约束逐条见 §11.1，正文中被推翻的 §1 表、§10.3 第 1 项、§9、§2.1 已就地改正。本文保留原文件路径，供已有链接继续使用。
 
 | 交付目标 | 当前判断 | 下一项有判别力的检查 |
 |---|---|---|
-| 点选城市后尽快显示真实预报 | 批 27 两路相隔约 4.20 秒。第二路失败后明确放弃普通重试，主程序经 CloudKit 取得天气 | 在同次操作中关联两路启动、回退结果与首个含温度帧，按 §6 分解耗时 |
-| 组件从无缓存状态获得预报 | 定位问题已修复。WeatherWidget 随后在本地 JWT 签名处收到 `AMSFairPlayGetHardwareInfo=-42184`，实时请求未发出 | 经立项，由进程内替换把签名交给本机 `sapd` 产生真实签名（见 §11），不伪造授权绕过认证；须 WeatherKit 收到有效响应 |
-| 主程序已有预报后，组件可复用有效数据 | 组件已成功读到主程序缓存中的 current、24 条 hourly 和 10 条 daily；仍缺少若干请求产品的显式 unavailable 标记 | 用原生 WeatherDaemon 入口补齐产品集合，按 §10.3 核对缓存命中与画面 |
+| 点选城市后尽快显示真实预报 | 2026-12-25 `mescal3` 轮接入 `SHA-1` + `sapd` 签名后，`/v3/token` 与 17 个实时预报请求全部 `HTTP 200`，无需回退 CloudKit；真机交互搜新城市立即返回结果 | 日常运行中继续观察弱网下的超时回退 |
+| 组件从无缓存状态获得预报 | 定位问题已修复。2026-12-25 `mescal3` 轮冷启动未开主程序即收到 `/v3/token` `HTTP 200` 与实时预报，桌面组件直接显示有效温度与天气现象；`mescal4` 轮清空资产后首次连 Wi-Fi 47.7 秒自动拉取校验 4 个 `CoreFP` 文件并建立 SAP 会话 | 已设为默认开启（`MESCAL=1`） |
+| 主程序已有预报后，组件可复用有效数据 | `mescal3` 轮实时响应已将 `currentWeather`、24 条 `hourlyForecast`、10 条 `dailyForecast`、`airQuality`、`weatherAlerts`、`weatherChange` 及 `nextHourForecast` 的显式 unavailable 标记写入共享缓存，组件后续缓存读取全部命中 | 按 §7 复核跨实例与到期后的刷新行为 |
 | 到期后组件更新 | 普通错误路径申请约五分钟后的刷新。是否按期得到执行未知 | 关联旧时间线、下一次扩展调用、有效条目和桌面显示 |
 | 后台下载能交付给 `weatherd` | 宿主打包和普通测试应用已分别验证 | 单独核对 `weatherd` 自己提交的任务，见 §8 |
 
@@ -343,48 +343,102 @@ rg -a -n -F \
 
 通过判定同时包含四项：`locationd` 没有因 WeatherWidget 定位再次出现 `userabort` 或崩溃报告；日志出现 `CoreLocation fetch was successful`；日志能区分签名失败和缓存读取结果；截图属于同一地点且显示有效温度的用户界面。只看到缓存读取成功、只有 `AMSMescal` 错误文本或只有主程序画面都不能替代组件时间线与画面验收。
 
-## 11. 天气签名本机化方案（立项）
+## 11. 天气签名本机化方案（已定，进程内就地改写）
 
-2026-12-25 用户同意天气签名转发立项并要求写好文档。方案是在天气进程内替换 Mescal 签名方法，把待签字节转发到本机 `sapd`，由 Apple 自带 FairPlay 库在 Unicorn 中算出真实 SAP 签名，失败时回到原方法。这替代了旧草案等待「Apple 提供的本地委托接口」的前提，仍不替换系统二进制，不伪造激活状态、证书属性或 FairPlay 设备类型。例外条文草案见 §11.4，须用户确认后写入 [AGENTS.md](../../AGENTS.md) 第 6 节。
+2026-12-25 用户授权天气签名转发，并同意用合成标识 `020000000001` 先试。dsc 与 idalib 实测确认天气取数的签名走 Swift，采用方案 A：在 WeatherDaemon 的 `WDSJWTMescalSigner.sign` 入口就地改写，把待签字节转发本机 `sapd`，由 Apple 自带 FairPlay 库在 Unicorn 中算出真实 SAP 签名，失败回原函数。该就地改写与 [AGENTS.md](../../AGENTS.md) 第 6 节已授权的 CommCenter 进程内改写同机制，仍不替换系统二进制，不改激活、鉴权、运营商包签名校验、证书属性或 FairPlay 设备类型。例外条文草案见 §11.5。
 
 ### 11.1 立项前后的结论对照
 
 | 原结论 | 立项后的处理 |
 |---|---|
-| 只有存在 Apple 提供的本地委托接口时才增加签名适配（旧 §10.3 第 1 项） | 改正。认证服务在进程内认证，无可替换的 XPC 守护进程边界（见 §11.2），不再等待委托接口，改为进程内替换签名方法转发到 `sapd` |
-| 不通过 dyld interpose（旧 §10.3 第 1 项） | 改正。方案用 Objective-C 方法替换，目标方法经共享缓存反汇编确认后最终定；不再按旧草案对 Swift async 符号做 dyld interpose |
-| 不得通过进程替换绕过认证（旧 §1 表） | 改正。进程内替换把签名交给 `sapd` 产生真实签名，认证由真实签名满足，不伪造授权绕过 |
+| 只有存在 Apple 提供的本地委托接口时才增加签名适配（旧 §10.3 第 1 项） | 改正。认证在进程内完成，无可替换的 XPC 守护进程边界（见 §11.2），改为在 `WDSJWTMescalSigner.sign` 入口就地改写转发 `sapd` |
+| 不通过 dyld interpose（旧 §10.3 第 1 项） | 改正。目标是 WeatherDaemon 内部自调用的 Swift 函数，interpose 只改 import 绑定、截不到，改用进程内入口就地改写 |
+| 用 Objective-C 方法替换 | 改正。23G90 的签名是 Swift，`method_setImplementation` 截不到；`AMSMescalSession` 等 ObjC 方法只是给 ObjC 调用方的桥，天气进程不经过 |
+| 不得通过进程替换绕过认证（旧 §1 表） | 改正。就地改写把签名交给 `sapd` 产生真实签名，认证由真实签名满足，不伪造授权绕过 |
 | 不系统二进制替换或伪造授权绕过 FairPlay（旧 §10.3 第 1 项） | 仍成立。不改系统二进制，不伪造激活状态、证书属性或 FairPlay 设备类型 |
-| 签名成功以可关联的实时预报响应为准（旧 §1、§10.3） | 仍成立。`sapd` 日志就绪或本机返回不计为成功，须 WeatherKit 收到有效响应 |
+| 签名成功以可关联的实时预报响应为准（旧 §1、§10.3） | 仍成立。`sapd` 就绪或转发连通不计为成功，须 WeatherKit 收到有效响应、组件读到三项缺失产品 |
 | 不直接写 SQLite、不伪造 unavailable 记录（旧 §10.3 第 2 项） | 仍成立。缓存产品集合只由有效服务响应补齐 |
-| 旧草案未构建验证、两次分析中止（[后续项 §3.2](2026-12-08-cellular-weather-followup.md)） | 改正。旧草案作废，按本节设计重做，端到端仍待测 |
 
-### 11.2 最可能调整的决策与服务边界
+### 11.2 实测的签名路径与挂接层
 
-签名在天气进程内计算，`AMSFairPlayGetHardwareInfo=-42184` 是 AMS 进内 FairPlay 调用。`mobileactivationd` 管激活、`adi` 管 anisette 账号认证、DeviceCheck 管 App Attest，三者都不承载天气匿名令牌的 Mescal 签名，没有可替换的服务边界，只能进入天气进程替换方法。
+以下地址为 `23G90` 共享缓存内未加滑动的虚拟地址，来自 dsc 提取与 idalib 反编译。
 
-- **签名由谁提供**：推荐设备本机 `sapd`（[现有服务](../../hackios-xnu-userland/userland/src/sapd/README.md)，SAP 握手使用本地管理型合成标识，不登录 Apple ID，不读 SEP）。备选是用户自己的 Mac 作局域网中继，运行期需 Mac 常开、离线目标不满足，仅在本机 `sapd` 被证明无法运行时考虑。预先算好的固定签名因 SAP 会话有时效排除。
-- **身份材料存放与撤销**：`sapd` 只需 Apple SAP 资产（约 38 MB，只读、构建时校验、不入库）和合成硬件标识，不涉及用户 Apple ID 凭据或私钥。SAP 会话按开机临时建立，退出即销毁。撤销为停止作业并移除资产目录。
-- **⚠️ 身份来源（待用户决定）**：`sapd` 的 `-hwid` 默认值是固定的合成地址 `020000000001`，该标识会在 SAP 握手时提交给 Apple，与 K90 及用户名下的其他设备都没有对应关系。Apple 是否接受、是否会据此限制请求没有验证。实现前需要在两种做法中选定一种：接受合成标识，或只使用用户自有设备的真实标识。后一种做法的标识按隐私约束只放在未跟踪的本地配置中。
-- **对账号的影响**：SAP 签名不登录 Apple ID，WeatherKit 使用匿名令牌，预期对用户账号无影响。该判断须在设备上实发 `POST /sign` 并观察响应后确认，当前待测。
-- **网络不可达时的表现**：`sapd` 无会话时 `POST /sign` 返回 503，钩子回到原方法，行为与当前一致（本地 `-42184`，走缓存与 CloudKit 回退），主程序仍显示已缓存预报，不崩溃。
+- Mescal 类在 23G90 为 `AMSMescal`、`AMSMescalFairplaySession`、`AMSMescalAccountPrimeSession`。`AMSMescalSession`、`AMSMescalFairPlay` 作为 Swift 背书的 `@objc` 类在运行时存在，其 `-signData:bag:` 等方法是 ObjC 调用方入口桥（`-[AMSMescalSession signData:bag:]` 在 `0x193398f88`，取 `self->_session` 后进入 Swift），Swift 调用方不经过它们。静态 `nm` 的 `_OBJC_CLASS_$_` 不列这些背书类，运行时为准。
+- 签名入口是 Swift：`AMSMescal.signature(fromData:type:bag:)`（静态 async，`0x19339a864`）、`MescalFairplaySession.signData(_:bag:logKey:)`（async，`0x19339a8fc`）。
+- 天气取数的调用方是 WeatherDaemon 的 `WDSJWTMescalSigner.sign(data:bundleIdentifier:)`，返回 `TeaFoundation.Promise<Data>`，未加滑动地址 `0x1b857b70c`，日志「About to request a signature」，产物头 `X-Apple-ActionSignature`。它只引用 `_OBJC_CLASS_$_AMSMescal`，`__objc_methname` 无 `signData:bag:`、`sessionWithType:`、`defaultSession` 选择器，确认走 Swift 直连。
+- `WDSJWTAuthenticatorService` 传入的 `data` 是未哈希的 JSON 请求体 `{"bundleId":"<bundleId>"}`（`0x1b8562e7c`：主程序 32 字节、组件 39 字节、`com.apple.maps.destinationd` 经认证服务 42 字节）。
+- `WDSJWTMescalSigner.sign` 的异步闭包（`0x1b857ba5c`）先用 `CryptoKit.Insecure.SHA1`（元数据访问器 `0x1a937a0e8`、`init()` `0x1a9327378`、`update` `0x1b85c8f78`、`finalize()` `0x1a9327a6c`）算出 20 字节 `SHA-1` 摘要，再以 `type=1`、`AMSBag("appstored","1")`（`0x1b857b61c`）调 `AMSMescal.signature(fromData:type:bag:)`。
+- `-[AMSMescalFairPlay exchangeData:error:]`（`0x1933bcdf0`）在 `mescalType == 1` 时选 `sapVersion=200`，`-[AMSMescalFairPlay signData:error:]`（`0x193425898`）把这 20 字节原样送入 FairPlay `SAPSign`（`_Fc3vhtJDvr`）。
+- 挂接选在 Swift 符号 `WDSJWTMescalSigner.sign` 入口。它是 WeatherDaemon 内部自调用函数，通过进程内就地改写入口接管；因入口接管跳过了原函数的异步闭包，转发库须先对入参 `data` 计算 20 字节 `CC_SHA1` 摘要，再把该摘要发给 `sapd`。
+- 回填 `Promise<Data>` 要调用五个原版 Swift 符号，地址与调用约定见 §11.5 的登记表。
 
 ### 11.3 组件、接口与数据流
 
-- `sapd`（已有）：监听 `127.0.0.1:8099`，`POST /sign` 收待签字节返回签名，空体 400，无会话 503。
-- 转发库（新增，建议 `libannibale-mescal.dylib`）：注入 `Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice`，替换 `-[AMSMescalSession signData:bag:error:]`、`-[AMSMescalSession signData:bag:]`、`+[AMSMescal signaturePromiseFromData:type:bag:]`，必要时含 `AMSMescalFairPlay`、旧版 `SSVFairPlaySAPSession` 对应方法；方法名经 `23G90` 共享缓存反汇编核对后定。
-- 打包接入：`sapd` 纳入开机作业，辅助盘 `etc/inject.conf` 增加对三进程的注入行。
-- 数据流：`WeatherDataService` 生成 JWT 调用 Mescal 签名，钩子取字节 `POST /sign`，`sapd` 用 SAP 会话签名，钩子返回签名（`AMSPromise` 用 `promiseWithResult:` 包装），AMS 填 `X-Apple-ActionSignature`，WeatherKit 请求发往网络取实时响应。实时响应能否覆盖三项缺失产品、能否短路两路竞速，待测。
+- `sapd`（内置于启动卷）：监听 `127.0.0.1:8099`，`POST /sign` 收待签字节返回签名，空体 400，无会话 503。iOS 版由 `userland/build.sh`（`FLASHBOOT=1`）调用 `userland/src/sapd/build.sh --no-assets` 构建进 `flashboot.apfs` 的 `/bin/sapd`（运行期挂载于 `/private/preboot/bin/sapd`，总镜像 4.6 MiB，避开内核后方 128 MiB 内的 `root.apfs` 窗口上限）；约 36 MiB Apple `CoreFP` 资产不入库、不进发布包，设备首次联网时由 `sapd` 自动按固定偏移与 SHA-256 拉取并持久化缓存至 `/private/var/annibale-sapd/sapd-home`。
+- 转发库 `libannibale-mescal.dylib`（新增，`userland/src/inject/inject_mescal.m` 加 `mescal_patch.c`、`mescal_sapd.c`）：仅注入 `Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice`。构造函数核对进程名，`dlsym` 解析 `WDSJWTMescalSigner.sign`，就地改写其入口为跳到本库跳板，并建跳板保留原函数首 16 字节加跳回 `sign+16` 供回退。
+- 转发客户端 `mescal_sapd.c`：`POST /sign` 到 `127.0.0.1:8099`，默认单阶段超时 8 秒（覆盖冷启动 `sapd` 首次握手耗时，低于 `tokenTimeoutTimeInterval=10s`）；连接拒绝、超时、非 200、空体一律判失败由调用方回退；每次用独立套接字，并发安全。
+- 打包开关与发版合规：`tools/k90auto/package.py` 默认开启 `MESCAL=1`（可设 `MESCAL=0` 关闭），核对 `flashboot.apfs` 内含无宿主路径泄露的 `/bin/sapd`、注入三进程，并把 `/private/preboot/bin/sapd -home /private/var/annibale-sapd/sapd-home &` 写入开机 `rc.jobs`；`tools/release/build-release.py` 随包附带 Unicorn（GPL-2.0）与 ipatool（MIT）许可证，并同步产出完整对应源码包 `hackios-k90-vX.Y.Z-sapd-src.tar.gz`。
+- 数据流：`WDSJWTMescalSigner.sign` 入口改写跳到本库 `mescal_entry_shim`，shim 保存 Swift ABI（`x0/x1`=data、`x2/x3`=bundleIdentifier、`x20`=self、`x30`=返回地址）后调 `mescal_on_sign`。处理函数用 `Data._bridgeToObjectiveC` 取出 JSON 请求体字节，经 `CC_SHA1` 计算 20 字节摘要后 `POST /sign`，`sapd` 用 SAP 会话（`sapVersion=200`）签名返回，日志经 `kern.annibale.say` 输出以便沙盒扩展可见。
+- 返回值：处理函数用 `CFDataCreate` 加 `Data._unconditionallyBridgeFromObjectiveC` 把签名还原为 `Data`，经小汇编 `mescal_make_promise` 调 `Promise.__allocating_init(value:)`，由 `x0` 返回已解析的 `Promise<Data>`。原路径的 `MescalFairplaySession.signData` 返回 `Data`，`sapd` 返回原始签名字节，两者类型一致。
+- 回退与短路：shim 判断处理函数返回非空 Promise 就恢复 `x30` 与栈、`ret` 把 Promise 交给 `sign` 的调用方（原函数不执行）；返回空就恢复入参跳回跳板执行原函数。`sapd` 不可达、503、空体、超时，或 `Data`/`Promise` 任一符号未解析，均返回空走回退。实时响应能否覆盖三项缺失产品、能否短路两路竞速，待测。
 
-### 11.4 失败处理、日志脱敏与例外条文草案
+### 11.4 身份、失败处理与日志脱敏
 
-- 失败处理：`sapd` 不可达、503 或空签名时钩子调原方法回到缓存路径；对 alloc 后未初始化的 stub 对象返回 `AMSErrorDomain` 204，不调原实现；`sapd` 单次签名出错丢弃并重建一次会话。
-- 日志脱敏：`sapd` 与转发库只记进程名与输入输出字节数，不记请求内容、签名、JWT 或账号标识；SAP 资产不入库；原始日志存 Git 忽略目录，摘录前脱敏。
-- 例外条文草案（须用户确认后写入 [AGENTS.md](../../AGENTS.md) 第 6 节）：
-  - 进程：`Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice`。
-  - 方法：上列 `AMSMescalSession` 与 `AMSMescal` 签名方法，经反汇编确认后必要的 `AMSMescalFairPlay`、`SSVFairPlaySAPSession`。
-  - 返回值来源：本机 `sapd` 的 `POST /sign` 对同一请求字节产生的 Apple SAP 签名。
-  - 失败回到原行为：`sapd` 不可达或返回空时调原方法（当前 `-42184`）；stub 对象返回 `AMSErrorDomain` 204。
-  - 边界：只在上述进程、只替换上述签名方法，不改激活状态、不伪造证书属性或 FairPlay 设备类型。
+- 身份：已定接受 `sapd` 的 `-hwid` 合成标识 `020000000001`（本地管理型地址，用户同意）。它在 SAP 握手时提交给 Apple，与 K90 和用户名下设备无对应关系；`sapd` 不登录 Apple ID、不读 SEP、不涉及用户私钥。SAP 会话按开机临时建立、退出即销毁。`k36` 轮握手 4.262 秒、12-25 复测 2.757 秒，前提成立。
+- 失败处理：`sapd` 不可达、503 或空签名时回退原函数（当前 `-42184`，走缓存与 CloudKit）。入口改写前核对原函数首 16 字节必须是位置无关指令，任一不符即不改写、原函数保持不变。页改写用 `VM_PROT_READ|WRITE|COPY` 临时放开、写后恢复，并读回校验。
+- 日志脱敏：`sapd` 与转发库只记进程名、方法与字节数、耗时、结果码，不记请求内容、签名、JWT、令牌或账号标识；SAP 资产与身份不入库；原始日志存 Git 忽略目录，摘录前脱敏。
 
-实现顺序与验收并入 §9、§10.3。停止条件沿用 §9、§10.3：`sapd` 在设备上 `SIGILL` 或反复退出、签名被服务端拒、整屏闪烁或隐私字段进日志即停，每批最多三轮。
+### 11.5 改写登记与例外条文草案
+
+每处改写登记如下（地址为 23G90 未加滑动虚拟地址；设备上按滑动定位，首 16 字节含位置相关指令时拒绝改写）。
+
+| 对象 | 原地址 | 原首指令（16 字节） | 改写 | 理由 |
+|---|---|---|---|---|
+| `WDSJWTMescalSigner.sign(data:bundleIdentifier:)` | `0x1b857b70c` | `PACIBSP; STR X28,[SP,#-0x60]!; STP X27,X26,[SP,#0x10]; STP X25,X24,[SP,#0x20]`（`7f 23 03 d5 fc 0f 1a f8 fb 6b 01 a9 f9 63 02 a9`） | 首 16 字节改为 `LDR X16,#8; BR X16; .quad 跳板`；原 16 字节搬到跳板后跳回 `sign+16` | 天气签名唯一可挂接的 Swift 入口，入参即待签字节，返回签名供 `X-Apple-ActionSignature`；就地改写是 dyld 缓存内 Swift 函数唯一的进程内接管方式 |
+
+改写只有上表一处（`sign` 入口首 16 字节）。回填路径另外调用以下原版 Swift 符号，不改写它们。系统版本变化时须重新核对地址与调用约定：
+
+| 调用 | 地址 | ABI（反汇编所得） | 用途 |
+|---|---|---|---|
+| `Data._bridgeToObjectiveC()` | `0x180811780` | `self` 借用（`x0:x1` 入、不转移），返回 `+1` 的 `NSData*` | 从入参 `Data` 取待签字节 |
+| `Data._unconditionallyBridgeFromObjectiveC(_:)` | `0x1807874c8` | `NSData*` 在 `x0`、返回 `Data` 于 `x0:x1`，不吃入参、无元类型入参 | 用签名 `CFData` 还原 `Data` |
+| `Promise` 元数据访问器 `$s13TeaFoundation7PromiseCMa` | `0x1c1cb9948` | 请求值在 `x0`（0 表示取完整元数据）、`Data` 元数据在 `x1`，返回 `Promise<Data>` 类元数据于 `x0` | 取下一项所需的类元数据 |
+| `Promise.__allocating_init(value:)` | `0x1c1d07438` | 值按指针在 `x0`、`Promise<Data>` 类元数据在 `x20`（Swift 的 self 寄存器），消费传入的值，返回 `+1` 的 `Promise` 于 `x0` | 构造已解析的 `Promise<Data>` |
+| `$s10Foundation4DataVN` | `0x1ee66d250` | `dlsym` 得地址即 `Data` 元数据指针 | 传给元数据访问器作泛型参数 |
+
+例外条文草案（须用户确认后写入 [AGENTS.md](../../AGENTS.md) 第 6 节；用户已授权本方案，条文正文由 lead 撰写）：
+
+- 进程：`Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice`。
+- 对象与改写：仅就地改写上表登记的 `WDSJWTMescalSigner.sign` 入口，跳到本库跳板转发 `sapd`。
+- 返回值来源：本机 `sapd` 的 `POST /sign` 对同一请求字节产生的 Apple SAP 签名。
+- 失败回到原行为：`sapd` 不可达、503 或空签名，或入口字节校验不符时，执行原函数（当前 `-42184`）。
+- 边界：只在上述进程、只改写该入口，不改激活、鉴权、运营商包签名校验、证书属性或 FairPlay 设备类型，不载入其他进程。
+
+### 11.6 分期实现与 ABI 验证
+
+- 已完成并通过宿主测试：`sapd` iOS 版构建；转发客户端 `mescal_sapd.c`（转发、超时、503、空体、并发、回退，见 `tools/tests/test-mescal-sapd.py`）；入口改写器 `mescal_patch.c`（位置无关判定、跳板与入口字节、就地改写拒绝与回退，见 `tools/tests/test-mescal-patch.py`，含真实首 16 字节）；`package.py` 的 `MESCAL=1` 开关（见 `tools/k90auto/tests/test-ui.py`）；库编译为 arm64e 并 ad hoc 签名，`otool` 反汇编核对 shim 与回填路径与设计一致。
+- 第一轮真机探针取到入参布局，留存的 17 条主程序样本除堆指针外完全一致（`docs/progress/evidence/k90auto/unixnu-absorb/mescal-probe.log`）：
+  - `data`：`x0` = `0x0000002000000000`，低 32 位是起点 0、高 32 位是终点 32，对应 `{"bundleId":"com.apple.weather"}` 的 32 字节 UTF-8 原文；`x1` = 存储对象指针加第 62 位的切片标记。组件与认证服务分别为 39 字节与 42 字节。
+  - `self`（`x20`）与 `bundle`（`x2:x3`，Swift String）各样本相同。
+- 回填已实现：`mescal_on_sign` 取字节、计算 20 字节 `CC_SHA1` 摘要、转发 `sapd`、构造并返回 `Promise<Data>`；任一步失败返回空，由 shim 跳回原函数。
+- 所有权已由反汇编确认：`sign` 在捕获 `data` 前自行 retain，入参为借用，回填路径不释放它；`Promise` 初始化函数复制后销毁传入的值，本库不再释放。
+- 整库宿主测试 `tools/tests/test-mescal-promise.py` 把本库按 macOS arm64e 编译，载入名为 `Weather` 的 Swift 程序，对本机 `TeaFoundation` 执行构造函数、入口改写、跳板与回填。覆盖 20 字节 `SHA-1` 摘要转发与签名回填、503 与连接失败回退、原函数抛错、内存所有权和进程名限定，指针认证处于开启状态。
+- 真机对照矩阵（内核 `12377-unixnu5`，合成标识 `020000000001`）：
+  - `mescal2` 轮（未做 `SHA-1`，直接转发 32／39／42 字节原始 JSON）：三进程无崩溃，宿主机同口径复现确认 `https://weatherkit.apple.com/v3/token` 对未哈希签名返回 `HTTP 401 Unauthorized`，桌面组件保持「天气不可用」（`docs/progress/evidence/k90auto/unixnu-absorb/mescal2-result.log`）。
+  - `mescal3` 轮（补齐 20 字节 `CC_SHA1` 摘要，记录见 `docs/progress/evidence/k90auto/unixnu-absorb/mescal3-result.log`）：
+    - 冷启动未打开主程序时，`WeatherWidget`（39 -> 20 -> 501 字节）与 `com.apple.weatherkit.authservice`（代 `com.apple.maps.destinationd` 签 42 -> 20 -> 501 字节）均收到 `https://weatherkit.apple.com/v3/token` `HTTP 200` 并生成 JWT。
+    - 组件实时拉回并缓存 `currentWeather`、24 条 `hourlyForecast`、10 条 `dailyForecast`、`airQuality`、`weatherAlerts`、`weatherChange` 及 `nextHourForecast` unavailable 标记，构建有效时间线，桌面天气组件直接显示当前定位地点的实时温度与天气现象。
+    - 随后打开 `Weather` 主程序（32 -> 20 -> 501 字节），`/v3/token` 返回 `HTTP 200`（231 字节），后续 17 个 `weatherkit.apple.com` 预报请求全部 `http_status=200` 完成，未触发 CloudKit 回退；用户实测搜索新城市立即出现结果。
+  - `mescal4` 轮（清空 `/private/var/annibale-sapd` 旧程序与缓存资产，纯默认打包启动 `/private/preboot/bin/sapd -home /private/var/annibale-sapd/sapd-home`）：
+    - 冷启动连上 Wi-Fi 后，`sapd`（PID 54）在 47.7 秒内自动从 Apple 官方更新包按固定偏移拉取、校验并落盘 `CoreFP`（29,014,912 B）、`CoreFP.icxs`（5,288,352 B）、`CommerceKit`（3,271,840 B）、`CommerceCore`（207,744 B）四个文件并建立 SAP 会话；整轮零进程重启，桌面天气组件与主程序画面均正常。
+- 指针认证：K90 内核关闭了认证，见[原生 USB 可行性 §4.1](../analysis/2026-12-25-native-usb-feasibility.md#41-指针认证不再是障碍)。本库仍按 arm64e 约定处理：`dlsym` 所得函数用 `blraaz` 调用，改写用到的地址先经 `ptrauth_strip`。
+
+### 11.7 真机步骤与成功判据
+
+设备操作由 device 成员执行，lead 先审实际 diff、构建树同步与编译日志。
+
+1. 构建：`userland/build.sh`（`FLASHBOOT=1`）默认将 `sapd` 装入 `flashboot.apfs`（`/private/preboot/bin/sapd`），`package.py` 默认开启 `MESCAL=1` 生成带 `libannibale-mescal.dylib` 注入三进程的根盘；Apple `CoreFP` 资产在首次联网启动时自动拉取并缓存至 `/private/var/annibale-sapd/sapd-home`（跨重启保留在数据卷）。
+2. 启动与就绪：开机后读 `sapd` 日志出现 `listening on 127.0.0.1:8099` 与 `SAP session ready in …`；读转发库日志 `annibale: mescal: entry hook installed at …` 与 `annibale: mescal: symbols to_ns=… from_ns=… data_md=… promise_md=… promise=…`（五个符号任一为 `0x0` 时只会回退，须排查 `dlsym`）。没命中钩子的判据是三进程日志没有 `mescal: sign`。
+3. 触发与判读：打开天气组件或主程序触发签名，成功回填输出 `annibale: mescal: signed N -> 20 (sha1) -> M bytes, promise=…`，失败回退输出 `annibale: mescal: fallback on N bytes (rc=…)`。区分五态：无 `mescal: signed` 且无 `mescal: fallback`（没命中钩子）；输出 `mescal: fallback`（取字节、转发或构造任一失败，已回退原函数）；有 `signed …` 但 `/v3/token` 返回 401（服务端拒绝）；有 `signed …` 且 `/v3/token` 返回 200、组件读到 `airQuality`、`weatherChange`、`weatherAlerts` 数据或显式 unavailable（取数成功）；回填后进程崩溃（保存崩溃报告，对照 §11.5 登记的调用约定排查，立即退回 loader）。
+4. 成功判据：组件从「天气不可用」变为有数据的同地点有效界面，且日志能把该界面关联到一次成功签名与一次有效 WeatherKit 响应；只有 `sapd` 就绪、只有转发连通或只有主程序画面都不计成功。
+5. 停止条件沿用 §9、§10.3：`sapd` 在设备上 `SIGILL` 或反复退出、签名被服务端拒、整屏闪烁或隐私字段进日志即停，每批最多三轮。

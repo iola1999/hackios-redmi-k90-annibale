@@ -304,3 +304,17 @@ WeatherDataService 把“没有数据也没有 unavailable 记录”判为异常
 WeatherKit 也导出 `WeatherServiceCaching.Options.allowsMissingProducts`（`0x2420b68ec`）和 `WeatherServiceCacheReadConfig.allowsMissingProducts`。WeatherWidget 可执行文件的动态绑定没有引用该选项；其调用目标是 `WeatherKit.WeatherService.cachedWeather` 七产品泛型重载 `0x24201dea4`。该轮真实日志对缺少 unavailable 记录的产品打印 `Cache miss ... (unexpected)`，表明当前调用路径没有启用该选项。共享配置、用户偏好和已导出 WeatherCore 设置中没有找到控制该参数的公开开关。
 
 WeatherDaemon 还导出 `WeatherDataService.insertIntoCache(requestUrl:responseJson:)`、`DataUnavailable.write(to:)` 和 `WeatherDataStore` 的 unavailable 只读属性。这些接口要求有效的请求 URL、服务响应或原生存储上下文；当前没有服务端响应可提供，不能据此补写 unavailable 记录。
+
+## 25. 2026-12-25 根因收尾与真机验收
+
+反编译 23G90 共享缓存中的 `WeatherDaemon` 与 `AppleMediaServices` 查明签名入参契约：
+
+- `WDSJWTAuthenticatorService`（`0x1b8562e7c`）传给 `WDSJWTMescalSigner.sign(data:bundleIdentifier:)`（`0x1b857b70c`）的 `data` 是原始 UTF-8 JSON 请求体 `{"bundleId":"<bundleId>"}`（`Weather` 32 字节、`WeatherWidget` 39 字节、`com.apple.maps.destinationd` 经认证服务 42 字节）。
+- `WDSJWTMescalSigner.sign` 的异步闭包（`0x1b857ba5c`～`0x1b857bbe8`）先通过 `CryptoKit.Insecure.SHA1`（`0x1a937a0e8`、`0x1a9327378`、`0x1b85c8f78`、`0x1a9327a6c`）计算 20 字节 `SHA-1` 摘要，再以 `type=1`（`-[AMSMescalFairPlay exchangeData:error:]` `0x1933bcdf0` 选定 `sapVersion=200`）和 `AMSBag("appstored","1")`（`0x1b857b61c`）调用 `AMSMescal.signature(fromData:type:bag:)`（`0x19339a864`），最终由 `-[AMSMescalFairPlay signData:error:]`（`0x193425898`）将这 20 字节原样送入 FairPlay `SAPSign`（`_Fc3vhtJDvr`）。
+- 进程内入口接管在跳过原异步闭包时若直接发送原始 JSON，Apple `https://weatherkit.apple.com/v3/token` 校验摘要不匹配返回 `HTTP 401 Unauthorized`（`mescal2` 轮）。`libannibale-mescal.dylib` 补齐 `CC_SHA1` 20 字节摘要计算后，三进程签名均通过服务端校验。
+
+打包与两轮真机验收（内核 `12377-unixnu5`，默认开启 `MESCAL=1`，详情与改写登记见 [S12 设计 §11](../plan/2026-12-20-s12-mescal-forwarding-design.md#11-天气签名本机化方案已定进程内就地改写)）：
+
+- **启动卷内置与发版合规**：因内核末尾到 `RESIDENT_RD_OFFSET`（128 MiB）之间的 `root.apfs` 窗口上限为 36.77 MiB，`userland/build.sh`（`FLASHBOOT=1`）将剔除宿主编译路径的 `sapd` 编入启动卷 `flashboot.apfs` 的 `/bin/sapd`（运行期为 `/private/preboot/bin/sapd`，启动卷总大小 4.6 MiB，上限 64 MiB）；`tools/release/build-release.py` 随包附带 Unicorn（GPL-2.0）与 ipatool（MIT）许可证并自动生成完整对应源码包 `hackios-k90-vX.Y.Z-sapd-src.tar.gz`。
+- **已有缓存冷启动与搜新城市（`mescal3` 轮）**：冷启动未打开主程序时，`sapd` 7.03 秒就绪，`WeatherWidget`（39 -> 20 -> 501 字节）取得 `/v3/token` `HTTP 200` 并实时拉回缓存 `currentWeather`、24 条 `hourlyForecast`、10 条 `dailyForecast`、`airQuality`、`weatherAlerts`、`weatherChange` 及 `nextHourForecast` unavailable 标记，主屏小组件直接显示实时温度与天气现象；主程序 17 个实时预报请求全部 `HTTP 200`，交互测试搜索新城市立即返回结果。
+- **全新空缓存首次连网自动拉取（`mescal4` 轮）**：清空 `/private/var/annibale-sapd` 后冷启动，连上 Wi-Fi 后 `/private/preboot/bin/sapd` 在 47.7 秒内从 Apple 官方更新包按固定偏移拉取并按 SHA-256 校验落盘全部 4 个 `CoreFP` 资产文件至 `/private/var/annibale-sapd/sapd-home`，随即完成 SAP 握手，整轮零进程重启。

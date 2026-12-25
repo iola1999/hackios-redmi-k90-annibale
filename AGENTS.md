@@ -102,6 +102,8 @@ Refs: P8
 - **原版基带接管的例外。** 2026-12-07 起，用户授权按 [Coachz 的做法](docs/analysis/2026-11-12-upstream-review.md#8-12-月-7-日补查蜂窝网络)推进原版 CommCenter 路径：先用反汇编定位 CommCenter、BBUpdater 等原版组件阻断接管的具体检查，再只改写必要的条件分支或在该检查处替换返回值。改写对象使用系统二进制的副本，其余逻辑保持原样；副本 ad hoc 重签、经信任缓存载入，系统卷保持只读。每处改写记录原文件哈希、地址、原指令与理由，写入 [P13 分析](docs/analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md)。
   - 判断位于 dyld 共享缓存、没有可单独替换的文件时，允许由 `libannibale-bb.dylib` 在 CommCenter 进程内替换（2026-12-25 用户授权）。范围限于让蜂窝语音使用应用处理器媒体栈所需的配置值、返回值和控制器选择，以 [P13 §9.27](docs/analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#927-commcenter-注入库的运行时替换项) 的登记表为准。
   - 该库不得载入其他进程，不得改变运营商包签名校验、激活或鉴权的结果。新增替换项先登记原行为、替换值与理由，并取得用户确认。
+- **原版天气签名转发的例外。** 2026-12-25 用户授权让原版天气取数经本机签名。天气取数的 FairPlay SAP（Mescal）签名在 23G90 走 Swift 直连派发、位于 dyld 共享缓存、没有可单独替换的文件，方法替换（swizzle）钩不到；允许由 `libannibale-mescal.dylib` 在进程内就地改写目标签名函数入口（同本节 CommCenter 的 dyld 缓存内就地改写机制），把待签字节转发本机 `sapd`（运行 Apple 自带 FairPlay 代码，使用本地管理型合成硬件标识，不登录 Apple ID、不读 SEP）。范围与登记表以 [S12 §11](docs/plan/2026-12-20-s12-mescal-forwarding-design.md) 为准。
+  - 该库仅注入 `Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice` 三个进程，不得载入其他进程；只做签名转发，不改变激活、鉴权、运营商包签名校验、证书属性或 FairPlay 设备类型。`sapd` 不可达、503 或空签名时回退原函数。默认开启（`MESCAL=1`，可设 `MESCAL=0` 关闭；`sapd` 内置于启动卷 `/private/preboot/bin/sapd`，Apple 资产首次联网自动缓存至 `/private/var/annibale-sapd/sapd-home`）。每处改写登记原函数地址、原指令、替换与理由，新增替换项取得用户确认。
 - **存储、分区与设备节点对齐 iPhone 真机拓扑。** 双系统部署采用 UFS LUN 0 独立分区，见[双系统分区与持久化部署手册](docs/plan/dual-boot-setup.md)。
   - `darwin`（默认 16 GiB，`/dev/ufs_darwin`）承载只读 APFS 系统卷与 Cryptex，支持原版未裁剪 `os.dmg + systemos.dmg + appos.dmg` 或 `system26.apfs`。
   - `darwin_var`（`/dev/ufs_darwin_var`）为可写 APFS 容器并挂载其中的 Data 卷；旧版 `ANNFS001` 内核与 `init` 挂载路径已移除，早期安装需先经 `annfs-to-apfs.py` 迁移。

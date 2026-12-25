@@ -104,7 +104,9 @@ LICENSES = {"hackios-redmi-k90-annibale.LICENSE": REPO / "LICENSE",
             "hackios-xnu-userland.LICENSE": REPO / "hackios-xnu-userland/LICENSE",
             "TrollStore.LICENSE": REPO / "TrollStore/LICENSE",
             "qualcomm-gpu-firmware.LICENSE.txt": REPO / "hackios-xnu-userland/firmware-gen8/LICENSE.qcom.txt",
-            "qualcomm-gpu-firmware.NOTICE.txt": REPO / "hackios-xnu-userland/firmware-gen8/NOTICE.qcom.txt"}
+            "qualcomm-gpu-firmware.NOTICE.txt": REPO / "hackios-xnu-userland/firmware-gen8/NOTICE.qcom.txt",
+            "sapd-unicorn.GPL-2.0.txt": REPO / "hackios-xnu-userland/userland/src/sapd/LICENSE.unicorn.GPL-2.0.txt",
+            "sapd-ipatool.LICENSE.txt": REPO / "hackios-xnu-userland/userland/src/sapd/LICENSE.ipatool.txt"}
 # Provenance and license summary written into LICENSES/THIRD_PARTY_PROVENANCE.json for release review (ENG-19).
 THIRD_PARTY_PROVENANCE = {
     "hackios-xnu-kernel/prebuilt/uefi/mkbootimg.py": {
@@ -134,6 +136,13 @@ THIRD_PARTY_PROVENANCE = {
         "origin": "Built from hackios-xnu-userland/tools/apfs/apfs-tool.c and hackios-xnu-kernel/xnu/files/bsd/miscfs/apfs/apfs_lib.c",
         "license": "Project kernel/userland licenses",
         "license_file": "LICENSES/hackios-xnu-userland.LICENSE",
+    },
+    "sapd": {
+        "files": ["payload/flashboot.apfs (/bin/sapd)"],
+        "origin": "Built from hackios-xnu-userland/userland/src/sapd with github.com/majd/ipatool/v2@v2.7.0 and unicorn-engine/unicorn@2.1.4 into flashboot.apfs (mounted at /private/preboot/bin/sapd, standalone HTTP 127.0.0.1:8099 daemon; Apple CoreFP assets are not distributed and are fetched on device into /private/var)",
+        "license": "MIT (sapd, ipatool) and GPL-2.0-only (Unicorn, sapd executable only; complete corresponding source archive hackios-k90-VERSION-sapd-src.tar.gz emitted alongside release)",
+        "license_file": "LICENSES/sapd-unicorn.GPL-2.0.txt",
+        "notice_file": "LICENSES/sapd-ipatool.LICENSE.txt",
     },
     "vendor-firmware-local-extract": {
         "files": sorted(VENDOR_FIRMWARE),
@@ -366,6 +375,16 @@ def verify_app_pack(packed, source_root):
     for rel in ("userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/services/input26_service.c",
                 "userland/src/services/input26_service.entitlements"):
         require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
+    if record.get("mescal"):
+        require(packed / "root/lib/libannibale-mescal.dylib", record, "mescal_dylib_sha256")
+        expected_sapd = record.get("sapd_sha256")
+        if not isinstance(expected_sapd, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sapd):
+            raise SystemExit(f"{manifest}: missing or invalid SHA-256 for sapd_sha256; {rebuild}")
+        for rel in ("userland/src/inject/inject_mescal.m", "userland/src/inject/mescal_patch.c",
+                    "userland/src/inject/mescal_patch.h", "userland/src/inject/mescal_sapd.c",
+                    "userland/src/inject/mescal_sapd.h", "userland/src/sapd/main.go",
+                    "userland/src/sapd/build.sh", "userland/src/sapd/sapd.entitlements"):
+            require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
 
 
 def private(bundle):
@@ -518,6 +537,11 @@ def main():
     archive = args.output / f"{bundle.name}.tar.gz"
     write_tar(bundle, archive)
     (args.output / f"{archive.name}.sha256").write_text(f"{digest(archive)}  {archive.name}\n")
+    sapd_src = args.output / f"{bundle.name}-sapd-src.tar.gz"
+    run(["sh", REPO / "hackios-xnu-userland/userland/src/sapd/build.sh", "--source-archive", sapd_src],
+        stdout=subprocess.DEVNULL)
+    (args.output / f"{sapd_src.name}.sha256").write_text(f"{digest(sapd_src)}  {sapd_src.name}\n")
+    print(f"build-release: {sapd_src} ({sapd_src.stat().st_size} bytes)")
     sizes = {}
     for r in recipes.values():
         sizes[r["kind"]] = sizes.get(r["kind"], 0) + 1

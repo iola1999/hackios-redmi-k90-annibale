@@ -88,19 +88,16 @@
 
 ## 3. 天气签名
 
-### 3.1 sapd ⚠️
+### 3.1 sapd ✅
 
-- 已完成：[`userland/src/sapd`](../../hackios-xnu-userland/userland/src/sapd/README.md) 在设备上 4.26 秒完成 SAP 会话（`k36`）。宿主版由子任务实测，每次签名 12～15 毫秒，返回 501 字节签名。
+- 已完成：[`userland/src/sapd`](../../hackios-xnu-userland/userland/src/sapd/README.md) 由 `userland/build.sh`（`FLASHBOOT=1`）默认编入启动卷 `flashboot.apfs` 的 `/bin/sapd`（运行期为 `/private/preboot/bin/sapd`，总镜像 4.6 MiB），`MESCAL=1` 默认纳入开机 `rc.jobs` 自启。设备上已有缓存时冷启动约 7.03 秒建立 SAP 会话（`mescal3` 轮），全新空缓存首次连 Wi-Fi 时 47.7 秒自动拉取并按 SHA-256 校验落盘 4 个 Apple `CoreFP` 文件后建立会话（`mescal4` 轮）；真机 `POST /sign` 对 20 字节 `SHA-1` 摘要每次返回 501 字节签名（61～414 毫秒）。
 - Go 1.26 构建的版本在设备上因 `SIGILL` 退出，出错指令为 `mrs x1, cntfrq_el0`；构建脚本已固定 go1.25.5（第 5.1 节）。
-- 未完成：设备上还没有发过 `POST /sign`；没有纳入开机自启；内存占用与 jetsam 限额未测。
-- `compile_targets.py` 对对象目录顶层的动态 Mach-O 检查 arm64e。构建和实际产物的限制见 [S12 设计 §2.2](2026-12-20-s12-mescal-forwarding-design.md#22-构建与恢复约束)。
-- Unicorn 以 GPL-2.0 静态链接，随镜像分发 `sapd` 时须同时提供对应源码。
+- Unicorn 以 GPL-2.0 静态链接，`tools/release/build-release.py` 已随包附带 Unicorn（GPL-2.0）与 ipatool（MIT）许可证，并自动生成完整对应源码包 `hackios-k90-vX.Y.Z-sapd-src.tar.gz`。
 
-### 3.2 Mescal 签名转发 🔍
+### 3.2 Mescal 签名转发 ✅
 
-- 2026-12-25 立项：在 `Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice` 进程内替换 Mescal 签名方法，转发到本机 `sapd`，失败回原方法。方案、服务边界分析与例外条文草案见 [S12 设计 §11](2026-12-20-s12-mescal-forwarding-design.md#11-天气签名本机化方案立项)，例外须用户确认后写入 AGENTS.md 第 6 节。
-- 转发部分尚未实现，桌面组件仍显示「天气不可用」；23G90 的目标方法入口须在共享缓存反汇编中确认。
-- 验收：组件取到真实预报并按时刷新，分别记录搜城与预报耗时（[S12 根因](../analysis/2026-12-01-rca-s12-weather-fairplay.md#17-本机-sapd-签名服务)）。
+- 2026-12-25 用户授权：在 `Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice` 进程内就地改写 `WDSJWTMescalSigner.sign` 入口（`0x1b857b70c`，Swift 直连），计算 20 字节 `SHA-1` 摘要后转发到本机 `sapd`（合成标识 `020000000001`），失败回原函数。方案、实测路径与改写登记见 [S12 设计 §11](2026-12-20-s12-mescal-forwarding-design.md#11-天气签名本机化方案已定进程内就地改写)，例外正文已写入 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守)。
+- 2026-12-25 `mescal3`、`mescal4` 轮与交互复测端到端通过：`WeatherWidget`、`Weather` 与 `com.apple.weatherkit.authservice` 全部从 `https://weatherkit.apple.com/v3/token` 取得 `HTTP 200` JWT，组件冷启动自动拉回 `airQuality`、`weatherAlerts`、`weatherChange` 等全部产品并渲染出实时温度与天气现象；主程序 17 个实时预报请求全部 `HTTP 200`，搜索新城市立即返回结果。打包开关 `MESCAL=1` 已默认启用（可设 `MESCAL=0` 关闭）。
 
 ## 4. 功耗
 

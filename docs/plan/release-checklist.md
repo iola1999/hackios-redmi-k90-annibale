@@ -77,7 +77,7 @@
 
 ## 8. 发布、标签与记录
 
-- `gh release create vX.Y.Z <tar.gz> <.sha256> --title "vX.Y.Z（YYYY-MM-DD）" --notes-file <发布说明>`，不勾选 pre-release。发布后用 `gh release view` 核对附件摘要与本地一致。
+- `gh release create vX.Y.Z <tar.gz> <.sha256> <sapd-src.tar.gz> <sapd-src.tar.gz.sha256> --title "vX.Y.Z（YYYY-MM-DD）" --notes-file <发布说明>`，不勾选 pre-release。发布后用 `gh release view` 核对附件摘要与本地一致。
 - 三个仓库在发布提交上打 `vX.Y.Z` 标签并推送。
 - 写发布记录 `docs/progress/<日期>-release-vX.Y.Z.md`（范围、产物摘要、构建与上机校验、本次发现的问题），进度表加一行，文档入口加链接；本次遇到的新问题同时写进本清单第 9 节。
 

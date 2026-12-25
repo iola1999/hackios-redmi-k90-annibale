@@ -36,6 +36,7 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             "TrollStore",
             "qualcomm-gpu-firmware",
             "apfs-tool",
+            "sapd",
             "vendor-firmware-local-extract",
         ):
             self.assertIn(key, prov)
@@ -136,6 +137,52 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
                         BR.verify_app_pack(packed, checkout)
             manifest.unlink()
             with self.assertRaisesRegex(SystemExit, "unreadable pack manifest"):
+                BR.verify_app_pack(packed, checkout)
+
+    def test_app_pack_binds_mescal_and_sapd_when_enabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            packed = checkout / "packed"
+
+            def fixture(path, body):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(body)
+                return path
+
+            app = fixture(packed / "root/lib/libannibale-app.dylib", b"app")
+            mescal = fixture(packed / "root/lib/libannibale-mescal.dylib", b"mescal")
+            sapd_sha = "a" * 64
+            config = fixture(packed / "root/etc/inject.conf", b"inject")
+            image = fixture(packed / "root.apfs", b"root")
+            input26 = fixture(packed / "root/bin/input26-service", b"input26")
+            annsh = fixture(packed / "root/bin/annsh", b"annsh")
+            package = fixture(checkout / "tools/k90auto/package.py", b"package")
+            video = fixture(checkout / "tools/k90auto/package_video.py", b"video")
+            rels = ("userland/src/inject/inject_app.c", "userland/src/inject/inject_app_network.inc",
+                    "userland/compile_targets.py", "userland/src/apps/annsh.c",
+                    "userland/src/services/input26_service.c", "userland/src/services/input26_service.entitlements",
+                    "userland/src/inject/inject_mescal.m", "userland/src/inject/mescal_patch.c",
+                    "userland/src/inject/mescal_patch.h", "userland/src/inject/mescal_sapd.c",
+                    "userland/src/inject/mescal_sapd.h", "userland/src/sapd/main.go",
+                    "userland/src/sapd/build.sh", "userland/src/sapd/sapd.entitlements")
+            sources = {rel: fixture(checkout / "hackios-xnu-userland" / rel, rel.encode()) for rel in rels}
+            manifest = packed / "manifest.json"
+            manifest.write_text(json.dumps({
+                "mescal": True,
+                "root_sha256": BR.digest(image),
+                "app_dylib_sha256": BR.digest(app),
+                "mescal_dylib_sha256": BR.digest(mescal),
+                "sapd_sha256": sapd_sha,
+                "input26_sha256": BR.digest(input26),
+                "annsh_sha256": BR.digest(annsh),
+                "inject_conf_sha256": BR.digest(config),
+                "package_script_sha256": BR.digest(package),
+                "package_video_sha256": BR.digest(video),
+                "sources": {name: BR.digest(path) for name, path in sources.items()},
+            }))
+            BR.verify_app_pack(packed, checkout)
+            sources["userland/src/sapd/main.go"].write_bytes(b"changed")
+            with self.assertRaisesRegex(SystemExit, "main.go"):
                 BR.verify_app_pack(packed, checkout)
 
     def test_verify_release_root_strips_ax_and_keeps_statusbar(self):

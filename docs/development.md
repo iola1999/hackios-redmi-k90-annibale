@@ -207,13 +207,15 @@ python3 tools/release/build-release.py vX.Y.Z \
 - 把根盘目录拆成本项目文件和生成方法：与 IPSW 文件逐字节相同的文件、改过指令的 iOS 程序（`CommCenter`、`bluetoothd`）、由 iOS 原文件加上本项目改动得到的 plist、launchd 缓存、`/private/var` 模板、手机固件。
 - 用本机的 IPSW 提取结果按生成方法重新生成每个文件，重新打包根盘，结果必须与 `package.py` 输出的 `root.apfs` 逐字节相同。
 - 把参考 loader 镜像的载荷换成只含 loader 的最小载荷，用作 Release 里的 loader 外壳；用外壳与参考镜像分别封装，结果必须相同，给了 `--expect-boot` 时还要与它相同。
-- 检查包内没有 ssh 密钥和本机用户目录，输出 `out/release/hackios-k90-vX.Y.Z.tar.gz` 与 `.sha256`。末尾的 review 行列出名称来自 Apple、但按本项目文件放入 Release 的文件，发布前逐个确认来源。
+- 检查包内没有 ssh 密钥和本机用户目录，输出 `out/release/hackios-k90-vX.Y.Z.tar.gz`、完整对应源码包 `out/release/hackios-k90-vX.Y.Z-sapd-src.tar.gz`（满足启动卷内独立守护进程 `sapd` 静态链接 Unicorn 的 GPL-2.0 源码随附要求）及各自的 `.sha256`。末尾的 review 行列出名称来自 Apple、但按本项目文件放入 Release 的文件，发布前逐个确认来源。
 
 5. 发布前在一台 Linux 机器或容器里解包，按[体验说明](user-guide.md)第 4～6 步合成一次，确认输出「holds exactly the release's files」或「byte for byte」；有条件时按第 7 步在真机临时启动。只改了内核或注入库、`assemble.py` 与 `localfiles.py` 没有改动的修订版可以跳过这一步。
 6. 发布：
 
 ```sh
-gh release create vX.Y.Z out/release/hackios-k90-vX.Y.Z.tar.gz out/release/hackios-k90-vX.Y.Z.tar.gz.sha256 \
+gh release create vX.Y.Z \
+  out/release/hackios-k90-vX.Y.Z.tar.gz out/release/hackios-k90-vX.Y.Z.tar.gz.sha256 \
+  out/release/hackios-k90-vX.Y.Z-sapd-src.tar.gz out/release/hackios-k90-vX.Y.Z-sapd-src.tar.gz.sha256 \
   --title "vX.Y.Z（YYYY-MM-DD）" --notes-file <发布说明>
 ```
 

@@ -160,6 +160,16 @@ POSTER_METAL = os.environ.get("POSTER_METAL", "1") == "1"
 # thread stays off where the input26-service job exists, the one reader /dev/annibale-touch has.
 TOUCH_LAT = os.environ.get("TOUCH_LAT") == "1"
 SB26_EXTRA = os.environ.get("SB26_EXTRA", "").split()
+# MESCAL=1 (default on; MESCAL=0 disables) forwards the weather FairPlay (Mescal) request signature
+# to the local sapd. It injects libannibale-mescal.dylib into the three weather signing processes
+# and starts /private/preboot/bin/sapd (packed in flashboot.apfs, open-source Go + ipatool + Unicorn
+# binary with no Apple assets) at boot with -home /private/var/annibale-sapd/sapd-home so Apple's
+# CoreFP assets are cached on the persistent data volume on first network boot. Authorised by
+# AGENTS.md section 6's weather exception.
+# See docs/plan/2026-12-20-s12-mescal-forwarding-design.md section 11.
+MESCAL = os.environ.get("MESCAL", "1") == "1"
+MESCAL_PROCESSES = ["Weather", "WeatherWidget", "com.apple.weatherkit.authservice"]
+MESCAL_JOB_LINE = "/private/preboot/bin/sapd -home /private/var/annibale-sapd/sapd-home &\n"
 # The per-executable environment is read by inject_app.c or inject_posterboard.c.
 EXT_ENV = extension_environment(os.environ)
 INJECT = (
@@ -179,7 +189,8 @@ INJECT = (
     (" Yuanshen" if "Yuanshen" in EXT_ENV else "") + "\n" +
     "".join(f"/annibale/lib/{p.filename} {' '.join(p.processes)}\n" for p in LOG_PROBES) +
     ("/annibale/lib/libannibale-ax.dylib " + " ".join(AX_PROCESSES) + "\n" if AX_PROCESSES else "") +
-    ("/annibale/lib/libannibale-statusbar.dylib " + " ".join(STATUSBAR_PROCESSES) + "\n" if STATUSBAR_PROCESSES else "") + ("/annibale/lib/libannibale-bb.dylib CommCenter\n" if os.environ.get("BB_INJECT", "1") == "1" else ""))
+    ("/annibale/lib/libannibale-statusbar.dylib " + " ".join(STATUSBAR_PROCESSES) + "\n" if STATUSBAR_PROCESSES else "") + ("/annibale/lib/libannibale-bb.dylib CommCenter\n" if os.environ.get("BB_INJECT", "1") == "1" else "") +
+    ("/annibale/lib/libannibale-mescal.dylib " + " ".join(MESCAL_PROCESSES) + "\n" if MESCAL else ""))
 JOBS = "etc/rc.jobs"
 # JOBS_SOURCE=... runs a different touch script than the acceptance one. A diagnostic that has
 # to catch the screen mid-drag needs its own timing, and the acceptance script stays as it is.
@@ -238,89 +249,23 @@ EXTRA_JOBS = ["com.apple.chronod.plist", "com.apple.PosterBoard.plist",
               "com.apple.biomed.plist", "com.apple.ReportCrash.plist", "com.apple.linkd.plist",
               "com.apple.contextstored.plist", "com.apple.dasd.plist",
               "com.apple.appprotectiond.plist", ORIENTD_JOB]
-# biomed is the only one here Apple ships without RunAtLoad, and that is how it has to stay: it
-# serves com.apple.biome.access.user, and launchd starts it when chronod first opens a Biome stream.
-# Forcing RunAtLoad on it would start a second copy of Apple's scheduling while the desktop is still
-# coming up. EnablePressuredExit is Apple's own and is left as it is: launchd reclaims it when idle
-# and starts it again on the next lookup, which is what a client that keeps asking wants anyway.
-# com.apple.biomesyncd is deliberately not here: it syncs Biome to paired devices over Rapport and
-# Cascade and serves none of the names chronod looks up, so it would answer nothing on this boot.
-# ReportCrash holds a Mach service whose entry carries an ExceptionServer subtype: launchd keeps the
-# receive right for the name and starts the job when something is delivered to it, so the same
-# treatment as biomed (Apple's keys untouched, no RunAtLoad) is also the correct one here. Without
-# the job registered, a corpse notification has no receiver and the host that dies leaves nothing on
-# the memory disk to read.
-# linkd is the largest remaining one: all 1376 raw Code=4099 lines on the biomed round come from
-# chronod, and 88 percent of them are com.apple.linkd.registry. Apple's plist has no RunAtLoad and
-# lists ten Mach services, so it starts when one of them is looked up. Its LaunchEvents watch
-# LaunchServices application registration, which is worth knowing at boot: this boot registers about
-# 259 applications in the first seconds, and each notification can wake linkd. That is Apple's own
-# shape and is left alone; a pid that changes repeatedly in the run is how it would show.
+# Keep Apple's on-demand MachService/ExceptionServer triggers without forcing RunAtLoad (biomed,
+# ReportCrash, linkd, contextstored, dasd, appprotectiond); com.apple.biomesyncd is omitted.
 ON_DEMAND_JOBS = {"com.apple.biomed.plist", "com.apple.ReportCrash.plist", "com.apple.linkd.plist",
                   "com.apple.contextstored.plist", "com.apple.dasd.plist",
                   "com.apple.appprotectiond.plist"}
-# contextstored is here for one service: com.apple.coreduetd.context. 9 lines of
-# NSCocoaErrorDomain Code=4099 on kernel-12377-attr26-continuous are that name failing to look
-# up (error 3, no such process) on the key paths /device/dasd/widgetBudget, widgetSystemAdded and
-# widgetOverride; the provider is contextstored, not dasd, which is why registering this one name
-# is what answers them. On demand, as Apple ships it: a lookup starts the job, and the point is
-# that the lookup has a receiver, not that the daemon runs at boot.
-# dasd is here for com.apple.duetactivityscheduler, which widget refreshes ask for the budgets of:
-# 74 lines on kernel-12377-attr26-persona3 look that name up and find nothing. On demand too, and
-# it matters more here than for contextstored: duetactivityscheduler takes over background
-# scheduling once it runs, so forcing RunAtLoad would change when the system runs background work
-# and make the performance and temperature readings of this round incomparable with earlier ones.
-# appprotectiond is here for com.apple.appprotectiond.read, the largest single name in the 4099
-# count (163 on persona3, 172 on continuous): one job provides all eight appprotectiond services,
-# so registering it is what gives that lookup a receiver. It watches extensions and view subjects
-# through extensionmonitor and viewsubjectmonitor, which is the same ground the widget hosts die
-# on, so a round with it needs the death-cause lines from 8776c5d to see a side effect at all.
-# The home screen showed two icons of the sixty-four bundles that carry no SBAppTags hidden, and
-# lsd[29] asked eight times for com.apple.mobile.installd without an answer: LaunchServices takes
-# its application list from installd, and pluginkit takes its extension records from
-# LaunchServices, so the two extension identities chronod asks for cannot resolve either. Both
-# daemons are in the image and neither is in the job cache; installd's own plist runs it as
-# _installd, a user the memory filesystem rebuilt at boot does not have, so it runs as root here.
+# installd's stock plist specifies _installd, which is absent in the boot skeleton; run as root so
+# LaunchServices and pluginkit can resolve application and widget extension records.
 JOB_USERS = {"com.apple.mobile.installd.plist": "root"}
-# chronod is started late on purpose. Every run so far asked for widget and control extension
-# identities eight and thirty-nine seconds after boot, before pluginkit and LaunchServices had
-# registered the extensions of the 259 applications, and gave up for a day. StartInterval with
-# RunAtLoad off puts its first start at about 120 s, after that registration.
+# Delay chronod's first start until after LaunchServices/pluginkit finish registering extensions.
 LATE_JOBS = {"com.apple.chronod.plist": {"StartInterval": 120}}
 JOBS_DIR = HERE / "jobs"
-# REST=1 registers the rest of iOS 26's jobs, each started only when something looks up one of its
-# Mach services: userland/mkjobs.py --rest, with its DENY list, gives every LaunchDaemon and
-# LaunchAngel that has a Mach service and a program on the system image, with RunAtLoad, KeepAlive
-# and the other start triggers taken out. A job whose label or one of whose services is registered
-# already is left out. Without them a client of a missing service gets an invalid connection at once,
-# and some clients reconnect at once, without a pause: on kernel-12377-cmd24-xpc1 SpringBoard's main
-# thread rebuilt its Sleep.framework connection to com.apple.sleepd.sleepserver, and MapKit's
-# snapshot service its GeoServices connection, for as long as the round lasted. The iOS 16.5 desktop
-# ran on the same kind of set (388 jobs, docs/analysis/2026-10-28-ios26-icon-model-and-launchd-cache.md §2).
-# On by default, REST=0 turns it off: kernel-12377-cmd32-bo2 was packed without it by mistake and
-# spent 57% of four processors on those reconnects (launchd, MapKit's snapshot service,
-# appprotectiond), ran its cores at 3 GHz, reached 77 C and dropped the GPU to 160 MHz.
+# REST=1 (default) registers remaining iOS 26 LaunchDaemons/LaunchAngels on demand (mkjobs.py --rest)
+# so clients do not spin reconnecting to unregistered Mach services.
 REST = os.environ.get("REST", "1") == "1"
 REST_DIR = OUT / "rest-jobs"
-# mkjobs.py's DENY was written on iOS 16.5; for this boot it changes in one place:
-# - com.apple.dmd is let through. DeviceManagement's clients reconnect to it without a pause when
-#   it is not registered: on kernel-12377-cmd24-rest1 appprotectiond and ScreenTimeAgent each spent
-#   about a fifth of a processor in Catalyst's connection code, both with dmd denied.
-# - com.apple.PerfPowerServices was previously held back because AnnibaleSMC returned 0x84 instead
-#   of 0xB8 (kSMCKeyIndexRangeError) for kSMCGetKeyFromIndex, looping PowerlogLiteOperators; with
-#   AnnibaleSMC terminating key enumeration and answering '#KEY' = 0, PerfPowerServices is allowed so
-#   CurrentPowerlog.PLSQL is created for powerlogHelperd and Settings > Battery.
-# REST_ALLOW="word ..." lets more of DENY through for one round. duetexpertd is the candidate for the
-# wallpaper: it serves com.apple.proactive.FaceSuggestions.xpc, and on kernel-12377-cmd40-bo16
-# PosterBoard's gallery update got 4099 (connection invalid) from it and every extension's
-# descriptor push to it failed with -2222.
-# The audio server runs for the volume keys, the volume display and the volume slider before there is
-# any sound hardware (docs/analysis/2026-11-02-audio-and-volume.md §6, step 1): audiomxd and the other
-# audio jobs come in with the rest (DENY's word "audio" is let through), and AnnibaleAudio.driver, the HAL
-# plug-in iOS routes the speaker port to, is rebuilt for arm64e from the current source; the arm64e
-# audiomxd does not load an arm64 one. kernel-12377-rate8-au1: the plug-in opened /dev/annibale-audio, the
-# volume keys moved the volume bar and Control Center's slider, audiomxd stayed near idle. AUDIO=0 leaves
-# it out.
+# Allow com.apple.dmd (prevents Catalyst tight reconnects) and audio/bluetooth jobs when enabled;
+# AnnibaleSMC terminates key enumeration so PerfPowerServices can maintain CurrentPowerlog.PLSQL.
 AUDIO = os.environ.get("AUDIO", "1") == "1"
 AUDIO_SOURCES = ["userland/src/services/audio_plugin.c"]
 AUDIO_FLAGS = ["-Os", "-Wall", "-Wextra", "-bundle", "-framework", "CoreFoundation"]
@@ -400,6 +345,12 @@ AX_SOURCES = ["userland/src/inject/ax.m"]
 STATUSBAR_SOURCES = ["userland/src/inject/statusbar26.m"]
 AX_FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror", "-framework", "UIKit", "-framework", "Foundation", "-framework", "CoreGraphics"]
 STATUSBAR_FLAGS = AX_FLAGS
+MESCAL_SOURCES = ["userland/src/inject/inject_mescal.m", "userland/src/inject/mescal_patch.c",
+                  "userland/src/inject/mescal_sapd.c"]
+MESCAL_HEADERS = ["userland/src/inject/mescal_patch.h", "userland/src/inject/mescal_sapd.h"]
+MESCAL_FLAGS = ["-O1", "-Wall", "-Wextra", "-Werror", "-fno-objc-arc", "-framework", "Foundation"]
+SAPD_INPUTS = ["userland/src/sapd/main.go", "userland/src/sapd/build.sh",
+               "userland/src/sapd/sapd.entitlements"]
 USERLAND_SOURCES = ["userland/src/inject/inject.c"]
 USERLAND_FLAGS = ["-O1", "-framework", "CoreFoundation", "-framework", "IOKit"]
 MEDIA_SOURCES = ["userland/src/inject/inject_media.c", "userland/src/services/camera_device.c",
@@ -813,6 +764,18 @@ def main():
     if STATUSBAR_PROCESSES:
         commands["statusbar"] = build(STATUSBAR_SOURCES, "/annibale/lib/libannibale-statusbar.dylib",
                                       STATUSBAR_FLAGS, statusbar)
+    mescal = OUT / "libannibale-mescal.dylib"
+    sapd_sha = None
+    if MESCAL:
+        commands["mescal"] = build(MESCAL_SOURCES, "/annibale/lib/libannibale-mescal.dylib",
+                                   MESCAL_FLAGS, mescal)
+        flashboot = SRC_ROOT / "userland/flashboot.apfs"
+        assert flashboot.is_file(), f"{flashboot} is missing; build with FLASHBOOT=1 FLASHBOOT_ONLY=1 CRYPTEXES=flash"
+        fb_meta, fb_bodies = records(flashboot)
+        assert "/bin/sapd" in fb_meta, (
+            f"{flashboot} has no /bin/sapd; rebuild it with FLASHBOOT=1 FLASHBOOT_ONLY=1 CRYPTEXES=flash bash build.sh")
+        assert str(Path.home()).encode() not in fb_bodies["/bin/sapd"], "flashboot /bin/sapd carries host home directory path"
+        sapd_sha = fb_meta["/bin/sapd"]["sha256"]
     probe = OUT / "lsprobe"
     if PROBE:
         commands["probe"] = build(PROBE_SOURCES, "", PROBE_FLAGS, probe, dynamic=False)
@@ -821,6 +784,7 @@ def main():
                             *(p.source for p in LOG_PROBES), *(h for p in LOG_PROBES for h in p.includes),
                             *(AX_SOURCES if AX_PROCESSES else []),
                             *(STATUSBAR_SOURCES if STATUSBAR_PROCESSES else []),
+                            *(MESCAL_SOURCES + MESCAL_HEADERS + SAPD_INPUTS if MESCAL else []),
                             *(AUDIO_SOURCES + ["userland/src/services/audio_plugin_actuator.inc"] if AUDIO else []),
                             *(BLUETOOL_SOURCES if BLUETOOTH else []), *(["userland/mkcommcenter.py"] if BB_PATCH_COMM_CENTER else []),
                             "userland/src/inject/inject_sb26_airdrop.inc",
@@ -850,7 +814,7 @@ def main():
     # 2026-10-28 the two lsprobe lines sat behind 500 s of drags and never ran, while the same lines at
     # the top of the file run from the first second of the round.
     jobs_source_bytes = JOBS_SOURCE.read_bytes()
-    jobs = (PROBE_LINE.encode() if PROBE else b"") + jobs_source_bytes
+    jobs = (MESCAL_JOB_LINE.encode() if MESCAL else b"") + (PROBE_LINE.encode() if PROBE else b"") + jobs_source_bytes
 
     # The untouched base as an image, built the way root.apfs is below: what the comparison at the
     # end measures against.
@@ -921,6 +885,8 @@ def main():
         shutil.copy2(ax, dest / "lib/libannibale-ax.dylib")
     if STATUSBAR_PROCESSES:
         shutil.copy2(statusbar, dest / "lib/libannibale-statusbar.dylib")
+    if MESCAL:
+        shutil.copy2(mescal, dest / "lib/libannibale-mescal.dylib")
     if AUDIO:
         shutil.copy2(audio, dest / AUDIO_PLUGIN.lstrip("/"))
     if BLUETOOTH:
@@ -1037,7 +1003,8 @@ def main():
                           ("/bin/video_encode_test", encode_test),
                           ("/lib/libannibalemetal.dylib", driver),
                           ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd),
-                          ("/lib/libannibale-app.dylib", app)):
+                          ("/lib/libannibale-app.dylib", app),
+                          *([("/lib/libannibale-mescal.dylib", mescal)] if MESCAL else ())):
         assert after[name]["sha256"] == sha(product), \
             f"{name} in root.apfs is not what this pack built"
     added = (added_job_paths(before)
@@ -1051,6 +1018,7 @@ def main():
              | {"/bin/" + program.name for program in EXTRA_PROGRAMS if "/bin/" + program.name not in before}
              | ({"/lib/" + p.filename for p in LOG_PROBES} - set(before))
              | ({"/lib/libannibale-ax.dylib"} if AX_PROCESSES else set()) | ({"/lib/libannibale-statusbar.dylib"} if STATUSBAR_PROCESSES else set())
+             | ({"/lib/libannibale-mescal.dylib"} if MESCAL else set())
              | ({"/lib/libannibale-vt.dylib"} - set(before))
              | {"/LaunchDaemons/" + name for name in rest_added}
              | ({"/etc/env"} | {"/etc/env/" + name for name in EXT_ENV} if EXT_ENV else set())
@@ -1071,6 +1039,7 @@ def main():
                 "/bin/metal_reflection_test", *(["/share", "/share/av-test-4s.mp4"] if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else []),
                 *("/lib/" + p.filename for p in LOG_PROBES),
                 *(["/lib", "/lib/libannibale-ax.dylib"] if AX_PROCESSES else []), *(["/lib", "/lib/libannibale-statusbar.dylib"] if STATUSBAR_PROCESSES else []),
+                *(["/lib", "/lib/libannibale-mescal.dylib"] if MESCAL else []),
                 *([AUDIO_PLUGIN] if AUDIO else []),
                 *(["/bin/bluetool", "/bin/bluetoothd"] if BLUETOOTH else []), *(["/lib/CommCenter"] if BB_PATCH_COMM_CENTER else []),
                 "/etc/inject.conf",
@@ -1166,7 +1135,7 @@ def main():
         "ext_env": [f"{n}:{s}" for n, settings in EXT_ENV.items() for s in settings],
         "jobs_effective": jobs_effective, "jobs_effective_count": len(jobs_effective),
         "rest": REST, "rest_added_count": len(rest_added), "rest_allow": REST_ALLOW, "rest_deny": REST_DENY,
-        "annibale_diag": ANNIBALE_DIAG, **({"bb_patch_comm_center": True} if BB_PATCH_COMM_CENTER else {}), **({"bb_inject": True} if os.environ.get("BB_INJECT", "1") == "1" else {}),
+        "annibale_diag": ANNIBALE_DIAG, **({"bb_patch_comm_center": True} if BB_PATCH_COMM_CENTER else {}), **({"bb_inject": True} if os.environ.get("BB_INJECT", "1") == "1" else {}), **({"mescal": True, "mescal_dylib_sha256": after["/lib/libannibale-mescal.dylib"]["sha256"], "sapd_sha256": sapd_sha} if MESCAL else {}),
         "wifi_fw": {name: sha(WIFI_FW_DIR / name) for name in WIFI_FW_FILES}
                    if WIFI_FW else None,
         "bt_fw": {name: sha(BT_FW_DIR / name) for name in BT_FW_FILES} if BT_FW else None,
