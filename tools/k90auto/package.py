@@ -179,9 +179,10 @@ INJECT = (
     ("/annibale/lib/libannibale.dylib backboardd\n" if TOUCH_LAT else "") +
     "/annibale/lib/libannibale-sb26.dylib SpringBoard PosterBoard MercuryPosterExtension WidgetRenderer_Default SharingUIService Preferences lsd wifid" + (" " + " ".join(SB26_EXTRA) if SB26_EXTRA else "") + "\n" +
     "/annibale/lib/libannibale-media.dylib cameracaptured mediaserverd deferredmediad\n"
-    # Mirroring creates its compression session inside airplayd. AVAssetWriter checks encoder
-    # availability in the caller and uses mediaplaybackd for its remote writer; ReplayKit runs in replayd.
-    "/annibale/lib/libannibale-vt.dylib videocodecd mediaserverd com.apple.WebKit.GPU video_decode_test video_player_test airplayd mediaplaybackd replayd\n" +
+    # Mirroring creates its compression session inside airplayd. Camera video recording encodes
+    # inside cameracaptured. AVAssetWriter checks encoder availability in the caller and uses
+    # mediaplaybackd for its remote writer; ReplayKit runs in replayd.
+    "/annibale/lib/libannibale-vt.dylib videocodecd mediaserverd cameracaptured com.apple.WebKit.GPU video_decode_test video_player_test airplayd mediaplaybackd replayd\n" +
     "/annibale/lib/libannibale-app.dylib Calculator MobileNotes Reminders MobileCal Preferences MobileSMS systemstatusd Weather weatherd Maps geod MobileSafari com.apple.WebKit.Networking com.apple.WebKit.WebContent nsurlsessiond chronod" +
     (" com.apple.WebKit.GPU" if "com.apple.WebKit.GPU" in EXT_ENV else "") +
     # EXT_ENV is the only reason to put the application library into a game: its constructor

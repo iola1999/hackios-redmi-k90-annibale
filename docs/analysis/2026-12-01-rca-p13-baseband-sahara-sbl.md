@@ -1455,14 +1455,13 @@ WDS 全程关闭，未取得逐订阅 NAS 或 DSD 读数。`cmcc-slot-one-late-r
 | `sd::IMSSubscriberConfigInterface::shouldUseAPMediaStack`（23G90 地址 `0x23dead87c`） | 电路域返回假。其余情况取 Wi-Fi、仅 AP 模式和机型能力三者之或 | 非电路域一律返回真 | 蜂窝语音选用应用处理器的媒体栈 |
 | `IMSConfig` 中的 `Media/VoiceOnAP/EnableAPOnlyMode`、`Internal/UseAPMediaStack`、`Internal/AllowRTPStackHandover` | 按运营商包取值 | 真、真、假 | 与上一项一致，并禁止通话中切回基带媒体栈 |
 | `RTPManager` 的基带控制器表项 | 指向基带媒体栈控制器 | 指向 `AVCRTPStackController` | LTE 空闲时仍会请求基带控制器，触发 K90 基带不应答的 QMI MS（`0x52`）绑定 |
-| `IMSConfig` 中已有的 `SMS/TransportFallback` | 按运营商包取值 | 真 | 🔍 必要性没有单独验证，见下文 |
 
 配置项经 `CFPropertyListCreateWithData`、`CFPropertyListCreateWithStream` 和 `dictAfterMergingPlistsAtPath` 三个入口改写。`VerifyCarrierBundleSignature` 的两个入口只做计数，保证签名校验读到原值，不改变返回结果。`RTPManager` 一项依赖函数序言解码，字节与预期不符时自动停用。
 
 `supportedPDPContextCount` 和 `getPacketFilteringVersion` 的取值覆盖由 `BB_LAND_MASK` 控制，默认关闭，不在允许范围内。
 
 - ✅ VoNR 主被叫、IMS 注册和短信均在启用注入库的配置下通过。
-- 🔍 没有做过关闭注入库的真机对照，上表的必要性来自反汇编与源码。下一次基带真机轮单独去掉 `SMS/TransportFallback`，短信收发不受影响就删除该项。
+- ✅ 2026-12-26 反汇编 23G90 `CommCenter`（`0x10126fe34`）并扫描全部通信相关共享缓存动态库确认：`CommCenter` 只读取 `SMSSettings/TransportFallback`（缺省为真），没有任何代码读取 `IMSConfig/SMS/TransportFallback`。已从 [inject_bb.c](../../hackios-xnu-userland/userland/src/inject/inject_bb.c) 移除该无效补丁项，宿主测试通过；带卡真机短信收发待复核（🔍）。
 
 ### 9.28 连续来电与麦克风关闭（2026-12-26）
 

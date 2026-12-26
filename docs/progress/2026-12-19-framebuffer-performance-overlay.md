@@ -33,3 +33,12 @@
 - 纯净耗时汇总：`ab-portrait-summary.json` 与 `ab-landscape-summary.json`
 - 静止即时关闭：`fbov5-idle-on.png` 与 `fbov5-idle-off-instant.png`
 - 滑动与横屏验收：`fbov5-active-swipe.png`、`fbov5-smoba-landscape-view.jpg`、`fbov5-after-smoba-home.png`
+
+## 5. 充放电功率与日常指标扩展（2026-12-26）
+
+在 440×150 面板基础上将尺寸调整为 440×180，新增底部充放电功率与电池状态条及多项零锁日常观测指标：
+
+- 通过顺序锁无锁快照 `annibale_battery_power_hud()` 与无锁 `annibale_cpufreq_hud_state()` 接入电池电量、电池净功率、USB 输入功率、充电协议／母线电压、热限频状态与大核停驻状态，显示呈现路径零互斥锁、零 I2C／ADSP 调用。
+- 严格区分整机放电测量与外电保持：仅纯电池供电或 `INPUT_SUSPEND=1` 稳定生效（`battery_only=1`／硬件隔离）后显示负向放电瓦数；充电态并排显示电池净功率（`+X.XW`）与 USB 输入功率／协议／电压（`IN<W> <TYPE> <V>V`）；弱充亏电（`LOW`）、满充（`FULL`）与停充保持（`HOLD`）隐藏负向电池功率并保留输入功率读数。
+- 同步补充 CPU／GPU／电池分传感器温度着色、热限频 `CAP` 前缀、大核停驻 `/P` 与内存已用／总量显示。
+- 验证状态：`test-framebuffer-overlay.py`（ASan + UBSan）覆盖全部 10 种供电状态、门控规则、过期边界、防抖跳变与字符宽度／字形边界全部成功；XNU 12377 arm64 `MiniIOMobileFramebuffer.cpp` 语法编译检查通过（0 新增告警）；真机视觉截屏与 `battery_only` 切换验收待下一批真机轮次完成。

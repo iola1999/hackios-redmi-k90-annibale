@@ -128,3 +128,13 @@ xcrun llvm-objdump -d --disassemble-symbols=_sched_perfcontrol_thread_group_pref
 现有回归为 `python3 tools/tests/test-annibale-cpufreq.py` 和 `python3 tools/tests/test-psci-idle.py`，在内核仓库运行。新增拓扑测试应调用生产分类逻辑，覆盖同 Aff1 不同 Aff2 的核 1 与核 7。另测组创建后退出、重复通知、恢复时组消失、非 Edge 构建和无有效 P／E 的情形。
 
 真机按[运行规则](k90auto-run-protocol.md)分批执行。保留构建身份、实际 cmdline、loader 枚举、过滤后拓扑、每核 pset、online 记录和同窗 P11／P12 统计。固定供电、屏幕、起始温度、核数和工作量。分别报告双簇启动、偏好生效、实际体验收益。单次分数或注册成功均不足以关闭 P11。
+
+## 6. 2026-12-26 进展与 E 启动约束
+
+2026-12-22 起日常默认启动拓扑已切换为 `cpumask=0x3f bootcpu=5`（E 启动，4 中核 + 2 大核，配合 `annibale_cpufreq_park.inc` 动态停泊大核）。核对 XNU 12377 `osfmk/kern/sched_clutch.c` 1404 行与 6364 行，Edge 会把各线程组初始偏好设为 `sched_boot_pset`，且 `edge_config_defaults[PSET_AMP_E][PSET_AMP_P]` 默认禁止迁移与窃取。因此 E 启动启用 Edge 时，必须为非后台 bucket 显式打开 `E→P` 加权溢出，同时保持 `UT/BG` 的 `E→P` 关闭，否则大核会被困在零利用率。
+
+| 批次 | 状态 | 实测改动与边界 |
+|---|---|---|
+| D0 · 单簇基线观测 | ✅ 宿主通过 / 🔍 待真机 | `xnu/files/bsd/dev/annibale/annibale_cpufreq_frames.inc` 在保持 `SCHED_PERFCONTROL_CALLBACKS_VERSION_7` 的前提下实现无锁、无指针持久化的 `perfctl_csw()`，按核累计 `csw_count`、`idle_entries`、`class_ticks[]` 及 `same_pri_lat_max[]`，经只读 `kern.annibale.sched_stats` 输出分簇统计 |
+| D1 · 拓扑分类与 Edge 规划 | ✅ 宿主通过 / 🔍 待隔离构建 | 新增纯 C11 头文件 `xnu/files/osfmk/arm64/annibale_cpu_topology.h`（337 行）与 ASan/UBSan 回归 `tools/tests/test-annibale-cpu-topology.py`（170 行），覆盖第 3 节全部 5 组 P 启动排列、12 月 22 日 `cpumask=0x3f bootcpu=5` E 启动排列、同 Aff1 不同 Aff2（`0x100` 与 `0x10100`）消歧、异常拒绝，以及 E/P 启动各自的 Edge 矩阵与偏好回滚计划 |
+| D1b/D2/D3 · 隔离双簇内核 | 🔍 待后续独立批次 | 日常单簇内核补丁 `42`、`71` 本批次保持原样，避免影响主线回归；后续在独立源码与对象目录用 `ANNIBALE_DUAL_CLUSTER=1` 接入 `annibale_cpu_topology.h` 后分批开展 D2/D3 真机对照 |

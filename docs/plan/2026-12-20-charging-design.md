@@ -208,7 +208,10 @@ SE6 `i2c@a98000` 上的 `hl7603@77` 配置 `vout_threshold=0xd7a`（3450 mV）�
 | IOKit | `IOPSLimitBatteryLevelRegister` 在 `0x197ef935c`，`Cancel` 在 `0x197ef95e0`，`IOPSLimitBatteryLevel` 在 `0x197ef9854`，`IOPSCopyBatteryLevelLimits` 在 `0x197ef9bb0` | 四条路径引用 `com.apple.iokit.powerdxpc` 和 `chargeSocLimit`。写入与查询分别见 `0x197ef9a78`、`0x197ef9cb8` |
 | `powerd` | `0x100005d08`、`0x100032ec0`、`0x10003460c` 引用 `chargeSocLimit`。`0x100012c68` 引用 `Charging On Hold`。`0x100044d34` 调用 `IOPSLimitBatteryLevel`，附近日志属于 Wombat | 用户态存在多种策略。尚未证实设置页动作走 Wombat 路径 |
 
-下一步从 `powerd` 的 `chargeSocLimit` 入口跟踪有效策略变更。对照 `0x10001bf48` 写入字典的 `ChargeInhibit` 与 `0x1000083b4` 的读取，查明最终服务、调用选择器或属性、单位、取消与重启语义。`BCDC` 相关日志还出现在电池健康服务中，当前无法据此确定硬件接口。
+2026-12-26 通过 `otool -tvV` 已确认 `powerd` 对 `chargeSocLimit` 的硬件下发路径（`0x100033a50` 至 `0x100033bc4` 调用 `0x100062688` 与 `0x1000627c4`）：
+
+- 打开 `AppleSMC`（`type=1`），经 selector 0、2、1 发送 `0x50` 字节 `SMCKeyData_t`，先对键 `'CHLS'`（`0x43484c53`）执行 `cmd=9`（`kSMCGetKeyInfo`），再执行 `cmd=6`（`kSMCWriteKey`）写入 2 字节载荷。
+- 启用限制时 `byte[0]` 为目标 SOC、`byte[1]` 为 `(noChargeToFull ? 2 : 0) | drain`，关闭或触发缓解时写 `{0, 0}`。当前 `AnnibaleSMC.cpp` 仅接受 `0xA8` 字节的 `libSMC` 结构体，Stage 4 接入前需与温控侧协同支持 `0x50` 字节请求及 `'CHLS'` 键。`0x10001bf48` 的 `ChargeInhibit` 与 `BCDC` 路径仍待单独核对。
 
 确认前保留原版决策。实现时上限只能收紧允许充电的条件，取消后必须重新计算所有保护。不要自行指定 SOC 回差，也不要用 `NotChargingReason` 推断锁屏文案。
 
@@ -539,16 +542,16 @@ QC 上限来自 `mca_strategy_quick_charge`，只作协议检查。
 
 功率计算先转有符号 64 位。`P_input_W = usb_uV × usb_uA / 10^12`，`P_batt_W = battery_uV × battery_uA / 10^12`。只比较同会话同轮有效样本。电池正值为净充入，负值为净放电。输入与电池功率之差还包含系统负载，不能直接计算 CP 转换效率。接入 CP 后需先用外部功率计核对 IBUS 的测点是否覆盖两路输入。
 
-### 9.2 拟新增的诊断字段
+### 9.2 诊断字段与只读状态接口
 
-优先扩展已有诊断输出。每次状态转换记录时间、连接代次、供电类型、当前合同及来源、温度有效位、热档来源、目标和已确认限值、最近失败属性和序号、CP 模式与关断确认。只存必要电气量和原因码，不持久化适配器标识或认证材料。当前没有 `charger_telemetry` 或 `charger_state` 可供前置实验读取。
+已新增只读 `kern.annibale.charger_state`（位于 `annibale_charger_mca.inc`），集中输出状态机名称、`glink_gen`/`supply_gen`、供电类型、已确认合同与来源、温度有效位、目标与已确认限值、故障锁存位、通知掩码、MCA 事务计数与最近失败属性/序号/原因、CP 状态以及已解析的 7 槽 PDO 摘要。该接口只读内存状态，不写寄存器，也不持久化适配器标识或认证材料。
 
 ## 10. 分阶段实现
 
 | 阶段 | 工作顺序 | 完成条件与停止条件 |
 |---|---|---|
 | 0 静态复查 | 按 §13 核对版本与两份 DTS，按 §2 回放已有记录，用 §3 的符号和重定位区分 SC 与 SY | 能复现芯片分支、热表、PDO、上限调用点。不能由这些内容认定实机型号或功率 |
-| 1 低压控制 | 保留低压表，先加失败样本处理与会话失效，再按 §5.4 匹配响应，最后调整写入顺序和遥测 | §11 宿主边界与低压回归成功，拔线和重连无旧值重放。停充失败不得继续升压 |
+| 1 低压控制 | 保留低压表，先加失败样本处理与会话失效，再按 §5.4 匹配响应，最后调整写入顺序和遥测。2026-12-26 已完成代码拆分（`annibale_charger_policy.inc`、`annibale_charger_mca.inc`）、失败样本停充、280 B 序号与代次匹配、确认后提交 `applied`、`AdapterDetails` 合同过滤及 `kern.annibale.charger_state`，宿主测试全部通过，待真机回归 | §11 宿主边界与低压回归成功，拔线和重连无旧值重放。停充失败不得继续升压 |
 | 2 保护与硬件识别 | 从原厂运行记录核对 HWID、实装 ID、电芯、NTC 温标、热档来源，再校验关断、故障清除、ADC、IRQ 与休眠路径 | 每种型号各有读回记录。失联时独立保护、板温和双 NTC 有一项未确认则保持低压 |
 | 3 协商与快充 | 先用协议分析仪确认 ADSP 自主行为及 AP 请求归属。分开验证固定 PD、QC、PPS，再评估可调供电下的 CP。FFC 需另验电芯、老化、过压和终止 | 每次只变一项。每步先证明能安全退出，未识别或未获准的组合不得升档。认证状态取原厂流程实际结果 |
 | 4 原生体验 | 按 §4.5 跟踪限制写入、取消和重启，确认实际硬件消费者，再验证限制和热保护同时生效时的行为 | 设置、有效限制列表、CHGR、净电流、暂停原因互相吻合。旁路另查实际供电路径 |
@@ -558,7 +561,7 @@ QC 上限来自 `mca_strategy_quick_charge`，只作协议检查。
 
 ### 11.1 宿主测试设计
 
-复用 `hackios-xnu-kernel/tools/tests/test-battery-temperature.py` 和 `test-annibale-battery-power.py`。拆分策略时同步检查前者提取函数的文件路径。以下为后续实现的验收输入，本次未运行或新增测试。
+复用 `hackios-xnu-kernel/tools/tests/test-battery-temperature.py`、`test-annibale-battery-power.py`，并新增 `test-annibale-charger-policy.py`（ASan + UBSan）覆盖下表全部 10 项边界与状态机验收输入。2026-12-26 三套宿主测试均已通过，真机仍保持低压 Buck 路径。
 
 | 输入 | 预期 |
 |---|---|
@@ -593,7 +596,7 @@ QC 上限来自 `mca_strategy_quick_charge`，只作协议检查。
 | 实装 CP 和电芯 | 本机 HWID、芯片 ID、电芯名称、模式与阈值编码、ADC 标定、故障清除顺序、关断读回 | 不允许按 DTS 节点名套用寄存器写序列 |
 | 热控制 | 双 NTC、板温来源、档位更新者、温度过期策略、独立硬件保护 | 不开放高功率 |
 | 协商与功率 | 固件自主协商范围、线缆与适配器许可、当前合同、实际电流测点 | 不承诺 PD／PPS 功率 |
-| iOS 消费者 | `powerd` 最终控制接口、健康度计算、`AdapterPowerTier` 来源 | 保留现有容量映射，上限和慢充界面待验 |
+| iOS 消费者 | `powerd` 已定位经 `AppleSMC` `'CHLS'` 下发 SOC 上限（待 `AnnibaleSMC.cpp` 协同）；健康度计算、`ChargeInhibit` 与 `AdapterPowerTier` 来源仍待确认 | 保留现有容量映射，上限和慢充界面待验 |
 | 开发轮拔线 | 同版本对照 PON 和最后一次 MCA 写入、USB 事件的先后关系 | P8 保持开放 |
 
 ## 13. 参考与复核方法

@@ -1,10 +1,10 @@
 # 内核帧缓冲性能悬浮窗
 
-适用版本：REDMI K90，iOS 26.6.2（23G90），初始实现见内核 `xnu12377-fb-overlay7.bin`（提交 `4aae580f`），用户态 `35b0533`；2026-12-24 于 `12377-fb-frametime2`（轮次 `frametime2`）升级为单帧制作耗时反推等效 FPS 口径，随后于 `12377-fb-frametime3`（轮次 `frametime3b`）改为 125 ms（8 Hz）采样重绘与时间桶聚合柱图。
+适用版本：REDMI K90，iOS 26.6.2（23G90），初始实现见内核 `xnu12377-fb-overlay7.bin`（提交 `4aae580f`），用户态 `35b0533`；2026-12-24 于 `12377-fb-frametime2`（轮次 `frametime2`）升级为单帧制作耗时反推等效 FPS 口径，随后于 `12377-fb-frametime3`（轮次 `frametime3b`）改为 125 ms（8 Hz）采样重绘与时间桶聚合柱图；2026-12-26 新增底部充放电功率与电池状态条、热限频与大核停驻指示、内存已用／总量显示及分传感器温度着色（尺寸 440×180，宿主测试已通过，真机视觉验收待测）。
 
 ## 1. 功能与开关
 
-悬浮窗尺寸为 440×150，在面板扫描输出前由内核直接合成。面板显示等效 FPS、0～120 fps 趋势柱图、最近 48 帧的 `P95` 耗时与 `CA`／`FB` 分段耗时，并列出 CPU/GPU 占用、内存占用和频率。CPU 频率分两簇，温度分 CPU、GPU、电池三项。
+悬浮窗尺寸为 440×180，在面板扫描输出前由内核直接合成。面板上部显示等效 FPS、0～120 fps 趋势柱图、最近 48 帧 `P95` 与 `CA`／`FB` 分段耗时，以及按阈值着色的 CPU／GPU／电池温度（触发热限频时前缀切为红色 `CAP`）；中部三列列出 CPU／GPU／内存占用、双簇频率（大核停驻时显示 `/P`）与内存已用／总量；底部以细分隔线隔出独立充放电功率与电池状态条。
 
 - 开发轮次经 `fb_overlay=1` 默认开启，`cycle.py` 已将该参数加入诊断启动参数并默认指向 `12377-fb-overlay7`。
 - release 与日常载荷默认关闭，运行中可用 `sysctl kern.annibale.fb_overlay=1` 开启，`sysctl kern.annibale.fb_overlay=0` 关闭。
@@ -25,7 +25,7 @@ K90 的扫描缓冲始终保持面板原生竖屏几何。横屏应用的画面�
 
 悬浮窗内容最多每 125 ms（8 Hz）重绘一次，背景主体按行分段填充，只在四个 16×16 圆角区做圆角判定。透明合成仅在本帧底层确实绘制（`!flip.ready || flip.drew`）时执行，使用无除法精确位运算的 4 像素向量化行混合（`fb_pixel_src_over_opaque_row`）写满普通内存行缓冲后整行 `memcpy` 到扫描缓冲。无变化帧（`dirtyBand()` 返回 `false`）直接跳过，不触发翻页，也不会拉宽下一帧的 `flip.stale`。
 
-切方向或首次开启遇到全屏重绘时，`overlayPrepareMirror()` 先擦除后台缓冲的旧区域并将镜像直接指向新布局，整屏绘制完成后直接标为有效，省去 66,000 像素的写合并显存回读。位图、旋转缓存和两个扫描目标镜像合计约 1.0 MiB 内核内存。
+切方向或首次开启遇到全屏重绘时，`overlayPrepareMirror()` 先擦除后台缓冲的旧区域并将镜像直接指向新布局，整屏绘制完成后直接标为有效，省去写合并显存回读。440×180 位图、旋转缓存和两个扫描目标镜像合计约 1.21 MiB 内核内存。
 
 ## 3. FPS 与指标采样口径
 
@@ -36,13 +36,48 @@ K90 的扫描缓冲始终保持面板原生竖屏几何。横屏应用的画面�
 - 直接复用 `showLayers()` 已计算的脏区行数（`fLastBy0`、`fLastBy1`、`fLastAllDirty`）：当连续两帧及以上发生大面积更新（改动高度达到面板 1/3 以上，或 YUV 全屏层）且相邻帧间隔 `< 250 ms` 时，将 `eff_us` 进一步取 `max(eff_us, gap_us)`，确保 25／30／60 fps 的全屏游戏与视频如实显示自身帧率，同时桌面时钟秒针（约 190 行局部脏区）与静止页面维持 120 fps。
 - 主窗口为最近 **500 ms** 内实际绘制的帧（48 槽环形缓冲），按 `count * 100000000 / sum(eff_us)` 计算滑动平均等效 FPS 并封顶至 `refreshHz()`；超过 500 ms 无新帧时保留最近一帧读数不归零，无变化帧直接跳过合成不推进空柱。
 - 顶部并排显示最近 48 帧真实制作耗时的 `P95`（超单帧预算按黄／红着色），主数字下方展示窗口平均的 `CA` 与 `FB` 分段毫秒数；趋势柱图独立维护 48 格历史缓冲 `chart_history[48]`，每次 125 ms 采样仅在本周期有新帧到达时按 `bucket_frames * 100000000 / bucket_eff_us` 聚合推入 1 格（48 格跨度约 6 秒，0～120 fps 线性量程，含 30 / 60 / 90 fps 参考虚线），静止无新帧时自动冻结不推进空柱。
-- GPU 忙时通过 `__atomic_load_n` / `__atomic_fetch_add` 读写 `adreno8_retired_total`，CPU 占用率由各核 `ml_cpu_idle_time()` 差值求和得出，内存占用按 `max_mem - (vm_page_free_count + vm_page_pageable_external_count) * PAGE_SIZE` 估算。
+- GPU 忙时通过 `__atomic_load_n` / `__atomic_fetch_add` 读写 `adreno8_retired_total`，CPU 占用率由各核 `ml_cpu_idle_time()` 差值求和得出，内存占用按 `max_mem - (vm_page_free_count + vm_page_pageable_external_count) * PAGE_SIZE` 估算并同列展示已用与总容量（如 `4.6/11.5G`、`10.2/12G`）。
+- 温度按硬件热阈值分传感器独立着色（CPU 75／90 °C、GPU 70／85 °C、电池 38／42 °C 对应黄／红）；通过无锁 `annibale_cpufreq_hud_state()` 读取 `perf_domain[].cap_mask` 与 `park_parked(1)`，任意热限位生效时前缀由 `TEMP` 切换为红色 `CAP`，大核簇停驻时 CPU 频率显示为 `<中核>/P`（如 `1.5G/P`）。
 
-## 4. 合成开销实测
+## 4. 充放电功率口径与日常指标取舍
+
+### 4.1 充放电功率准确度与门控策略
+
+在 K90（SM8750 + PMIH010X + BQ27Z561）供电拓扑中，电量计（`VBAT * IBAT`）测得电池侧净功率，ADSP MCA（`VBUS * IBUS`）测得 USB 端口输入功率，满足 `P_in = P_sys + P_batt + P_loss`。不同供电状态下的物理含义不同：
+
+- **仅在电池承担 100% 整机负载时显示负向放电功率**：纯电池供电（`!phys_external`，取自 `battery_unplugged` 伪装前的真实外电状态），或已确认挂起 USB 输入（`INPUT_SUSPEND=1` 经 DSP 应答确认，如 `kern.annibale.battery_only=1` 或隔离型硬件故障）。后者同时要求 `INPUT_SUSPEND=1` 在读取 BQ27Z561 前后均已确认（消除开启 `battery_only=1` 当轮首采残留旧电流的 1 拍伪影），且若 `IBUS` 有效则须 `<= 100 mA`。该口径与[刷新时钟对齐与滚动功率 §7.1](2026-12-22-display-clock-and-scroll-power.md#71-测量方法)一致（误差 ±0.01～0.03 W）。
+- **外电保持态下 `VSYS` 仍由 USB 供电**：满充（`FULL`）、热停充或限充保持（`HOLD`）仅关闭电池充电通路（`CHG_ENABLE=0`）而保留 `INPUT_SUSPEND=0`，此时 `VBAT * IBAT` 接近 0 W 或仅含短暂补流。上述状态以及弱供电口净亏电（`LOW`，接电且未挂起输入但 `IBAT < -50 mA`）均隐藏负向放电瓦数（中列显示 `--`），防止将局部电流误读为整机功耗。
+- **充电时并排显示电池净充入与 USB 输入功率**：实测 `trace-sdp1.log` 显示，短暂 1 秒 CPU 突发会让 `VBAT * IBAT` 瞬间跌落，而 `VBUS * IBUS` 保持在 10.5 W 稳定读数。充电态中列显示电池净功率（`+X.XW`），右列显示未经滤波的实测输入功率、协议类型与母线电压（如 `IN10.5W SDP 5V`、`IN18.0W PD 9V`、`IN55.2W PPS 11V`；未来进入电荷泵 `CP_ACTIVE` 时左列自动标为青色 `CP`），便于直观确认限流或快充改动是否生效；`IBUS` 缺失或过期时降级为 `<协议> <VBUS>V`，不伪造 `IN0.0W`。
+
+| 状态 | 左列 | 中列（电池功率） | 右列 | 触发条件 |
+|---|---|---|---|---|
+| 纯电池放电 | `BAT <SOC>%` | `-X.XW`（按 2.5／5.5 W 绿黄红着色） | `<IBAT>MA <VBAT>V` | `!phys_external` 且 `IBAT <= 50 mA` |
+| 禁充测功（已稳定） | `NOCG <SOC>%`（青） | `-X.XW` | `<IBAT>MA <VBAT>V` | `phys_external`、`SUSP_SETTLED`、`IBUS <= 100 mA`（或无效）且 `IBAT <= 50 mA` |
+| 禁充切换等待 | `NOCG <SOC>%`（黄） | `--` | `WAIT SUSP` | `SUSP_REQ` 已置位但尚未完成挂起确认与挂起后采样 |
+| 充电中 | `CHG <SOC>%` / `CP <SOC>%` | `+X.XW`（绿） | `IN<W> <TYPE> <V>V` | `phys_external`、未挂起、无故障、充电中且 `IBAT >= -50 mA` |
+| 弱充净亏电 | `LOW <SOC>%`（黄） | `--` | `IN<W> <TYPE> <V>V` | `phys_external`、未挂起且 `IBAT < -50 mA` |
+| 满充／保持 | `FULL` / `HOLD <SOC>%` | `--` | `IN<W> <TYPE> <V>V` | `phys_external`、未挂起且满充或处于停充保持 |
+| 硬件故障 | `FLT <SOC>%`（红） | 仅隔离态显示 `-X.XW`，否则 `--` | `ISOL <VBAT>V` / `CHG FAULT` | 充电故障锁存或 `FSM == FAULT` |
+| 无样本／过期 | `PWR --` | `--` | `--` | 电池线程未启用、样本非法或超过有效期 |
+
+### 4.2 无锁采样、时效与防抖设计
+
+显示呈现线程持有 `fLock`，禁止访问 `pmic_glink_lock`、I2C、ADSP 或 `ddr_lock`：
+
+- `annibale_battery.c` 在每次 `sample()` 与 `sample_note_invalid()` 结尾通过单写者顺序锁（seqlock）发布 64 字节固定布局快照，由 `annibale_battery_power_hud()` 以最多 4 次有界重试无锁读取，杜绝跨字段撕裂；读取器实时并入 `battery_only` 标志以在 125 ms 内响应 `WAIT SUSP`。
+- 有效期判定：外电常规态样本超过 15 s 判过期（对应 `SAMPLE_MS=5 s`），电池／禁充态允许 35 s（覆盖息屏 `SAMPLE_REST_MS=30 s`，亮屏瞬间不闪 `--`）；`VBUS`／`IBUS` 总线对超过 15 s 独立失效。
+- 平滑与响应：`VBUS * IBUS` 波动极小，直接展示最新有效值；电池功率仅在 `seq` 递增时更新，同模式、同 `supply_gen`、间隔 <= 12 s 且变化 <= 1.5 W 时采用 `(prev + 2 * cur) / 3` 轻度阻尼，遇到模式切换、插拔重连或超过 1.5 W 的阶跃（如调整充电功率）首样本立即跳变无延迟；`|P| < 50 mW` 统一显示 `0.0W`，避免 `+0.0W` 与 `-0.0W` 抖动。
+
+### 4.3 其他日常指标评估与排除项
+
+- **已纳入**：电池 SOC 与充放电功率条、充电协议与电压、CPU 热限频标志（`CAP`）、大核停驻状态（`/P`）、分传感器温度着色、内存已用／总量。
+- **未纳入及理由**：直读／复制模式标记未展示（启用 `fb_overlay=1` 时 `showDirect()` 固定回退复制路径，显示恒定标签无信息量）；Wi-Fi 与蜂窝信号未重复展示（iOS 状态栏位于悬浮窗正上方 20 px 处）；整片休眠耗时 `annibale_soc_slept_ms()` 需获取 `ddr_lock` 且亮屏期间芯片不进入深睡，不适合显示呈现路径调用。
+
+## 5. 合成开销实测
 
 纯净合成开销对照在 `kernel-12377-fb-overlay7`（轮次 `fbov5`）上执行，启动参数为 `fb_src_tl=1 gpu_log=1 touch_lat=1 fb_overlay=1`，全程电池温度 38 °C（无热节流）。`fb_src_tl=1` 记录每帧纯净内核绘制与合成耗时（`end - begin`，不含 VSync 等待与锁等待），`overhead = (end - begin) - dirty - draw` 对应 `overlayAfterLayers()` 自身成本。
 
-### 4.1 竖屏桌面翻页（`on1 → off1 → off2 → on2`，每段 6 次翻页）
+### 5.1 竖屏桌面翻页（`on1 → off1 → off2 → on2`，每段 6 次翻页）
 
 | 阶段 | 状态 | 全屏帧数 | 无变化帧 | `total` p50 | `total` p90 | `draw` p50 | `overhead` p50 | `overhead` p90 |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -53,7 +88,7 @@ K90 的扫描缓冲始终保持面板原生竖屏几何。横屏应用的画面�
 
 竖屏下 `overlayAfterLayers()` 净耗时中位数为 **50 µs（0.050 ms/帧）**，p90 净增 **73 µs（0.073 ms/帧）**；51 个巡回无变化帧的 `overhead` 为 1 µs。整条 `showLayers + overlayAfterLayers` 总耗时在 `on2` 与 `off2` 之间中位数基本持平、p90 差值约 **0.064 ms/帧**，占 120 Hz 单帧 8.33 ms 预算不到 **1%**。
 
-### 4.2 横屏王者荣耀（440 行覆盖，交错采集每段 4.5 秒）
+### 5.2 横屏王者荣耀（440 行覆盖，交错采集每段 4.5 秒）
 
 | 阶段 | 状态 | 绘制帧数 | `total` p50 | `total` p90 | `draw` p50 | `overhead` p50 | `overhead` p90 |
 |---|---|---:|---:|---:|---:|---:|---:|
@@ -66,7 +101,7 @@ K90 的扫描缓冲始终保持面板原生竖屏几何。横屏应用的画面�
 
 分段统计保存在 `../progress/evidence/k90auto/kernel-12377-fb-overlay7-fbov5/run/ab-portrait-summary.json` 和 `ab-landscape-summary.json`。
 
-## 5. 真机验收
+## 6. 真机验收
 
 最终验收内核为 `12377-fb-overlay7`，轮次 `fbov5`。启动巡回完成，渲染报告无 `submissions closed`、fence timeout、GPU fault、panic 或 SpringBoard 重启记录；8 项内核宿主回归测试全部成功。
 
@@ -80,7 +115,7 @@ K90 的扫描缓冲始终保持面板原生竖屏几何。横屏应用的画面�
 | 等效 FPS 切换（`frametime2`） | `12377-fb-frametime2` 下静止桌面含 10 Hz 秒针稳定显示 `120 /120`（`P95 5.5MS`、`CA2.2 FB0.7`），翻页滑动反映负载为 `98 /120`（`P95 10.4MS`、`CA4.4 FB3.5`），王者荣耀横屏 25 fps 开场动画准确显示 `25 /120`，退出回桌面后恢复 `120 /120` | `../progress/evidence/k90auto/kernel-12377-fb-frametime2-frametime2/run/efps-idle.png`、`efps-swipe.png`、`efps-smoba.png`、`efps-after-home.png` |
 | 125 ms 时间桶与 8 Hz 刷新（`frametime3b`） | `12377-fb-frametime3` 下桌面待机 `120 /120`（`CPU 1%` @ 384 MHz、`GPU 1%` @ 160 MHz、`FB 1.2 ms`），间隔 0.8 s 连续 3 次横滑的波动低谷同时保留在 48 格柱图内且回稳 2 秒后仍可见，无重启或 GPU 报错 | `../progress/evidence/k90auto/kernel-12377-fb-frametime3-frametime3b/run/bucket-idle.png`、`bucket-swipe1.png`、`bucket-swipe-seq.png`、`bucket-static.png` |
 
-## 6. 使用边界
+## 7. 使用边界
 
 - 尽管每帧净开销已压低至 0.05～0.11 ms，做严格帧率基线对比前仍建议 `sysctl kern.annibale.fb_overlay=0` 关闭后测量。
 - 等效 FPS 结合单帧制作耗时与大面积连续刷帧间隔；局部小区域低频动画（改动高度低于面板 1/3）若合成耗时在单帧预算内将显示满帧，全屏游戏与视频按实际帧间隔如实封顶。

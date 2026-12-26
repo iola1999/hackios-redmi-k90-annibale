@@ -266,6 +266,11 @@ class PackageInjectSplitTests(unittest.TestCase):
         self.assertEqual([line.split()[0] for line in inject.splitlines() if "airplayd" in line.split()[1:]],
                          ["/annibale/lib/libannibale-vt.dylib"])
 
+    def test_camera_recording_injects_vt_encoder(self):
+        inject = self.eval_inject_config({})["INJECT"]
+        self.assertEqual([line.split()[0] for line in inject.splitlines() if "cameracaptured" in line.split()[1:]],
+                         ["/annibale/lib/libannibale-media.dylib", "/annibale/lib/libannibale-vt.dylib"])
+
     def test_gpu_app_library_is_limited_to_diagnostic_runs(self):
         def app_targets(env):
             return next(line.split()[1:] for line in self.eval_inject_config(env)["INJECT"].splitlines()

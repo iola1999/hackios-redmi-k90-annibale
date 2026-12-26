@@ -121,7 +121,7 @@ CPU 各域独立保存状态，GPU 用自己的速度空间。复用 `pd->now`�
 
 ### 3.2 快照 ABI（拟新增）
 
-复用 `/dev/annibale-sensors`。在 `hackios-xnu-kernel/xnu/files/bsd/sys/annibale_sensors.h` 定义 `ANNIBALE_SENSORS_GET_THERMAL_V1`，编码 `_IOR('S', 11, struct annibale_thermal_snapshot_v1)`。已用编号 1～6，[运动与环境设计](2026-12-20-sensors-imu-als-design.md)预留 7～10。实施时再次检查冲突。两端按下表检查 sizeof 与 offsetof，使用固定宽度、arm64 本机字节序，无指针和位域。
+复用 `/dev/annibale-sensors`。在 `hackios-xnu-kernel/xnu/files/bsd/sys/annibale_sensors.h` 定义 `ANNIBALE_SENSORS_GET_THERMAL_V1`，编码 `_IOR('S', 14, struct annibale_thermal_snapshot_v1)`（2026-12-26 基线中 `'S', 1..13` 均已占用，其中 10～13 依次为 `SET_SPU_ID`、`SPU_EVENT`、`WAIT`、`PROX_MODE`）。两端按下表检查 sizeof 与 offsetof，使用固定宽度、arm64 本机字节序，无指针和位域。
 
 | 偏移 | 类型和名称 | 内容 |
 |---:|---|---|
@@ -431,3 +431,16 @@ python3 hackios-xnu-userland/tools/tests/test-input26-environment.py
 出现整屏闪烁、系统进程重启循环、GPU 停转、保护性降档无法执行、供电异常或关键温度持续无效，立即退出负载并按手册恢复。保留脱敏的构建身份、实际参数、时间线、首错和回退结果。不能用高温持续运行或单次跑分作为保护有效的依据。
 
 **结案范围**　P10 分开验收原生输入、系统压力、每类动作和解除。P11 分开验收 SCMI 回读、真实频率、线程位置和实测收益。P12 分开验收缓存、硬件配置、固件行为与 ACD。缺少可区分的实际观测时保持待验。
+
+## 8. 2026-12-26 实施与复核进展
+
+基于 2026-12-26 基线及 `p33c-live2` 实测日志（窗 18 域 1 峰值 102.4 °C，窗 19 峰值 96.5 °C），本批次已完成 T1 CPU 侧热安全修复、T2 第一阶段温度快照与 `Tarc` HID 服务，以及 P12 只读 TSENS 诊断缓存。
+
+| 批次 | 状态 | 实测改动与边界 |
+|---|---|---|
+| T1 · CPU 热保护与 SCMI | ✅ 宿主通过 / 🔍 待真机 | `A/annibale_cpufreq.c` 拆分 `annibale_cpufreq_{tsens,scmi,report}.inc`，单文件均 ≤ 803 行。修复 5 项缺陷：升温恢复改按单调时间 `RISE_MS=200 ms`（原 `RUSH_TICK_MS=4` 下按 tick 计数 16 ms 恢复一档）；热降频先将 `limit` 钳到 `MIN(limit, now)` 再递减；`park_level` 严格受 `pd->cap` 约束；短暂 SCMI 错误不再置 `refused`，改为 `50/100/200 ms` 退避并优先执行保护性降频与错峰 GET（`kern.annibale.cpufreq_get_ms`，默认 500 ms）；窗口日志预留尾部字节防止 `hottest` 截断，并输出 2 行 `< 256 B` 的 `thermal-domain` 明细 |
+| T2a · 快照与 `Tarc` HID | ✅ 宿主通过 / 🔍 待真机 | `bsd/sys/annibale_sensors.h` 与 `A/annibale_sensors.c` 新增 root 只读 `ANNIBALE_SENSORS_GET_THERMAL_V1`（`_IOR('S', 14)`，88 字节静态断言校验）。`U/src/services/input26_thermal.inc` 注册 `Tarc`（`0xff00/0x05`，type 15），三组均有效且 ≤ 200 ms 才发布，保留原 `peak_at` 时间戳，`ReportInterval` 默认为 0（熄屏零唤醒）；同步拆出 `input26_environment.inc` 使 `input26_service.c` 从 1509 行降至 1333 行。原版 `com.apple.thermalmonitord` 作业保留到 T2b 单独验证 |
+| P12 · 只读 TSENS 诊断 | ✅ 宿主通过 / 🔍 待真机 | `annibale_cpufreq_tsens.inc` 在启动与每 30 s 窗采集已映射组 0～2 的 `TRDY`/`INT_EN`/上下限与 critical 阈值及掩码（严格排除 CLEAR `0x0c`/`0x18`），经只读 `kern.annibale.tsens_diag` 导出缓存结果，不从 sysctl 实时访问 MMIO |
+
+- **宿主与编译检查**：12 项宿主回归（`test-annibale-cpufreq.py`、`test-annibale-perf3.py`、`test-adsp-ipcrtr-sensors.py`、`test-annibale-cpu-topology.py`、`test-sched-clutch-interactivity.py` 与全部 7 项 `test-input26-*.py`，含 ASan/UBSan 及真实 Darwin IOKit type 15 往返）通过；XNU 12377 `clang -fsyntax-only`（`annibale_cpufreq.c`、`annibale_sensors.c`）与 iPhoneOS arm64e `-Wall -Wextra -Werror -fsyntax-only`（`input26_service.c`）均返回 0。
+- **剩余待办**：GPU 侧 T1（`G/adreno8_hfi.c` ACK 失败误写 `adreno8_speed_asked=1`、`gov_on` 空闲忽略电池温控，以及 `IO/AnnibaleGPU.cpp` 异步 idle 工作项）已交由 GPU/显示方向协调处理；T2b `com.apple.thermalmonitord` 显式作业、T3 PMIC LITE 与 ADC5（与充电共用 SPMI 通道）、T4 功率标定与 `IOAcceleratorES`/`AppleCLPC`、T5 GPU ACD 及上述全部真机实测仍待后续批次完成。

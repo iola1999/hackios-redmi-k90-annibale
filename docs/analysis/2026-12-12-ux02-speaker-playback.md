@@ -91,3 +91,30 @@ fastboot -s xnuloader get_staged audio-test.log
 - 媒体播放中先确认输出为扬声器，记录控制中心媒体音量、实际路由音量和听到的声音类型。区分媒体声、铃声和通知声。
 - [音频插件](../../hackios-xnu-userland/userland/src/services/audio_plugin.c)在收到显式静音或音量小于等于零时下发静音标记。[AudioReach](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_reach.c) 的 `fill_period_slot` 在静音时将左右声道样本写零。若走 §5 的软件缩放路径，还需看进入驱动的 PCM 峰值。
 - 音量条单独计时，分别记录桌面可交互、首次按键事件、首次出现音量条和首个播放会话的时刻。原设备已经重建数据卷，现有记录无法还原当时的偏好值。
+
+## 7. 2026-12-26 根因定案与用户态 HAL 修复（#64、#41、#9、#36）
+
+[#64](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/64) 在 v0.3.5 上复现了 `sound_test route` 返回 `0 outputs, volume 0.50` 与 `0 devices`，但直接写 `/dev/annibale-audio` 正常发声。[#41](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/41) 第三条评论定位到明确触发条件：在设置中开启 Siri 后立即出现外放无声、音量条置灰和语音备忘录约 1 秒自动停止，关闭 Siri 后无需清空数据卷即恢复。
+
+反编译 iOS 26.6.2（`23G90`）的 `VirtualAudio.plugin` 并核对 [audio_plugin.c](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 后，确认存在两处独立的 HAL 契约缺陷。两处修复已在本地用户态工作树合并实现，待真机复测验收。
+
+### 7.1 开启 Siri 触发全局无声与音量条失效（#41、#9、#36）
+
+- 持久化路径：开启 Siri 后状态写入数据卷 `darwin_var` 的 `/private/var/mobile/Library/Preferences/com.apple.assistant.support.plist`，解释了 [#9](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/9) 与 `#36` 重建数据卷后恢复的原因。
+- 故障机理：Siri 启用后，`corespeechd` 激活语音检测会话，`VirtualAudio.plugin` 创建绑定 `"Codec"` 的 `VirtualAudioDevice_SpeechDetection`（`'vspd'`）。空闲或纯外放播放时，`'vdef'` 未与 `'vspd'` 共用 `"Codec"`，`VirtualAudio` 在 `sub_152B7C`（`0x1545d0` → `0xdb5b8` → `0x1fa260`）向 `"Codec"` 下发 `kAudioDevicePropertyNominalSampleRate = 16000.0 Hz`。
+- 异常结果：原插件只接受 `48000.0 Hz` 并返回 `kAudioDeviceUnsupportedFormatError`（`'!dat'`），触发 `CAException` 回滚整笔路由事务，`MediaExperience` 退回 `0 outputs / 0 devices`，控制中心音量条置灰。通话期间 `'vdef'` 与麦克风共用 `"Codec"` 保持 `48000 Hz`，通话结束后切回单用 `'vspd'` 再次失败。
+- 采样率与格式修复：在 [audio_plugin_codec.inc](../../hackios-xnu-userland/userland/src/services/audio_plugin_codec.inc) 与 [audio_plugin.c](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 中为 `"Codec"` 在 `'nsr#'`、`'sfma'` 与 `'pfta'` 上同时声明 `16000 / 24000 / 48000 Hz` 离散采样率，支持经 `'nsrt'`、`'sfmt'` 与 `'pft '` 在线切换。
+- 时钟与降采样修复：切率时重置 `"Codec"` 时钟锚点、递增 `seed` 并在锁外发送设备 `'nsrt'` 与输入流 `'sfmt'`／`'pft '` 的 `PropertiesChanged` 通知；`get_zero_time_stamp()` 按设备当前采样率换算每周期 host ticks；`codec_read()` 从 48 kHz 内核环按 `/3`、`/2`、`/1` 做盒式均值降采样并跨回调保留余数样本，再扩展至 4 声道。
+
+### 7.2 听筒设备忽略 `mElement` 引发重复无控件扬声器端口（#64）
+
+- 故障机理：v0.3.5 引入的 `02a5323` 新增了 `OBJECT_RECEIVER`（`UID = "Receiver"`），原 `property()` 未校验 `AudioObjectPropertyAddress.mElement`。`Device_Receiver_Aspen::CreatePorts`（`0x4c31c8`）探测 `{'mute', 'outp', mElement = 1, 2, 3, 4, 5}` 时全部得到 `true`。
+- 错误副作用：`0x4c4000`（`Device_Receiver_Aspen.cpp:1125`）在 `OBJECT_RECEIVER` 上误创建无静音和音量控件的第二个 `'pspk'`（`"Built-In Speaker"`）端口；`0x4c36b4`～`0x4c4880` 误建 `'phac'`（`mElement = 5`）并写入静音，把全局 `receiver_muted` 误置为 `1`。该无控件 `'pspk'` 端口位于 `PortManager` 优先链表尾部时，`Broadcast` 与 `Playback` 路由在查找 `'pspk'` 控件处抛异常并退回 `Null_Device`（`0 outputs, volume 0.50`）。
+- 修复：在 [audio_plugin.c](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 的 `property()` 入口收紧 `mElement` 校验，仅允许 `OBJECT_RECEIVER` 在输出／全局作用域的音量与静音属性（`'volm'`、`'vmvc'`、`'vold'`、`'vdb#'`、`'mute'`）同时响应 `mElement == 0` 和 `mElement == 3`（`RECEIVER_ELEMENT`），其余全部对象与属性仅响应 `mElement == 0`。
+- 通知与日志配套：修改 `OBJECT_RECEIVER` 音量或静音时同步向元素 `0` 和 `3` 发送 `PropertiesChanged` 通知；`unknown()` 去重键纳入 `mElement`。
+
+### 7.3 离线校验与待真机验收范围
+
+- ✅ 宿主测试：`python3 tools/run-host-tests.py audio-plugin`（[test-audio-plugin.py](../../hackios-xnu-userland/tools/tests/test-audio-plugin.py) 全部 16 项 ASan/UBSan 用例，含 `element_boundaries` 与 `codec_siri_16k_rate_switch`）成功；将未修复基线代入同套测试，两项新增用例按预期失败。
+- ✅ 交叉语法检查：`xcrun --sdk iphoneos clang -arch arm64e -mios-version-min=17.0 -Wall -Wextra -Werror -fsyntax-only` 通过。
+- 🔍 真机待验收：打包更新后的 `AnnibaleAudio.driver` 上机后，依次核对三组场景：关闭 Siri 时 `sound_test route` 返回 `Speaker` 且 `sound_test activate route level 0.05 tone 1` 正常发声；开启 Siri 后 `sound_test route` 保持 `Speaker`、控制中心音量条可拖动、媒体播放正常、`Codec` 成功切至 `16000 Hz` 且语音备忘录连续录音超过 10 秒不中断；蜂窝通话听筒／免提双向切换及挂断回到媒体外放无回归。

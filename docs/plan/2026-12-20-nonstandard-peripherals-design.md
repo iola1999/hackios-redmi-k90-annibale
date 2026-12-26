@@ -209,7 +209,7 @@ N0 在 `annibale_qtee.c` 内增加只读的 NFC 状态查询，复用现有 `qte
 
 ### 6.2 先读 NFC-A Type 2
 
-以下十六进制为协议层测试输入，尚无本机 RF 成功记录。使用已知内容的普通 NDEF 测试标签。初次只开 A 轮询，不进入监听、卡模拟或后台发现。
+以下十六进制为协议层测试输入，尚无本机 RF 成功记录。使用已知内容的普通 NDEF 测试标签。初次只开 A 轮询，不进入监听、卡模拟或后台发现。NCI 1.x／2.x PBF 重组、NFC-A Type 2 与 Type 4 只读状态机、NDEF 文本／URI 解码及 `nfctool read [--ndef] [--show-payload] [--timeout MS]` 已实现于 `userland/src/apps/nfc_ndef.h`、`nfc_tag.h`、`nfctool_read.inc` 与 `nfctool.c`，离线协议与 H1 向量由 `tools/tests/test-nfc-tag.py` 验证通过；🔍 真实物理标签读卡仍待持卡实测。
 
 1. 先检查控制器支持的接口。Type 2 使用默认 FRAME 映射。若已支持并要测试 ISO-DEP，先发 `21 00 04 01 04 01 02`，等 `41 00 01 00`。含义是一条 ISO-DEP 协议、Poll、ISO-DEP 接口映射。映射对象是协议，发现参数选择射频技术。
 2. 发 `21 03 03 01 00 01`，等待 `41 03 01 00`。允许直接收到 `61 05`。收到 `61 03` 时按通知类型收齐候选，只有单一合适候选才发 `21 04 03 <ID> 02 01` 选择 Type 2，等 `41 04` 成功和 `61 05`。多卡提示移开其他标签并停场。
@@ -312,7 +312,7 @@ N0 在 `annibale_qtee.c` 内增加只读的 NFC 状态查询，复用现有 `qte
 | K | `xnu26/patches/04-bsd%conf%files.patch` | 按已有 `bsd/dev/annibale/annibale_audio_amp.c` 的方式登记新编译单元。检查补丁应用后的 `bsd/conf/files` 和实际内核符号 |
 | K | `xnu26/patches/08-bsd%kern%bsd_init.c.patch` | 在 `devfs_kernel_mount` 后同现有初始化组调用。节点创建失败撤销 major。启动时不发射、不拉 VEN，设备失败不得阻止系统启动 |
 | K | `xnu/files/osfmk/arm64/gic_v3_irq.c`、`loader_return.c` | 复用前者 attach／mask／detach，按后者的停机条件增加本设备静默结果。核对正常退出、资源保留和异常返回三条路径 |
-| U | `userland/src/apps/irtool.c`、`nfctool.c` | 只调用公开设备 ABI。把 NCI 状态机与 NDEF 解析分别放到可在宿主编译的独立源文件。首批不改原版服务筛选 |
+| U | `userland/src/apps/irtool.c`、`nfctool.c` | 只调用公开设备 ABI。NCI 状态机与 NDEF 解析分别放在可宿主编译的 `nfc_nci.h`、`nfc_tag.h`、`nfc_ndef.h` 与 `nfctool_read.inc`。首批不改原版服务筛选 |
 | U | `userland/compile_targets.py`、`userland/build.sh` | 参照 `anntouch` 登记 exe 目标，加入 `obj` 到 `root/bin` 的复制清单。核实 `/annibale/bin/irtool` 和 `/annibale/bin/nfctool` 进入目标载荷。最小启动镜像保持原有依赖 |
 | K／U | 各仓 `tools/tests/` | 用已有宿主 fixture 方式编译实际编码和协议函数，模拟 MMIO、I2C、时钟和撤销事件。测试不能只检查源码字符串 |
 
