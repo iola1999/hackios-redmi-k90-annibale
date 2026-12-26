@@ -139,6 +139,8 @@
 - [S32 还原所有设置后进度条停滞（2026-12-14）](analysis/2026-12-14-s32-reset-settings.md)。
 - [S33 锁屏密码设置入口无界面（2026-12-19）](analysis/2026-12-19-s33-passcode-ratchet.md)：iOS 26 密码修改授权链、`DimpleKey_PassChange` ratchet 分支、`AppleCredentialManager` 缺失与上游 keybag 对照。
 - [第三批存储、生物识别 ACL、EL0 时钟与蓝牙会话修复分析（2026-12-27）](analysis/2026-12-27-wave3-sys-apfs-touchid-s19-bt.md)：Touch ID 23G90 DER ACL 与 `ModuleACM` 契约、EL0 `CNTVCT_EL0` 策略、蓝牙会话释放等待及 Android 17 `IBootControl` 核对。
+- [K90 原生 iOS 系统控制与持久化设置 App 技术设计（2026-12-27）](plan/2026-12-27-ios-control-app-design.md)：`AnnibaleControl.app` 与 `annibale-settingsd` 权限边界、设置目录、原子 plist 持久化、灵动岛与指纹样式配置。
+- [#62 265 秒 workqueue 锁超时根因分析与加固方案（2026-12-27）](analysis/2026-12-27-rca-62-wq-lock-timeout.md)：`touchid1-fp-stage1` 溯源、MPSS 崩溃日志风暴放大机制与 `console_write()` 单锁批量写入加固。
 - [钥匙串类密钥真实加密设计（2026-12-25）](plan/2026-12-25-keychain-class-key-design.md)：AES-256 密钥包装、TrustZone HWKM 与设备密码派生、keybag 迁移不变量与分阶段验收（S23）；HWKM 可用性等待真机核实，本批不实现。
 - [桌面只有 2 个图标：启动参数丢了 launchd 缓存（2026-10-28）](analysis/2026-10-28-ios26-icon-model-and-launchd-cache.md)。
 - [iOS 26 镜像里「job 在、程序不在」的全量对照](analysis/2026-10-28-launchd-programs-audit.md)。
@@ -160,16 +162,20 @@
 
 - [iOS 26 CommCenter 与基带桥接设计（2026-11-29）](analysis/2026-11-29-baseband-commcenter.md)：ABM 查找的 IOKit 服务与通道、QMUX 与 QRTR 的转发、设备树 `baseband` 节点判据、固件目录与分轮验证方案。
 - [K90 电源、系统休眠与 USB 热插拔详细设计（2026-12-21）](plan/2026-12-21-power-sleep-usb-design.md)覆盖 P9 多核下线与唤醒、P11 面板命令和 DSI 传输、P23 联网功耗对照，以及 P25 固件事件与资源归属。
+- [P20 关机与侧键链路、#54 熄屏唤醒收敛及 P9 第二阶段设计（2026-12-27）](analysis/2026-12-27-p20-shutdown-sidebutton-and-54-wakeups.md)：熄屏分层节拍、锁外休眠 HUD、`PMK8550` RTC 唤醒、`pon_hlos` 关机链路与 `ANNBNXT1` 启动切换编解码。
 - [K90 指纹（Touch ID）能力可行性与详细设计（2026-12-20）](plan/2026-12-20-touchid-fingerprint-design.md)整理了小米 `mi_fp.ko` 与板级资源、23G90 平台判定和服务端调用链，列出真实录入、应用认证与锁屏各自的前提及验收步骤。
 - [当前刷入 iOS 启用 Touch ID 的可行性与门槛（2026-12-25）](analysis/2026-12-25-touchid-feasibility.md)用同版 OTA 的厂商 HAL 与 TA 定因：采集与模板在 TrustZone 内，`mesa` 设备树节点是平台判定的单一开关，给出硬件 bring-up、`BiometricKit` 直连、应用认证与锁屏解锁的门槛分级和所需改造。
 - [P15 指纹录入排查流程复核（2026-12-26）](analysis/2026-12-26-p15-enrollment-review.md)核对真机轮次和阶段提交，列出第二阶段无响应的复测条件与留机检查项。
+- [Wave 3 P15 第二指录入与应用生物识别认证审计（2026-12-27）](analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md)记录 23G90 `BKDevice` 扩展锁定状态、`LACBiometryHelper` Apple Pay 用途过滤、`BiometricKitXPCServer` 目录重装与录入提交回滚契约。
 - [P13 蜂窝尾项技术设计：IPA Q6 GSI 停机、MPSS SSR 与剩余验收（2026-12-20）](plan/2026-12-20-cellular-p13-remainder-design.md)：IPA 5.5 Q6 EE1 通道表、`gsi_halt_channel_ee` 寄存器序列、SSR 重启判定、弱信号／无卡／RPMB／界面验收矩阵与回退顺序。
+- [Wave 3 蜂窝基带 `#66` 协查与 IPA GSI RX 缓冲回收分析（2026-12-27）](analysis/2026-12-27-wave3-cellular-p66-ipa-audit.md)：`MobilePhone`/`TelephonyUtilities`/`callservicesd`/`CommCenter` 边界、SM8750 SS3 唤醒核对、IPA RX 错误完成缓冲泄漏修复、`#62` 控制日志节流与 R2 `modem_ssr_force` 硬复位复盘。
 - [P14 传感器两条主线：IMU 与环境光／接近的详细分析与设计（2026-12-20）](plan/2026-12-20-sensors-imu-als-design.md)：SSC 现有订阅与公开数据面、CoreMotion／CoreBrightness／backboardd 消费契约、上游 HakiOS 对照、运动环形缓冲与采样率策略、后置光感与 registry 持久化设计。
 - [运动传感器 HID 接入与方向服务隔离（2026-12-21）](progress/2026-12-21-sensors-motion-hid.md)：accel/gyro/mag 虚拟服务、CoreMotion 属性请求、公开 `CMMotionManager` 与 `CMMagnetometerData` 回调、SPU 6-axis provider、`CMDeviceMotion` 与 Safari 横屏最终真机结果，以及独立方向服务隔离记录。
 - [P14 deviceMotion 与 SPU 驱动接口分析（2026-12-21）](analysis/2026-12-21-p14-device-motion-spu.md)：23G90 的 52 字节 type-3 报文、`IOHIDEventServiceFastPathClass` 接口、虚拟 HID 事件回调与 FastPath 的关系，以及旧零样本报文的静态对照。
 - [P14 deviceMotion SPU provider 详细设计（2026-12-21）](plan/2026-12-21-p14-device-motion-provider-design.md)：已落地的 provider 结构、type-3 字段布局、6-DoF 互补融合参数、线程边界、构建命令、真机读数和故障定位表。
 - [K90 硬件 GPS／GNSS 接入设计](plan/2026-12-20-gps-gnss-design.md)与 [P14 静态复核（2026-12-21）](analysis/2026-12-21-p14-gnss-contract.md)说明 V57 的 Eureka 选择、PDS 客户端分配、LOC 位置与测量转换、星历和真机验收条件。
 - [K90 有线充电、快充与电池管理详细设计（2026-12-20）](plan/2026-12-20-charging-design.md) 记录原厂 SC／SY 电荷泵识别分支、Buck 限流、双 NTC 防烧、MCA 事务与 PD 协商、iOS 充电上限及各阶段验收条件。
+- [K90 充电 Wave 3 分析：Stage 4 原生 `CHLS` 充电上限、小米原装头掉电根因与 Stage 2 只读探针（2026-12-27）](analysis/2026-12-27-wave3-charging-chls-and-probes.md)：23G90 `PowerUI`／`supports-lotx` 核对、SC／SY 电荷泵 ADC 标度与双 NTC 防烧阈值。
 - [K90 温控、调频与热保护详细设计（P10／P11／P12，2026-12-20）](plan/2026-12-20-thermal-clpc-design.md) 涵盖 Tarc 输入、IORegistry 与 CLPC／CPMS 功率请求、SCMI 故障恢复、PMIC LITE、ADC 和 Gen8 ACD。
 - [P11 双簇拓扑与线程组调度设计（2026-12-20）](plan/2026-12-20-cpu-cluster-scheduling-design.md) 说明现行单簇限制、MPIDR 到 pset 的映射、Edge 默认矩阵、线程组生命周期与对照验收。
 - [K90 原生 USB 的可行性与门槛（2026-12-25）](analysis/2026-12-25-native-usb-feasibility.md)：能实现哪些 USB 功能、门槛分级、五项已定决策、苹果组件的命名与接入核对、内核空间余量与扩充办法、同 SoC 参考实现、`lockdownd` 连接来源检查和分阶段顺序。

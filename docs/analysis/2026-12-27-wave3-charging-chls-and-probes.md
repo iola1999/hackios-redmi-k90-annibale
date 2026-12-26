@@ -1,0 +1,58 @@
+# K90 充电 Wave 3 分析：Stage 4 原生 `CHLS` 充电上限、小米原装头掉电根因与 Stage 2 只读探针（2026-12-27）
+
+适用范围为 REDMI K90 国行 annibale、XNU 12377.121.6 和 iOS 26.6.2（23G90）。承接[充电详细设计](../plan/2026-12-20-charging-design.md)的 Stage 1 实现，记录 Wave 3 在冻结文件之外完成的 Stage 4 `AppleSMC` 契约实现、GH `#40-4b` 与 B 站反馈的原装充电器净放电根因分析，以及 Stage 2 只读硬件探针与跨模块 SPMI/ADC5 协作边界。
+
+## 1. Stage 4 原生充电上限（23G90 `powerd` `'CHLS'` 与 `AnnibaleSMC.cpp`）
+
+对 23G90 `System/Library/CoreServices/powerd.bundle/powerd` 和 `usr/libexec/batteryintelligenced` 反汇编，确认系统充电上限经 `AppleSMC` 的 `0x50` 字节结构与 `'CHLS'`（`0x43484c53`）键下发，不依赖 `'#KEY'` 枚举。
+
+### 1.1 23G90 `powerd` 完整调用链
+
+| 位置（未滑移地址） | 行为与参数 | 对 `AnnibaleSMC.cpp` 的要求 |
+|---|---|---|
+| `0x100017ca4..0x100017cf8` | 启动时以 `0x50` 字节结构调用 `0x100062dec('CHLS', &buf, &len=2, swap=1)`，先 `cmd=9`（`kSMCGetKeyInfo`）再 `cmd=5`（`kSMCReadKey`）；返回值 `!= kIOReturnNotFound`（`0xe00002f0`，由 SMC 状态 `0x84` 转换）时将全局能力位 `0x1000acc38` 置 1 | 必须同时对 `'CHLS'` 响应 `cmd=9` 和 `cmd=5` 并返回 `0x00`，否则 `0x100032ea0` 会在 XPC 入口直接返回不支持 |
+| `0x100033a50..0x100033bc4` | 构造 2 字节载荷：`byte[0]=soc`、`byte[1]=(noChargeToFull ? 2 : 0) \| drain`，关闭或缓解暂停时写 `{0, 0}`；调用 `0x100062688('CHLS', buf, 2)`（先 `cmd=9` 取 `dataSize`，再 `cmd=6` 原样 `memcpy` 写入 `in+0x30`） | `cmd=9` 返回 `dataSize=2`、`dataType='hex_'`、`dataAttributes=0xC0`（读+写）；`cmd=6` 校验 `dataSize==2` 并校验参数范围 |
+| `0x1000627c4` 与 `0x100062a5c` | `0x1000627c4` 用 `0x50` 字节 `SMCKeyData_t`（`bytes[32]`），`0x100062a5c` 与 `libSMC.dylib` / `batteryintelligenced` 用 `0xA8` 字节 `SMCParamStruct`（`bytes[120]`）；两者的头部偏移 `0x00..0x2F` 完全一致 | selector `2` 同时接受 `0x50` 和 `0xA8` 两种长度，按匹配长度回填 `structureOutputSize` |
+| `powerd` 权限与 `thermalmonitord` 兼容 | `powerd` 以 root（UID 0）运行并持有 `com.apple.private.applesmc.user-access`；`batteryintelligenced` 与 `PowerlogLiteOperators` 通过 `'#KEY'` + `cmd=8` 枚举键表；`thermalmonitord` 在缺失 `AppleSMCSensorDispatcher` 时直接回落 `Tarc` HID | 保持 `'#KEY'=0`、`cmd=8` 返回 `0xB8`、未知键返回 `0x84`；`AppleSMCUserClient::initWithTask` 用 `clientHasPrivilege(securityID, kIOClientPrivilegeAdministrator)` 限制写权限，非 root 写 `'CHLS'` 返回 `0x85` |
+
+### 1.2 23G90 用户态开关链核验与 Wave 2 解冻后接入
+
+对 23G90 根文件系统与共享缓存（`PowerUIAgent`、`PowerUI.framework`、`libMobileGestalt.dylib`、`PowerUI.plist`）和引导身份（`xnuloader/identity_v57.h`）静态核验后，原生「充电上限」用户态链路已完整满足前置条件，无需修改 `mkjobs.py` 或用户态注入库：
+
+- `xnuloader/identity_v57.h` 已在 `IODeviceTree:/product` 导出 `supports-lotx = <uint32 1>`（偏移 475，4 字节）。`libMobileGestalt.dylib` 的 `DeviceSupports80ChargeLimit`（混淆键 `37NVydb//GP/GrhuTN+exg`，处理入口 `0x1b22d0408` -> `0x1b22b1904` -> `0x1b22abebc`）直接读取该属性并返回真。
+- `System/Library/FeatureFlags/Domain/PowerUI.plist` 中 `augury` 标记为 `FeatureComplete`，使 `PowerUI.framework`（`0x2208e5c24`）判定手动充电上限（MCL）受支持。`com.apple.PowerUIAgent` 未被 `mkjobs.py` 屏蔽，保留 `com.apple.powerui.smartChargeManager` Mach 服务与 `com.apple.poweruiagent.runOnBoot` 活动，启动后进入 `CFRunLoopRun` 常驻并将用户选择的 80% 至 100% 上限经 `IOPSLimitBatteryLevel`（`chargeSocLimit`）发送给 `powerd`。
+- `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_smc.h` 与 `hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleSMC.cpp` 已实现双尺寸 `0x50`/`0xA8` 解析、root 写校验、`'CHLS'` 载荷校验（拒绝 `soc > 100`、未知标志位 `flags & ~0x03` 以及 `soc == 0 && flags != 0`）、单字 64 位原子无锁读取接口 `annibale_smc_get_charge_limit()` 与锁外唤醒回调 `annibale_smc_set_chls_callback()`。
+- 纯策略判定器 `charger_chls_evaluate()` 已在 `annibale_charger_probe.h` 实现并测试：仅在 `battery_only=0` 且 `chls` 有效（`1..99%`）且 `shown_soc >= chls.soc` 时停充（`ENABLE_CHARGING=0`）并保持 `INPUT_SUSPEND=0` 外部直供，不覆盖任何 JEITA／OVP／故障／防烧门控。
+- Wave 2 提交解冻 `annibale_battery.c` 后，在 `annibale_battery_init()` 注册唤醒回调、在 `sample()` 传入 `charger_chls_evaluate()` 结果并在 `kern.annibale.charger_state` 展示当前 `chls` 状态即可完成接入。注意 `AnnibaleSMC.cpp` 与 `test-annibale-smc.py` 属于 Wave 3 改动，Wave 2 提交时须排除在外。
+
+## 2. 小米原装充电器净放电根因（GH `#40-4b` 与 B 站反馈）
+
+对 K90 原厂 `mca_strategy_buckchg.ko` 与参考源码 `out/charge-drain-1130/mca-src/mca_strategy_buckchg.c`（1845 至 1882 行）以及 K90 DTS `mca_strategy_buckchg_class` 核对后，确认小米原装头在 v0.3.4 亮屏负载下净放电的机制如下。
+
+- K90 DTS 设定 `in_pd = 1600 mA`（`0x640`）、`chg_pd = 3000 mA`（`0xbb8`）、`in_dcp = 1500 mA`、`in_hvdcp3 = 1600 mA`、`chg_hvdcp3 = 3600 mA`。原厂 Buck 模块的 `stategy_buckchg_is_pdo_9v`（`0x5b7c`）扫描 7 组 PDO 寻找 `9000 mV` 固定档，随后 `strategy_buck_update_req_volt`（`0x5d60`）与 `strategy_buckchg_set_charge_volt`（`0x4830`）对 PD 请求 9 V（`FIXED_PD_VOLT = 9000`）、对 HVDCP 请求 9 V（`QC_VOLT = 9000`），使 Buck 在 9 V × 1.6 A = 14.4 W 下向电池提供 3000 至 3600 mA；PPS 充电器则进一步转交电荷泵快充。
+- 当前 HackiOS 处于 Stage 1 低压安全基线，AP 不发出 9 V 或 PPS 调压请求，VBUS 停在 5 V。此时按小米 9 V Buck 表的 `1600 mA`（PD/PPS）或 `1500 mA`（HVDCP）限流，输入仅 7.5 至 8.0 W（折算 Buck 效率后约 6.5 至 7.0 W 到 `VSYS`），低于 K90 亮屏高负载功耗，甚至低于 Mac USB-A SDP 策略的 2500 mA（实测 10.55 W），因此出现插着原装 67 W／100 W 充电器仍掉电的现象。
+- 解决路径分两步推进：首先在 Wave 2 真机轮采集 `kern.annibale.charger_state` 的完整 7 槽 `pdos`、`vbus_mv` 与 `ibus_ma`，核实 ADSP 在原装充电器下实际维持的电压档；随后在 Stage 2 完成双 NTC 与热区只读确认后，启用 Stage 3A 纯 Buck 固定 9 V 档（`charger_fixed_9v_evaluate()` 已在 `annibale_charger_probe.h` 实现并测试，要求精确 `9000/9000 mV` 固定 PDO、无故障、温度在 `-9..48 °C`、防烧正常，且须实测 VBUS 落在 `8200..9800 mV` 才确认 9 V 合同，不依赖电荷泵）。
+
+## 3. Stage 2 只读硬件探针与共享 SPMI/ADC5 边界
+
+在允许任何电荷泵使能、FFC 切表或防烧 MOS 操作前，Stage 2 仅执行只读识别与遥测。以下寄存器与编码均已对照 K90 原厂 `vendor_dlkm.img` 模块复核，纯逻辑解码器实现于 `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_charger_probe.h`。
+
+### 3.1 BQ27Z561 电芯供应商与型号识别（ATL 与 LWN 区分）
+
+- `bq27z561.ko` 在 `bq_fg_probe`（`0x9ce8..0x9df8`）和 `fg_get_device_name`（`0x3688`）中，通过 `AltManufacturerAccess`（`0x3e`）执行标准只读块查询 `__fg_mac_read_block`（`0x7554`，不解封、不写 Data Flash）：先向 `0x3e` 写入 2 字节小端子命令（`0x004b` 查电芯供应商，`0x004a` 查型号），等待 4 ms，再从 `0x3e` 连续读 36 字节（`0..1` 回显子命令、`2..33` 载荷、`34` 校验和 `~(sum(raw[0..len-3])) & 0xff`、`35` 总长度 `4..36`）。
+- 对 `0x004b` 载荷的 `data[1]` 按 `.rodata+0x118` 跳转表映射 `'A'..'L'`：`A=samsung`、`B=sony`、`C=sanyo`、`D=lg`、`E=panasonic`、`F=atl`、`G=byd`、`H=tws`、`I=lishen`、`J=coslight`、`K=default`、`L=lwn`。其余字符按 `unknown` 处理，保持普通 Buck 表，禁止混用 ATL 与 LWN 的 FFC／快充参数。
+
+### 3.2 SC8585／SY6541 电荷泵零写只读探针与 ADC／状态解码
+
+- `sc8581_sy6541.ko` 的 `sc8581_probe`（`0x72c..0xd00`）与 `is_sy6541_cp`（`0x6a34`）显示：默认 7 位地址为 QUP1 SE5（GPIO52/53，与 BQ27Z561 共总线）上的 `0x6e`，仅当 `hwid[0]==3 && hwid[7]==0x10004` 时改用 `0x6f`；原厂驱动会拉高 `cp-nlpm-gpio`（TLMM GPIO110）并等待 400 ms 后读寄存器 `0x6e`（`0x46=SY6541`、`0x61=SC8561` 对应 `chip_vendor=1`、`0x81=SC8581` 对应 `2`、`0x85=SC8585` 对应 `3`）。
+- 零写探针先读取 TLMM GPIO110（`cp-nlpm-gpio`）和 GPIO68（`cp-int`）状态，并在 `battery_thread` 中复用 SE5 I2C 只读 `0x6e` 寄存器 `0x6e`：若 ACK 且 ID 匹配，继续只读使能位（SC 族读 `0x0b[7]`，SY6541 读 `0x0a[1]`）、模式位（`0x0e[2:0]`）、故障位（`ops_cp_get_errorhl_stat` `0x534c`/`0x5424` 读 `0x0a[4:3]`，位 4 高故障优先于位 3 低故障）和中断状态位（`ops_cp_get_int_stat` `0x50ec`/`0x521c` 读 `0x10[5:0]`，其中位 0 为 USB 在位）；若 NACK 且 GPIO110 为低电平，记录为 `lpm_gpio110_low` 并保持零写。
+- 9 路 16 位大端 ADC 寄存器（`0x17 + 2 * chan`）按 `cp_get_adc_data`（`0x2808` SC / `0x2a84` SY，`.rodata+0x0`/`+0x9` 跳转表）提取并实现于 `cp_adc_decode_bytes()`，均通过宿主全通道测试。
+- SC 族换算：SC8585 `IBUS` 为 `raw * 1875 / 1000` mA（SC8581/8561 为 `15625 / 10000` mA），`VBUS/VUSB/VWPC` 为 `625 / 100` mV，`VOUT/VBAT` 为 `125 / 100` mV，`IBAT` 为 `3125 / 1000` mA，`TBAT` 为 `9766 / 100000`，`TDIE` 为 `raw >> 1` °C。
+- SY6541 换算：`IBUS` 为 `732 / 1000` mA，`VBUS/VUSB/VWPC` 为 `11718 / 10000` mV，`VOUT/VBAT` 为 `22 / 100` mV，`TDIE` 为 `raw * 495 / 1000 - 40` °C（`IBAT`/`TBAT` 通道不适用并拒绝解码）。
+
+### 3.3 共享 SPMI v7／ADC5 与双 NTC 连接器防烧状态机
+
+- `mca_charger_thermal.ko` 通过 Linux `thermal_cooling_device` 接收用户态写入的 `wired_ctrl_limit`（0 至 15 档），不来自 ADSP 寄存器，因此 iOS 侧有线热档与连接器双 NTC 防烧由内核共享 ADC5 通道提供。
+- 温控侧已完成共享运行时 `hackios-xnu-kernel/xnu/files/bsd/sys/annibale_spmi_adc5.h` 与 `annibale_spmi_adc5.c`（复用 `annibale_pmic_adc5.h` 的 13 路 K90 DTS 通道，含充电所需的 `0x747` `pmih010x_usb_therm` Gen4、`0x14b` `pm8550_conn_therm2` Gen3、`0x046` `pmk8550_charger_therm0` Gen3、`0x74a` `pmih010x_quiet_therm` Gen4 及 `0x710` `pmih010x_chg_temp` Gen4）。
+- 共享 ADC5 先以 `pmic_adc5=1` 只读核验 `0x090`/`0x091` SDAM owner、`0x70c` PMIC LITE 及 `0x190` PM8550 GPIO9（`mos-ctrl-gpio`）状态，确认 `owner == 0` 后再在 `pmic_adc5=2` 启用带 `completed_at` 完成时间戳的串行采样。
+- 双 NTC 连接器防烧状态机 `charger_antiburn_step()` 已在 `annibale_charger_probe.h` 实现并通过 ASan+UBSan 宿主测试，严格对齐 K90 DTS `connector_antiburn` 阈值（触发 `65 °C`、复充 `< 55 °C`、板温组合 `>= 60 °C && B <= 50 °C`、速率组合 `>= 35 °C && R >= 4 °C/s`、基准下限 `25 °C`）：单路失效时仍允许另一路高温触发保护，任一传感器缺失或采样超时均阻断高压与自动解除，恢复后重置双路速率基准。

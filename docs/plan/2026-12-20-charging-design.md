@@ -210,8 +210,8 @@ SE6 `i2c@a98000` 上的 `hl7603@77` 配置 `vout_threshold=0xd7a`（3450 mV）�
 
 2026-12-26 通过 `otool -tvV` 已确认 `powerd` 对 `chargeSocLimit` 的硬件下发路径（`0x100033a50` 至 `0x100033bc4` 调用 `0x100062688` 与 `0x1000627c4`）：
 
-- 打开 `AppleSMC`（`type=1`），经 selector 0、2、1 发送 `0x50` 字节 `SMCKeyData_t`，先对键 `'CHLS'`（`0x43484c53`）执行 `cmd=9`（`kSMCGetKeyInfo`），再执行 `cmd=6`（`kSMCWriteKey`）写入 2 字节载荷。
-- 启用限制时 `byte[0]` 为目标 SOC、`byte[1]` 为 `(noChargeToFull ? 2 : 0) | drain`，关闭或触发缓解时写 `{0, 0}`。当前 `AnnibaleSMC.cpp` 仅接受 `0xA8` 字节的 `libSMC` 结构体，Stage 4 接入前需与温控侧协同支持 `0x50` 字节请求及 `'CHLS'` 键。`0x10001bf48` 的 `ChargeInhibit` 与 `BCDC` 路径仍待单独核对。
+- 打开 `AppleSMC`（`type=1`），经 selector 0、2、1 发送 `0x50` 字节 `SMCKeyData_t`，启动探测（`0x100017ca4`）先查键 `'CHLS'`（`0x43484c53`）的 `cmd=9` 与 `cmd=5`，下发限制时再执行 `cmd=6`（`kSMCWriteKey`）写入 2 字节载荷。
+- 启用限制时 `byte[0]` 为目标 SOC、`byte[1]` 为 `(noChargeToFull ? 2 : 0) | drain`，关闭或触发缓解时写 `{0, 0}`。`AnnibaleSMC.cpp` 现已兼容 `0x50` 与 `0xA8` 双尺寸并实现 root 写校验与 `'CHLS'` 锁外唤醒回调，经 `annibale_battery.c` 接入策略限制（达上限时停充并保持 `INPUT_SUSPEND=0` 外部直供）；23G90 用户态 `supports-lotx`／`PowerUI` 开关链核验见 [Wave 3 充电分析](../analysis/2026-12-27-wave3-charging-chls-and-probes.md)。`0x10001bf48` 的 `ChargeInhibit` 与 `BCDC` 路径仍待单独核对。
 
 确认前保留原版决策。实现时上限只能收紧允许充电的条件，取消后必须重新计算所有保护。不要自行指定 SOC 回差，也不要用 `NotChargingReason` 推断锁屏文案。
 
@@ -593,10 +593,10 @@ QC 上限来自 `mca_strategy_quick_charge`，只作协议检查。
 
 | 未决项 | 需要补齐的事实 | 影响 |
 |---|---|---|
-| 实装 CP 和电芯 | 本机 HWID、芯片 ID、电芯名称、模式与阈值编码、ADC 标定、故障清除顺序、关断读回 | 不允许按 DTS 节点名套用寄存器写序列 |
-| 热控制 | 双 NTC、板温来源、档位更新者、温度过期策略、独立硬件保护 | 不开放高功率 |
+| 实装 CP 和电芯 | 本机 HWID、芯片 ID、电芯名称、模式与阈值编码、ADC 标定、故障清除顺序、关断读回（一次性只读 Stage 2 探针已接入 `annibale_battery.c` 与 `charger_state`，待真机读回） | 真机读回确认前不开放 CP 写序列 |
+| 热控制 | 双 NTC、板温来源、档位更新者、温度过期策略、独立硬件保护（共享 `annibale_spmi_adc5` 已完成宿主验证，待 `pmic_adc5=1` 实机探针） | 不开放高功率 |
 | 协商与功率 | 固件自主协商范围、线缆与适配器许可、当前合同、实际电流测点 | 不承诺 PD／PPS 功率 |
-| iOS 消费者 | `powerd` 已定位经 `AppleSMC` `'CHLS'` 下发 SOC 上限（待 `AnnibaleSMC.cpp` 协同）；健康度计算、`ChargeInhibit` 与 `AdapterPowerTier` 来源仍待确认 | 保留现有容量映射，上限和慢充界面待验 |
+| iOS 消费者 | `AppleSMC` `'CHLS'` 与 `annibale_battery.c` 限充路径已接入并通过宿主回归，待真机实测；健康度计算、`ChargeInhibit` 与 `AdapterPowerTier` 来源仍待确认 | 保留现有容量映射，上限和慢充界面待真机验收 |
 | 开发轮拔线 | 同版本对照 PON 和最后一次 MCA 写入、USB 事件的先后关系 | P8 保持开放 |
 
 ## 13. 参考与复核方法
