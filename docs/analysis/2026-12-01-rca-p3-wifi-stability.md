@@ -142,6 +142,12 @@ K90 旧载荷在一次 HTTPS 请求前后均返回 54 Mbit/s。只更换内核�
 
 两轮 `en0` 均获得 IPv4 地址和默认路由，设置页显示了附近网络。关闭驱动主动重连后，iOS 仍会使用保存的网络。两轮都未覆盖无已保存网络时的首次加入，也未观察到宿主测试中扫描排队后又收到关联请求的顺序。两分钟延迟的原因仍待查。
 
+### 15.2 2026-12-27 6 GHz 信道泄漏与初始国家码等待修复
+
+复核 `lx_80211.c`、`lx_join.c` 与 `annibale_apple80211.c` 确认两处导致首次扫描退化为 98 信道（约 12.4 秒）并污染信道表的根因。第一，在默认 `"US"` 监管域或漫游至含 6 GHz 监管域时，`boundary_channels()` 与 `lx_scan()` 遍历全部 `NUM_NL80211_BANDS` 并带入 60 个无法关联的 6 GHz 信道（6 GHz 需 WPA3-SAE/OWE 且 `channel_frequency()` 拒绝 `0x2000`）。`annibale_apple80211.c` 的 `channel_fill()` 将这些频率误算为 `CHANNEL_5GHZ` 187～423，`case 207` 强转 `uint8_t` 回绕；`get 27` 上报 98 信道（大于 64）后 `set_scan()` 退化为全频段扫描。第二，`lx_pci.c` 在注册后固定等待 1000 ms，未检查异步下发的 `ANNIBALE_STA_COUNTRY` 监管域是否生效。
+
+本轮在 `lx_80211.h` 增加 `lx_band_supported()`，在 `lx_scan()` 与 `boundary_channels()` 仅保留 2.4 GHz 与 5 GHz（保留 `regd_apply()` 全频段监管行为以保持 `test-lx-country.py` 一致）；`annibale_apple80211.c` 增加 `channel_supported_freq()` 在 `case 27`/`254`/`207` 过滤 `>= 5925 MHz`；`lx_join.c` 导出 `lx_country_applied()`，由 `lx_pci.c` 以 1500 ms 为上限等待初始国家码生效后立即继续。宿主 ASan+UBSan 回归见 [TKIP 与扫描过滤回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-tkip-scan.py)。
+
 ## 16. P28 输入密码后提示无法加入网络
 
 [社区反馈](https://www.bilibili.com/video/BV1RnCbzYETU)记录了 v0.2.8 和 v0.3.1 的同一现象：驱动拿到了出厂 Wi-Fi 地址，能扫描到接入点，输入密码后提示无法加入网络。反馈者未在日志中找到 `set 20 (ASSOCIATE)`。目前缺少故障机的原始记录和接入点的安全配置。
@@ -171,6 +177,19 @@ K90 旧载荷在一次 HTTPS 请求前后均返回 54 Mbit/s。只更换内核�
 ### 16.3 关联计数的宿主复现
 
 先提交 1,000 种不同的查询，再提交两次 `set 20`，一次返回 `EINVAL`，一次成功。旧版汇总保留前 96 种查询，遗漏两次关联。修改后单独预留主接口的 `set 20` 计数，原有 96 种查询仍在。宿主复测显示两次请求、一次受理、最后一次拒绝为 `EINVAL`。未提交关联的对照显示零次。计数覆盖整次运行，受理后仍需核对关联完成结果。
+
+### 16.4 2026-12-27 23G90 `_buildRSNIE` TKIP 组播拒绝根因与修复
+
+反汇编 23G90 `IO80211.framework` 定位到日志中缺少 `set 20 (ASSOCIATE)` 的直接原因。`_performAssociation`（`0x25d47d7c0`）在发起 `ioctl set 20`（`0x25d47d7d4`）之前调用 `_buildRSNIE`（`0x25d4836fc`）校验接入点 RSN 组播套件 `IE_KEY_RSN_MCIPHER`。家用路由器常见的 WPA/WPA2 混合模式使用 TKIP 组播（`2`）配 CCMP 单播（`4`），`_buildRSNIE` 在 `0x25d483930` 检查 `CARD_CAPABILITIES` 第 0 字节第 1 位（`APPLE80211_CAP_TKIP`）。此前 `annibale_apple80211.c` 未置该位，导致 `_buildRSNIE` 直接返回 `-0xf3f`（`-3903`）并在下发 `set 20` 前中止关联；下游 `lx_join.c` 的 `protection()` 与 `key_set()` 同样仅接受 CCMP 组播。
+
+对照确认 `IO80211` 在 `0x25d4839c4` 仍按数值高优先选择单播加密（CCMP `4` 高于 TKIP `2`），`key_cipher=10`（8～63 字节口令）、`key_cipher=6`（32 字节 PMK，`0x25d4998a8`）及 WPA2/WPA3 过渡模式（`0x25d47e144` 在 SAE 位 75 为 0 时回选 AKM 2）均与内核契约一致。上游 `ath12k` 已原生支持 `WLAN_CIPHER_SUITE_TKIP` 硬件加解密与 `HAL_PN_TYPE_WPA`（`mac.c:5945`、`dp_rx.c:911`、`wifi7/dp_rx.c:376, 1014`），`lx_wpa.c` 已能解出 32 字节 GTK，`request_elements()` 已按 `group_cipher` 填写 RSN IE。
+
+本轮完成以下改动并通过宿主回归（真机 WPA/WPA2 混合路由器关联待后续实测验收）：
+
+- `annibale_apple80211.c` `case 12` 补齐能力位 1（`APPLE80211_CAP_TKIP`）。
+- `lx_join.c` 放行 `*group_cipher == 2`（仍要求 CCMP 单播、AKM 2 且不强制 PMF），扩展 `key_set()`、`key_drop()` 与 `group_rekey()` 按 32 字节 `WLAN_CIPHER_SUITE_TKIP`（`iv_len=8`、`icv_len=4`）安装与擦除组播密钥，并交换 EAPOL GTK 的 `16..23` 与 `24..31` 字节以匹配 `NL80211_TKIP_DATA_OFFSET_TX_MIC_KEY`（`16`）与 `RX_MIC_KEY`（`24`）。
+- `lx_80211.c` 的 `linuxkpi_ieee80211_rx()` 同步丢弃带 `RX_FLAG_FAILED_FCS_CRC` 或 `RX_FLAG_MMIC_ERROR` 的数据帧。
+- WPA3-Only SAE、纯 WPA1、强制 PMF（`MFPR=1`）与 802.1X 企业网仍按不支持干净拒绝。
 
 ## 17. WCN7850 收包与重连
 
