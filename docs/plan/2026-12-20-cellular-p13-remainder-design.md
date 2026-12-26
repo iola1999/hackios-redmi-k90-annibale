@@ -1,512 +1,333 @@
-# P13 蜂窝尾项技术设计：IPA Q6 GSI 停机、MPSS SSR 与剩余验收
+# P13 蜂窝尾项技术设计：IPA Q6 GSI 停机、MPSS SSR 与剩余收尾
 
-日期：2026-12-20，2026-12-25 按原厂模块修订停机流程。状态：设计稿，未改代码。范围：P13 中除双卡外的剩余项。
+日期：2026-12-20（2026-12-26 独立复核修订）。适用版本：`hackios-xnu-kernel`（`9c4ad31d`）、`hackios-xnu-userland`（`k90-port`）、iOS 26.6.2（`23G90`）与 K90 原厂 `ipam.ko`／`gsim.ko`（IPA 5.5）。
 
 ## 1. 结论与范围
 
-P13 当前已通过 5G SA 注册、VoNR、短信、纯蜂窝双栈与 QTEE CPFM 长稳。剩余阻塞点是 IPA 活动时 MPSS SSR 无法自动重启：`annibale_ipa_return_safe()` 只确认 AP EE0 的 GSI 通道已停，Q6 EE1 的 9 条 GSI 通道未被确认停止；直接执行第二次 `modem_bringup_sequence()` 会触发 `PS_HOLD@RESET type HARD_RESET`。本文给出 Q6 EE GSI 停机的寄存器级设计、SSR 时序、失败回退与剩余项验收矩阵。
+本文覆盖蜂窝 P13 的非音频剩余项：IPA 5.5 Q6 EE1 GSI 停机与 MPSS SSR 自动恢复、GH `#7`（设置「4G」开关与状态栏 LTE/4G 标签）、`libannibale-bb.dylib`（§9.27）替换项收口、双卡剩余真机验证与 GH `#66` 来电无响应的基带侧排查。音频 ADSP／麦克风／功放链路由音频侧独立负责，本文只记录与基带的协同边界。
 
-- 本文覆盖：IPA 5.5 Q6 EE GSI 停机、带 IPA 活动的 MPSS SSR、弱信号与多运营商验收、无卡待机复核、RPMB #20 冷启动复核、SystemStatus 界面验收、高流量压测。
-- 本文不覆盖：双卡/DSDS、UIM 分槽、NAS 分订阅端口、BSP 激活。这些由另一会话负责，本文不修改对应文件。
-- 本文不覆盖：GPS、传感器、蓝牙、显示、Wi-Fi；这些已有独立设计文档。
-- 本文不覆盖：原版 CommCenter 接管与必要的二进制副本改写；该路径按 P13 既有授权单独推进。
-- 本文是静态分析与设计文档，不包含代码补丁。文中的伪代码用于固定接口、寄存器和判定顺序，落地时按仓库代码风格改写。
+2026-12-26 复核对照当前源码、K90 原厂 `ipam.ko`／`gsim.ko` 反汇编、`gsi-5_5-regs.json` 与 iOS 26.6.2 共享缓存反汇编，确认原 12 月 20 日稿存在四处会导致实现直接失败或引发硬件风险的缺陷，以及三处已过时状态，本次修订全部纠正：
 
-已知双卡会话占用的文件如下。本文只读引用，不修改；落地前用 `git status` 再核对一次，若并行会话扩大范围，以实际占用为准。
-
-| 仓库 | 文件 |
-| --- | --- |
-| `hackios-xnu-kernel` | `tools/tests/test-annibale-bb-activation.py` |
-| `hackios-xnu-kernel` | `tools/tests/test-annibale-bb-mux.py` |
-| `hackios-xnu-kernel` | `xnu/files/bsd/dev/annibale/annibale_bb_activation.h` |
-| `hackios-xnu-kernel` | `xnu/files/bsd/dev/annibale/annibale_bb_qmux.h` |
-| `hackios-xnu-kernel` | `xnu/files/iokit/Kernel/AnnibaleBaseband.cpp` |
-| `hackios-xnu-kernel` | `xnu/files/iokit/Kernel/AnnibaleBasebandPolicy.inc` |
+- **缺陷 1（SSR 死锁判定）**：`annibale_ipa_return_safe()` 返回 `!ipa_power_started && !ipa_gsi_dma_active`（`annibale_ipa_data.inc:84-88`），`ipa_power_started` 在首次上电后有意永不清零（供退回 loader 判定）。原稿在 `annibale_ipa_q6_halt_all()` 之后仍用 `!annibale_ipa_return_safe()` 拦截 SSR，实装后只要 IPA 启动过就必然走 `left off: IPA active`，永远无法到达 `modem_bringup_sequence()`。
+- **缺陷 2（Q6 EE1 `0x26000` 预读跳过与硬等待门控）**：原稿在发 `EE_GENERIC_CMD` 前先读 Q6 EE1 `CH_k_CNTXT_0`（`0x26000 + 0x80*k`）决定是否跳过，停机后再轮询该寄存器 100 ms 作为通过条件。原厂 `ipam.ko`（`ipa3_halt_q6_gsi_channels`，`0x60f8`）与 `gsim.ko`（`gsi_halt_channel_ee`，`0xff24`）从未用 EE1 预读跳过或做通过门控，全部 9 条通道无条件发 `HALT` 并仅凭 AP EE0 `SCRATCH_0` 状态 `1`/`2` 判成败。AP 访问未实测的 Q6 EE1 MMIO 若被 XPU 返回全 0，会误判全跳过并在 Q6 DMA 存活时重启 MPSS 触发整机 `HARD_RESET`。
+- **缺陷 3（`GLOB_IRQ_STTS`／`GLOB_IRQ_CLR` 遗漏与 `SCRATCH_0` 重读错位）**：原稿只置 `GLOB_IRQ_EN`（`0x25204`），既不读也不清 `GLOB_IRQ_STTS`（`0x25200`）／`GLOB_IRQ_CLR`（`0x25208`），且把原厂 `gsi.c:5033-5046` 中「`GP_INT1` 置位但 `SCRATCH_0` 仍为 0 时等 1～2 ms 重读」错放到 1252 ms 超时之后。
+- **缺陷 4（跨编译单元接口缺失、`modem_ssr_force` 唤醒缺陷与重建隐患）**：`ipa_q6_halt` 位于 `annibale_ipa.c` 而 `modem_ssr_handle_crash()` 位于 `annibale_modem.c`，缺少跨文件访问函数；诊断注入缺少原子写、`smp2p_mpss_set_stop()` 与 `annibale_modem_kick()`；原稿未排查 SSR 重建时 `ipa_hw_init_core_and_sram()` 重复执行与 `annibale_ipa_qmi.inc:514` 跳过 `INIT_MODEM_DRIVER_CMPLT` 的风险。
+- **状态同步**：原稿排除的双卡 6 个文件已于 12 月 20 日合入 `42c4e94f`（并在 `ec1eecce`、`edd11d44` 更新）；无卡待机 `#5` 已通过 `annibale_scm_waitq.inc`（P13 §9.26）修复并关闭；`#18` 与 `#20` 已于 12 月 24 日关闭。原稿略过的 `#7`、§9.27 与 `#66` 基带侧问题本次补齐静态依据与实施设计。
 
 ## 2. 关键决策
 
-| 编号 | 决策 | 理由与可调整点 |
-| --- | --- | --- |
-| D1 | 以 Q6 EE GSI 停机作为主修复，先不做 IPA 全量重置 | 原厂 `ipam.ko` 的 SSR 路径包含 Q6 停机；全量重置影响面更大，留作 Q6 停机无效时的后备方案 |
-| D2 | 新增接口 `bool annibale_ipa_q6_halt_all(void)` | 返回值直接表达“Q6 是否已停止并可重启 MPSS”，调用方不需要理解寄存器细节 |
-| D3 | 调用点放在 PAS_SHUTDOWN 与 AOSS 下电之后、重启判定之前 | Q6 固件已经停止，此时发 halt 不会与 Q6 活动通道竞争；与 `ipa3_q6_post_shutdown_cleanup` 的顺序一致 |
-| D4 | 状态码 6（重试）最多重试 10 次，每次间隔 5～10 ms。重试用尽、命令超时、状态码 3～5 或 7、chstate 未回到 idle 时判定失败，让 MPSS 保持离线 | 重试次数和间隔与原厂一致，出处见 §4.4。失败时保持离线比再次触发整机 HARD_RESET 安全；设备仍可使用 iOS 桌面和 Wi-Fi |
-| D5 | 首个诊断载荷默认 `ipa_q6_halt=0`，显式置 1 验证；验收通过后默认改为 1 | 先隔离新路径的变量；通过后按“功能默认开启”规则切为默认开启，保留 0 作为回退 |
-| D6 | 不修改双卡会话占用的 6 个文件 | 避免与并行工作树冲突；Q6 halt 通过导出函数供后续双卡路径复用 |
-| D7 | 首版在停止通道前执行 HOLB 规避，不实现 Q6 pre-shutdown 流控与 Q6 filter/routing 表清理 | 原厂 `ipa3_q6_post_shutdown_cleanup` 在停止通道前调用 `ipa3_q6_avoid_holb`，它属于停机后步骤。流控和表清理只在 `ipa3_q6_pre_shutdown_cleanup` 中，首版先验证停机后步骤是否足够 |
+### 2.1 对外接口与职责边界
 
-### 2.1 对外接口
+IPA 与 Modem 跨编译单元新增四个函数，保持 `annibale_ipa_return_safe()` 语义不变以保护退回 loader 路径（`annibale_modem_boot.inc:1169`）：
 
-```c
-/* 返回 true：Q6 EE1 的 9 条 GSI 通道均已处于可重启 MPSS 的状态，或 IPA 从未启动。
- * 返回 false：Q6 halt 未确认；调用方必须让 MPSS 保持离线。 */
-bool annibale_ipa_q6_halt_all(void);
-```
+| 函数 | 归属 | 签名与返回语义 | 调用时机 |
+|---|---|---|---|
+| `annibale_ipa_q6_halt_enabled` | `annibale_ipa_q6.inc`（`annibale_ipa.c`） | `bool annibale_ipa_q6_halt_enabled(void)`；返回 `ipa_q6_halt != 0` | `modem_ssr_handle_crash()` 选择 SSR 放行条件 |
+| `annibale_ipa_ssr_ap_stopped` | `annibale_ipa_q6.inc`（`annibale_ipa.c`） | `bool annibale_ipa_ssr_ap_stopped(void)`；返回 `!ipa_gsi_dma_active` 且 `ipa_bringup_state.stage != IPA_BRINGUP_FAILED` | `ipa_q6_halt=1` 且 Q6 停机成功后判定 AP 侧可重启 |
+| `annibale_ipa_q6_pre_shutdown` | `annibale_ipa_q6.inc` | `void annibale_ipa_q6_pre_shutdown(void)`；对 5 个 Q6 CONS 端点（18～22）各写两次 `HOL_BLOCK_EN_n = 1` | `annibale_ipa_modem_stop()` 之后、`PAS_SHUTDOWN(4)` 之前 |
+| `annibale_ipa_q6_halt_all` | `annibale_ipa_q6.inc` | `int annibale_ipa_q6_halt_all(void)`；`0` 表示 9 条 Q6 通道均返回状态 `1`/`2`，非零表示失败 | `PAS_SHUTDOWN(4)` 之后、`modem_bringup_sequence()` 之前 |
 
-接口语义：
-
-- `true` 覆盖三种情况：IPA 从未启动且 GSI 窗口未映射；所有 Q6 通道在 halt 后处于 `NOT_ALLOCATED`、`ALLOCATED` 或 `STOPPED`；通道原本就处于这三种状态。
-- `false` 覆盖：GSI 窗口已映射但读取失败；任一通道 halt 超时；状态码 6 重试 10 次后仍为 6；状态码为 3～5 或 7；halt 后 chstate 仍为 `STARTED`、`STOP_IN_PROC`、`FLOW_CONTROL` 或 `ERROR`。
-- 该函数先对 5 个 Q6 接收端点打开 HOLB 丢包，再停止 Q6 EE1 通道。它不触碰 AP EE0 的 WAN TX/RX/CMD 通道和端点，也不修改 IPA endpoint 映射。
+`annibale_ipa_q6_halt_all()` 在 `ipa_q6_halt=0` 时返回 `-EOPNOTSUPP`，在未映射 IPA 寄存器或从未起过 IPA 时返回 `0`（无需停机）。任一 Q6 通道返回非 `1`/`2` 状态或超时即中止后续重启，让 MPSS 保持离线并等待人工或后续恢复，避免在 Q6 DMA 存活时二次 `PAS_MEM_SETUP`／`PAS_AUTH_AND_RESET` 触发整机硬复位。
 
 ### 2.2 启动参数
 
-| 参数 | 首版默认 | 验收后默认 | 作用 |
-| --- | --- | --- | --- |
-| `ipa_q6_halt` | 0 | 1 | 0 时 SSR 保持当前“检测到 IPA 活动就下电基带”的行为；1 时执行 Q6 halt |
-| `modem_ssr_test` | 0 | 0 | 1 时允许写 `kern.annibale.modem_ssr_force`，把 `mpss_crashed` 置位以注入一轮 SSR |
-| `ipa_q6_flowctl` | 0 | 0 | 预留；首版不实现。Q6 halt 不足时再启用 pre-shutdown 流控分支 |
+| 参数 | 默认值 | 含义与切默认条件 |
+|---|---|---|
+| `ipa_q6_halt` | 首个验证版 `0`，验收后改 `1` | `0` 沿用现有保守路径（IPA 活跃时不自动重启 MPSS）；`1` 启用 `pre_shutdown` HOLB 与 Q6 EE1 9 通道停机。连续 3 次真机 SSR 恢复并完成数据与通话回归后再将默认值改为 `1`。 |
+| `modem_ssr_force` | 不设默认开启（仅 `ipa_q6_halt=1` 诊断轮显式触发） | 经 `kern.annibale.modem_ssr_force` 触发受控诊断：`1` 执行停机、`SMP2P_MPSS_STOP_ACK`、`PAS_SHUTDOWN(4/38)` 与 Q6 9 通道停机并保持离线（不调用 `modem_start()`）；`2` 执行含 `modem_start()` 的完整 SSR。日常载荷默认关闭。 |
+
+### 2.3 策略与代码规模约束
+
+- **运行时替换边界**：遵守 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守) 与 [P13 §9.27](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#927-commcenter-注入库的运行时替换项)，`libannibale-bb.dylib` 只保留登记表内的已授权替换项；`BB_LAND_MASK` 默认保持 `0`，不新增未登记的 dyld 缓存函数改写。
+- **单文件行数**：遵守 [AGENTS.md §2](../../AGENTS.md#2-代码行数约定必须遵守)，`annibale_ipa.c`（1175 行）、`annibale_ipa_data.inc`（1158 行）、`annibale_modem.c`（1107 行）、`AnnibaleBaseband.cpp`（1160 行）、`annibale_bb_qmux.h`（1142 行）和 `inject_bb.c`（1200 行）均临近或达到 1200 行上限。Q6 停机主逻辑独立放进 `annibale_ipa_q6.inc`，`inject_bb.c` 任何净增行前先移除无用代码或拆分文件。
 
 ## 3. 当前状态与剩余项
 
-| 项目 | 状态 | 当前证据 | 本文动作 |
-| --- | --- | --- | --- |
-| 5G SA、VoNR、短信、纯蜂窝双栈 | ✅ 通过 | `p13-qtee3` 内核 SHA-256 前缀 `db3e75b5e92b`，`qtee_pfm_ok=7/7`，连续 16 分钟以上 `mpss_stops=0` | 作为回归基线 |
-| 带 IPA 活动的 MPSS SSR | ❌ 失败 | `p13-ipa21-ssr1` 实测 PAS_SHUTDOWN、AOSS 下电与投票释放均完成；未停 Q6 就重启会触发整机 HARD_RESET | 本文核心设计 |
-| 弱信号切网与多运营商 | 🔍 未验证 | 现有验收集中在固定位置 5G SA 注册，缺少小区边缘、飞行模式与多运营商对照 | 第 7 节验收矩阵 |
-| 无卡待机 #5 | 🔍 待复核 | 当前测试机显示静止灰点，NAS 最后报告搜索中；反馈者的持续搜网画面未在同版复现 | 第 8.1 节对照 |
-| RPMB #20 | ⚠️ 有风险 | 248 帧固定限制已修，宿主回归成功；原机原卡冷启动待验 | 第 9.1 节 |
-| SystemStatus 界面 | 🔍 待验证 | 宿主回退测试已覆盖；实卡 5G、独立模式回退与 SSR 后清旧状态待真机确认 | 第 8.2 节 |
-| 双卡 | 另一会话 | 电信与广电双卡显示重复、广电卡业务异常 | 本文不涉及 |
+| 项目 | 当前状态 | 说明与出处 |
+|---|---|---|
+| 双卡 UIM／NAS／激活内核改造 | ✅ 通过/已完成（代码已入库） | 6 个文件已合入 `42c4e94f`，后续补 `0x50/0x51=3`（`ec1eecce`）与 PDS GNSS（`edd11d44`）；双物理卡同时驻网真机待测。 |
+| 无卡待机持续搜索（GH `#5`） | ✅ 通过/已完成 | TZ waitq 争用导致 `PAS_AUTH_AND_RESET` 失败，已由 `annibale_scm_waitq.inc` 修复（P13 §9.26），GH `#5` 已于 12 月 24 日关闭。 |
+| RPMB 248 帧与联通单卡（GH `#20`） | ✅ 通过/已完成 | `c8102945`（v0.3.4）与 `ec1eecce` 修复，GH `#20` 与 `#18` 已于 12 月 24 日关闭。 |
+| IPA Q6 EE1 停机与 MPSS SSR | ⚠️ 有风险/需注意（R2 硬复位二分中） | 2026-12-27 `12377-w2a` R2 执行 `modem_ssr_force=1` 在 0～3 秒触发 `PS_HOLD@RESET HARD_RESET`（无复位前日志）；已补齐 `SMP2P_MPSS_STOP_ACK` 等待、停机后二次 HOLB 与 `modem_ssr_force=1/2` 两级二分，待 `boot_a` 升至 S35 后先验 `1` 级，见 [Wave 3 基带复盘](../analysis/2026-12-27-wave3-cellular-p66-ipa-audit.md#6-62-日志风暴节流与-wave-2-r2-modem_ssr_force-硬复位复盘)。 |
+| 设置「4G」开关无效（GH `#7` 项 1） | ✅ 通过/已完成（代码已入库，实卡待复测） | `a3147b27` 已合入分订阅 `TLV 0xa5 -> 0x11+0x2e` 与 bit 6 掩码并通过 24 项 mutation 宿主测试，待实卡复测，见 §7.1。 |
+| 状态栏 LTE 与 4G 标签（GH `#7` 项 2） | 🔍 未验证/待确认 | 23G90 `CommCenter` 与四大国行 CarrierBundle 已确认原生读 `DataIndicatorOverrideForLTE=4G`，待 LTE 驻网实测确认，见 §7.2。 |
+| `libannibale-bb.dylib` 项 3（`SMS/TransportFallback`） | ✅ 通过/已完成（代码已入库） | `b5b64c4` 已移除 CommCenter 从未读取的 `IMSConfig/SMS/TransportFallback` 并同步 P13 §9.27，见 §8。 |
+| 来电无响应（GH `#66` 基带与休眠侧） | 🔍 未验证/待确认 | 区分 v0.3.5 息屏 SS3 唤醒缺失与 v0.3.4/v0.3.5 首次通话后 100% 复现两类根因，见 §9.2。 |
+| 双物理卡同时驻网／WDS 切卡与弱信号长稳 | 🔍 未验证/待确认 | 受真机物理 SIM 与 PIN 解锁前提约束，见 §9.1、§9.3。 |
 
 ## 4. Q6 EE GSI 停机静态依据
 
-原厂 `ipam.ko` 在 MPSS 停机后调用 `ipa3_q6_post_shutdown_cleanup`：先递增 IPA 时钟，再调用 `ipa3_q6_avoid_holb`，然后在 `ipa_hw_type >= 0xe` 时调用 `ipa3_halt_q6_gsi_channels(1)`，最后递减时钟。`ipa3_halt_q6_gsi_channels` 遍历 IPA endpoint 映射表，对每个 Q6 EE 条目调用 `gsi_halt_channel_ee(ch_id, ee, &err)`。K90 的 IPA 5.5 对应 `ipa3_ep_mapping` 第 22 行。
-
-| 对象 | 地址/字段 | 结论 |
-| --- | --- | --- |
-| `ipam.ko` `ipa3_q6_post_shutdown_cleanup` | `0x5e68` | 增时钟；`0x5eb8` 调用 `ipa3_q6_avoid_holb`；`ipa_hw_type >= 0xe` 时在 `0x5ed4` 调用 `ipa3_halt_q6_gsi_channels(1)`；减时钟 |
-| `ipam.ko` `ipa3_q6_avoid_holb` | `0x5d00` | 对每个有效的 Q6 接收端点写 `IPA_ENDP_INIT_HOL_BLOCK_EN_n = 1`；`ipa_hw_type >= 0xe` 时在 `0x5e28` 再写一次 |
-| `ipam.ko` `ipa3_halt_q6_gsi_channels` | `0x60f8` | 遍历索引 `0..0x85`，跳过 `ipa_get_ep_mapping(idx) == -1`；对有效 Q6 条目调用 `gsi_halt_channel_ee`；返回 -12 时在 `0x6284`～`0x62b4` 重试 |
-| `ipam.ko` `ipa3_ep_mapping` | `.rodata 0x66d54`，行大小 `0x1b38`，条目 `0x34` | IPA 5.5 为第 22 行；`+0x18` 为 GSI channel，`+0x24` 为 EE |
-| `gsim.ko` `gsi_halt_channel_ee` | `0xff24` | 参数顺序 `(ch_id, ee, int *err)`；寄存器序列与状态码见下 |
-| `gsi-5_5-regs.json` | EE stride `0x12000` | AP EE0 控制窗口在 `0x25000` 段；Q6 EE1 通道上下文在 `0x26000` 段 |
+以下全部偏移、位域、通道表与重试参数均已于 2026-12-26 对照 K90 原厂 `out/p13-ipa-vendor-dlkm/ipam.ko`、`gsim.ko`、`out/p13-ipa-gsi-transport.al3hLxyA/gsi-5_5-regs.json` 及 Qualcomm SM8750 参考源码 `refs/gsi.c`、`refs/ipa.c` 逐项复核。
 
 ### 4.1 寄存器
 
-Q6 halt 命令由 AP EE0 的控制窗口发出，目标 EE 写在命令字段里。Q6 通道状态从 EE1 的通道上下文读取。
+GSI MMIO 相对 `IPA_PHYS`（`0x03e00000`）或已映射的 `ipa_reg_vbase`（`ipa_gsi_rd`/`ipa_gsi_wr` 相对于 `IPA_GSI_BASE`，当前内核中 `GSI_REG_CNTXT_SCRATCH_0` 等宏已按 `IPA_GSI_BASE` 偏移编写；实现前须核对 `annibale_ipa_gsi.inc` 基址基准，统一使用相对 `IPA_GSI_BASE` 的偏移）。以下给出 `gsi-5_5-regs.json` 中的 GSI 相对偏移及 `ipam.ko` 中的 IPA 偏移：
 
-| 名称 | 偏移 | 用途 |
-| --- | --- | --- |
-| `GSI_EE_n_CNTXT_GLOB_IRQ_EN` | `0x25204` | halt 前置位 bit 1，结束后恢复原值 |
-| `GSI_EE_n_GSI_EE_GENERIC_CMD` | `0x25018` | 写入 halt 命令 |
-| `GSI_EE_n_CNTXT_SCRATCH_0` | `0x25400` | bits 5..7 为命令完成状态；写命令前清 bits 5..7 |
-| `IPA_ENDP_INIT_HOL_BLOCK_EN_n` | IPA 配置窗口 `0x102c + 0x80 * ep` | 写 1 打开 HOLB 丢包；K90 已有定义 `IPA_EP_HOL_BLOCK_EN(n)` |
-| `GSI_EE_n_GSI_STATUS` | `0x25000` | AP EE0 状态；调试时可读 |
-| `GSI_EE_n_GSI_CH_k_CNTXT_0` | `0x14000 + 0x12000 * ee + 0x80 * k` | chstate 位于 bits 23..20 |
-| Q6 EE1 通道上下文 | `0x26000 + 0x80 * k` | 读取 Q6 通道 chstate |
-| Q6 EE1 控制窗口 | `0x37000` | 只读调试；halt 命令仍从 AP EE0 发出 |
+| 寄存器 | 偏移（相对 GSI 基址／IPA 基址） | 访问方式与作用 |
+|---|---|---|
+| `GSI_EE_0_GSI_EE_GENERIC_CMD` | GSI `+0x25018`（151576） | 写：AP EE0 向 GSI MCS 固件下发跨 EE 通用命令 |
+| `GSI_EE_0_CNTXT_GLOB_IRQ_STTS` | GSI `+0x25200`（152064） | 读：bit 1（`0x2`）为 `GP_INT1`，标识 `EE_GENERIC_CMD` 完成中断 |
+| `GSI_EE_0_CNTXT_GLOB_IRQ_EN` | GSI `+0x25204`（152068） | 读写：置 bit 1（`0x2`）允许 `GP_INT1` 置位，退出时清回 |
+| `GSI_EE_0_CNTXT_GLOB_IRQ_CLR` | GSI `+0x25208`（152072） | 写：写 `0x2` 清除 `GP_INT1` 锁存状态 |
+| `GSI_EE_0_CNTXT_SCRATCH_0` | GSI `+0x25400`（152576） | 读写：bits 7..5（`(val >> 5) & 0x7`）承载 `HALT_CHANNEL` 状态码 |
+| `GSI_EE_1_GSI_CH_k_CNTXT_0` | GSI `+0x26000 + 0x80*k`（`0x14000 + 1*0x12000 + 0x80*k`） | 仅作原厂超时转储参考（`gsi_dump_halt_debug_reg`），**禁止进入停机控制流与成败门控** |
+| `IPA_ENDP_INIT_HOL_BLOCK_EN_n` | IPA 寄存器窗 `+0x102c + 0x80*ep`（`ipahal_reg_objs[0x18][0x34]`） | 写：对 Q6 CONS 端点写 `1` 两次以防 HOLB（`ipa3_q6_avoid_holb`，`0x5d00`） |
 
-`GSI_EE_n_GSI_EE_GENERIC_CMD` 的 v3.0 字段：
+`gsireg_construct_gsi_ee_generic_cmd_v3_0`（`gsim.ko` `0x18f34`）指令级验证命令编码为：
 
-| 字段 | 位 | 值 |
-| --- | --- | --- |
-| opcode | 4..0 | 1（halt） |
-| channel | 12..5 | 0..8 |
-| EE | 16..13 | 1（Q6） |
+- bits 4..0：`opcode = 1`（`GSI_GEN_EE_CMD_HALT_CHANNEL`）
+- bits 12..5：`ch`（`ubfiz w9, w8, #5, #8`）
+- bits 16..13：`ee = 1`（`ubfiz w9, w8, #13, #4`）
+- bits 31..24：`params = 0`
 
-示例：channel 7 的命令值为 `1 | (7 << 5) | (1 << 13) = 0x20e1`。channel 0 为 `0x2001`，channel 8 为 `0x2101`。
+组合公式为 `1u | ((ch & 0xffu) << 5) | (1u << 13)`。
 
 ### 4.2 Q6 通道表
 
-下表来自 `ipa3_ep_mapping` 第 22 行的 EE=1 条目，按 channel 升序排列。二进制中的原顺序为 3、0、7、1、2、5、6、4、8，halt 循环不依赖顺序。
+来自 K90 `ipam.ko` `.rodata+0x66d54`（`ipa3_ep_mapping[22]`，`IPA_HW_v5_5` 行跨度 `0x1b38`、项跨度 `0x34`），`ee == 1` 的表项共计 9 条：
 
-| GSI channel | IPA endpoint | client | HOLB 规避 |
-| ---: | ---: | --- | --- |
-| 0 | 12 | `Q6_WAN_PROD` | 否 |
-| 1 | 13 | `Q6_CMD_PROD` | 否 |
-| 2 | 15 | `Q6_DL_NLO_DATA_PROD` | 否 |
-| 3 | 18 | `Q6_LAN_CONS` | 是 |
-| 4 | 19 | `Q6_QBAP_STATUS_CONS` | 是 |
-| 5 | 20 | `Q6_UL_NLO_DATA_CONS` | 是 |
-| 6 | 21 | `Q6_UL_NLO_ACK_CONS` | 是 |
-| 7 | 22 | `Q6_WAN_CONS` | 是 |
-| 8 | 5 | `Q6_DL_NLO_LL_DATA_PROD` | 否 |
-
-client 名称按表项索引对应[厂商枚举](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/include/uapi/linux/msm_ipa.h#L401-L509)。`_CONS` 端点由 IPA 写出、Q6 接收，需要 HOLB 规避；`_PROD` 端点不写该寄存器。
-
-AP EE0 的已知通道为 ch11/ep2、ch1/ep24、ch12/ep14、ch4/ep23。Q6 halt 不得触碰这些通道。channel 号按 EE 独立解释；ch1 与 ch4 在 EE0 与 EE1 是不同通道，命令中的 EE 字段保证只命中 Q6 侧。
+| Q6 GSI ch | IPA ep | 客户端编码 | 方向／HOLB 适用 | 备注 |
+|---:|---:|---:|---|---|
+| 0 | 12 | `0x34` | PROD | Q6 上行／控制通道 |
+| 1 | 13 | `0x36` | PROD | Q6 上行／控制通道 |
+| 2 | 15 | `0x4a` | PROD | Q6 上行通道 |
+| 3 | 18 | `0x33` | CONS（需 `avoid_holb`） | Q6 下行消费端点 |
+| 4 | 19 | `0x4f` | CONS（需 `avoid_holb`） | Q6 下行消费端点 |
+| 5 | 20 | `0x4b` | CONS（需 `avoid_holb`） | Q6 下行消费端点 |
+| 6 | 21 | `0x4d` | CONS（需 `avoid_holb`） | Q6 下行消费端点 |
+| 7 | 22 | `0x35` | CONS（需 `avoid_holb`） | Q6 下行消费端点 |
+| 8 | 5 | `0x7a` | PROD | Q6 通道 8 |
 
 ### 4.3 状态判定
 
-`GSI_EE_n_GSI_CH_k_CNTXT_0` 的 chstate：
+`GSI_EE_0_CNTXT_SCRATCH_0` bits 7..5（`(val >> 5) & 0x7`）由 GSI MCS 固件写入，按 `gsim.ko` `gsi_halt_channel_ee`（`0xff24`）与 `refs/gsi.c:5033-5092` 判定：
 
-| chstate | 含义 | 处理 |
-| ---: | --- | --- |
-| 0 | `NOT_ALLOCATED` | 跳过 |
-| 1 | `ALLOCATED` | 跳过；已分配但未启动，不产生 DMA |
-| 2 | `STARTED` | 发 halt |
-| 3 | `STOPPED` | 跳过 |
-| 4 | `STOP_IN_PROC` | 发 halt，等待进入 `STOPPED` |
-| 5 | `FLOW_CONTROL` | 发 halt |
-| 0xf | `ERROR` | 发 halt；失败即中止 |
+| 状态码 | 含义 | 处理动作 |
+|---:|---|---|
+| `0` | 尚未回填 | 继续轮询；若 `GLOB_IRQ_STTS` bit 1（`GP_INT1`）已置位而仍为 `0`，延时 2 ms 重读一次 |
+| `1` | `GSI_STATUS_SUCCESS` | 本通道停机成功 |
+| `2` | `GSI_STATUS_CHANNEL_NOT_RUNNING` | 本通道未运行或未分配，按成功处理 |
+| `6` | `GSI_STATUS_AGAIN`（`-12`） | 延时 5 ms 重试，单通道最多重试 10 次（含首次共 11 次） |
+| `3`/`4`/`5`/`7` 或超时 | 固件拒绝、非法状态或无应答 | 立即返回失败，保留日志，阻止重启 MPSS |
 
-`GSI_EE_n_CNTXT_SCRATCH_0` 的 bits 5..7：
-
-| 状态值 | 厂商含义 | 处理 |
-| ---: | --- | --- |
-| 0 | 未返回 | 轮询到 1252 ms，再等 1～2 ms 复读一次；仍为 0 判超时 |
-| 1 | `SUCCESS` | 命令完成，继续检查 chstate |
-| 2 | `CHANNEL_NOT_RUNNING` | 通道本就未运行，继续检查 chstate |
-| 3、4、5 | 方向错误、通道类型错误、通道号错误 | 判失败；说明通道表或命令编码有误，不重试 |
-| 6 | `RETRY` | 等 5～10 ms 后重发同一命令，最多重试 10 次；用尽后判失败 |
-| 7 | `OUT_OF_RESOURCES` | 判失败，不重试 |
-
-原厂对 `gsi_halt_channel_ee` 的非零、非 6 状态都返回成功，只记录状态码。本文对 3、4、5、7 判失败，因为原厂停机后不依赖返回值决定是否重启，K90 需要据此避免 HARD_RESET。
+不读取 Q6 EE1 `0x26000 + 0x80*k` 做预跳过或二次通过检查，原因见 §1 缺陷 2；是否开放 AP 侧读 `0x26000` 仅在单变量只读探针确认不触发总线异常后，作为超时诊断转储考虑。
 
 ### 4.4 时间与次数的出处
 
-下表的源码行号来自 [OnePlus SM8750 dataipa `d50b305f`](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/tree/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm)，模块地址来自 K90 自己的 `gsim.ko` 与 `ipam.ko`。两者一致。
+- 单次等待上限：1252 ms，来自 `gsim.ko` `0x10020` `wait_for_completion_timeout(..., 313)`（`HZ=250`，约 1252 ms）。
+- `GP_INT1` 已置位但 `SCRATCH_0` 为 0 的重读延时：2 ms，来自 `refs/gsi.c:5033-5046`（`usleep_range(1000, 2000)`）。
+- 状态 `6`（`AGAIN`）重试次数与退避：最多重试 10 次、每次 5 ms，来自 `ipam.ko` `ipa3_halt_q6_gsi_channels`（`0x60f8`，`cmp w23, #8; b.hi` 对应首次加 10 次重试，间隔 `usleep_range(5000, 10000)`）。
+- `HOL_BLOCK_EN_n` 双写：来自 `ipam.ko` `ipa3_q6_avoid_holb`（`0x5d00`），IPA 硬件版本 `>= 0xe`（IPA 5.5 为 `0x18`）时跳过 `IPA_ENDP_INIT_CTRL_n`（`0x31`）与 `HOL_BLOCK_TIMER`，仅对每个 Q6 CONS 端点连续写两次 `IPA_ENDP_INIT_HOL_BLOCK_EN_n`（`0x34`）`= 1`。
 
-| 参数 | 源码 | K90 模块 | 本文取值 |
-| --- | --- | --- | --- |
-| 单条命令等待 | `gsi/gsi.c:33`、`:5016-5017` | `gsim.ko` `0x10020`，`0x139`，即 313 个 jiffies | 1252 ms |
-| 无应答复读 | `gsi/gsi.c:45-46`、`:5033-5045` | `gsim.ko` `0x102e8`，1000～2000 µs | 1～2 ms 后读一次 |
-| 状态码 6 的含义 | `gsi/gsi.h:1676`、`gsi/gsi.c:5026-5031` | `gsim.ko` `0x10050`，等于 6 时返回 -12 | 重试 |
-| 状态码 7 的含义 | `gsi/gsi.h:1677` | halt 函数没有单独分支 | 判失败 |
-| 重试次数 | `ipa/ipa_v3/ipa_i.h:302`、`ipa/ipa_v3/ipa.c:4837-4849` | `ipam.ko` `0x62a4`～`0x62b4` | 首次之外最多 10 次 |
-| 重试间隔 | `ipa/ipa_v3/ipa_i.h:407-408` | `ipam.ko` `0x6284`，5000～10000 µs | 5～10 ms |
-| HOLB 规避的位置 | `ipa/ipa_v3/ipa.c:5580-5597` | `ipam.ko` `0x5eb8`，早于 `0x5ed4` 的停止调用 | 停止通道之前 |
-| HOLB 写两次 | `ipa/ipa_v3/ipa.c:4785-4805` | `ipam.ko` `0x5e08`、`0x5e28` | 写两次，不改定时器 |
-
-- 返回值 -12 是 `-GSI_STATUS_AGAIN`（`gsi/gsi.h:136`），数值与 Linux 的 `-ENOMEM` 相同，不能按 errno 解读。
-- 源码中 `GSI_CMD_TIMEOUT` 为 `5*HZ`，又经 `msecs_to_jiffies()` 换算，实际等待随 HZ 变化。313 个 jiffies 与 HZ=250 的换算结果相符，折合 1252 ms。K90 内核的 HZ 没有另行读取。
-- 源码注释要求不要把 Q6 端点的 HOLB 定时器清零。K90 现有的 `ipa_ep_holb_drop()` 会先写 0 并清零定时器，因此不能直接用于 Q6 端点。
-
-## 5. Q6 停机实现设计
+## 5. Q6 停机与后备实现设计
 
 ### 5.1 单通道流程
 
-1. 读取 `GLOB_IRQ_EN`，置位 bit 1，写回。
-2. 读取 `SCRATCH_0`，清 bits 5..7，写回。
-3. 写入 `GENERIC_CMD = 1 | (ch << 5) | (1 << 13)`。
-4. 每次间隔 1 ms 读取 `SCRATCH_0` bits 5..7，最多 1252 次。状态非零即退出轮询。
-5. 到上限仍为 0 时，等 2 ms 再读一次；仍为 0 判超时。
-6. 恢复 `GLOB_IRQ_EN` 原值。
-7. 状态为 6 且重试未满 10 次时，等 5 ms 后回到第 1 步。重试间隔取原厂区间的下限，实际延时不会短于 5 ms。
-8. 最终状态为 1 或 2 返回 true，由调用方继续检查 chstate。其余情况返回 false，并把状态码交给调用方记录。
-
-伪代码：
+`annibale_ipa_irq.inc` 当前只使能 `GSI_TYPE_IEOB`（未使能 `GSI_TYPE_GLOB_EE`），因此停机时在 `ipa_bringup_lock` 下直接轮询 `SCRATCH_0` 与 `GLOB_IRQ_STTS` 不会与 `ipa_gsi_interrupt()` 竞争 `GP_INT1`。单通道函数 `ipa_q6_halt_one(uint8_t ch)` 逻辑如下：
 
 ```c
 #define GSI_Q6_EE               1u
-#define GSI_Q6_HALT_POLLS       1252u   /* gsim.ko 0x10020: 313 jiffies */
-#define GSI_Q6_HALT_RETRIES     10u     /* IPA_GSI_CHANNEL_STOP_MAX_RETRY */
-#define GSI_Q6_HALT_RETRY_MS    5u      /* IPA_GSI_CHANNEL_HALT_MIN_SLEEP */
+#define GSI_Q6_GP_INT1          (1u << 1)
+#define GSI_Q6_SCRATCH_SHIFT    5u
+#define GSI_Q6_SCRATCH_MASK     (0x7u << GSI_Q6_SCRATCH_SHIFT)
+#define GSI_Q6_HALT_POLL_MS     1252u
+#define GSI_Q6_HALT_RETRIES     10u
+#define GSI_Q6_HALT_RETRY_MS    5u
 
-enum { GSI_GEN_OK = 1, GSI_GEN_NOT_RUNNING = 2, GSI_GEN_RETRY = 6 };
-
-/* 一条命令：返回 SCRATCH_0 的状态码，0 表示超时。 */
-static uint32_t
-ipa_q6_halt_command(uint32_t ch)
+static int
+ipa_q6_halt_one(uint8_t ch, uint32_t *last_status_out)
 {
-	uint32_t irq = ipa_gsi_rd(GSI_REG_CNTXT_GLOB_IRQ_EN);
-	uint32_t scratch, status = 0;
+	uint32_t orig_en = ipa_gsi_rd(GSI_REG_CNTXT_GLOB_IRQ_EN);
+	ipa_gsi_wr(GSI_REG_CNTXT_GLOB_IRQ_EN, orig_en | GSI_Q6_GP_INT1);
 
-	ipa_gsi_wr(GSI_REG_CNTXT_GLOB_IRQ_EN, irq | (1u << 1));
-	scratch = ipa_gsi_rd(GSI_REG_CNTXT_SCRATCH_0);
-	ipa_gsi_wr(GSI_REG_CNTXT_SCRATCH_0, scratch & ~0xE0u);
-	ipa_gsi_wr(GSI_REG_GSI_EE_GENERIC_CMD,
-	    1u | ((ch & 0xffu) << 5) | (GSI_Q6_EE << 13));
+	int rc = -ETIMEDOUT;
+	uint32_t status = 0;
 
-	for (unsigned i = 0; i < GSI_Q6_HALT_POLLS && status == 0; i++) {
-		delay_for_interval(1, NSEC_PER_MSEC);
-		status = (ipa_gsi_rd(GSI_REG_CNTXT_SCRATCH_0) >> 5) & 7u;
+	for (unsigned attempt = 0; attempt <= GSI_Q6_HALT_RETRIES; attempt++) {
+		ipa_gsi_wr(GSI_REG_CNTXT_GLOB_IRQ_CLR, GSI_Q6_GP_INT1);
+		uint32_t sc = ipa_gsi_rd(GSI_REG_CNTXT_SCRATCH_0);
+		ipa_gsi_wr(GSI_REG_CNTXT_SCRATCH_0, sc & ~GSI_Q6_SCRATCH_MASK);
+		(void)ipa_gsi_rd(GSI_REG_CNTXT_SCRATCH_0);
+
+		uint32_t cmd = 1u | (((uint32_t)ch & 0xffu) << 5) | (GSI_Q6_EE << 13);
+		ipa_gsi_wr(GSI_REG_EE_GENERIC_CMD, cmd);
+
+		status = 0;
+		bool gp_seen = false;
+		for (unsigned ms = 0; ms < GSI_Q6_HALT_POLL_MS; ms++) {
+			uint32_t stts = ipa_gsi_rd(GSI_REG_CNTXT_GLOB_IRQ_STTS);
+			status = (ipa_gsi_rd(GSI_REG_CNTXT_SCRATCH_0) >> GSI_Q6_SCRATCH_SHIFT) & 0x7u;
+			if (status != 0u) {
+				break;
+			}
+			if ((stts & GSI_Q6_GP_INT1) != 0u) {
+				gp_seen = true;
+				ipa_gsi_wr(GSI_REG_CNTXT_GLOB_IRQ_CLR, GSI_Q6_GP_INT1);
+				delay_for_interval(2u, NSEC_PER_MSEC);
+				status = (ipa_gsi_rd(GSI_REG_CNTXT_SCRATCH_0) >> GSI_Q6_SCRATCH_SHIFT) & 0x7u;
+				if (status != 0u) {
+					break;
+				}
+			}
+			delay_for_interval(1u, NSEC_PER_MSEC);
+		}
+		ipa_gsi_wr(GSI_REG_CNTXT_GLOB_IRQ_CLR, GSI_Q6_GP_INT1);
+
+		if (status == 1u || status == 2u) {
+			rc = 0;
+			break;
+		}
+		if (status == 6u && attempt < GSI_Q6_HALT_RETRIES) {
+			delay_for_interval(GSI_Q6_HALT_RETRY_MS, NSEC_PER_MSEC);
+			continue;
+		}
+		rc = (status == 0u) ? (gp_seen ? -EIO : -ETIMEDOUT) : -EAGAIN;
+		break;
 	}
-	if (status == 0) {
-		delay_for_interval(2, NSEC_PER_MSEC);
-		status = (ipa_gsi_rd(GSI_REG_CNTXT_SCRATCH_0) >> 5) & 7u;
+
+	ipa_gsi_wr(GSI_REG_CNTXT_GLOB_IRQ_EN, orig_en & ~GSI_Q6_GP_INT1);
+	if (last_status_out != NULL) {
+		*last_status_out = status;
 	}
-	ipa_gsi_wr(GSI_REG_CNTXT_GLOB_IRQ_EN, irq);
-	return status;
-}
-
-static bool
-ipa_q6_halt_one(uint32_t ch, uint32_t *status_out, unsigned *retries_out)
-{
-	uint32_t status = ipa_q6_halt_command(ch);
-	unsigned retries = 0;
-
-	while (status == GSI_GEN_RETRY && retries < GSI_Q6_HALT_RETRIES) {
-		delay_for_interval(GSI_Q6_HALT_RETRY_MS, NSEC_PER_MSEC);
-		status = ipa_q6_halt_command(ch);
-		retries++;
-	}
-	*status_out = status;
-	*retries_out = retries;
-	return status == GSI_GEN_OK || status == GSI_GEN_NOT_RUNNING;
-}
-
-/* 停止通道前：5 个 Q6 接收端点各写两次，不碰定时器。 */
-static void
-ipa_q6_avoid_holb(void)
-{
-	static const uint8_t cons_eps[] = { 18, 19, 20, 21, 22 };
-
-	for (unsigned i = 0; i < sizeof(cons_eps); i++) {
-		ipa_device_ep_ops.wr(IPA_EP_HOL_BLOCK_EN(cons_eps[i]), 1u);
-		ipa_device_ep_ops.wr(IPA_EP_HOL_BLOCK_EN(cons_eps[i]), 1u);
-	}
+	return rc;
 }
 ```
 
-`ipa_gsi_rd`/`ipa_gsi_wr` 已经包含 `dsb`，halt 序列不额外插入屏障。
+### 5.2 全通道流程与 pre-shutdown HOLB
 
-### 5.2 全通道流程
+1. `annibale_ipa_q6_pre_shutdown()`：持有 `ipa_bringup_lock`，当 `ipa_q6_halt != 0` 且 `ipa_reg_vbase != 0` 且 `ipa_power_started` 为真时，对表 §4.2 中的 5 个 Q6 CONS 端点 `{18, 19, 20, 21, 22}` 依次向 `IPA_ENDP_INIT_HOL_BLOCK_EN_n` 连续写两次 `1u`，读回一次做写屏障。
+2. `annibale_ipa_q6_halt_all()`：持有 `ipa_bringup_lock`。若 `ipa_q6_halt == 0` 返回 `-EOPNOTSUPP`；若 `!ipa_power_started` 返回 `0`；若 `ipa_gsi_vbase == 0`（已上电但 GSI 寄存器窗未映射）返回 `-ENODEV`。先按原厂 `ipam.ko` `ipa3_q6_post_shutdown_cleanup`（`0x5eb8`）再次对 5 个 Q6 CONS 端点（18～22）双写 `HOL_BLOCK_EN_n = 1`，随后按 `{0, 1, 2, 3, 4, 5, 6, 7, 8}` 依次调用 `ipa_q6_halt_one(ch, &st, &attempts, &stts)`，记录每条通道的状态码与重试次数。全部 9 条返回 `0` 时打印汇总日志并返回 `0`；任一失败立即打印失败通道、状态码与 `GLOB_IRQ_STTS` 并返回负错误码。
 
-1. 若 `ipa_gsi_vbase == 0`，返回 `!ipa_power_started`。IPA 从未启动时没有 Q6 通道需要停；IPA 启动过但窗口未映射时无法确认，返回 false。
-2. 调用 `ipa_q6_avoid_holb()`。IPA 配置窗口未映射时跳过后续步骤并返回 false。
-3. 按第 4.2 节的 9 条通道依次读取 chstate。
-4. `NOT_ALLOCATED`、`ALLOCATED`、`STOPPED` 直接跳过。
-5. `STARTED`、`STOP_IN_PROC`、`FLOW_CONTROL`、`ERROR` 调用 `ipa_q6_halt_one`。
-6. 单通道失败立即中止，剩余通道标记未验证。原厂会记录错误并继续停止其余通道；本文失败后基带保持离线，不再需要后续通道的结果。
-7. halt 成功后最多再等 100 ms，让 chstate 更新；仍未回到 `NOT_ALLOCATED`、`ALLOCATED` 或 `STOPPED` 判失败。这 100 ms 是本文自定的上限，原厂停机后不检查 chstate。
-8. 打印一行汇总：`annibale-ipa: Q6 halt: halted=%u skipped=%u failed=%u retries=%u status=%u idle=%d`。
-9. 任一步失败返回 false；全部通过返回 true。
+### 5.3 代码落点与行数预算
 
-9 条通道都很快返回重试码时，重试间隔合计不超过 1 秒。单条命令超时约 1.25 秒并立即中止。全函数另设 4 秒总上限，防止多条命令都接近超时才返回而长时间占用 modem 工作线程。总上限由本文自定，到时按失败处理。
+| 文件 | 当前行数 | 改动内容 | 预计变动 |
+|---|---:|---|---:|
+| `xnu/files/bsd/dev/annibale/annibale_ipa_q6.inc` | 新增 | `ipa_q6_halt` bootarg、`annibale_ipa_q6_halt_enabled()`、`annibale_ipa_ssr_ap_stopped()`、`annibale_ipa_q6_pre_shutdown()`、`annibale_ipa_q6_halt_all()` 与单通道停机状态机 | +220 行 |
+| `xnu/files/bsd/dev/annibale/annibale_ipa_gsi.inc` | 427 | 补齐 `GSI_REG_EE_GENERIC_CMD`、`GSI_REG_CNTXT_GLOB_IRQ_STTS`/`EN`/`CLR`、`GSI_GLOB_IRQ_GP_INT1` 常量（按同一基址基准核对） | +5 行 |
+| `xnu/files/bsd/dev/annibale/annibale_ipa_smem_cmd.inc` | 575 | 在 `ipa_data_prep_hw_and_cmd_pipe()` 中用 `static bool ipa_core_inited` 仅守护 `ipa_hw_init_core_and_sram()`，保持 `IPA_EP_CMD_TX` 与 `IPA_GSI_CMD_TX_CH` 在 SSR 重建 | +5 行 |
+| `xnu/files/bsd/dev/annibale/annibale_ipa_data.inc` | 1158 | `#include "annibale_ipa_q6.inc"` 并在 `annibale_ipa_init()` 解析 `ipa_q6_halt` | +3 行 |
+| `xnu/files/bsd/dev/annibale/annibale_modem.c` | 1107 | 声明跨编译单元 IPA Q6／SSR 接口 | +4 行 |
+| `xnu/files/bsd/dev/annibale/annibale_modem_ssr.inc` | 229 | 在 `modem_ssr_handle_crash()` 接入 `pre_shutdown`、`halt_all`、`annibale_ipa_ssr_ap_stopped()` 与受控 `modem_ssr_force` 诊断入口 | +60 行 |
 
-重启后由 Q6 重新配置自己的端点，HOLB 丢包是否随之关闭没有静态依据。首轮真机在 `nas_reg=1` 后读回 5 个端点的 `HOL_BLOCK_EN`，并与 SSR 前比较。
+全部既有文件改动后均保持在 1200 行以内。
 
-### 5.3 代码落点
+### 5.4 初始化、电源前提与 SSR 重建风险
 
-| 文件 | 改动 | 估计行数 |
-| --- | --- | ---: |
-| `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa_q6.inc` | 新建；寄存器定义、通道表、HOLB 规避、重试、单通道与全通道实现、诊断 sysctl | 220～270 |
-| `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c` | 增加 `annibale_ipa_q6_init()` 与 `annibale_ipa_q6_halt_all()` 原型；在文件末尾 `annibale_ipa_data.inc` 之后包含新文件 | 5 |
-| `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa_data.inc` | `annibale_ipa_init()` 中调用 `annibale_ipa_q6_init()` | 1 |
-| `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c` | 增加 `extern bool annibale_ipa_q6_halt_all(void);`；解析 `modem_ssr_test` 启动参数 | 3 |
-| `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_ssr.inc` | PAS_SHUTDOWN 后调用 Q6 halt；调整重启判定顺序；日志增加 Q6 字段；诊断 sysctl | 20～30 |
-| `hackios-xnu-kernel/tools/tests/test-annibale-ipa-q6.py` | 新建宿主测试；模拟寄存器、命令编码、HOLB 写入顺序、超时、状态 6 重试、状态 7、chstate 检查 | 260～320 |
-| `hackios-xnu-kernel/tools/tests/test-annibale-ipa-gsi.py` | 增加新寄存器偏移与 Q6 EE1 上下文基址的静态断言 | 5 |
-| `hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py` | 增加 Q6 halt 成功、失败、超时三条判定分支 | 30～50 |
+- **电源与时钟前提**：`annibale_ipa_q6_pre_shutdown()` 与 `annibale_ipa_q6_halt_all()` 仅在 `ipa_power_started == true`（IP0 时钟、ICC 带宽、SMMU S1 旁路与 PAS 15 `ipa_fws` 已激活）时访问 IPA／GSI MMIO。`annibale_ipa_modem_stop()` 停掉 AP EE0 通道并停止 GSI 中断，但保留 IP0 时钟与 PAS 15，符合 Q6 停机前提。
+- **重建时避免重复 core/SRAM 初始化**：`annibale_ipa_modem_stop()` 将阶段回退到 `IPA_BRINGUP_GSI` 并递增 `ipa_ssr_generation`。现有 `ipa_data_prep_hw_and_cmd_pipe()`（`annibale_ipa_smem_cmd.inc`）每次进入都会重跑 `ipa_hw_init_core_and_sram()`，而原厂 `ipam.ko` 仅在首次启动执行一次 `ipa3_init_hw()`。Phase 2 实现仅对 `ipa_hw_init_core_and_sram()` 增加成功后置位的 `static bool ipa_core_inited` 闩锁，同时保留 `IPA_EP_CMD_TX` 与 `IPA_GSI_CMD_TX_CH` 在 SSR 中重建，避免首次启动未到 GSI 阶段就崩溃时跳过 core/SRAM 初始化。
+- **QMI `INIT_MODEM_DRIVER_CMPLT`（`0x0035`）握手**：现有 `annibale_ipa_qmi.inc:514` 在 `s->is_ssr_bootup == true` 时跳过等待 `0x0035`，而原厂 `ipa_qmi_service.c` 在 SSR 后把 `ipa3_modem_init_cmplt` 清零，并依据 MPSS `INDICATION_REGISTER`/`INIT_MODEM_DRIVER_REQ` 的 `init_pending` 位决定是否等待 `0x0035`。首个真机 SSR 轮须完整打印 `is_ssr_bootup` 下的 QMI 握手序列并按实测对齐。
 
-新文件保持在 1200 行以内；`annibale_modem_ssr.inc` 当前约 220 行，增加后仍远低于限额。
+### 5.5 诊断注入与并发上下文
 
-### 5.4 初始化与电源前提
-
-`annibale_ipa_q6_init()` 只解析 `ipa_q6_halt` 与 `ipa_q6_flowctl`，不访问寄存器。当前 IPA 实现成功执行 `ipa_data_power_acquire()` 后保留 IP0/ICC 投票，`ipa_gsi_vbase` 也保持映射；Q6 halt 直接复用该窗口，不重复投票。若后续加入 IPA 电源释放，必须在释放前完成 Q6 halt，或在 halt 前重新获取投票。
-
-### 5.5 诊断注入
-
-真机注入使用 `modem_ssr_test=1` 启动参数与 `kern.annibale.modem_ssr_force` 写接口：
-
-- 写入 1 时把 `mpss_crashed` 置位，`modem_ssr_tick` 按正常 err-fatal 路径调用 `modem_ssr_handle_crash()`。
-- 该接口只在 `modem_ssr_test=1` 时接受写入，其他情况返回 `EPERM`。
-- 发布载荷不设置 `modem_ssr_test=1`，接口保持不可用。
-- 注入轮仍需满足“一轮一个变量”；同一轮只改变 Q6 halt 开关，不叠加弱信号或无卡变量。
-
-### 5.6 并发与上下文
-
-`annibale_ipa_q6_halt_all()` 在 modem 工作线程中调用，调用链为 `modem_ssr_tick` → `modem_ssr_handle_crash`。同一线程在 `annibale_ipa_modem_step()` 之前完成 halt，当前不存在 IPA bring-up 并发。`annibale_ipa_modem_stop()` 已经在内部持有并释放 `ipa_bringup_lock`；Q6 halt 不重复加锁。若以后把 halt 暴露给其他线程，需要在入口处获取 `ipa_bringup_lock`，并在调用前确认 `ipa_gsi_vbase` 仍有效。GSI 类型中断掩码目前只开 IEOB，halt 期间打开的 GP_INT1 不会触发 K90 的中断处理，完成状态靠轮询读取。
+- **受控 SSR 诊断注入**：若提供 `modem_ssr_force` 诊断入口，不得直接无锁写 `mpss_crashed = true`。必须在调用侧先发 `smp2p_mpss_set_stop()` 通知 MPSS 停机，用原子写置位 `mpss_crashed`，随后调用 `annibale_modem_kick()` 唤醒可能睡眠在 `annibale_ipcc_wait` 的工作线程；同时在 `modem_ssr_handle_crash()` 进入重启前清空 `smp2p_prev` 的 `SMP2P_MPSS_READY` 旧态，防止重启速度过快导致 50 ms 轮询漏掉上升沿。
+- **锁序**：`modem_ssr_handle_crash()` 在 modem 工作线程单线程上下文执行；调用 IPA 接口时不持有 `modem_lock`，IPA 内部独占 `ipa_bringup_lock`，不存在互锁环。
 
 ## 6. MPSS SSR 完整时序
 
-```text
-err-fatal 上升
-  -> mpss_qrtr_stop()
-       -> annibale_ipa_modem_stop()
-            -> 停 AP EE0 WAN TX/RX/CMD 通道与事件环
-            -> 确认 ipa_gsi_dma_active == false
-  -> modem_ssr_forget_clients()
-  -> modem_wds_route_remove()
-  -> PAS_SHUTDOWN(modem, 4) / PAS_SHUTDOWN(modem_dtb, 38)
-  -> AOSS load_state off + 代理投票释放
-  -> 清 MPSS 持有的 SMEM 锁
-  -> annibale_ipa_q6_halt_all()          [新增]
-       -> 5 个 Q6 接收端点打开 HOLB 丢包
-       -> 停止 9 条 Q6 通道，状态码 6 有限重试
-  -> annibale_ipa_return_safe()          [保持 AP 侧语义]
-  -> modem_bringup_sequence()
-  -> IPA QMI 握手 is_ssr_bootup=1
-  -> Q6 通道由 IPA 固件重新分配
-```
+`modem_ssr_handle_crash()` 调整后的完整顺序如下：
 
-重启判定按下表顺序执行，先命中的分支生效：
+1. 停用活动会话与代理：`annibale_bb_modem_reset()`、`annibale_qrtr_detach_node(QRTR_NODE_MPSS)`、`mpss_qrtr_stop()`、停用 RMTFS/TFTP 活动请求并递增 `mpss_restart_count`。
+2. 停用 AP 侧 IPA/GSI 通道：`annibale_ipa_modem_stop()`（停 AP EE0 RX/TX 通道、关 GSI IRQ、清 `ipa_gsi_dma_active`、回退 `stage = IPA_BRINGUP_GSI` 并递增 `ipa_ssr_generation`）。
+3. 若 `annibale_ipa_q6_halt_enabled()` 为真，调用 `annibale_ipa_q6_pre_shutdown()` 对 Q6 CONS 端点 18～22 写两次 `HOL_BLOCK_EN_n = 1`。
+4. 关闭 MPSS 子系统：`PAS_SHUTDOWN(4)`。
+5. 若 `annibale_ipa_q6_halt_enabled()` 为真：
+   - 调用 `int q6_rc = annibale_ipa_q6_halt_all()`。
+   - 若 `q6_rc != 0` 或 `!annibale_ipa_ssr_ap_stopped()`，记录失败码与原因，保持 MPSS 离线并返回，禁止进入重启。
+6. 若 `annibale_ipa_q6_halt_enabled()` 为假：
+   - 沿用原保守门控：若 `!annibale_ipa_return_safe()`，记录 `left off: IPA active` 并保持 MPSS 离线返回。
+7. 清理 `smp2p_prev` 的旧 `READY` 位，调用 `modem_bringup_sequence()` 重新装载、鉴权并拉起 MPSS。
+8. MPSS 重新发出 `SMP2P_MPSS_READY` 与 QRTR 服务公告后，恢复 `AnnibaleBaseband`、`QMI_IPA` 握手、AP GSI 通道重建、`pdp_ip0`/`pdp_ip1` 数据面与 IMS 注册。
 
-| 条件 | `outcome` | 行为 |
-| --- | --- | --- |
-| `!terminal` | `left off: PAS transaction not settled` | 保持离线 |
-| `!was_running` | `left off: it had not reached READY` | 保持离线 |
-| `!released` | `left off: PAS_SHUTDOWN failed` | 保持离线 |
-| `mpss_stopping` | `left off: stop requested` | 保持离线，按正常停机收尾 |
-| `ipa_q6_halt=1 && !q6_halted` | `left off: Q6 GSI active` | 保持离线；日志记录失败通道与状态 |
-| `!annibale_ipa_return_safe()` | `left off: IPA active` | 保持离线；AP teardown 未确认 |
-| `mpss_restart_count >= MPSS_SSR_MAX_RESTARTS` | `left off: restart limit reached` | 保持离线 |
-| 其他 | `restarting` | `modem_bringup_sequence()` |
+后备路径：若首轮真机 `ipa_q6_halt=1` 仍出现 Q6 停机成功但重启后卡死，再补 `ipa3_q6_pre_shutdown_cleanup` 中的 IPA 5.5 过滤／路由缓存冲刷（`fltrt_cache_flush`／`fltrt_hash_flush`）。
 
-`q6_halted` 只在 `released && was_running && !mpss_stopping && ipa_q6_halt=1` 时执行 halt 并赋值。其他情况不调用 halt，避免在正常停机或未运行状态下增加延迟。`ipa_q6_halt=0` 时跳过 Q6 分支，回落到现有 `annibale_ipa_return_safe()` 判定，日志与当前版本一致。
+## 7. 5G/4G 开关与 LTE 制式标签（#7）
 
-重启后检查：
+### 7.1 设置「4G」开关根因与实现设计
 
-- `ipa_bringup_state.stage` 从 `IPA_BRINGUP_GSI` 继续，最终到 `READY`。
-- `kern.annibale.ipa_status` 的 `ready=1`，`qmi=1`，`dpm=1`。
-- Q6 通道 chstate 回到 `STARTED` 或 `ALLOCATED`。
-- `pdp_ip0` 双栈、`rd0`、`ipsec2/ipsec3` 恢复。
-- VoNR 与短信在 120 秒内恢复。
+对照 iOS 26.6.2 共享缓存 `libCommCenterMCommandDrivers.dylib` 反汇编确认：
 
-## 7. 弱信号、多运营商与飞行模式
+- `QMINetworkRegistrationDriver::enable5G(SimSlot, uint32_t, SetMaxRateSource, bool)`（`0x23e365d28`）在用户切换「语音与数据」的 5G／4G 时发出 QMI NAS `0x0033`（`Set System Selection Preference`），仅携带三个 Apple 私有 TLV：`0xa5`（`nas::tlv::EnableNr`，1 字节布尔，`0`=关 5G、`1`=开 5G）、`0xa4`（`nas::tlv::EnableNrUpdateReason`，4 字节）、`0xa6`（`nas::tlv::NrRoamingConfig`，5 字节）。现有 `AnnibaleBasebandPolicy.inc` 将纯 Apple TLV 的 `0x33` 直接本地回 `error 0`，未向 MPSS 下发任何制式偏好。
+- `QMINetworkRegistrationDriver::enable5GStandalone(...)`（`0x23e366164` → `0x23e371d8c` → 序列化 `0x23e192888`）发出同一消息 `0x0033`，携带标准 Qualcomm 4 字节 **`TLV 0x2e`（`nas::tlv::NRDisableMode`：`0=NONE`、`1=SA`、`2=NSA`、`3=SA+NSA`）**。
+- 此前 `k38-5g-switch.patch` 失败的原因有三点：其一仅发送 `TLV 0x11 = 0x003c`（未发 `TLV 0x2e = 3` 禁用 SA+NSA）；其二复用单一未按订阅绑定 `0x45` 的 `bb_usage_port`；其三未拦截 CommCenter 后续发出的带标准 `TLV 0x11`（含 bit 6 `0x40` NR5G）的 `0x33`，导致模式偏好可能被后续请求覆盖回 5G。
 
-现有验收集中在固定位置的 5G SA 注册，缺少小区边缘、飞行模式和多运营商对照。首轮只做观测与验收，不预设 NAS 代码修改；发现重选或重试异常后再按日志定因。
+Phase 2 实现方案（落点 `AnnibaleBasebandPolicy.inc` + `AnnibaleBaseband.cpp`）：
 
-| 场景 | 操作 | 观测 | 通过条件 |
-| --- | --- | --- | --- |
-| 静止弱信号 | 同版同地点，记录 10 分钟 | `nas_reg`、`nas_radio`、`nas_changes`、`signal_bars`、`rsrp_dbm`、`mpss_stops` | 保持注册或按预期重选；无 MPSS 停机；无反复注册请求 |
-| 飞行模式 | 开 10 秒后关 | 关闭到 `nas_reg=1` 的时间、数据恢复时间、IMS 恢复时间 | 60 秒内注册；30 秒内数据恢复；120 秒内 IMS 恢复；`mpss_stops` 不增加 |
-| Wi-Fi 切换 | 蜂窝数据活动时开/关 Wi-Fi | `pdp_ip0` 默认路由、`rd0` 转发、`ipa_status` | Wi-Fi 关闭后蜂窝接管；无 `rxe` 增长；无 HARD_RESET |
-| 多运营商单卡 | 移动、联通、电信分别单卡 | 运营商名、MCC/MNC、`nas_reg`、`nas_radio`、数据、短信、VoNR | 各运营商均可注册；数据与短信通过；VoNR 按运营商支持情况验收 |
-| 小区边缘/重选 | 受控衰减或步行跨小区 | `nas_changes`、`nas_radio`、`mpss_stops`、切换前后数据 | 重选后 60 秒内恢复数据；无 MPSS 停机；无 HARD_RESET |
+1. 按订阅维维护 `bb_rat[BBQ_NAS_SUBS]`（记录 `off`、`want`、`node`、`port`），在 `bb_nas_sub_local()` 拦截带 `0xa5` 的 `0x33` 时按 `c->nas_sub` 更新目标订阅的 `off = (v[0] == 0)` 并置 `want = true`（`annibale_bb_modem_reset()` 时清零）。
+2. 在 `bb_usage_poll()` 中复用已按订阅完成 `0x45` 绑定的 `bb_usage_port[sub]`，向 MPSS 发送标准 `NAS 0x0033`，同时携带：
+   - `TLV 0x11`（`mode_pref`，2 字节）：关 5G 为 `0x003f`（保留 CDMA/GSM/UMTS/LTE/TDSCDMA，清 bit 6 NR5G `0x40`）；开 5G 为 `0x007f`。
+   - `TLV 0x2e`（`nr5g_disable_mode`，4 字节小端）：关 5G 为 `3`（禁用 SA+NSA）；开 5G 为 `0`（启用）。
+   - `TLV 0x17`（`change_duration`，1 字节）：`0`（本次上电周期有效，与 `bb_usage` 一致，避免污染调制解调器 NV）。
+3. 当 `bb_rat[sub].off == true` 时，若 CommCenter 随后通过共用端口下发含标准 `TLV 0x11` 的 `0x33`，在转发前清除该 `TLV 0x11` 的 bit 6（`0x40`），防止 CommCenter 初始化序列把 MPSS 写回 5G。
+4. 收到 `0x0033` 应答后记录错误码；真机验证时辅以一次 `NAS 0x0034`（`Get System Selection Preference`）读回确认 MPSS 实际生效的 `mode_pref` 与 `nr5g_disable_mode`。
 
-注意事项：
+### 7.2 状态栏 LTE 与 4G 标签
 
-- 不把 4G 选项无效的问题混入本轮。P13 已知该选项当前无效，单独登记。
-- 多运营商验收只做单卡，双卡由另一会话负责。
-- 记录中不写具体地址、小区标识或运营商账号；只保留 RSRP、SINR、制式、MCC/MNC 与时间。
+对照 23G90 `CommCenter` 反汇编（`0x1003209ec`）与 rootfs 内全部四份国行 CarrierBundle（`CMCC_cn.bundle`、`Unicom_cn.bundle`、`ChinaTelecom_USIM_cn.bundle`、`CBN_cn.bundle`）确认：
 
-## 8. 无卡待机与界面
+- `CommCenter` 原生查询 CarrierBundle 键 `DataIndicatorOverrideForLTE`，未命中时回退默认字符串 `"LTE"`（`0x101ffb300`）。
+- 四份国行运营商包均已显式配置 `DataIndicatorOverrideForLTE = "4G"`。
+- 2026-12-08 观察到状态栏显示 `LTE` 时 `bb_sim_activation=1` 尚未默认开启（12 月 13 日默认开启），当时未命中运营商包。此项不需要改动 `statusbar26.m` 或 CommCenter，待 §7.1 让手机在 `bb_sim_activation=1` 下切回 LTE 驻网后直接真机核对状态栏是否显示 `4G`。
 
-### 8.1 无卡待机 #5
+## 8. `libannibale-bb.dylib` 替换项核对（§9.27）
 
-当前 K90 测试机在无卡时显示静止灰点，NAS 最后报告搜索中，锁屏未见反复注册请求。反馈者的持续搜网画面需要在同版本复核。
+[P13 §9.27](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#927-commcenter-注入库的运行时替换项) 登记的 4 项替换中，项 3（`IMSConfig["SMS"]["TransportFallback"] = true`，见 `inject_bb.c:794-850`）标注为 `🔍` 待单变量移除验证。本次静态复核 `CommCenter` 二进制与全部 CommCenter／Telephony／IMS／SMS 共享缓存 dylib 确认：
 
-| 对照 | 条件 | 观测 | 通过条件 |
-| --- | --- | --- | --- |
-| 无卡 | 同版同地点，空槽，锁屏 10 分钟 | `modem_state`、`nas_reg`、`mpss_stops`、`ipa_status`、电流、CPU 空闲 | 状态栏静止灰点或无服务；无反复注册；无 MPSS 重启；电流接近 `modem=0` 基线 |
-| 实卡 | 同版同地点，已注册，锁屏 10 分钟 | 同上 | 作为功耗对照 |
-| 关基带 | `modem=0` | 同上 | 作为最低功耗基线 |
+- `CommCenter` 仅在 `0x10126fe34` 读取 `["SMSSettings", "TransportFallback"]`（以及 `0x101277ed8` 读取 `["SMSSettings", "TransportFallbackForSTKSMS"]`）；当该键缺失时，`0x10126fed4`（`mov w20, #1`）默认返回 `true`。
+- 四份国行 CarrierBundle 中，`CMCC_cn` 设 `SMSSettings.TransportFallback = True`，`CBN_cn` 缺省（落入 `true`），`Unicom_cn` 与 `ChinaTelecom_USIM_cn` 设 `SMSSettings.TransportFallback = False`；四份包的 `IMSConfig.SMS` 均不含 `TransportFallback`。
+- `CommCenter` 与相关共享缓存 dylib 均无任何代码读取 `IMSConfig["SMS"]["TransportFallback"]`。
 
-判定：
+因此 `inject_bb.c` 中项 3 写入的是 CommCenter 从未读取的键路径。待取得协调与用户确认后，按单变量验证移除项 3（并同步更新 `inject_bb_host_test.c` 与 P13 §9.27 登记表），同时可把 `inject_bb.c` 从 1200 行上限压回约 1170 行。其余 3 项已验证必需替换保持不变，`BB_LAND_MASK` 继续保持 `0`。
 
-- 若当前版本无卡待机已稳定，按“当前版本未复现”关闭 #5，附版本、截图与 10 分钟读数。
-- 若反馈者版本出现持续转圈，采集该版本截图、`modem_nas_trace` 与 `bb_sahara`，确认是 NAS 重复请求还是 SystemStatus 使用了旧快照。
-- 电流对照以同亮度、同锁屏、同 Wi-Fi 状态为前提；差值阈值先按 50 mA 记录，实测后再定。
+## 9. 双卡收尾、#66 来电无响应协查与运营场景验收
 
-### 8.2 SystemStatus 界面
+### 9.1 双卡剩余验证与 SIM PIN 约束
 
-| 场景 | 操作 | 通过条件 |
-| --- | --- | --- |
-| 实卡 5G | `modem=3 bb=1`，注册 5G SA | 状态栏显示运营商与 5G，无重复运营商 |
-| 独立模式回退 | `modem=3 bb=0` | 显示无服务或回退状态，不显示旧运营商 |
-| 关基带 | `modem=0` | 状态栏清空旧运营商与制式 |
-| SSR 后 | 注入一轮 SSR，等待恢复 | 30 秒内清除旧状态并显示新状态；无 SpringBoard/CommCenter 崩溃 |
+- 已完成代码：`42c4e94f`（双槽 ICCID/IMSI 激活、`BBQ_NAS_SUBS = 2` 分订阅共用端口、分订阅 `bb_usage_port[2]` `0x45` 绑定）与 `ec1eecce`（`0x50/0x51=3`）。
+- 剩余真机待测项：双物理卡同时插卡驻网（`42c4e94f` 提交说明已注明未实测双物理卡）、副卡 WDS 数据附着、切换默认移动数据卡时的 `BBQ_DSD_SWITCH_DDS`（`0x004e`）与 `BBQ_WDS_BIND_MUX`（`0x00a2`）跨 `pdp_ip0..3` 路由一致性。
+- SIM PIN 约束：测试卡开启 PIN 锁时，原生 `modem_bb=1` 路径下 `annibale_modem_pin.inc` 有意禁用，需要由用户在锁屏／设置界面输入 PIN 解锁后才能进入注册、数据、通话与 4G 开关真机测试，不得在 `modem_bb=1` 下自动注入 PIN。
 
-宿主已有 `test-cellular-service-state.py` 覆盖 sysctl 失败、空运营商与信号为零的回退；真机只验证实际显示，不改 UI 代码。
+### 9.2 `#66` 来电无响应基带侧排查方向
 
-## 9. RPMB 与高流量压测
+GH `#66` 报告「来电无响应，尤其锁屏后，以及接听完一次电话后后续来电 100% 复现」，且在 v0.3.4（无整片 SS3 睡眠）和 v0.3.5（含 `8df78e83` 整片 SS3 睡眠）均有复现。排查必须拆分两个独立变量，避免混淆：
 
-### 9.1 RPMB #20
+1. **息屏 SS3 唤醒链（v0.3.5+，与电源休眠侧协同）**：`8df78e83` 提交说明明确标注 `Not tested: ... a call while dark`。对照 [合并 DTS](../analysis/data/annibale.dts.gz) 与 [电源与休眠设计](2026-12-21-power-sleep-usb-design.md#46-唤醒源与中断路由)，`ipcc@406000`（SPI 229）与 `ipa@3e00000`（SPI 432/655）均不在 `qcom,pdc-ranges` 区间内，`annibale_ipcc.c` 与 `annibale_ipa_irq.inc` 当前也未登记 PDC 唤醒。真机须在暗屏进入 SS3 后实测来电／短信能否经 IPCC 或 IPA GSI 唤醒 APSS，确认是否需要补充唤醒路由或在活跃 IMS/呼叫期间通过 `annibale_busy` 保活。
+2. **首通电话挂断后的第二次来电 100% 复现（v0.3.4 与 v0.3.5 共有，与音频侧协同）**：音频侧正修复 `annibale_adsp.c` 与 `annibale_mic_hw.inc`（释放后重建遗漏与 KVA 泄漏）。基带侧在带 SIM 真机复现时同步采集内核 `oem log` 与 CommCenter 日志，核对三点：第一通 VoLTE 挂断后 `libannibale-bb.dylib` 的 `RTPManager` 别名（`m_controllers[Baseband] -> AP`）是否触发 `AVCRTPStackController` 重复释放或状态卡死；`pdp_ip1` IMS 承载与 IPA GSI RX 环是否仍正常收包（`SIP INVITE` 是否抵达 CommCenter）；QMI VOICE（`0x09`）与 IPCC 门铃计数在二次来电时是否递增。
 
-248 帧固定限制已修，宿主回归成功；需要用原机原卡冷启动确认。
+### 9.3 弱信号、多运营商、飞行模式与长稳验收
 
-| 步骤 | 观测 | 通过条件 |
-| --- | --- | --- |
-| 冷启动 | `qteels`、`qtee_pfm_ok`、`qtee_pfm_err`、`qtee_rpmb_ops` | `qteels rc=0 status=0` 且应答非空；`CPFM 7/7`；`qtee_pfm_err=0`；`rpmb_ops>0` |
-| 越过 48 秒 | `mpss_stops`、`nas_reg`、`modem_state` | `mpss_stops=0`；`nas_reg=1`；无 217 秒断言 |
-| 越过 217 秒 | 同上，加数据与短信 | 数据收发正常；短信收发正常；无 MPSS 停机 |
-| 重复冷启动 | 连续 3 次 | 3 次均通过 |
-
-该轮使用原机原卡，避免把卡或设备差异混入结论。
-
-### 9.2 高流量压测
-
-| 项目 | 设置 |
-| --- | --- |
-| 网络 | 关闭 Wi-Fi，`pdp_ip0` 为默认路由 |
-| 时长 | 30 分钟 |
-| 负载 | 持续下载与上传；中途注入 1 次 SSR |
-| 观测 | `ipa_status` 的 `tx/txc/rx/rxe`、`mpss_stops`、`qtee_pfm_ok`、温度、电流 |
-| 通过 | 无 RX 错误增长；注入 SSR 后 30 秒内数据恢复；无热关机；无 HARD_RESET |
-
-若 217 秒断言再次出现，保留 `rtsar` 日志与 `ipa_status` 快照，停止本轮，不继续加压。
+- 弱信号与飞行模式切换：开关飞行模式 3 次，确认每次恢复注册、`pdp_ip0` 恢复连通且不触发 MPSS 复位；弱信号跌落再恢复后确认 NAS 指示与数据连接自动恢复。
+- 多运营商与长稳：在纯蜂窝（关 Wi-Fi）下连续运行 30 分钟以上，记录 `pdp_ip0` 收发字节、IPA RX/TX 计数、`annibale_bb` 超时计数与 MPSS 重启次数（目标 0 次非预期复位、0 次内核 panic）。
 
 ## 10. 测试矩阵
 
 ### 10.1 宿主测试
 
-| 测试 | 覆盖 |
-| --- | --- |
-| `test-annibale-ipa-q6.py` | 新寄存器偏移、命令编码、9 条通道；HOLB 对 ep 18～22 各写两次、早于首条命令且不写定时器；状态 6 在第 10 次重试内成功、用尽后失败；状态 0 超时与末次复读成功；状态 1/2 通过，3/4/5/7 失败且不重试；总上限；chstate 跳过与失败；IPA 未启动分支 |
-| `test-annibale-ipa-gsi.py` | Q6 EE1 上下文基址、`GLOB_IRQ_EN`/`GENERIC_CMD`/`SCRATCH_0` 偏移 |
-| `test-annibale-modem-ssr.py` | Q6 成功、Q6 失败、Q6 超时三条重启判定；原有 PAS/AOSS/投票分支不回归 |
-| `test-annibale-modem-loader.py` | `annibale_ipa_return_safe()` 语义不变；loader 收尾不回归 |
-| `test-annibale-ipa-bringup.py` | IPA 初始化新增 `annibale_ipa_q6_init()` 后原有电源与 bring-up 断言不回归 |
-| `test-annibale-ipa-hw-qmi.py` | `annibale_ipa_return_safe()` 语义不变；QMI 收尾不回归 |
+| 测试套件 | 覆盖内容 |
+|---|---|
+| `tools/tests/test-annibale-ipa-q6.py`（新增） | 9 条 Q6 通道顺序与命令字 `1 \| (ch<<5) \| (1<<13)`、`GLOB_IRQ_CLR`/`EN` 读写顺序、`SCRATCH_0` 状态 `1`/`2` 通过、状态 `6` 重试 10 次成功与超限失败、`GP_INT1` 置位但 `SCRATCH_0==0` 时 2 ms 重读、非 `1`/`2` 与超时立即中止、不访问 EE1 `0x26000`、`annibale_ipa_q6_pre_shutdown()` 对 5 个 Q6 CONS 端点各写两次 `HOL_BLOCK_EN_n=1`、含至少 6 个针对性 mutation 检查 |
+| `tools/tests/test-annibale-modem-ssr.py`（扩展） | `ipa_q6_halt=0` 时保持 `!annibale_ipa_return_safe()` 拦截；`ipa_q6_halt=1` 且 `ipa_power_started=true`、`ipa_gsi_dma_active=false`、Q6 halt 成功时放行 `modem_bringup_sequence()`；Q6 halt 失败或 `ipa_gsi_dma_active=true` 时拦截并保持离线；`annibale_ipa_return_safe()` 退回 loader 语义不变 |
+| `tools/tests/test-annibale-bb-mux.py`（扩展） | 分订阅 `0xa5=0` → 下发 `0x11`（无 bit 6）+ `0x2e=3` + `0x17=0`（副卡先经 `0x45` 绑定）；`0xa5=1` → 下发 `0x11`（含 bit 6）+ `0x2e=0`；关 5G 期间 CommCenter 后续标准 `0x33` `TLV 0x11` 的 bit 6 被掩码清除；MPSS 复位清空 `bb_rat` 状态 |
+| `tools/tests/test-annibale-bb-activation.py` | 既有双槽激活回归保持全部成功 |
 
 ### 10.2 真机批次
 
-| 批次 | 轮次 | 变量 | 操作 | 通过条件 |
-| --- | --- | --- | --- | --- |
-| A | `p13-q6a` | `ipa_q6_halt=1` | 5G SA + 数据活动，注入 1 次 SSR | 设备不复位；`left off` 不出现；日志给出每条通道的状态码与重试次数，`failed=0`、`idle=1`；数据 30 秒内恢复；读回 5 个端点的 `HOL_BLOCK_EN` |
-| A | `p13-q6b` | 同上 | 连续注入 3 次 SSR；每次等待 `nas_reg=1` 后再注入下一次 | 3 次均恢复；`mpss_restart_count` 不超过上限；无 HARD_RESET |
-| A | `p13-q6c` | 同上 | 30 分钟数据压测，中途注入 1 次 SSR | 无 RX 错误增长；SSR 后恢复；无热关机 |
-| B | `p13-weak1` | 弱信号/飞行模式 | 静止弱信号、飞行模式开关、Wi-Fi 切换 | 第 7 节通过条件 |
-| B | `p13-nosim1` | 无卡 | 空槽锁屏 10 分钟 | 第 8.1 节通过条件 |
-| B | `p13-ui1` | 界面 | 实卡 5G、`modem=3 bb=0`、`modem=0`、SSR 后 | 第 8.2 节通过条件 |
-| C | `p13-rpmb1` | RPMB | 原机原卡冷启动，越过 48 秒与 217 秒 | 第 9.1 节通过条件 |
-| C | `p13-soak1` | 长稳 | 30 分钟纯蜂窝数据 | 第 9.2 节通过条件 |
+| 批次 | 依赖前提 | 验证项与通过标准 |
+|---|---|---|
+| 批次 A（SSR 专项） | 无 SIM 即可启动首轮验证（有 SIM 更好） | A1：`ipa_q6_halt=1` 触发单次受控 SSR，确认 9 条 Q6 通道全部返回 `1`/`2`、无 `HARD_RESET`、MPSS 回到 `SMP2P_MPSS_READY`、确认 `QMI_IPA` `is_ssr_bootup` 握手与无重复 `ipa_hw_init_core_and_sram()` 异常；A2：连续 3 次 SSR 均恢复且无内存／端口泄漏；A3：带 SIM 时每次 SSR 后重新驻网并恢复 `pdp_ip0` 流量。 |
+| 批次 B（`#7` 与 §9.27） | 已插物理 SIM 且用户解锁 PIN | B1：设置切「4G」后 `oem log` 出现 `0x33`（`0x11`+`0x2e=3`）`error 0`、`0x34` 读回生效、服务系统切至 LTE；B2：LTE 下状态栏显示 `4G`（确认 `DataIndicatorOverrideForLTE` 生效）；B3：切回「自动 5G」恢复 5G；B4：单变量移除 `inject_bb.c` 项 3 后收发短信正常。 |
+| 批次 C（`#66` 与双卡／长稳） | 已插物理 SIM（双卡需两张卡） | C1：复现首通电话挂断后的二次来电，区分音频侧与基带侧日志；C2：暗屏进入 SS3 后呼入测试 IPCC/IPA 唤醒；C3：双物理卡同时驻网与默认数据切换；C4：飞行模式 3 次与 30 分钟纯蜂窝流量压测。 |
 
-批次上限按仓库约束执行：每批最多 3 轮，一轮一个变量；上一批没有结论先改测法，不靠增加轮次堆读数。
+## 11. 分阶段实施与风险回退
 
-## 11. 分阶段实施
+1. **阶段 2A（IPA Q6 停机与 MPSS SSR）**：新增 `annibale_ipa_q6.inc`，接入 `annibale_ipa.c`、`annibale_ipa_gsi.inc`、`annibale_ipa_data.inc`、`annibale_ipa_qmi.inc`、`annibale_modem_ssr.inc`，先以 `ipa_q6_halt=0` 默认值交付并通过 `test-annibale-ipa-q6.py` 与 `test-annibale-modem-ssr.py`。回退方式：命令行保持 `ipa_q6_halt=0` 即退回现有行为。
+2. **阶段 2B（GH `#7` 4G 开关）**：在 `AnnibaleBasebandPolicy.inc` 与 `AnnibaleBaseband.cpp` 实现分订阅 `bb_rat`（`0xa5` → `0x11` + `0x2e` + `0x17=0` 及后续 `0x11` bit 6 掩码），补齐 `test-annibale-bb-mux.py`。回退方式：回退对应提交即可恢复原样，且 `TLV 0x17=0` 不写调制解调器持久 NV。
+3. **阶段 2C（§9.27 清理与 `#66` 真机定因）**：取得确认后单变量移除 `inject_bb.c` 无效项 3；待带 SIM 真机完成批次 A～C 实测后，按日志根因决定是否需要补 IPCC/IPA 唤醒或 `RTPManager` 释放保护，再统一将 `ipa_q6_halt` 默认值切为 `1`。
 
-| 阶段 | 内容 | 产出 | 门禁 |
-| --- | --- | --- | --- |
-| 0 | 静态复核 | 2026-12-25 已用 `ipam.ko`/`gsim.ko` 核对 Q6 通道表、状态码、等待、重试与 HOLB；命令字段编码待随宿主测试再核一次 | 第 4 节数据与二进制一致 |
-| 1 | 宿主测试 | 新建 `test-annibale-ipa-q6.py`，更新 GSI/SSR 测试 | 全部宿主测试成功 |
-| 2 | 内核补丁 | 新 inc、原型、初始化、SSR 调用、启动参数、诊断 sysctl | 内核构建成功；无新增编译告警 |
-| 3 | 批次 A | `p13-q6a/b/c` | Q6 halt 成功；SSR 后数据恢复；无 HARD_RESET |
-| 4 | 批次 B/C | 弱信号、无卡、界面、RPMB、长稳 | 第 7～9 节通过 |
-| 5 | 文档收尾 | 更新 P13 分析、进度与 `docs/backlog/platform.md` 状态 | 结论、读数与剩余项写清 |
+## 12. 参考
 
-在 `hackios-xnu-kernel/` 下构建，并按仓库约定把输出写入磁盘日志：
-
-```sh
-bash xnu26/build-macos.sh > out/xnu26-build.log 2>&1
-```
-
-## 12. 风险与回退
-
-| 风险 | 触发 | 处理 |
-| --- | --- | --- |
-| Q6 halt 超时 | GSI 固件无应答或寄存器窗口不可访问 | 约 1.25 秒后中止，保持 MPSS 离线；设备保留桌面与 Wi-Fi |
-| 状态码 6 重试用尽 | GSI 固件持续忙 | 首次之外重试 10 次后判失败，不重启 MPSS；记录通道号、重试次数与 chstate |
-| 状态码 7 | GSI 固件资源不足 | 直接判失败，不重试；与状态码 6 分开记录 |
-| HOLB 丢包未恢复 | 重启后 Q6 没有重写自己的端点配置 | 下行无数据时先读 5 个端点的 `HOL_BLOCK_EN`，与 SSR 前比较后再决定是否恢复原值 |
-| halt 后 chstate 未 idle | 状态更新延迟或通道仍活动 | 再等 100 ms；仍不 idle 判失败 |
-| AP teardown 未确认 | `ipa_gsi_dma_active` 仍为 true | 现有 `annibale_ipa_return_safe()` 已拦截；保持离线 |
-| Q6 halt 成功但重启仍 HARD_RESET | pre-shutdown 流控或 Q6 表未清 | 回退 `ipa_q6_halt=0`；下一轮再实现 `ipa3_q6_pre_shutdown_cleanup` 的流控与表清理 |
-| 重启后数据不通 | Q6 通道未重新分配或 QMI 握手失败 | 读 `ipa_status` 与 Q6 chstate；必要时走 IPA 全量重置后备方案 |
-| 与双卡会话冲突 | 修改了 `AnnibaleBaseband.cpp` 等 6 个文件 | 本文明确不修改；Q6 halt 只通过导出函数供后续复用 |
-| 寄存器访问异常 | GSI 窗口未映射或跨 EE 读取失败 | 返回 false，保持离线；不在 halt 内做任何写操作以外的恢复 |
-
-回退顺序：
-
-1. 启动参数 `ipa_q6_halt=0`，恢复当前“IPA 活动时保持基带离线”的行为。
-2. 若 Q6 halt 造成新的重启或数据问题，回退内核补丁，保留宿主测试与文档。
-3. 若首版 halt 不足，按 D7 增加 pre-shutdown 流控与 Q6 表清理；仍不足再评估 IPA 全量重置。
-
-## 13. 验收清单
-
-以下为实施后的验收项，当前均未开始：
-
-- [ ] 宿主测试全部成功，包含 Q6 命令编码、HOLB 写入顺序、超时、状态 6 有限重试、状态 7 直接失败、chstate 与 SSR 判定。
-- [ ] 内核构建成功，`out/xnu26-build.log` 无新增错误。
-- [ ] `p13-q6a`：注入 1 次 SSR 后设备不复位，数据 30 秒内恢复。
-- [ ] `p13-q6b`：连续 3 次 SSR 均恢复，`mpss_stops` 与重启次数符合预期。
-- [ ] `p13-q6c`：30 分钟数据压测中注入 SSR 后恢复，无 RX 错误增长与热关机。
-- [ ] `p13-weak1`：弱信号、飞行模式、Wi-Fi 切换、多运营商单卡通过。
-- [ ] `p13-nosim1`：无卡锁屏 10 分钟无反复注册，功耗接近 `modem=0` 基线。
-- [ ] `p13-ui1`：实卡 5G、独立模式回退、关基带、SSR 后显示正确。
-- [ ] `p13-rpmb1`：原机原卡冷启动 3 次均通过，`qteels rc=0 status=0`，越过 48 秒与 217 秒无停机。
-- [ ] `p13-soak1`：30 分钟纯蜂窝数据通过。
-- [ ] 双卡由另一会话完成后，再评估 Q6 halt 是否需要与双卡 SSR 路径合并。
-
-## 14. 参考
-
-- [MPSS 停机、SSR 与 IPA 活动态保护](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#12-月-13-日移动数据与-ims-注册根因收尾)
-- [联通单卡开机后无服务与 RPMB 248 帧](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#12-月-16-日联通单卡开机后无服务)
-- [P13 移动数据与 IMS 验收](../progress/2026-12-13-task9-start-handover.md#8-移动数据与-ims-注册验收2026-12-13)
-- [P13 待办与验收条件](../backlog/platform.md)
-- [P13 测试与授权范围](2026-12-03-issue-fix-sweep.md#31-基带与蜂窝网络)
-- [无卡待机与锁屏功耗对照](../analysis/2026-12-01-rca-p23-idle-power-gap.md#1122-无-sim-卡时的状态栏和锁屏功耗)
-- 本机静态分析产物：`out/p13-ipa-vendor-dlkm/ipam.ko`、`out/p13-ipa-vendor-dlkm/gsim.ko`、`out/p13-ipa-gsi-transport.al3hLxyA/gsi-5_5-regs.json`、`out/p13-ipa-endpoint-tx.b00a155f/gsi-ee-checklist.md`。这些文件未跟踪，结论已写入第 4 节。
+- [P13 基带根因分析与真机进展](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md)（含 §9.26 waitq、§9.27 `libannibale-bb.dylib` 登记表、§9.28 `#66`）
+- [蜂窝与天气后续计划（2026-12-08）](2026-12-08-cellular-weather-followup.md)
+- [电源与休眠设计（2026-12-21）](2026-12-21-power-sleep-usb-design.md)（含 §4.6 SM8750 PDC 唤醒区间）
+- [P33 与 P13 交接记录（2026-12-26）](../progress/2026-12-26-p33-p13-handoff.md)
+- [硬件映射表](../analysis/annibale-hw-map.md)
+- [UniXNU 变更复核（2026-12-25）](../analysis/2026-12-25-unixnu-changelog-review.md)

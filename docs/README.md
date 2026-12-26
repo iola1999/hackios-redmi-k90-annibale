@@ -168,6 +168,7 @@
 - [P15 指纹录入排查流程复核（2026-12-26）](analysis/2026-12-26-p15-enrollment-review.md)核对真机轮次和阶段提交，列出第二阶段无响应的复测条件与留机检查项。
 - [Wave 3 P15 第二指录入与应用生物识别认证审计（2026-12-27）](analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md)记录 23G90 `BKDevice` 扩展锁定状态、`LACBiometryHelper` Apple Pay 用途过滤、`BiometricKitXPCServer` 目录重装与录入提交回滚契约。
 - [P13 蜂窝尾项技术设计：IPA Q6 GSI 停机、MPSS SSR 与剩余验收（2026-12-20）](plan/2026-12-20-cellular-p13-remainder-design.md)：IPA 5.5 Q6 EE1 通道表、`gsi_halt_channel_ee` 寄存器序列、SSR 重启判定、弱信号／无卡／RPMB／界面验收矩阵与回退顺序。
+- [Wave 3 蜂窝基带 `#66` 协查与 IPA GSI RX 缓冲回收分析（2026-12-27）](analysis/2026-12-27-wave3-cellular-p66-ipa-audit.md)：`MobilePhone`/`TelephonyUtilities`/`callservicesd`/`CommCenter` 边界、SM8750 SS3 唤醒核对、IPA RX 错误完成缓冲泄漏修复、`#62` 控制日志节流与 R2 `modem_ssr_force` 硬复位复盘。
 - [P14 传感器两条主线：IMU 与环境光／接近的详细分析与设计（2026-12-20）](plan/2026-12-20-sensors-imu-als-design.md)：SSC 现有订阅与公开数据面、CoreMotion／CoreBrightness／backboardd 消费契约、上游 HakiOS 对照、运动环形缓冲与采样率策略、后置光感与 registry 持久化设计。
 - [运动传感器 HID 接入与方向服务隔离（2026-12-21）](progress/2026-12-21-sensors-motion-hid.md)：accel/gyro/mag 虚拟服务、CoreMotion 属性请求、公开 `CMMotionManager` 与 `CMMagnetometerData` 回调、SPU 6-axis provider、`CMDeviceMotion` 与 Safari 横屏最终真机结果，以及独立方向服务隔离记录。
 - [P14 deviceMotion 与 SPU 驱动接口分析（2026-12-21）](analysis/2026-12-21-p14-device-motion-spu.md)：23G90 的 52 字节 type-3 报文、`IOHIDEventServiceFastPathClass` 接口、虚拟 HID 事件回调与 FastPath 的关系，以及旧零样本报文的静态对照。

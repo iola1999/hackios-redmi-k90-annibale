@@ -193,10 +193,18 @@ def kernel_top(path):
     return top
 
 
+def resident_rd_offset(kernel_root):
+    """Read RESIDENT_RD_OFFSET from xnuloader/loader_01_base_log_dt.inc (single source of truth)."""
+    header = (kernel_root / "xnuloader/loader_01_base_log_dt.inc").read_text()
+    match = re.search(r"^#define\s+RESIDENT_RD_OFFSET\s+(0x[0-9a-fA-F]+)(?:ULL|UL|U)?\b", header, re.M)
+    assert match, "RESIDENT_RD_OFFSET not found in xnuloader/loader_01_base_log_dt.inc"
+    return int(match.group(1), 16)
+
+
 # The loader places the helper root immediately after the kernel. Both must end below the resident
-# boot image at 128 MiB (xnuloader: RESIDENT_RD_OFFSET).
+# boot image (xnuloader: RESIDENT_RD_OFFSET).
 page = 0x4000
-room = 0x08000000 - (kernel_top(kernel) + page - 1) // page * page
+room = resident_rd_offset(root) - (kernel_top(kernel) + page - 1) // page * page
 assert (ramdisk.stat().st_size + page - 1) // page * page <= room, (
     f"{ramdisk} is {ramdisk.stat().st_size} bytes and only {room} fit between the kernel and the resident image")
 default_boot = Path("hackios-xnu-kernel/userland/flashboot.apfs")
@@ -259,6 +267,7 @@ argv = ["python3", "xnuloader/mkpayload.py", "-o", os.path.relpath(payload, root
         "--require", "ramdisk=" + digest(ramdisk), "--forbid-cmd", "loader_return_after",
         "--forbid-cmd", "modem_enroll",
         "--forbid-entry", "rdimage", "--forbid-entry", "rdfile", "--forbid-entry", "rdres",
+        "--forbid-entry", "usb_handoff",
         "--memsize", memsize, "--identity", identity]
 if mac_path:
     private_cmdline = cmdline + " wifi_mac=" + factory_mac

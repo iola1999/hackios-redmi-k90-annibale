@@ -99,6 +99,22 @@ def fetch_ipsw(target):
             raw.unlink()
         else:
             raw.rename(out)
+    kc_member = ipsw["members"].get("kernelcache")
+    if kc_member:
+        kc_out = target / "kernelcache.macho"
+        kc_bytes = manifest["ios"].get("kernelcache_bytes")
+        kc_sha = manifest["ios"].get("kernelcache_sha256", "")
+        if kc_out.is_file() and (kc_bytes is None or kc_out.stat().st_size == kc_bytes):
+            say(f"{kc_out} is there")
+        else:
+            raw = target / kc_member
+            say(f"downloading {kc_member} (kernelcache.macho)")
+            run([sys.executable, RELEASE / "tools/ipsw/fetch.py", kc_member, raw, ipsw["url"], ipsw["zip_bytes"]])
+            cmd = [sys.executable, K / "tools/usb_inject.py", "extract-kc", raw, "-o", kc_out]
+            if kc_sha:
+                cmd.extend(["--expect-sha256", kc_sha])
+            run(cmd)
+            raw.unlink()
     say(f"{target}: {', '.join(f'{n}.dmg' for n in DMGS)} ready")
 
 
@@ -201,8 +217,9 @@ def export_wifi_mac(serial, output):
     say("saved the permanent wlan0 address")
 
 
-def seal_boot(root_image, payload, image, wifi_mac_file=None):
-    command = [sys.executable, K / "xnuloader/mkstandalone.py", "--kernel", RELEASE / "payload/kernel.bin",
+def seal_boot(root_image, payload, image, wifi_mac_file=None, kernel_path=None):
+    kernel = RELEASE / "payload/kernel.bin" if kernel_path is None else kernel_path
+    command = [sys.executable, K / "xnuloader/mkstandalone.py", "--kernel", kernel,
                "--ramdisk", root_image, "--boot-image", RELEASE / "payload/flashboot.apfs", "-o", payload, "--no-lz4"]
     if wifi_mac_file is not None:
         command.extend(["--wifi-mac-file", wifi_mac_file])
@@ -291,19 +308,32 @@ def build(args):
             raise SystemExit("the firmware is the release's, but the root image's files differ from the release's")
         root_sha = digest(root_image)
         say("sealing the boot image")
+        usb_bind = manifest.get("usb_bind")
+        boot_kernel = None
+        if usb_bind:
+            kc_path = args.ipsw / "kernelcache.macho"
+            kc_bytes = manifest["ios"].get("kernelcache_bytes")
+            if not kc_path.is_file() or (kc_bytes is not None and kc_path.stat().st_size != kc_bytes):
+                raise SystemExit(f"{kc_path}: missing or wrong size; run `assemble.py ipsw {args.ipsw}` first")
+            boot_kernel = work / "kernel-usb.bin"
+            say("injecting native USB components from local kernelcache")
+            run([sys.executable, K / "tools/usb_inject.py", "inject",
+                 "--kc", kc_path, "--bind", RELEASE / usb_bind,
+                 "--kernel", RELEASE / "payload/kernel.bin", "-o", boot_kernel])
+        seal_kw = {"kernel_path": boot_kernel} if boot_kernel is not None else {}
         payload = work / "payload.bin"
         boot = args.output / "boot-ios.img"
         if root_sha == expected["root_sha256"]:
             reference = work / "reference.img"
-            seal_boot(root_image, payload, reference)
+            seal_boot(root_image, payload, reference, **seal_kw)
             if digest(reference) != expected["boot_sha256"]:
                 raise SystemExit("generic boot image SHA-256 differs from the release reference")
             if args.wifi_mac_file is None:
                 shutil.copyfile(reference, boot)
             else:
-                seal_boot(root_image, payload, boot, args.wifi_mac_file)
+                seal_boot(root_image, payload, boot, args.wifi_mac_file, **seal_kw)
         else:
-            seal_boot(root_image, payload, boot, args.wifi_mac_file)
+            seal_boot(root_image, payload, boot, args.wifi_mac_file, **seal_kw)
 
     say(f"{root_image}: {root_image.stat().st_size} bytes, SHA-256 {root_sha}")
     say(f"{boot}: {boot.stat().st_size} bytes, SHA-256 {digest(boot)}")

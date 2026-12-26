@@ -594,7 +594,7 @@ QC 上限来自 `mca_strategy_quick_charge`，只作协议检查。
 | 未决项 | 需要补齐的事实 | 影响 |
 |---|---|---|
 | 实装 CP 和电芯 | 本机 HWID、芯片 ID、电芯名称、模式与阈值编码、ADC 标定、故障清除顺序、关断读回（一次性只读 Stage 2 探针已接入 `annibale_battery.c` 与 `charger_state`，待真机读回） | 真机读回确认前不开放 CP 写序列 |
-| 热控制 | 双 NTC、板温来源、档位更新者、温度过期策略、独立硬件保护（共享 `annibale_spmi_adc5` 已完成宿主验证，待 `pmic_adc5=1` 实机探针） | 不开放高功率 |
+| 热控制 | 双 NTC、板温来源、档位更新者、温度过期策略、独立硬件保护（共享 `annibale_spmi_adc5` 与 `annibale_battery.c` 只观察影子防烧已通过宿主验证，待 `pmic_adc5=1/2` 实机核对标定） | 不开放高功率，不写 GPIO9 |
 | 协商与功率 | 固件自主协商范围、线缆与适配器许可、当前合同、实际电流测点 | 不承诺 PD／PPS 功率 |
 | iOS 消费者 | `AppleSMC` `'CHLS'` 与 `annibale_battery.c` 限充路径已接入并通过宿主回归，待真机实测；健康度计算、`ChargeInhibit` 与 `AdapterPowerTier` 来源仍待确认 | 保留现有容量映射，上限和慢充界面待真机验收 |
 | 开发轮拔线 | 同版本对照 PON 和最后一次 MCA 写入、USB 事件的先后关系 | P8 保持开放 |

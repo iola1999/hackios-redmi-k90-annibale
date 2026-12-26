@@ -2,7 +2,7 @@
 
 适用于 REDMI K90（annibale、SM8750）、XNU 12377 与 iOS 26.6.2（23G90、V57AP）。[可行性与门槛](../analysis/2026-12-25-native-usb-feasibility.md)记录判断依据、空间计算和已定决策，[S8 静态分析](../analysis/2026-12-01-rca-s8-native-usb.md)记录镜像版本、地址、反汇编和板级参数。本文给出拟实施的接口与验收顺序，未改代码、未构建候选、未上机。
 
-> 状态：方案已定，暂不开始实现，未排期。12 月 20 日版本的 fileset 路线与紧凑布局演算已由预留段填入方式取代，原文见本文件在提交 `3aedc11` 的版本。
+> 状态：K0（192 MiB 驻留线与 loader 单向 USB 交接锁存）、K1（`usb-bind-23G90.json`、纯标准库 `usb_inject.py`／`usb_macho.py`、`assemble.py` 可选接入、544 KiB 预留段与 `AnnibaleUsbInit` 类注册骨架）已完成实现与宿主验证；K2 已在 QEMU `neoverse-n2`（`boot_defaults=0 annibale_usb=1`）通过完整类注册与字典发布（`ctors=22 personalities=6 controller=0x430 xdci=0x2638`，0 报错，默认 `annibale_usb=0`）；D0/R0/R1/D1 硬件契约、280 槽虚表克隆、DWC3 核心与 15 项平台覆盖、UCSI 与 SMMU/Nub 头文件已完成宿主验证，等待真机阶段验收。12 月 20 日版本的 fileset 路线与紧凑布局演算已由预留段填入方式取代，原文见本文件在提交 `3aedc11` 的版本。
 
 ## 1. 结论与路线选择
 
@@ -43,7 +43,7 @@
 
 ### 2.2 构建产物
 
-下列名称是接口提案，当前仓库没有这些文件。
+K1 已按下列接口实现并入库（位于 `hackios-xnu-kernel/tools/` 与 `hackios-xnu-kernel/xnu/files/`）。
 
 | 产物 | 必填信息 | 拒绝条件 |
 |---|---|---|
@@ -61,9 +61,9 @@
 
 ### 2.4 填入规则
 
-- **指针**：3200 个链式指针改写为最终地址，不带认证签名。K90 内核关闭了指针认证，见[可行性 §4.1](../analysis/2026-12-25-native-usb-feasibility.md#41-指针认证不再是障碍)。
-- **代码**：改写 4625 条 ADRP 和 5103 处 B/BL。各段搬移后保留地址的低 12 位，页内偏移指令不用改。分支要求四字节对齐且落在 ±128 MiB 内。
-- **匹配字典**：Mux 有一条，IOUSBDeviceFamily 有五条，按 XML 计约 5 KB。它们取自内核缓存的 `__PRELINK_INFO`，随只读段一起填入。填入前去掉 `CFBundleIdentifier`，内核因此按内建驱动处理，不再尝试装载扩展，依据是 `IOCatalogue.cpp:611` 的 `isModuleLoaded()`。
+- **指针与内层头**：3200 个链式指针改写为最终地址，不带认证签名。K90 内核关闭了指针认证，见[可行性 §4.1](../analysis/2026-12-25-native-usb-feasibility.md#41-指针认证不再是障碍)。同时将四个组件内层 Mach-O 头的 77 处段节原地址及 `__DATA` 中 4 处四字节对齐的 `kmod_info.address`（`+0x9c`）清零或改写为新地址，保证按字节扫描无 `0xfffffe00` 旧地址残留。
+- **代码**：改写 4625 条 ADRP 和 5103 处 B/BL。各段搬移后保留地址的低 12 位，页内偏移指令不用改；唯一一处 `switch` 跳转表（`IOUSBDeviceFamily` `0xfffffe000a10c180`）以同在 `__TEXT_EXEC` 内的 `ADR` 锚点寻址，段间距离变化不影响目标计算。分支要求四字节对齐且落在 ±128 MiB 内。
+- **匹配字典**：Mux 有一条，IOUSBDeviceFamily 有五条，按 XML 计约 5 KB。它们取自内核缓存的 `__PRELINK_INFO`，随只读段一起填入。填入前同时去掉 `CFBundleIdentifier`、`CFBundleIdentifierKernel` 与 `IOPersonalityPublisher`，使 `IOCatalogue.cpp:611` 的 `isModuleLoaded()` 直接按内建驱动处理，且不向 `OSKext::recordIdentifierRequest()` 登记未装载标识。
 - **复核**：用独立的解码程序从填好的内核反向恢复每个引用，与绑定表逐项比较。脚本要能在 Linux 上运行，只依赖 Python 标准库。
 
 ## 3. 内核空间与布局
@@ -90,11 +90,11 @@
 
 | 改动 | 位置 |
 |---|---|
-| 常量 | `xnuloader/loader_01_base_log_dt.inc` 的 `RESIDENT_RD_OFFSET` |
+| 常量与交接锁存 | `xnuloader/loader_01_base_log_dt.inc` 的 `RESIDENT_RD_OFFSET`，以及 `loader_06c_usb_rest.inc`／`loader_03_ufs_block_watch.inc` 的单向 USB 交接锁存 |
 | 打包检查 | `tools/k90auto/make-payload.py` 目前另写了一份 `0x08000000`，改为读取 loader 源码中的常量 |
-| 测试 | `test-loader-ramdisk.py`、`test-payload-contract.py`、`test-make-payload.py`，加入越过 128 MiB 的用例 |
-| QEMU | `qemu/run-ios.sh` 的系统盘预置地址同步 |
-| 说明 | `loader_return.c` 的收件区注释、[根文件系统](../analysis/rootfs-strategy.md)的限制表 |
+| 测试 | `test-loader-ramdisk.py`、`test-payload-contract.py`、`test-boot-safety`（`xnuloader/test_boot_safety.py`）、`test-make-payload.py` 及单向交接回归，加入越过 128 MiB 的用例 |
+| QEMU | K2 直接使用 `qemu/run.sh`（设 `QEMU_CPU=neoverse-n2` 与 `QEMU_EFI`）装载 `loader.efi` 和 `payload.bin`；`qemu/run-ios.sh` 的系统盘预置地址同步更新 |
+| 说明 | `loader_return.c` 的收件区注释、[根文件系统](../analysis/rootfs-strategy.md) §4 的驻留偏移与容器上限表 |
 
 | 组合 | 结果 |
 |---|---|
@@ -120,10 +120,10 @@
 
 组件不经过 OSKext 装载，由内核自己的一个入口按下列顺序初始化。板级代码编译在内核里，继承 AppleUSBXDCI，苹果方法的地址由预留段起点加固定偏移得出。
 
-1. 将 `AnnibaleDwc3Xdci` 与需要同时登记的类放在专用对象，静态初始化从内核的普通初始化表中分离，保持其余初始化顺序。实际段名和函数名从编译产物读取，发现同一入口混入无关构造器时停止链接。
+1. `AnnibaleDwc3Xdci` 与关联辅助类不定义文件作用域的 C++ 动态静态构造器，确认该编译单元不向内核全局 `__mod_init_func` 发射条目，从源头保证未填入或未启用时零执行。其 `OSMetaClass` 实例改为在注册函数内显式构造。
 2. 在 `GenericARMPE` 注册及匹配目录就绪后启动一次工作线程。用明确的就绪通知替代固定休眠。
-3. 核对填入标记，登记 66 个固定大小和 13 个可变大小的内存类型视图。这一步必须先于组件的任何内存分配。
-4. 调用 `OSMetaClass::preModLoad(g_kernel_kmod_info.name)`，返回空则停止。依次执行 Common、Family、XDCI、Mux 的 22 个初始化项，再执行 K90 子类的初始化，最后配对调用 `postModLoad(handle)` 并检查成功。四个组件的 `_realmain` 与 `_antimain` 均为空，没有其他启动函数要调用。
+3. 核对填入标记，校验 66 个固定大小（`__kalloc_type`）和 13 个可变大小（`__kalloc_var`）的内存类型视图保持未处理静态初值（`kt_zv.zv_zone == NULL`、`KT_PROCESSED == 0`、`kt_heap_start == 0`）。XNU 仅在早期 `STARTUP_SUB_ZALLOC` 摄入类型视图，并在 `STARTUP_SUB_LOCKDOWN` 将 `__DATA_CONST` 锁为只读；四个组件统一经 `IOMallocTypeImpl` 与 `IOMallocTypeVarImpl` 的外部未处理分支落入 `KHEAP_DEFAULT` 或 `KHEAP_DATA_PRIVATE`，运行期不写 `__DATA_CONST`。
+4. 调用 `OSMetaClass::preModLoad(g_kernel_kmod_info.name)`，返回空则停止。依次执行 Common、Family、XDCI、Mux 的 22 个初始化项，再显式构造 K90 子类元类，最后配对调用 `postModLoad(handle)` 并检查成功。四个组件的 `_realmain` 与 `_antimain` 均为空，没有其他启动函数要调用。
 5. 查询 AppleUSBXDCI、IOUSBDeviceController、AppleUSBDeviceMux 等类，确认唯一可查、大小与绑定表一致。
 6. 解析填入的匹配字典，用 `gIOCatalogue->addDrivers()` 登记。Mux 在接口与 IOBSD 到达后按原版条件触发。
 7. K2 与 D0 阶段到此为止。D1 起先校验控制器已交出且板级资源齐备，再创建 `AnnibaleUsbNub : IOService`，设置属性、设备内存和中断上下文，注册后创建 `AnnibaleDwc3Xdci`，按 init、attach、start 各调用一次。采用显式实例化，不新增匹配同一 nub 的字典。
@@ -179,12 +179,12 @@
 
 复用 `nvram_fastboot_set` 请求下次启动停留 Fastboot。必须在 loader 空闲、UEFI 仍持有 UFS、`block_enabled` 有效且无 held/fault 时完成写入、flush 和读回。随后才允许进入不可逆交接。若当前启动路径不满足这些条件，拒绝试验。新实例记录消费结果并验证标记已清除，再接受下一轮。`ANNFAST1` 块不存放观测日志。
 
-在 `run_kernel` 完成窗口检查、`hc_init` 和 `block_start` 成功后，进入 `loader_save_ctx` 与 `kernel_resources_held` 置位前检查写入前提。此时当前请求仍由 loader 处理。先验证回复及队列，再写入并回读标记，最后才允许 Stop。`stop-test` 到此分出独立路径，无需启动 XNU。标记写入后取消试验也要保持下一次回到 Fastboot。
+在 `run_kernel` 完成窗口检查、`hc_init` 和 `block_start` 成功后，进入 `loader_save_ctx` 与 `kernel_resources_held` 置位前检查写入前提。此时当前请求仍由 loader 处理。先验证最后一次 Fastboot 回复的 IN 完成事件及队列排空，再写入并回读 `ANNFAST1` 标记，随即置位单向交接锁存（`usb_handed_off = 1`）。不调用固件 `UsbDeviceProtocol->Stop()`（`UsbfnDwc3Dxe.efi` 存在无界事件重试循环且 `StopController` 无条件返回成功），改由 loader 在本次开机剩余生命周期内永久禁止 CPU 0 访问固件 USB，硬件停机由 XNU 在内核侧执行（`stop-test` 与 `device-hs` 共用同一套单向锁存，前者在 XNU 完成硬件停机采样后直接等待限时复位，不启动 AppleUSBXDCI）。标记写入后取消试验也要保持下一次回到 Fastboot。
 
 ### 5.2 看门狗与截止条件
 
-- loader 已有 `oem usb-rest` 的限时复位，由不归 XNU 管理的核心执行，可作为首轮截止机制，见[可行性 §5.2](../analysis/2026-12-25-native-usb-feasibility.md#52-本仓已有的条件)。
-- 先在固件仍持有 USB 的前提下演练。用统一的硬截止时刻管理 loader 和 XNU 的全部 PET、SET_TIME、返回与异常路径。硬截止从准备交接前开始，后续心跳、主机流量和重试均不能延长。每个发送 PET 的入口都检查截止，试验期间优先只留一个喂狗方。
+- 现有 `oem usb-rest N`（`loader_06c_usb_rest.inc`）在 N 秒到期后的 25 秒 `USB_RETURNING` 窗口以及内核退出时的 `usb_rest_run_over()` 都会恢复固件 USB 轮询，不能原样用于控制器接管。K0 在 loader 独立核心上扩展单向交接锁存：一旦进入交接，到期或内核异常退出均跳过固件 USB 轮询，仅经 UFS 刷写日志后执行 `psci_reset_attempt()` 并停止喂狗。
+- 先在固件仍持有 USB 的前提下演练独立复位（R0）。用统一的硬截止时刻管理 loader 和 XNU 的全部 PET、SET_TIME、返回与异常路径。硬截止从准备交接前开始，后续心跳、主机流量和重试均不能延长。每个发送 PET 的入口都检查截止，试验期间优先只留一个喂狗方。
 - 计时以硬件计数器与频率换算。要求设置、启用、查询及首次 PET 全部返回可接受状态，记录有效超时的实测上界。现有 `getvar watchdog`、主机静默超时、`loader_return_after` 和心跳检查都不足以承担该职责。各喂狗点见[静态分析 §8](../analysis/2026-12-01-rca-s8-native-usb.md#8-当前所有者与返回约束)。
 - 分别演练 loader 无进展、XNU 继续调度但 USB 无进展、其他核仍活跃、正常退出和早期未到达。每种情形核对最后 PET、新实例、复位来源、实际耗时及下轮可启动。上界取本轮预设的硬截止预算加实测 watchdog 和引导恢复上界。缺少任一上界就不进入 Stop。
 - 复位演练使用可丢弃的测试状态，停止写入、同步并保留全部未确认释放的 DMA 页。受控退出优先正常静默与复位。强制复位仅处理失联故障。五指、SSH、人工按键和失联后的 Fastboot 命令不参与独立恢复判定。
@@ -194,23 +194,23 @@
 | 状态 | 允许操作 | 退出条件 |
 |---|---|---|
 | `FW_ACTIVE` | 现有菜单和 Fastboot。正常载荷始终走现有路径 | 完成载荷、窗口、独立复位和当前资源检查，进入 DRAIN |
-| `DRAIN` | 等最后一次回复的 IN 终态，停收新命令。只允许处理已提交传输的完成事件或请求取消 | 两个方向均明确归还、无待发回复或排队命令、固件定时回调已受控。未改硬件且队列完整才允许退回 FW_ACTIVE |
-| `STOPPING` | 从所有轮询者撤下旧协议，由唯一交接者调用一次 Stop | 调用前即标记旧协议不可再次发布。返回后只做独立观察。卡住、失败或警告进入 RESET_REQUIRED |
-| `HALTED` | 保持必要供电，核对停止位、事件、DMA、IRQ、SMMU 和固件回调 | stop-test 只记录后复位。device-hs 全部判据通过才可发出 RELEASED |
-| `RELEASED` | loader 继续必要的存储与看门狗服务，不再访问 USB。XNU 校验记录、准备资源 | 所有资源就绪、控制器已验证且没有旧 DMA 时进入 DEVICE_IDLE |
+| `DRAIN` | 等最后一次回复的 IN 终态，停收新命令。只允许处理已提交传输的完成事件 | IN 回复完成、无排队命令、独立截止与 `ANNFAST1` 回读就绪后置位单向锁存进入 `RELEASED`；未改硬件且未锁存才允许退回 `FW_ACTIVE` |
+| `RELEASED` | loader 永久停用本轮固件 USB 轮询与恢复，保留 UFS 存储与限时看门狗。XNU 校验交接记录并准备停机 | 交接记录完整且无 loader 并发访问时进入 `STOPPING` |
+| `STOPPING` | XNU 屏蔽 `DEVTEN`，清 `DCTL.RUN_STOP` 并有界等待 `DSTS.DEVCTRLHLT=1`，遮罩活动事件环，随即将 SID `0x40` 切至内核恒等映射以隔离固件旧缓冲 | 超时或读回不一致进入 `RESET_REQUIRED`；连续两次采样满足停止判据进入 `HALTED` |
+| `HALTED` | 保持必要供电，核对停止位、事件环屏蔽、IRQ、SMMU 隔离与固件定时器静默 | `stop-test` 记录两份样本后进入 `RESET_REQUIRED`。`device-hs` 完成 `DCTL.CSFTRST` 软复位且判据全部通过后进入 `DEVICE_IDLE` |
 | `DEVICE_IDLE` | 注册 provider、控制器和配置，等待有效 Device 伙伴。未授权时保持软断开 | 有效角色、会话、描述符和 IRQ 齐备后允许 RUN_STOP |
 | `ON_BUS` | 原版控制器消费事件，连接和总线复位由设备栈处理 | 拔线撤销连接代次、停端点并回 DEVICE_IDLE。退出、异常或无法确认角色变化进入 QUIESCE |
 | `QUIESCE` | 先正常工作线程退出，随后执行不依赖调度的最终检查 | 记录已静默或资源保留。交接后的首版统一进入 RESET_REQUIRED |
 | `RESET_REQUIRED` | 只允许保存安全的状态、等待独立复位或触发已验证的受控复位 | 下一次引导确认新实例后才允许 FW_ACTIVE |
 
-### 5.4 Stop 前后的操作细节
+### 5.4 单向锁存与内核停机细节
 
-1. `loader_06_usb_entry.inc` 在 `oem run` 中先发 OKAY 后进入 `run_kernel`。现有 `fb_reply` 返回 void，忽略 `usb_tx` 的结果。诊断路径必须显式检查发送返回和本次 IN 的匹配完成事件，失败时拒绝交接。统一限制菜单、`usb_poll_command`、IN 恢复、OUT 重排队、异常服务、返回菜单和 `usb_start`，仅停 watch loop 一处不足。保留非 USB 的 block 服务。
-2. 复用现有传输终态校验，按端点、提交缓冲区和长度验证 CompleteOK 或 Cancelled。Active、无终态、短事件、错误缓冲、超长完成、CompleteError、lost 或未分发命令均拒绝交接。Abort 返回后仍须等终态。协议有效且确定无引用时才允许归还传输缓冲，无法证明则保留至复位。
-3. 同时处理 [UsbConfigDxe 定时回调](../analysis/2026-12-11-usb-hotplug-after-boot.md#3-固件中的插线检测)。它能重新执行 InitDevice。要求平台明确停止并排空重新初始化来源，或证明它在交接至复位的整个区间都无法执行。现有 `held_irq_mask` 只在特定交接路径生效。禁止借用固件私有事件地址作为通用接口。
-4. 以 [s8-usb-stop-report.py](../../hackios-xnu-kernel/tools/s8-usb-stop-report.py) 的输入格式保留 `board=annibale`、`stop_status`、`before`、`after`。样本含递增 tick 及 `gsnpsid/dctl/dsts/gevntadrlo0/gevntadrhi0/gevntsiz0/gevntcount0`。返回未知时 status 为空且 after 为空。其他环、IRQ、SMMU 与恢复记录另存，判读器严格检查键集合。
-5. 基线须观察运行中且未 halt。供电和时钟可读时取两份停止后样本，核心 ID 一致、RUN_STOP 为 0、DEVCTRLHLT 为 1，所有活动事件环屏蔽、无待处理字节且稳定。链路断开只用于解释主机状态。不得写零或主动消费固件事件来制造通过样本。
-6. 另外要求固件端点终态完整、无可继续提交的回调、旧 IRQ 无所有者和待处理、原 SID 路由及映射可确认安全释放。仅能观察环 0 时停在 HALTED。Stop 后禁止再通过旧指针调用任何方法，包括重新 StartEx、释放缓冲和等待事件。首次恢复仅用完整复位。
+1. `loader_06_usb_entry.inc` 在 `oem run` 中先发 OKAY 后进入 `run_kernel`。现有 `fb_reply` 返回 void，忽略 `usb_tx` 的结果。诊断交接路径必须显式检查发送返回和本次 IN 的匹配完成事件，失败时拒绝交接。单向锁存置位后统一封锁菜单、`usb_poll_command`、IN 恢复、OUT 重排队、异常服务、`usb_rest_run_over`、返回菜单和 `usb_start`，仅停 watch loop 一处不足。保留非 USB 的 UFS 块服务。
+2. 固件在 `EP1 OUT` 上常驻接收 TRB 且 `GEVNTADR0` 指向固件内存。不调用固件 `Stop()`，改由 XNU 在 `STOPPING` 阶段按序清零 `DEVTEN`、清除 `DCTL.RUN_STOP`、有界等待 `DSTS.DEVCTRLHLT=1`、置位 `GEVNTSIZn` bit 31 屏蔽中断，随即将 SMMU 流 `0x40` 切换至仅覆盖内核内存窗口的 stage 1 bank（从 SMMU 侧阻断固件旧事件环与旧端点缓冲），最后在进入 `DEVICE_IDLE` 前执行 `DCTL.CSFTRST` 复位全部端点与 FIFO 状态机。
+3. 同时核查 [UsbConfigDxe 定时回调](../analysis/2026-12-11-usb-hotplug-after-boot.md#3-固件中的插线检测)。内核运行期间 loader 已屏蔽本核中断使该定时器不触发（见[热插拔分析 §4](../analysis/2026-12-11-usb-hotplug-after-boot.md#4-loader-轮询时检测停住的原因)），而单向锁存进一步保证内核退出或异常返回后直接走 `psci_reset_attempt()`，不恢复本核固件中断与菜单循环。
+4. 以 [s8-usb-stop-report.py](../../hackios-xnu-kernel/tools/s8-usb-stop-report.py) 的输入格式保留 `board=annibale`、`stop_status`（内核停机路径填 `kernel-halt` 或对应错误码）、`before`、`after`。样本含递增 tick 及 `gsnpsid/dctl/dsts/gevntadrlo0/gevntadrhi0/gevntsiz0/gevntcount0`。其他环、IRQ、SMMU 与恢复记录另存，判读器严格检查键集合。
+5. 基线须观察运行中且未 halt。供电和时钟可读时取两份停止后样本，核心 ID 一致、RUN_STOP 为 0、DEVCTRLHLT 为 1，所有活动事件环屏蔽且计数稳定。链路断开只用于解释主机状态。不得写零或主动消费旧固件事件来制造通过样本。
+6. 锁存生效后禁止在本次开机再通过旧 UEFI USB 协议指针调用任何方法，首次恢复仅用完整复位。
 
 ## 6. 板级接管与 DMA
 
@@ -257,7 +257,7 @@
 
 **使用与撤销**
 
-1. nub 不设置 `iommu-parent`。`IOMapper::copyMapperForDevice()` 因此返回空，AppleUSBXDCI 走自带的无映射器分支，见[静态分析 §6.1](../analysis/2026-12-01-rca-s8-native-usb.md#61-mapper-查询)。
+1. nub 不设置 `iommu-parent`。`IOMapper::copyMapperForDevice()` 因此返回空，AppleUSBXDCI 走自带的无映射器分支，见[静态分析 §6.1](../analysis/2026-12-01-rca-s8-native-usb.md#61-mapper-查询)。反汇编确认 23G90 的 `IOUSBDeviceFamily`（`0xfffffe000a0fd374`）向 `IODMACommand` 传 64 位地址宽度，`AppleUSBXDCI`（`0xfffffe000a117864`）以 `-align` 生成 64 位物理掩码，无映射器路径支持高于 4 GiB 的物理地址。
 2. `IODMACommand` 在没有设备映射器时会查询全局映射器。启动前确认本机没有注册全局映射器，启动后核对事件缓冲的总线地址与物理地址相同，不符即中止。
 3. 传输页由 `IODMACommand` 在 prepare 与 complete 之间保持驻留。`dma-coherent` 仍需满足描述符发布和完成读取的内存顺序。
 4. 映射在控制器整个使用期间保持不变。退出时先停控制器并排空事件，再阻断该流、失效 TLB，最后释放页表。无法确认控制器已停时保留页表和路由，报告 held。
@@ -302,12 +302,12 @@
 
 | 阶段 | 动作及通过条件 | 失败时保留的结果 |
 |---|---|---|
-| K0 空间 | 按 §3.2 上移驻留线，更新打包检查和测试。宿主测试通过后，随一次 loader 更新在真机确认新旧载荷都能启动 | 失败组合、loader 日志和布局数值 |
-| K1 填入 | 绑定表、填入脚本、复核程序、内核预留段与初始化入口入库。填入后的内核逐项复核无误，变造单个目标、页界或长度必须被拒绝。未填入的内核与现状行为相同。Linux 上合成一次 | 第一个错误位置、所属组件和预期目标 |
-| K2 QEMU | 启动填入后的内核，执行 §4.1 的第 1～6 步，类全部登记，匹配字典可查。现有 QEMU 脚本能否启动当前内核待确认 | 内核日志、未登记的类和失败的初始化项 |
+| K0 空间与锁存 | 按 §3.2 上移驻留线至 192 MiB，并在 loader 合入单向 USB 交接锁存，更新打包检查和测试。宿主测试通过后，随一次 loader 更新在真机确认新旧载荷都能启动 | 失败组合、loader 日志和布局数值 |
+| K1 填入 | 绑定表、填入脚本、复核程序、内核预留段与初始化入口入库。填入后的内核逐项复核无误且无旧地址残留，变造单个目标、页界或长度必须被拒绝。未填入的内核与现状行为相同。Linux 上合成一次 | 第一个错误位置、所属组件和预期目标 |
+| K2 QEMU | 用 `qemu/run.sh`（`QEMU_CPU=neoverse-n2`）启动填入后的内核，执行 §4.1 的第 1～6 步，类全部登记，匹配字典可查 | 内核日志、未登记的类和失败的初始化项 |
 | D0 只登记类 | 真机启动填入后的内核，不访问控制器。桌面、Fastboot、睡眠与现状一致 | 早期 checkpoint、内核错误、重启和退出状态 |
 | R0 独立恢复 | 按 §5.2 演练并确认停止全部 PET 后能在界限内回到新实例，下一轮仍可启动 | 缺任何独立观测时维持固件所有权 |
-| R1 仅 Stop | 使用 stop-test，执行 DRAIN、一次 Stop、两次采样、资源判定和复位。全程不启动 XNU USB | 分开报告返回、硬件停止、DMA、IRQ、SMMU、定时回调和恢复 |
+| R1 锁存与停机 | 使用 `stop-test`，验证 loader 单向锁存、XNU 清除 `RUN_STOP` 并等待 `DEVCTRLHLT`、两次采样、SMMU 隔离与限时复位。全程不启动 AppleUSBXDCI | 分开报告锁存状态、硬件停止位、事件环屏蔽、IRQ、SMMU 和复位恢复 |
 | D1 接管与枚举 | 使用 device-hs。先保持软断开，完成资源核验、恒等映射建立与撤销、IRQ 注册与释放。再接通总线，主机完成 GET_DESCRIPTOR、SET_ADDRESS、SET_CONFIGURATION。检查单 mux 接口、bulk IN/OUT、HS 速度和实际连接代次 | 路由读回、翻译错误、最后一个成功的控制请求、实际速度、事件计数和首个失败端点 |
 | D2 会话 | Mux 发现 → 版本协商 → 62078 → QueryType 返回 `com.apple.mobile.lockdown` → 用户确认 Trust → 配对 → StartSession → 启动获准服务并完成一次请求响应 | 分别记录协议返回和服务错误，配对拒绝必须按预期拒绝 |
 | D3 稳定性 | 用可丢弃文件做双向连续传输，比较字节数和摘要，记录持续时间、有效吞吐、错误和重连。测试两种方向、热拔插、总线复位、挂起恢复、纯充电、锁屏和下轮启动 | 每轮记录 IRQ、未完成命令和映射数、功耗、充电、系统进程及退出状态。480 Mbit/s 是链路标称速率 |
@@ -327,10 +327,7 @@
 
 ## 10. 当前交付与下一步
 
-- ✅ 已完成：四个组件的依赖及引用计数、类布局和纯虚项、448 个内核目标的命名与存在性核对、继承虚表和类大小核对、板级参数及用户态回环路径。
-- ✅ 已完成：填入方式的宿主改写与复核，使用一次性脚本和假定的预留地址。
-- ✅ 已定：组件由用户从 IPSW 提取、只覆盖系统内存的恒等映射、驻留线上移到 192 MiB、验收后的默认模式、真机阶段等 P33 定因。
-- 🔍 未实现：驻留线上移、正式的绑定表与填入脚本、内核预留段、初始化入口、控制器子类和恒等映射。目前没有可启动的填入镜像。
-- 🔍 需要设备：有效复位时限、固件 Stop 和异步回调退出、真实 SID/bank 所有权、板级供电与 PHY 状态、USB2 枚举、配对、持续传输和有线 CarPlay。任何一项均不得凭静态结果关闭。
-
-开始实现时从 K0 做起。K0 也可以并入任意一次 loader 更新，提前完成。
+- ✅ 已完成：四个组件的依赖及引用计数、类布局和纯虚项、448 个内核目标的命名与存在性核对、1835 个继承虚表槽和类大小核对、板级参数及用户态回环路径。
+- ✅ 已完成（K0 宿主验证）：`RESIDENT_RD_OFFSET` 上移至 `0x0C000000`（192 MiB），`make-payload.py` 改为直接读取 loader 常量并禁用 `usb_handoff`，`mkpayload.py` 支持 `--usb-handoff stop-test|device-hs`，`xnuloader/loader_04a_usb_handoff.inc` 实现单向 USB 交接锁存、`ANNFAST1` 回读验证、硬截止喂狗与中断屏蔽保持；`loader.c` 通用与手机双目标编译及 20 项 loader 宿主测试全部通过。
+- ✅ 已完成（K1 宿主验证）：正式绑定表 `hackios-xnu-kernel/tools/usb-bind-23G90.json`（448 目标、1835 继承槽、零苹果代码）、纯标准库提取／填入／反向解码复核工具 `usb_inject.py` + `usb_macho.py`、`tools/release/assemble.py` 可选 `usb_bind` 接入、544 KiB 文件承载预留段 `osfmk/arm64/annibale_usb_reserve.s`、零静态构造器注册骨架 `iokit/Kernel/AnnibaleUsbInit.cpp`（由 `annibale_usb=1` 显式开启，默认 0）与 `AnnibaleUsbStamp.h` 校验器；`test-annibale-usb-stamp.py`、`test-usb-inject.py` 及 3 项发布脚本测试全部通过（实测 23G90 内核缓存填入复核 0 处 `0xfffffe00` 残留）。
+- 🔍 待验证（K2 与真机阶段）：构建带 K1 预留段的 XNU 内核，在 QEMU `neoverse-n2` 跑通 K2 类注册与匹配字典验证；待 P33 拔线问题定因后推进真机 K0 启停、D0 只登记类、R0 独立恢复、R1 锁存停机、控制器子类 `AnnibaleDwc3Xdci` 与恒等映射（D1～D3）及有线 CarPlay（P26）。任何真机项均不得凭宿主结果关闭。

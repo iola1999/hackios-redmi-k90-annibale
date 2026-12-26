@@ -489,3 +489,21 @@ fastboot -s xnuloader getvar result
 - ✅ 已完成静态复核。可先实现的是 P23 计数和关联重放测试、P9 的下线与零驻留测试、面板命令打包和 P25 固件身份检查。四项互相独立。
 - ⚠️ 有风险。主核直接返回、退出路径复用全局中断屏蔽、全域设置 warm boot、无期限停止 loader、单包 FIFO 发送整表、资源保留期间分派未知 DXE 都可能造成设备失联。失败时保留首个异常和资源所有权，回到已验收配置。
 - 🔍 未验证。实际固件能力与 PDC 版本、PON 写权限、设备唤醒与 APSS 驻留、DDIC 当前模式与保电恢复、DSI DMA 映射、PwrCtrl 后端、固件调用最坏耗时和联网功耗变化需要相应真机读数。按 §9 分批取得，任何一项缺失只阻止依赖它的阶段。
+
+## 12. 2026-12-26 核对与阶段一实现
+
+对照 2026-12-26 主干（`9c4ad31d`），本文原设计中已有四项落地：Wi-Fi STA 省电默认开启（`lx_join.c`）、PCIe L1.2 与 MHI 按需唤醒（`mhi_pcie_sleep.inc`、`annibale_wake_pin.c`）、loader 核 0 休眠（`loader_03a_core_sleep.inc`）以及 RPMh SLEEP/WAKE TCS 与面板链路休眠（`annibale_rpmh_sleep.inc`、`MiniFramebufferPanelSleep.inc`、`MiniFramebufferLinkSleep.inc`）。P25 的 `xnuloader` USB 热插拔轮询由 USB 专题承接。
+
+本轮在保持默认行为不变的前提下完成三项内核实现，全部通过 ASan/UBSan 宿主单测与 arm64 XNU 头文件 `-fsyntax-only` 检查：
+
+- **P9 原生系统休眠阶段一（`syssleep=1`）**：在 `GenericARMPE.cpp`、`psci_smp.c`、`psci_smp_sleep.inc`、`gic_v3_irq.c` 与补丁 `23`/`41` 中修复五处缺陷：主核 `quiesceCPU()` 进入 `ml_arm_sleep()` 不再触发 `zombie processor`，次核退出前写入 `ARM_CPU_ON_SLEEP_PATH` 并只停用本核 redistributor 保留共享 SPI，`gic_v3_irq_cpu_init()` 在休眠恢复时重新初始化 GICR/ICC，`psci_smp_start_cpu()` 改为精确匹配 `PSCI_SMP_CPU_RUNNING (3)`。
+- **P9 单次门控与诊断**：默认 `syssleep=0` 保持关闭，拒绝未知参数与单核启动。`syssleep=1` 初始只发放 1 次休眠许可并在主核进入休眠时消耗，防止 `powerd` 反复触发休眠，后续可通过 `kern.annibale.sys_sleep_arm=1` 重新装填，状态与 `PSCI_FEATURES(PSCI_SYSTEM_SUSPEND)` 探测结果经 `kern.annibale.sys_sleep` 导出。
+- **按键唤醒中断与锁超时取证（`#37`、`#41-4b`、`#62`）**：修复 `annibale_buttons_irq.inc` 在共享 SPMI0 EE0 外来中断达到 `KEY_STRAYS` 后永久屏蔽 `KEY_INTID (778)` 并回退 16 ms 轮询的问题，改为退避冷却（200 ms 至 5000 ms）与息屏 250 ms 齐拍等待并自动恢复中断；在清 `REG_INT_LATCHED_CLR` 前先读 `REG_INT_LATCHED`，保留唤醒期内的短按动作（同时以 100 ms 释放保护窗过滤正常松手后的尾沿）。在 `osfmk/kern/lock_ticket.c` 的 `lck_ticket_timeout_panic()` 触发 `panic()` 前对锁持有核调用无锁 `annibale_stuck_cpu_dump()`，用于捕获 `#62` 类 125 ms 锁超时现场。
+- **P23 §10.14 DDR 休眠诊断开关（`#37`）**：默认 `kern.annibale.ddr_sleep_mode=0` 维持 `MC0`/`SH0` 保持唤醒（`0x60004001`）的安全配置；提供显式诊断位图 `1`（按原厂表在 SLEEP TCS 放下 `MC0`/`SH0` 且 `SH0` WAKE 不等待）与 `2`（按原厂表在 SLEEP/WAKE TCS 纳入 `ldof1`/`ldog3` 降 LPM/关断与唤醒恢复），供真机按单变量排查 `PMU_ERR`/`TO_INT 0x14c`。
+
+真机待验证项：
+
+- 🔍 `syssleep=1` 单次往返验证：核对 `kern.annibale.sys_sleep` 中 `cycles=1/1`、`secondary_timeouts=0`、`wake_failures=0`、`non_master_spis=0`，以及 UFS/GPU/Wi-Fi/触摸/按键恢复正常且 `powerd` 不重复触发休眠。
+- 🔍 按键唤醒与 `#41-4b` 验证：核对息屏短按电源键不丢事件，以及 `say_summary` 中 `irq_masks`/`irq_rearms`/`latched_taps` 计数；显示链路侧与 `MiniFramebufferLinkSleep.inc` 联合核查。
+- 🔍 `#37` DDR 休眠排查：在 Wi-Fi 在线待机下依次比对 `kern.annibale.ddr_sleep_mode=0`、`1`、`3` 的 `kern.annibale.rpmh_sleep_tcs`、`soc_sleep`、`ddr_stats` 与无 `PMU_ERR` 稳定性。
+- 🔍 `#66` 息屏来电唤醒：已核对 `annibale.dts.gz`，`ipcc_mproc`（SPI `229`）与 `ipa@3e00000`（SPI `432`/`655`）不在 `qcom,pdc-ranges` 内，待 SIM 卡在线轮实测息屏 SS3 下基带呼叫唤醒路径。
