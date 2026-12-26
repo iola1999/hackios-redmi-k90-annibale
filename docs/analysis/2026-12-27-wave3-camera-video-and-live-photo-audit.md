@@ -133,3 +133,36 @@
 - **相机录像缓冲池动态扩展**：新增 `camera_pool_policy.h`，在 `camera_device.c`／`camera_device_stream.inc` 接入 `VideoRecordingInProgress` 与 `MaximumAllowedFrameRate`，经 `CVPixelBufferPoolCreatePixelBufferWithAuxAttributes` 将连续预览缓冲上限约束在 `6` 帧、录像期间及停录后 `3` 帧排空期按帧率动态扩展至 `18` 帧（30 fps）或 `32` 帧（60 fps）。
 - **预览迟到帧跳过与 60 fps 属性**：在 `media_video_caps.inc` 的 `BWImageQueueSinkNode -renderSampleBuffer:forInput:`（位于录像分叉下游）按 100 ms 延迟阈值与 60 ms（30 fps）／30 ms（60 fps）节拍跳过积压预览帧，不影响录像输出；并在 `test-videotoolbox-avc.py` 校验 `AverageNonDroppableFrameRate` 与 `ExpectedFrameRate = 60` 编码参数。
 - **新增验证**：`test-avc-vui-and-pool.py` 与扩展后的 `test-videotoolbox-avc.py`、`test-ui.py` 全量通过 ASan+UBSan，5 组真机 `arm64e` 目标（含 `H264H7.videoencoder` 与 `init.c`）`-Wall -Wextra -Werror` 编译通过且 `nm -gU` 确认导出 `_H264H7EncoderRegister`。
+
+## 7. Wave 3/4 实机复测（reuse-w34-r1）0 视频轨根因与修复（2026-12-27）
+
+Wave 3/4 首轮实机测试（`reuse-w34-r1`，`hackios-xnu-userland` 基线早于 `1a5a106`）验证了上述三项修复中的前序链路：`AVGestalt` 成功将 HDR 10-bit 与 4K 归零（`updated=4 hdr10=60->0 iris_avc=1`），`FigCaptureSourceBacking` 保持 `HEVC=0` 与 `HEIF` 完整，相机视频取景稳定显示 `高清 RES 30 FPS`，`IMG_0387.HEIC`（`4032x3024`）及独立 `/annibale/bin/video_encode_test avc1 1920 1080 30`（`org.hackios.avc.iris` `30/30` 帧，`median 7.97 ms`）均通过，且 `cameracaptured` 无重启、无 `-12900`、无表面内存耗尽。
+
+但该轮录得的 `IMG_0388.MOV`（`140,042 B`，`7.02 s`）包含 `aac` 音轨（`332` 帧）与 4 条 `mebx` 元数据轨（`210` 帧，即完整 `30 fps`），视频轨数为 `0`，`cameracaptured` 全程未打开 `/dev/annibale-iris`。
+
+### 7.1 23G90 DSC 定位出的直接阻塞链
+
+`FigCaptureMovieFileSinkTailPipeline`（`0x1aed3d050..0x1aed3db50`）中 `BWFanOutNode` 同时向元数据节点与 `BWVideoCompressorNode` 分发帧；210 帧元数据已完整落盘，表明丢帧发生在 `BWVideoCompressorNode` 与 `VideoToolbox` 内部，位于 `videotoolbox_avc.mm:encode()` 与 `/dev/annibale-iris` 打开之前。
+
+反汇编 23G90 `VideoToolbox` 证实直接阻塞原因为编码器像素缓冲属性不匹配：
+
+1. `camera_device.c`（`camera_device.c:590-594`）输出的 1080p30 视频帧为全范围 NV12（`'420f'`），行对齐与平面偏移对齐要求均为 `64` 字节；在 `1920x1080` 下 Y 平面大小为 `2,073,600 = 0x1fa400` 字节，UV 平面偏移对 `4096` 取模余 `1024`。
+2. `videotoolbox_avc.mm:start()` 对 `'avc1'` 仅声明单一 `'420v'` 格式，并硬性要求 `BytesPerRowAlignment = 128` 与 `PlaneAlignment = 4096`（而 `annibale_iris_encode.inc` 的 `iris_copy_plane` 支持任意 `pitch >= width`）。独立测试 `video_encode_test.m` 直接从 `VTCompressionSessionGetPixelBufferPool` 分配 `'420v'` 缓冲，因此未触发不匹配分支。
+3. 在 `VTCompressionSessionEncodeFrameInternal`（`0x190362f74`）中，`CVPixelBufferConformsToAttributes`（`0x1903689a0`）对每一帧相机 `'420f'` 缓冲均返回 `0`，迫使会话进入 `0x190648b1c` 创建 `VTPixelTransferSession`，并在 `preparationQueue`（`0x190368268..0x190368310`）先执行 `VTPixelTransferSessionTransferImage`（`0x19018fe84`）。
+4. 在 `vtPixelTransferSession_BuildChain`（`0x190643850..0x190643b20`）中，`MiniM2Scaler.cpp` 未向 `IOSurfaceAcceleratorCapabilitiesDict` 声明 `kSurfaceAcceleratorCapabilitiesColorManager`（`0x1904de700..0x1904de74c` 探测位 `0x1ecf88027` 为 `0`），同时 `cameracaptured` 保留了 `libAnnibaleMetal`。
+5. `VTMetalTransferSession` 加载默认着色器库时（`0x190677864..0x190677910`）调用 `-[MTLDevice newDefaultLibraryWithBundle:error:]`，该接口在 `libAnnibaleMetal` 中未实现，像素转换在进入 `encode()` 前失败，`preparationQueue` 经 `0x1903685c4` 向 `BWVideoCompressorNode` 输出回调（`0x1aec3f474`）回传错误与空采样缓冲，视频帧逐帧丢弃而音轨与 `mebx` 轨正常封装。
+
+同步对照 23G90 `H264H9.videoencoder` 属性校验与 `camera_device.c` 输出表，另发现三处契约缺口：
+
+- `videotoolbox_avc.mm` 在 `1a5a106` 中向 `supported()` 与 `set()` 加入了 `ColorPrimaries`、`TransferFunction`、`YCbCrMatrix`、`PixelTransferProperties`，但 `get()` 仍返回 `kVTPropertyNotSupportedErr`。
+- 23G90 `H264H9.videoencoder` 对 `Priority`（`0x2a0a5f4c8`）校验有符号区间 `[-100, 200]`，对 `MinAllowedFrameQP`／`MaxAllowedFrameQP`（`0x2a0a62e98`、`0x2a0a626f4`）校验 `[-12, 51]`（`CMCapture` `0x1aebda9c0` 在辅助轨路径传入 `-12`），原实现下限为 `0`。
+- `camera_formats_ios26.inc` 已向 `SupportedOutputs` 声明 `IntermediateTap` 且 `V57`（`isp_ver = 12`）的 `BWMultiStreamCameraSourceNode` 会主动配置该输出，但 `camera_device.c` 的 `output_names` 仅有 6 项，缺少 `IntermediateTap`。
+
+### 7.2 修复内容与本地验证
+
+- **`hackios-xnu-userland/userland/src/inject/videotoolbox_avc.mm`**：
+  - `start()` 对 `'avc1'` 声明 `@['420v', '420f']`（`'420v'` 排首位以维持 `VTCompressionSessionGetPixelBufferPool` 默认输出 `'420v'` 满足 `video_encode_test.m`，`'ftvc'` 保持 `@['420f', '420v']`），移除内核 `copyin` 不需要的 `BytesPerRowAlignment = 128` 与 `PlaneAlignment = 4096` 约束，使相机 `'420f'` `64/64` 帧与 `camera_device.c` 的 BT.709／BT.601 色彩附件直接通过 `CVPixelBufferConformsToAttributes` 与 `0x190368cc4` 校验，跳过 `VTPixelTransferSession` 与多余表面池分配。
+  - `encode()`（Iris 与 OpenH264 两条路径）移除 `e->is_ftvc &&` 条件，所有 `'420f'` 输入帧统一经 `vImage` NEON 查表转成视频范围 NV12 再送入编码器，`'420v'` 保持零拷贝直通。
+  - 补齐 `ColorPrimaries`、`TransferFunction`、`YCbCrMatrix` 与 `PixelTransferProperties` 的类型校验、存储、`get()` 返回与 `finalize()` 释放；放宽 `Priority` 下限至 `-100` 及 `MinAllowedFrameQP`／`MaxAllowedFrameQP` 下限至 `-12`；在 `start()`、`prepare()`、`encode()` 及 `set()` 参数错误路径加入限量 `os_log_error` 诊断（最多 16 条，输出编解码器、分辨率、像素格式、错误码与 `errno`）。
+- **`hackios-xnu-userland/userland/src/services/camera_device.c`**：将 `OUTPUTS` 扩至 `7`、`PICTURE_OUTPUTS` 扩至 `5`，在 `output_names` 加入 `IntermediateTap`（位于 `SecondaryScaler` 之后、`StillImage` 之前），文件保持 `1198` 行以内。
+- **回归单测与交叉编译**：扩展 `test-videotoolbox-avc.py`（校验 `'avc1'` 属性字典与真实 `CVPixelBufferPoolCreate` 默认 `'420v'`、`'avc1'` `'420f'` 转视频范围像素值、4 项色彩／转换属性读写与释放、`-100`/`-12` 边界）与 `test-camera-multi-output.py`（校验 `OUTPUTS == 7`、`PICTURE_OUTPUTS == 5`、`output_index("IntermediateTap") == 2`）；完成全量 ASan+UBSan 宿主单测与 iPhoneOS `arm64e` `-Wall -Wextra -Werror` 交叉编译，待 Wave 5 真机短时录像复测验收。
