@@ -48,3 +48,9 @@ PowerUI/SpringBoard/backboardd 温度链未展开，亮度或锁屏温度警告�
 主电量计在温度之后的某个寄存器读取失败时，QBG 可提供电量百分比、电压和电流。原实现此时还会上报固定的满充容量、设计容量和循环数，覆盖已知读数。修复保留本次已读到的 BQ 字段，缺失的字段继续使用已发布的实测值，首次缺少读数时跳过相应属性的更新，启动时创建的字典保留初值。QBG 百分比超出 0 至 100 时拒绝该样本。
 
 旧版本在 40 项宿主检查中有三项未通过，修复版 40 项全部成功。真机正常读数为设计容量 7100 mAh、原始剩余容量 6491 mAh、86 次循环；部分读取路径由宿主模拟验证。[电量计实现](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_battery.c) · [回归用例](../../hackios-xnu-kernel/tools/tests/test-battery-temperature.py)
+
+## 10. 2026-12-27 23G90 `powerd` 与 `batteryintelligenced` 属性键复核
+
+- 核对 23G90 `powerd`（909 项 `__cfstring`）与 `batteryintelligenced`（392 项 `__cfstring`）：`AnnibaleBattery.cpp` 已覆盖 `powerd` `0x100009bf4` 读取的全部必需 `IOPMPowerSource` 键及 `BatteryData`/`LifetimeData`/`ChargerData["VacVoltageLimit"]`。
+- `ThermalLevel`（`powerd 0x1000126a0`）为 `powerd` 写入 `com.apple.system.powermanagement.SystemLoadAdvisory` 的输出键，不从 `IOPMPowerSource` 读取；`ChargeInhibit`（`powerd 0x10001bf48` → `0x10000d638` → `0x1000546bc`）为 IOPMAssertion 类型，向 `IOPMPowerSource` 写入 `ExternalConnected`/`IsCharging` 布尔属性，与 `'CHLS'` 独立。
+- `ChargerData["NotChargingReason"]`（`0x10001216c`）、`ChargerData["TimeChargingThermallyLimited"]`（`0x100012d98`）、`ChargingVoltage`（`0x10003b45c`）及 `batteryintelligenced` 的 `AdapterDetails["AdapterPowerTier"]`（`0x100021a44`）在二进制内均带空值保护，在未确认苹果原始枚举定义前不伪造占位值。

@@ -37,3 +37,10 @@ Q/动子质量/力系数、寄存器单位与测量条件、sustained 数组、c
 ## 8. 轮次与产物
 
 真机轮设计（需用户同意出声/振动）：R1 扫频测 Q；R2 134 vs 160 Hz 对照；R3 插线开机与开机后插线 chime 日志对照。复核记录：`annibale_haptic_stream.inc:34-41` 载波驱动注释与 `annibale_torch.c:655-658` 45°C 看护逐字核对一致。
+
+## 9. 2026-12-27 手电分级温控降流与 X1 复核
+
+- `#59`（`a3147b27`）取消默认 30 秒截断后，核对 K90 DTS `qcom,flash_led@ee00` 仅含 PMIC 芯片自身过温降流（`qcom,thermal-derate-current = <200 500>` mA），手电模式照原厂 `leds-qti-flash.c` 关闭硬件安全定时器，原 `annibale_torch.c` 只有 45°C 硬断电。
+- 已新增纯 C11 分级降流策略 [annibale_torch_thermal.h](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_torch_thermal.h) 并接入 [annibale_torch.c](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_torch.c)：电池温度按 `40/42/44/46 °C`（回差 `38/40/42 °C`）分四档降流（`750/500/250/0`），可选读取后置闪光灯热敏 `pm8550_flash_therm`（`0x145`，`ANN_ADC5_FLASH_THERM`，锁外 1 Hz 采样，`pmic_adc5=0/1` 零 MMIO）按 `48/52/56/60 °C`（回差 `45/49/53 °C`）联动降流与断电。
+- 同步新增只读 `kern.annibale.torch_state` sysctl 汇报请求档位、有效档位、温度与降档计数；[test-torch-cutoff.py](../../hackios-xnu-kernel/tools/tests/test-torch-cutoff.py) 11 项 ASan+UBSan 用例通过。
+- X1 充电振动复核：`annibale_haptic_data.h` 中 `HAPTIC_MAX_MS=1000 ms` 完整覆盖 384–400 ms 充电振动，`annibale_haptic_stream.inc` 无软件截断或频率计算缺陷；134 Hz 相对 173.7 Hz 谐振的振幅差异属物理频响取舍，仍按第 8 节待用户同意后执行 R1/R2/R3 实测。
