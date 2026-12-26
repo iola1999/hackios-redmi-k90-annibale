@@ -168,7 +168,6 @@
 - [P15 指纹录入排查流程复核（2026-12-26）](analysis/2026-12-26-p15-enrollment-review.md)核对真机轮次和阶段提交，列出第二阶段无响应的复测条件与留机检查项。
 - [Wave 3 P15 第二指录入与应用生物识别认证审计（2026-12-27）](analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md)记录 23G90 `BKDevice` 扩展锁定状态、`LACBiometryHelper` Apple Pay 用途过滤、`BiometricKitXPCServer` 目录重装与录入提交回滚契约。
 - [P13 蜂窝尾项技术设计：IPA Q6 GSI 停机、MPSS SSR 与剩余验收（2026-12-20）](plan/2026-12-20-cellular-p13-remainder-design.md)：IPA 5.5 Q6 EE1 通道表、`gsi_halt_channel_ee` 寄存器序列、SSR 重启判定、弱信号／无卡／RPMB／界面验收矩阵与回退顺序。
-- [Wave 3 蜂窝基带 `#66` 协查与 IPA GSI RX 缓冲回收分析（2026-12-27）](analysis/2026-12-27-wave3-cellular-p66-ipa-audit.md)：`MobilePhone`/`TelephonyUtilities`/`callservicesd`/`CommCenter` 边界、SM8750 SS3 唤醒核对、IPA RX 错误完成缓冲泄漏修复、`#62` 控制日志节流与 R2 `modem_ssr_force` 硬复位复盘。
 - [P14 传感器两条主线：IMU 与环境光／接近的详细分析与设计（2026-12-20）](plan/2026-12-20-sensors-imu-als-design.md)：SSC 现有订阅与公开数据面、CoreMotion／CoreBrightness／backboardd 消费契约、上游 HakiOS 对照、运动环形缓冲与采样率策略、后置光感与 registry 持久化设计。
 - [运动传感器 HID 接入与方向服务隔离（2026-12-21）](progress/2026-12-21-sensors-motion-hid.md)：accel/gyro/mag 虚拟服务、CoreMotion 属性请求、公开 `CMMotionManager` 与 `CMMagnetometerData` 回调、SPU 6-axis provider、`CMDeviceMotion` 与 Safari 横屏最终真机结果，以及独立方向服务隔离记录。
 - [P14 deviceMotion 与 SPU 驱动接口分析（2026-12-21）](analysis/2026-12-21-p14-device-motion-spu.md)：23G90 的 52 字节 type-3 报文、`IOHIDEventServiceFastPathClass` 接口、虚拟 HID 事件回调与 FastPath 的关系，以及旧零样本报文的静态对照。
@@ -177,6 +176,7 @@
 - [K90 有线充电、快充与电池管理详细设计（2026-12-20）](plan/2026-12-20-charging-design.md) 记录原厂 SC／SY 电荷泵识别分支、Buck 限流、双 NTC 防烧、MCA 事务与 PD 协商、iOS 充电上限及各阶段验收条件。
 - [K90 充电 Wave 3 分析：Stage 4 原生 `CHLS` 充电上限、小米原装头掉电根因与 Stage 2 只读探针（2026-12-27）](analysis/2026-12-27-wave3-charging-chls-and-probes.md)：23G90 `PowerUI`／`supports-lotx` 核对、SC／SY 电荷泵 ADC 标度与双 NTC 防烧阈值。
 - [K90 温控、调频与热保护详细设计（P10／P11／P12，2026-12-20）](plan/2026-12-20-thermal-clpc-design.md) 涵盖 Tarc 输入、IORegistry 与 CLPC／CPMS 功率请求、SCMI 故障恢复、PMIC LITE、ADC 和 Gen8 ACD。
+- [Wave 3 温控、PMIC ADC5 与双簇调度预研及实现准备（2026-12-27）](analysis/2026-12-27-wave3-thermal-pmic-dual-cluster.md)：PMIC ADC5 SPMI 通道映射、硬件转换参数与双簇调度前置约束。
 - [P11 双簇拓扑与线程组调度设计（2026-12-20）](plan/2026-12-20-cpu-cluster-scheduling-design.md) 说明现行单簇限制、MPIDR 到 pset 的映射、Edge 默认矩阵、线程组生命周期与对照验收。
 - [K90 原生 USB 的可行性与门槛（2026-12-25）](analysis/2026-12-25-native-usb-feasibility.md)：能实现哪些 USB 功能、门槛分级、五项已定决策、苹果组件的命名与接入核对、内核空间余量与扩充办法、同 SoC 参考实现、`lockdownd` 连接来源检查和分阶段顺序。
 - [K90 原生 USB 设备模式技术设计（2026-12-20）](plan/2026-12-20-native-usb-design.md)：苹果组件的提取与填入、内核预留段与驻留线、类注册顺序、固件交接与复位、恒等映射、USB2 设备模式及 P26 验收顺序。镜像引用、板级参数和用户态调用见 [S8 静态分析](analysis/2026-12-01-rca-s8-native-usb.md)。

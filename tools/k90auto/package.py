@@ -281,6 +281,9 @@ BLUETOOL_FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror", "-fblocks"]
 REST_TRIAL = (os.environ.get("REST_ALLOW", "").split() + (["audio"] if AUDIO else []) + (["bluetooth"] if BLUETOOTH else []))
 REST_ALLOW = ["com.apple.dmd"] + REST_TRIAL
 REST_DENY = ["com.apple.syncdefaultsd"]
+# THERMALMONITORD=1 (default off, P10 T2b) passes com.apple.thermalmonitord explicitly to mkjobs.py --rest
+# so stock KeepAlive.SuccessfulExit=false, LaunchEvents, and MachServices stay intact while DENY stays unchanged.
+THERMALMONITORD = os.environ.get("THERMALMONITORD", "0") == "1"
 # BB_PATCH_COMM_CENTER stages the mkcommcenter.py copy of the stock CommCenter at lib/CommCenter and points both
 # com.apple.CommCenter jobs at it in add_rest_jobs. Default on (device-verified 2026-12-12); BB_PATCH_COMM_CENTER=0 keeps the stock binary.
 BB_PATCH_COMM_CENTER = os.environ.get("BB_PATCH_COMM_CENTER", "1") == "1"
@@ -569,7 +572,9 @@ def add_rest_jobs(root, cache):
     if REST_DIR.exists():
         shutil.rmtree(REST_DIR)
     subprocess.run([sys.executable, str(WORKSPACE / "userland/mkjobs.py"), "--rest",
-                    str(WORKSPACE / "ios26/rootfs"), str(REST_DIR)], check=True, stdout=subprocess.DEVNULL,
+                    str(WORKSPACE / "ios26/rootfs"), str(REST_DIR),
+                    *(["com.apple.thermalmonitord"] if THERMALMONITORD else [])],
+                   check=True, stdout=subprocess.DEVNULL,
                    env=dict(os.environ, ALLOW=" ".join(REST_ALLOW)))
     jobs = cache["LaunchDaemons"]
     labels = {job["Label"] for job in jobs.values()}
@@ -1149,6 +1154,7 @@ def main():
         "ext_env": [f"{n}:{s}" for n, settings in EXT_ENV.items() for s in settings],
         "jobs_effective": jobs_effective, "jobs_effective_count": len(jobs_effective),
         "rest": REST, "rest_added_count": len(rest_added), "rest_allow": REST_ALLOW, "rest_deny": REST_DENY,
+        **({"thermalmonitord": True} if THERMALMONITORD else {}),
         "annibale_diag": ANNIBALE_DIAG, **({"bb_patch_comm_center": True} if BB_PATCH_COMM_CENTER else {}), **({"bb_inject": True} if os.environ.get("BB_INJECT", "1") == "1" else {}), **({"mescal": True, "mescal_dylib_sha256": after["/lib/libannibale-mescal.dylib"]["sha256"], "sapd_sha256": sapd_sha} if MESCAL else {}),
         "wifi_fw": {name: sha(WIFI_FW_DIR / name) for name in WIFI_FW_FILES}
                    if WIFI_FW else None,
