@@ -166,3 +166,30 @@ Wave 3/4 首轮实机测试（`reuse-w34-r1`，`hackios-xnu-userland` 基线早�
   - 补齐 `ColorPrimaries`、`TransferFunction`、`YCbCrMatrix` 与 `PixelTransferProperties` 的类型校验、存储、`get()` 返回与 `finalize()` 释放；放宽 `Priority` 下限至 `-100` 及 `MinAllowedFrameQP`／`MaxAllowedFrameQP` 下限至 `-12`；在 `start()`、`prepare()`、`encode()` 及 `set()` 参数错误路径加入限量 `os_log_error` 诊断（最多 16 条，输出编解码器、分辨率、像素格式、错误码与 `errno`）。
 - **`hackios-xnu-userland/userland/src/services/camera_device.c`**：将 `OUTPUTS` 扩至 `7`、`PICTURE_OUTPUTS` 扩至 `5`，在 `output_names` 加入 `IntermediateTap`（位于 `SecondaryScaler` 之后、`StillImage` 之前），文件保持 `1198` 行以内。
 - **回归单测与交叉编译**：扩展 `test-videotoolbox-avc.py`（校验 `'avc1'` 属性字典与真实 `CVPixelBufferPoolCreate` 默认 `'420v'`、`'avc1'` `'420f'` 转视频范围像素值、4 项色彩／转换属性读写与释放、`-100`/`-12` 边界）与 `test-camera-multi-output.py`（校验 `OUTPUTS == 7`、`PICTURE_OUTPUTS == 5`、`output_index("IntermediateTap") == 2`）；完成全量 ASan+UBSan 宿主单测与 iPhoneOS `arm64e` `-Wall -Wextra -Werror` 交叉编译，待 Wave 5 真机短时录像复测验收。
+
+## 8. Wave 5 实机复测（reuse-w5-r1b）0 视频轨根因与修复（2026-12-27）
+
+Wave 5 实机测试（`reuse-w5-r1b`，`hackios-xnu-userland` `ce76982`）确认 `/System/Library/VideoEncoders/H264H7.videoencoder` 已原生挂载，独立 `/annibale/bin/video_encode_test avc1 1920 1080 30` 稳定通过（`30/30` 帧，`median 4.41 ms`），相机切换至视频模式后取景显示 `高清 RES 30 FPS` 并启动录制计时。但录得的 `IMG_0389.MOV`（`117,474 B`，`5.79 s`）仅含 `aac` 音轨（`274` 采样）与 4 条 `mebx` 元数据轨（`live-photo-info` `174` 采样，即 `30.0 fps`），仍缺少 `vide` 视频轨。
+
+### 8.1 23G90 色彩一致性校验根因链
+
+核对 `reuse-w5-r1b` 日志中 `stream_stop` 输出可见，`s->out[0].delivered`（`PrimaryScaler`）从拍照模式的 `98` 增长到视频模式结束时的 `541`（视频模式共投递 `+443` 帧，无缓冲池枯竭；原代码仅在 `delivered == 0` 时打印首帧规格，隐藏了 `PrimaryScaler` 切入 `1920x1080` 的模式切换）。另核对 `cameracaptured` Mach-O 签名确认其携带 `com.apple.videotoolbox.encode-in-process = true`，编码在进程内直接执行；`emitNodeError` 未触发，因 `BWVideoCompressorNode` 将编码回调错误记入 `BWLimitedGMErrorLogger`（`logErrorNumber:errorString:`，位于 `0x1aec3f5ec`）。
+
+反汇编 23G90 `CMCapture` 与 `VideoToolbox` 定位出每帧被静默丢弃的直接原因：`camera_device.c` 对所有输出硬编码 `kCVImageBufferYCbCrMatrix_ITU_R_601_4`，与高清视频范围输出（`1920x1080` `'420v'`）在编码会话中配置的 `ITU_R_709_2` 冲突：
+
+1. `camera_device.c` 仅声明 `SupportedColorSpaces = @[ @(0) ]`（sRGB），`BWMultiStreamCameraSourceNode::_updateColorSpaceProperties`（`0x1ae9c8024`）调用 `+[BWVideoFormat colorSpacePropertiesForSourceThatSupportsWideColor:NO ...]`（`0x1ae9de240`）返回 `0`，使建图阶段的 `_validateVideoOutputsColorInfo`（`0x1aea1edb8`）跳过校验，视频预览会话得以启动。
+2. 进入录像编码配置时，`BWVideoCompressorNode::didSelectFormat:forInput:`（`0x1aec3d784..0x1aec3d7c8`）按 `(w >= 960 && h >= 540) || (w >= 540 && h >= 960)` 将 `1920x1080` 记为 `_sourceIsHDResolution = 1`。
+3. 随后 `_configureCompressionSession`（`0x1aee1bd24..0x1aee1bd78`）调用 `FigCapturePixelFormatIsFullRange`（`0x1ae9ab91c`）：对全范围 `'420f'` 或标清输入配置 `ITU_R_601_4`，对高清视频范围 `'420v'` 配置 `kVTCompressionPropertyKey_YCbCrMatrix = ITU_R_709_2`（`0x1e5d1e520`），经 `VTCompressionSessionSetProperty`（`0x190647c10..0x190647ce8`）写入 `[session + 0xc8]`。
+4. `VTCompressionSessionEncodeFrameInternal` 在 `0x190362f74` 通过 `CVPixelBufferConformsToAttributes` 后，立即于 `0x190363070` 调用 `vtcs_pixelBufferColorConformsToSession`（`0x190368cc4` -> `0x19061c8bc`），比对输入 `CVPixelBuffer` 的 `CVImageBufferYCbCrMatrix`（`camera_device_stream.inc` 硬编码的 `ITU_R_601_4`）与会话的 `[session + 0xc8]`（`ITU_R_709_2`）。
+5. 两者不相等导致返回 `0`，控制流于 `0x190363084` 跳转至 `0x190363714` -> `0x190648b1c` 拉起 `VTPixelTransferSession` 做 BT.601 到 BT.709 转换；`VTMetalTransferSession` 再次因 `-[MTLDevice newDefaultLibraryWithBundle:error:]` 缺失而失败，全部 `174` 帧在到达 `videotoolbox_avc.mm:encode()` 前被丢弃。独立测试 `video_encode_test.m` 未设置会话色彩属性且输入缓冲无色彩附件，因此未触发该分支。
+
+### 8.2 修复内容与验证
+
+- **`hackios-xnu-userland/userland/src/services/camera_pool_policy.h`**：新增纯 C 色彩策略判定 `annibale_cam_pf_is_video_range`（`'420v'`、`'x420'`、`'x422'`）、`annibale_cam_is_hd`（与 `0x1aec3d784` 一致的 `960x540`／`540x960` 阈值）、`annibale_cam_output_uses_bt709` 与 `annibale_cam_color_space_is_wide`（与 `0x1ae9ad05c` 一致的 `1`/`2`/`5`）。
+- **`hackios-xnu-userland/userland/src/services/camera_isp.h` 与 `camera_isp.c`**：在 `nv12_pair()` 补齐精确 16 位定点 ITU-R BT.709（`Kr=0.2126, Kg=0.7152, Kb=0.0722`）全范围与视频范围 RGB 转 NV12 系数表，提供 `isp_render_nv12_color` 与 `isp_render_still_nv12_color` 入口，保留既有 `isp_render_nv12`／`isp_render_still_nv12` 兼容封装。
+- **`hackios-xnu-userland/userland/src/services/camera_formats_ios26.inc`、`camera_device.c` 与 `camera_device_stream.inc`**：
+  - 用 `colour_attachments_for(color_space, pf, width, height)` 替代单一硬编码 BT.601 附件，覆盖 4 种 SDR 组合（`sRGB`／`P3_D65` x `BT.601`／`BT.709`），与 `+[BWVideoFormat pixelBufferAttachmentsForColorSpaceProperties:]`（`0x1aea92ae8`）及 `BWVideoCompressorNode` 一致。
+  - `VideoOutputsColorInfo` 按各输出已配置的 `PixelFormat`、`Width`、`Height`（缺省回退至 `BufferPool` 属性）逐路返回对应色彩附件；`stream_set_property`/`stream_copy_property` 持久化 `ColorSpace`（原子存储）。
+  - `deliver()` 与 `still_run()` 按输出格式与分辨率设置 `CVPixelBuffer` 色彩附件及 ISP 矩阵（高清 `'420v'` 同步产出 BT.709 像素与 BT.709 附件，`'420f'` 与标清保持 BT.601），并在输出尺寸或像素格式切换时打印 `mode picture given (WxH fourcc bt709|bt601)` 日志。
+- **`hackios-xnu-userland/userland/src/inject/videotoolbox_avc.mm`**：在 `avc_log_err()` 同步以 `dprintf(2, ...)` 输出编码失败日志（仍限 16 条），并在每个会话首帧成功回调后输出一次 `annibale-avc: encode ok`（进程内限 4 次），便于串口日志直接判读真机编码状态。
+- **宿主单测与真机目标编译**：扩展 `test-avc-vui-and-pool.py`、`test-camera-isp-demosaic.py`（18 像素 NEON + 标量尾部 BT.709／BT.601 原色精度校验）、`test-camera-multi-output.py` 与 `test-camera-device-ios26.py`，同步修复 `test-camera-still-pool.py` 的 `picture_buffer` 桩签名；11 项相机与编码宿主单测（ASan+UBSan）与 iPhoneOS `arm64e` `-Wall -Wextra -Werror` 交叉编译全部通过，待 Wave 5B 短时 1080p30 真机录像复测验收。
