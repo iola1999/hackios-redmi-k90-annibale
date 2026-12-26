@@ -71,7 +71,7 @@
 
 ## 4. #31 Type-C 耳机拔出后的音频路由恢复契约
 
-GH `#31` 反馈接入并拔出 Type-C 有线耳机后设备无法识别耳机且系统音频失效直至重启。历史日志（v0.3.3）显示内核 AudioReach 正常排空（`completion_error 0`，写入缓冲为静音），无内核或功放卡死。结合 [Wave 3 USB 与 Type-C 硬件路径分析 §4](2026-12-26-usbc-headset-and-s8-d0-r0.md#4-gh-31-type-c-有线耳机路径分析)，补齐 iOS 音频栈与 HAL 侧的拔出路由恢复契约。
+GH `#31` 反馈接入并拔出 Type-C 有线耳机后设备无法识别耳机且系统音频失效直至重启。历史日志（v0.3.3）显示内核 AudioReach 正常排空（`completion_error 0`，写入缓冲为静音），无内核或功放卡死。结合 [Wave 3 USB 与 Type-C 硬件路径分析 §4](2026-12-26-usbc-headset-and-s8-d0-r0.md#4-gh-31-type-c-有线耳机路径与外放无声根因审计)，补齐 iOS 音频栈与 HAL 侧的拔出路由恢复契约。
 
 ### 4.1 23G90 `VirtualAudio.plugin` 与 `usbaudiodxpc.driver` 拔出回收链
 

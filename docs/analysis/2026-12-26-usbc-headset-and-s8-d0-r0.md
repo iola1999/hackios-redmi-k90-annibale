@@ -8,7 +8,7 @@
 |---|---|---|
 | P25 `xnuloader` 首次插线热插拔 | `loader_06d_usb_hotplug.inc` + `test-loader-usb-hotplug.py`（ASan/UBSan + AArch64 freestanding 编译通过） | Wave 2 合入后接入 `loader_06_usb_entry.inc`／`loader_03_ufs_block_watch.inc`，先在无 XNU 独立固件诊断中核对 `SignalEvent` 中断状态与耗时 |
 | S8 Stage D0／R0／R1 只读 DWC3／SMMU／UCSI 契约 | `AnnibaleUsbDwc3Hw.h` + `test-annibale-usb-dwc3.py`（交叉校验 `s8-usb-stop-report.py`） | 完成 K2 QEMU 与 P33 `#62` 定因，取得真机授权后由只读诊断路径采集 TCSR、GSNPSID、SMMU SID `0x40` 与 UCSI 读数 |
-| GH `#31` Type-C 有线耳机（`fsa4480@42` + UAC 路线） | `annibale_usbc_switch.h` + `test-annibale-usbc-switch.py` + 23G90 `AppleUSBAudio` 依赖闭合实测 | 模拟路径先经 SE3 只读探测核实 `0x42` 芯片 ID 与板级通路；数字路径依赖 S8 之后的 USB Host（xHCI）与音频类传输 |
+| GH `#31` Type-C 有线耳机与外放无声审计（`fsa4480@42` + OTG 保护 + UAC 路线） | `annibale_usbc_switch.h` + `annibale_usbc_diag.h` + `annibale_usbc_switch_sysctl.inc` + OTG 5 V 升压保护（`annibale_charger_mca.inc`／`annibale_battery.c`）+ 3 套宿主测试 + 23G90 `AppleUSBAudio` 依赖闭合实测 | 下轮真机经 `kern.annibale.usbc_state`、`kern.annibale.usbc_switch_probe` 与 `sound_test route` 单次核实 `0x42` 料号、UCSI 伙伴类型、`0x200d`/`0x200e` 读数及路由；数字耳机依赖 S8 之后的 USB Host（xHCI）与音频类传输 |
 
 ## 2. P25 `UsbConfigDxe` 首次插线轮询
 
@@ -58,20 +58,44 @@
 - **`AnnibaleUsbDwc3Platform.h`**：实现设计文档 §5.3 单一所有者状态机（`FW_ACTIVE` 至 `RESET_REQUIRED`）、R1／D1 内核停机与 SMMU 切换序列，以及经由克隆虚表分派的全部 15 个 `AppleUSBXDCI` 平台覆写槽（`0, 1, 7, 14, 86, 87, 179, 227, 267, 268, 269, 270, 275, 277, 278`），确保 `+0x430/+0x438` 映射由基类 `free()` 单次释放、非授权角色禁止 `powerOn()`、非零周期带宽请求自动下电并锁存拒绝。
 - **验证**：`test-annibale-usb-dwc3-core.py` 在 C11／C++17 ASan／UBSan 下模拟完整 USB 2.0 HS 枚举与真实 23G90 280 槽虚表分派，并在真实 XNU 12377 `-Weverything -Werror` 下零警告通过。
 
-## 4. GH `#31` Type-C 有线耳机路径分析
+## 4. GH `#31` Type-C 有线耳机路径与外放无声根因审计
 
-GH `#31` 反馈接入 Type-C 有线耳机后无法识别并导致系统音频失效直至重启。此前日志核查（v0.3.3）显示 ADSP AudioReach 正常排空（`completion_error 0`，用户态写入静音），音频路由回退已随 Wave 2 CoreAudio HAL 修复处理。在物理接口侧，Type-C 耳机分为数字 DAC（UAC）和被动模拟附件两类，硬件与驱动路径完全独立。
+GH `#31` 反馈在 v0.3.3 上接入两副 Type-C 有线耳机时，第一副无反应且扬声器继续外放，换第二副后耳机与扬声器均无声直至重启。逐层核查 v0.3.3 至当前主干代码、K90 设备树（`annibale.dts.gz`）与 `OS3.0.303.0` 原厂驱动后，按实证事实与待实机取证两层定界。
 
-### 4.1 被动模拟附件：`fsa4480@42`（SE3）只读探测
+### 4.1 v0.3.3 实测日志与硬件隔离复核
+
+GH `#31` 附带的 4 行 console 摘录（`annibale: audio: playing` → `stopped after 0.09 s (0 frames not taken by /dev/annibale-audio)` → `daudio: PCM drained: sent 102280 done 102280 backlog 0 inflight 0 completion_error 0` → `annibale-audio: 0.09 s written, 0.00 s of it sound, peak 0% of full scale`）可直接证伪内核音频卡死和功放掉电假设：
+
+- **ADSP AudioReach 与 `/dev/annibale-audio` 未卡死**：`sent == done == 102280`、`backlog 0`、`inflight 0`、`completion_error 0` 说明 ADSP `adsp_apps` GPR 通道及 `SG_PLAY`/`SG_SPEAKER` 排空完好；`annibale_adsp.c` 收到 `PMIC_RTR_ADSP_APPS` 的非电池管理包（UCSI `32779`、Altmode `32782`）后也会立即回复 `GLINK_DONE_REUSE`，不会阻塞 GLINK 接收游标。
+- **静音发生在进入内核之前**：`annibale_audio.c` 的 `audio_play()` 在把样本送给 `reach_audio_sink()` 和 `TFA9866` 之前计算 `stretch_sound` 与 `stretch_peak`。`0.09 s written, 0.00 s of it sound, peak 0% of full scale` 说明用户态 `audiomxd` 仅向 `OBJECT_SPEAKER` 写入了 0.09 秒全零静音并停止；因为所有样本绝对值不超过 8，`annibale_audio_reach.c` 甚至未在该段触发功放上电。
+- **K90 硬件通路隔离**：`annibale.dts.gz` 中 `wcd939x_i2c@e` 为 `disabled`（第 24831 行），声卡声明 `qcom,wcd-disabled = <0x01>`（第 30870 行）与 `qcom,msm-mbhc-usbc-audio-supported = <0x00>`（第 30883 行）；`fsa4480@42` 位于 `qupv3_se3_i2c`（GPIO44/45），与 `tfa98xx_{1,2}`（`qupv3_hub_i2c0`、GPIO64/65、复位 GPIO108/107、`SPK_SW` GPIO67）无共用总线。
+- **供电与按键隔离**：`eusb2-repeater@fd00` 与 `tfa98xx_{1,2}` 共用 `ldob15`（`<0x299>`，1.8 V），但 `annibale_audio_amp.c` 持有 HLOS RPMh VRM HPM 投票，ADSP 无法关断该电源轨；`annibale_buttons.c` 仅读 PMK8550 PON 与 PM8550 GPIO6，无 USB-C 线控引脚连接。
+- **v0.3.3 音频栈侧的一致诱因**：v0.3.3 内核无任何 USB Host／Device／UAC 驱动，`AnnibaleAudio.driver` 未声明 `'jack'`，`mkjobs.py` 屏蔽了 `com.apple.usbaudiod`。两副耳机表现不同的合理路径为：被动模拟耳机或标准 UAC 耳机在无驱动时不触发 iOS 路由变化（对应第一副继续外放）；而国内常见的 5 V OTG 取电蓝牙型 Type-C 耳机在 ADSP 开启 5 V OTG 升压后经蓝牙连接接管音频路由，v0.3.3 尚无 v0.3.5 `#33` 蓝牙音频卡死修复（以及 Wave 2 `#64`/`#41` Siri 16 kHz 与 `mElement` HAL 修复），导致蓝牙音频无声并使音频路由停滞直至重启。该条尚缺完整 `audiomxd`／`bluetoothd` 日志，列为待实机核验项。
+
+### 4.2 已证实的内核缺陷：OTG 5 V 升压误判外接充电与 Buck 写冲突
+
+反汇编 K90 `OS3.0.303.0` `vendor_dlkm/mca_qcom_subpmic_proxy.ko` 证实，插入需要供电的数字 Type-C UFP 耳机（CC 脚 `Rd` 5.1 kΩ）时，ADSP `charger_pd` 会开启 5 V OTG 升压供电，经 `PMIC_RTR_ADSP_APPS` 发送 `MCA_NOTIFY_ENABLE_BOOST`（ID `3`，`qcom_subpmic_notify_cb` `0x220c`）与 `MCA_NOTIFY_OTG_CP_CONFIG`（ID `10`，`0x2504`），并由属性 `0x200d`（`0x18d8`）和 `0x200e`（`0x1888`）回报升压与 OTG 门控实时状态。
+
+K90 设备树 `otg_boost_src = <0x00>`（第 33648、34061 行）与 `register_hboost_event_notifier` 同时表明，OTG 升压与 PMIH010X 触觉升压块（`HAP_BOOST` `0x7f2`）存在板级关联，后续 S8 Host 启用 OTG 供电时需与 `annibale_haptic.c` 协同仲裁。
+
+原 `annibale_battery.c` 与 `annibale_charger_mca.inc` 忽略 `MCA_NOTIFY_ENABLE_BOOST` 且未查询 `0x200d`/`0x200e`：当 OTG 升压将 VBUS 拉至约 5 V 时，`external_power()` 仅凭 `vbus_uv > 4000000` 误判 `state.external = 1` 并向 iOS `AnnibaleBattery` 上报 `ExternalConnected = true`，同时 `pmic_glink_poll_and_control()` 在 OTG 反向供电期间向 ADSP 持续写入 `CHG_ENABLE = 1` 与 `INPUT_SUSPEND = 0`。
+
+本轮已在内核补齐根因修复与零写入只读观测（均已通过宿主 ASan／UBSan 与真实 XNU 12377 `arm64` 编译检查）：
+
+- **`annibale_usbc_diag.h` + `annibale_charger_mca.inc` + `annibale_battery.c`**：跟踪完整负载的 `MCA_NOTIFY_ENABLE_BOOST (3)`／`MCA_NOTIFY_OTG_CP_CONFIG (10)`（短 16 B 通知不清除有效 OTG 标志），并在通知到达或命中“VBUS > 4 V + `XM_UNKNOWN` + `CHGR_DISABLE`”开机带耳机特征时按需轮询 `0x200d`/`0x200e`（正常充电与拔线空闲零额外 GLINK 流量）。确认 OTG 反向供电期间跳过 Buck `CHG_ENABLE=1` 写入、清 `applied_set`，并在无正向充电电流时抑制 `state.external` 误报。
+- **零写入 Type-C 诊断 sysctl（`annibale_usbc_switch_sysctl.inc`）**：在 `annibale_pmic_glink_rx()` 中被动记录 owner `32779`（UCSI）与 `32782`（Altmode）收包并经只读 `kern.annibale.usbc_state` 导出（零 TX、不触发 `notified` 唤醒）；新增按需只读 `kern.annibale.usbc_switch_probe`，仅在显式读取时经 `annibale_usbc_sw_probe_readonly()` 采集 `fsa4480@42` 五个只读寄存器并按位恢复 `GPIO44/45` 的 `CFG` 与 `IO`。
+- **下轮真机单次取证清单（待硬件解锁）**：插拔数字与模拟两副 Type-C 耳机前后各采集一次 `sysctl kern.annibale.usbc_state kern.annibale.usbc_switch_probe kern.annibale.charger_state`、`sound_test route` 与 `oem log`，即可一次确认实际料号（`0xf6` DIO4485 等）、UCSI 伙伴类型、`0x200d`/`0x200e` 读数及路由表现。
+
+### 4.3 被动模拟附件：`fsa4480@42`（SE3）只读探测
 
 根据 `annibale.dts.gz:24802-24840`、`2774-2822`、`30883` 与[外设设计 §8](../plan/2026-12-20-nonstandard-peripherals-design.md#8-type-c-模拟开关)：
 
 - `qupv3_se3_i2c`（`i2c@a8c000`，SDA `GPIO44`／SCL `GPIO45`）在当前 XNU 中无任何驱动占用，与 `hub_i2c0`（`GPIO64/65` 音频功放）、`I2S1` 和 `ldob15` 完全独立。
 - 总线上 `wcd939x_i2c@e`（phandle `0x516`）为 `disabled`，`fsa4480@42`（phandle `0x517`）为 `ok`；同时声卡节点声明 `qcom,msm-mbhc-usbc-audio-supported = <0x00>`。
 - `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_usbc_switch.h` 提供严格的只读 5 寄存器探测函数（仅读 `0x00` ID、`0x04` Enable、`0x05` Select、`0x06` Status0、`0x07` Status1，零 I2C 写入），探测前后无条件保存并按位恢复 `GPIO44/45` 的 TLMM 配置寄存器。识别 `0xf6`（K90 `fsa4480-i2c.ko` 匹配的 `DIO4485`）、`0x09`（`FSA4480`）、`0xf1`（`HL5280`）、`0x12`（`WAS4780`）或未知型号，并把 DP AUX 状态（`0x07 == 0x1c/0x23`）与 USB2／音频路由分开判读。
-- 在真机确认 `0x42` 实际料号、上电初值、UCSI `AudioAccessory (6)` 上报以及 WCD939x／ADSP 模拟输入输出通路前，禁止写入 `0x04/0x05` 切换开关。
+- 在真机经 `kern.annibale.usbc_switch_probe` 确认 `0x42` 实际料号、上电初值、UCSI `AudioAccessory (6)` 上报以及 WCD939x／ADSP 模拟输入输出通路前，禁止写入 `0x04/0x05` 切换开关。
 
-### 4.2 数字 Type-C 耳机（UAC）：23G90 依赖闭合与两条实现路线
+### 4.4 数字 Type-C 耳机（UAC）：23G90 依赖闭合与两条实现路线
 
 数字 Type-C 耳机或音频转接器内置 USB DAC，在 UCSI 报告 `partner_type == 2 (UFP)` 或 `4 (PoweredCable+UFP)`，绝不能切换 `fsa4480` 至模拟模式。实测本地 23G90 `kernelcache.release.v57.macho` 的 `__PRELINK_INFO` 与 `LC_FILESET_ENTRY` 闭合体积如下：
 
