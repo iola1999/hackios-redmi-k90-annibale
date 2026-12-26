@@ -15,7 +15,7 @@
 | 特性开关回归风险 | `com.apple.fileindexerd` | `23G90` 因缺失 `FileIndexer/IndexerDaemon` 开关默认 `Disabled=True`，尚未生成 | ✅ 显式加入 `DENY`，防后续开关变化引入 `ENODEV` 循环 |
 | 变体 plist 遮蔽 | `_LimitLoadToVariant` 为 `IsDarwinOS` 或 `HasFactoryContent` 的 4 份 plist | `*.darwinos.plist` 按字典序排在 `.plist` 之前，导致 `package.py` 注册 DarwinOS 变体并跳过真实 iOS `sysdiagnose`/`corerepaird` | ✅ 已在 `mkjobs.py --rest` 过滤非标准 iOS 变体 |
 | K90 原生蓝牙链路 | `com.apple.accessibility.heard`、`com.apple.cloudpaird` | K90 真机日志显示 `bluetoothd`、`audioaccessoryd` 与 `heard` 均单次正常签到，无重启循环 | ✅ 保持放行并加回归断言 |
-| Jetsam 数据库缺失 | `com.apple.jetsamproperties.V57.plist` | `stage0.c` 与 `init_mount.inc` 以非 union `bindfs` 覆盖 `/System/Library/LaunchDaemons`，隐藏系统卷原文件，导致 `launchd` 置空 `hw.mempath` 且 `RunningBoard` 无法载入数据库 | ⚠️ Stage 1 已完成 `mkcache.py` 排除与 `package_jetsam.py` 辅助模块；Stage 2 待 `build.sh` 与 `package.py` 合流后接入 |
+| Jetsam 数据库缺失 | `com.apple.jetsamproperties.V57.plist` | `stage0.c` 与 `init_mount.inc` 以非 union `bindfs` 覆盖 `/System/Library/LaunchDaemons`，隐藏系统卷原文件，导致 `launchd` 置空 `hw.mempath` 且 `RunningBoard` 无法载入数据库 | ✅ 已通过 `mkcache.py`、`package_jetsam.py`、`userland/build.sh` 与 `tools/k90auto/package.py` 全链路接入 |
 
 ## 2. 无 SEP 守护进程与变体遮蔽分析
 
@@ -76,13 +76,14 @@
 - `com.annibale.*` 自定义守护进程（`input26`、`orientd`、`settingsd`、`trollstore`、`wifi`、`demo`）均未声明 `EnablePressuredExit: true`，不会进入 clean 态触发 `Daemon.Global` 的 `InactiveHardMemoryLimit = 6 MB`，其 `ActiveSoftMemoryLimit = 6 MB` 仅在系统内存不足时作为软指标参与排序；其中 `input26-service` 仅创建 2 个线程，远低于 `ThreadLimit = 32`。
 - 原版 `/System/Library/xpc/launchd.plist` 的 `LaunchDaemons` 字典不包含 `jetsamproperties` 条目，因此必须同步修改 [mkcache.py](../../hackios-xnu-userland/userland/mkcache.py) 排除 `com.apple.jetsamproperties.*` 前缀，确保该文件仅作为配置文件存在于 `/System/Library/LaunchDaemons/`，不会作为守护进程任务进入 `launchd` 缓存。
 
-为避免与并行评审中的 `userland/build.sh` 与 `tools/k90auto/package.py` 产生编辑冲突，本次按两阶段落地。
+本次改动按两个独立提交落地并全部完成接入。
 
-- **Stage 1（已完成）**：更新 `mkjobs.py`（禁用 `lskdd`/`lskdP7d`/`fairplayd.{A2,T2}`/`fileindexerd` 并过滤非标准 iOS `_LimitLoadToVariant`）、更新 `mkcache.py`（跳过 `com.apple.jetsamproperties.*`）、新增 [package_jetsam.py](../../tools/k90auto/package_jetsam.py) 校验与拷贝模块，并补齐 `test_mkjobs.py` 与 `test-package-jetsam.py` 宿主回归。
-- **Stage 2（待前置提交合入后接入）**：在 `userland/build.sh` 与 `tools/k90auto/package.py` 调用 `package_jetsam` 完成实机镜像打包（保持 `package.py <= 1200` 行），并在 `annibale_mic.c` 前置音频改动合入后追加 `annibale_mic.c:820` 空闲唤醒修复。
+- **Stage 1（已合入）**：更新 `mkjobs.py`（禁用 `lskdd`/`lskdP7d`/`fairplayd.{A2,T2}`/`fileindexerd` 并过滤非标准 iOS `_LimitLoadToVariant`）、更新 `mkcache.py`（跳过 `com.apple.jetsamproperties.*`）、新增 [package_jetsam.py](../../tools/k90auto/package_jetsam.py) 校验与拷贝模块，并补齐 `test_mkjobs.py` 与 `test-package-jetsam.py` 宿主回归。
+- **Stage 2（已完成）**：在 `annibale_mic.c`（`32ac7bdc`）将 `mic_capture_thread()` 空闲等待改为无周期定时器的事件驱动 `assert_wait()`；在 `userland/build.sh` 以 `0644` 权限复制 `com.apple.jetsamproperties.*.plist` 到 `root/LaunchDaemons/`，并在 `tools/k90auto/package.py` 接入 `package_jetsam.stage_jetsam_properties()` 与 `verify_jetsam_properties_staged()`（保持 `package.py <= 1200` 行，清单记录 `jetsam_properties`）。
 
 ## 5. 宿主验证结果与待上机核查项
 
 - ✅ `python3 -m unittest -v hackios-xnu-userland/userland/test_mkjobs.py`：13/13 成功，覆盖无 SEP 屏蔽、蓝牙与 `fairplaydeviceidentityd` 保留、非标准 iOS 变体过滤以及 `mkcache.py` 排除 `jetsamproperties`。
-- ✅ `python3 tools/run-host-tests.py package-jetsam package-weatherd-urlsession package-bluetooth package-control package-native-containers` 与实盘 `23G90` `--ios-rootfs` 验证全部成功；实测 `23G90` 生成 557 份按需 plist 且 `com.apple.jetsamproperties.V57.plist` 通过 `Version4` 结构、`0644` 权限与缓存隔离校验。
-- 🔍 待 Stage 2 合入并完成真机打包后，在 K90 上核查四项实机指标：`sysctl hw.mempath` 返回 `/System/Library/LaunchDaemons/com.apple.jetsamproperties.V57.plist`、`RunningBoard` 日志无 `Unable to load jetsam database!`、`/usr/libexec/jetsam_priority` 显示 V57 优先级与内存上限生效、以及 `kern.memorystatus.reaper_stats_*` 在长驻后正常统计回收。
+- ✅ `python3 tools/run-host-tests.py package-jetsam package-bluetooth package-control package-native-containers test-ui`、`test-package-weatherd-urlsession.py --ios-rootfs` 与 `bash -n hackios-xnu-userland/userland/build.sh` 全部成功；实测 `23G90` 生成 557 份按需 plist，`com.apple.jetsamproperties.V57.plist` 通过 `Version4` 结构、`0644` 权限与缓存隔离校验。
+- ✅ `annibale_mic.c` 空闲唤醒修复（`32ac7bdc`）：`5/5` 音频／麦克风／空闲唤醒宿主测试（含 11 项 ASan+UBSan 变异校验）与 XNU 12377 `arm64` `-Wshadow -fsyntax-only` 全部成功。
+- 🔍 待下一轮真机打包后，在 K90 上核查四项实机指标：`sysctl hw.mempath` 返回 `/System/Library/LaunchDaemons/com.apple.jetsamproperties.V57.plist`、`RunningBoard` 日志无 `Unable to load jetsam database!`、`/usr/libexec/jetsam_priority` 显示 V57 优先级与内存上限生效、以及 `kern.memorystatus.reaper_stats_*` 在长驻后正常统计回收。

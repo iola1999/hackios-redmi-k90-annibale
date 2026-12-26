@@ -35,7 +35,7 @@ import subprocess
 import sys
 import zlib
 
-import package_bluetooth, package_control, package_touchid, package_video
+import package_bluetooth, package_control, package_jetsam, package_touchid, package_video
 from package_diagnostics import enabled_probes, extension_environment
 
 HERE = Path(__file__).resolve().parent        # tools/k90auto/
@@ -993,9 +993,8 @@ def main():
     if MSAA:
         add_msaa(dest)
     cache = add_extra_jobs(dest)
-    rest_added = []
-    if REST:
-        cache, rest_added = add_rest_jobs(dest, cache)
+    cache, rest_added = add_rest_jobs(dest, cache) if REST else (cache, [])
+    jetsam_staged = package_jetsam.stage_jetsam_properties(WORKSPACE / "ios26/rootfs", dest / "LaunchDaemons")
     if ANNIBALE_DIAG:
         cache = add_diag(dest, cache)
         # add_diag rewrote this job too; the assertion further down compares the packed plist with
@@ -1042,7 +1041,7 @@ def main():
              | ({"/lib/libannibale-ax.dylib"} if AX_PROCESSES else set()) | ({"/lib/libannibale-statusbar.dylib"} if STATUSBAR_PROCESSES else set())
              | ({"/lib/libannibale-mescal.dylib"} if MESCAL else set())
              | ({"/lib/libannibale-vt.dylib"} | package_video.H264H7_PATHS) - set(before)
-             | {"/LaunchDaemons/" + name for name in rest_added}
+             | {"/LaunchDaemons/" + name for name in rest_added} | ({"/LaunchDaemons/" + name for name in jetsam_staged} - set(before))
              | ({"/etc/env"} | {"/etc/env/" + name for name in EXT_ENV} if EXT_ENV else set())
              # build.sh stages the AIR library only when build-air.py had already written it
              | ({"/lib/libannibaleair.dylib"} - set(before)))
@@ -1082,7 +1081,7 @@ def main():
                 *(["/fw", "/fw/" + IRIS_FW_FILE] if IRIS_FW else []),
                 # the two jobs below change this directory's own times as well
                 "/LaunchDaemons", *["/LaunchDaemons/" + name for name in EXTRA_JOBS if name not in JOBS_DROP],
-                *["/LaunchDaemons/" + name for name in rest_added],
+                *["/LaunchDaemons/" + name for name in rest_added], *["/LaunchDaemons/" + name for name in jetsam_staged],
                 # the diagnostic switch rewrites the two jobs whose processes load the driver
                 *(["/LaunchDaemons/" + name for name in MSAA_JOBS] if ANNIBALE_DIAG else []),
                 *{"/LaunchDaemons/" + name for name, _, _ in JOB_ENV},
@@ -1100,6 +1099,7 @@ def main():
     assert bodies["/etc/rc.jobs"] == jobs
     assert plistlib.loads(bodies["/" + JOB]) == job
     cache = plistlib.loads(bodies["/xpc/launchd.plist"])
+    package_jetsam.verify_jetsam_properties_staged(after, cache, jetsam_staged)
     assert cache["LaunchDaemons"][CACHE_KEY] == job, "the launchd cache and the job plist disagree"
     assert job["EnvironmentVariables"]["ANNIBALE_SB_METAL"] == "1"
     if ICON_METAL:
@@ -1157,7 +1157,7 @@ def main():
         "skeleton_appended": appended, "jobs_dropped": sorted(JOBS_DROP), "job_env": [f"{n}:{k}={v}" for n, k, v in JOB_ENV],
         "ext_env": [f"{n}:{s}" for n, settings in EXT_ENV.items() for s in settings],
         "jobs_effective": jobs_effective, "jobs_effective_count": len(jobs_effective),
-        "rest": REST, "rest_added_count": len(rest_added), "rest_allow": REST_ALLOW, "rest_deny": REST_DENY,
+        "rest": REST, "rest_added_count": len(rest_added), "rest_allow": REST_ALLOW, "rest_deny": REST_DENY, "jetsam_properties": jetsam_staged,
         **({"thermalmonitord": True} if THERMALMONITORD else {}),
         "annibale_diag": ANNIBALE_DIAG, **({"bb_patch_comm_center": True} if BB_PATCH_COMM_CENTER else {}), **({"bb_inject": True} if os.environ.get("BB_INJECT", "1") == "1" else {}), **({"mescal": True, "mescal_dylib_sha256": after["/lib/libannibale-mescal.dylib"]["sha256"], "sapd_sha256": sapd_sha} if MESCAL else {}),
         "wifi_fw": {name: sha(WIFI_FW_DIR / name) for name in WIFI_FW_FILES}

@@ -132,6 +132,22 @@ class PackageJetsamTest(unittest.TestCase):
             package_jetsam.verify_jetsam_properties_staged(after, cache, staged)
             self.assertIn("/System/Library/LaunchDaemons/com.apple.sysdiagnose.plist", cache["LaunchDaemons"])
 
+    def test_build_sh_and_package_py_wiring(self):
+        pkg_src = (ROOT / "tools/k90auto/package.py").read_text()
+        self.assertLessEqual(len(pkg_src.splitlines()), 1200)
+        self.assertIn("package_jetsam.stage_jetsam_properties", pkg_src)
+        self.assertIn("package_jetsam.verify_jetsam_properties_staged", pkg_src)
+        self.assertIn('"jetsam_properties": jetsam_staged', pkg_src)
+
+        bsh_path = ROOT / "hackios-xnu-userland/userland/build.sh"
+        bsh_src = bsh_path.read_text()
+        jp_pos = bsh_src.find("com.apple.jetsamproperties.*.plist")
+        mkcache_pos = bsh_src.find("./mkcache.py")
+        self.assertGreater(jp_pos, 0)
+        self.assertGreater(mkcache_pos, jp_pos)
+        self.assertIn('install -m 0644 "$_jp" root/LaunchDaemons/', bsh_src)
+        subprocess.run(["bash", "-n", str(bsh_path)], check=True)
+
 
 if __name__ == "__main__":
     unittest.main()
