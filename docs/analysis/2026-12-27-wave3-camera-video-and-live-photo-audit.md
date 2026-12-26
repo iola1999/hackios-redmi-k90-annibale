@@ -192,4 +192,33 @@ Wave 5 实机测试（`reuse-w5-r1b`，`hackios-xnu-userland` `ce76982`）确认
   - `VideoOutputsColorInfo` 按各输出已配置的 `PixelFormat`、`Width`、`Height`（缺省回退至 `BufferPool` 属性）逐路返回对应色彩附件；`stream_set_property`/`stream_copy_property` 持久化 `ColorSpace`（原子存储）。
   - `deliver()` 与 `still_run()` 按输出格式与分辨率设置 `CVPixelBuffer` 色彩附件及 ISP 矩阵（高清 `'420v'` 同步产出 BT.709 像素与 BT.709 附件，`'420f'` 与标清保持 BT.601），并在输出尺寸或像素格式切换时打印 `mode picture given (WxH fourcc bt709|bt601)` 日志。
 - **`hackios-xnu-userland/userland/src/inject/videotoolbox_avc.mm`**：在 `avc_log_err()` 同步以 `dprintf(2, ...)` 输出编码失败日志（仍限 16 条），并在每个会话首帧成功回调后输出一次 `annibale-avc: encode ok`（进程内限 4 次），便于串口日志直接判读真机编码状态。
-- **宿主单测与真机目标编译**：扩展 `test-avc-vui-and-pool.py`、`test-camera-isp-demosaic.py`（18 像素 NEON + 标量尾部 BT.709／BT.601 原色精度校验）、`test-camera-multi-output.py` 与 `test-camera-device-ios26.py`，同步修复 `test-camera-still-pool.py` 的 `picture_buffer` 桩签名；11 项相机与编码宿主单测（ASan+UBSan）与 iPhoneOS `arm64e` `-Wall -Wextra -Werror` 交叉编译全部通过，待 Wave 5B 短时 1080p30 真机录像复测验收。
+- **宿主单测与真机目标编译**：扩展 `test-avc-vui-and-pool.py`、`test-camera-isp-demosaic.py`（18 像素 NEON + 标量尾部 BT.709／BT.601 原色精度校验）、`test-camera-multi-output.py` 与 `test-camera-device-ios26.py`，同步修复 `test-camera-still-pool.py` 的 `picture_buffer` 桩签名；11 项相机与编码宿主单测（ASan+UBSan）与 iPhoneOS `arm64e` `-Wall -Wextra -Werror` 交叉编译全部通过。
+
+## 9. Wave 5B 实机复测（reuse-w5b-r3b）AVCaptureMultiCamSession 预设拒绝根因与修复（2026-12-27）
+
+Wave 5B 实机复测（`reuse-w5b-r3b`，`hackios-xnu-userland` `708e25f`）中新增的串口诊断日志捕获了 `IMG_0393.MOV`（`104,336 B`，`5.11 s`，仅含 `242` 帧 `aac` 与 4 条 `mebx` 轨）缺少 `vide` 轨的直接报错链：相机进入拍照模式后以 `format 16` 启动（`PrimaryScaler` `1608x1206 420f bt601`），切入视频模式后在 `123.827 s` 切到 `format 5`（`Photo` 全传感器格式），随后 `PrimaryScaler` 投递 `4032x3024 420f bt601`、`SecondaryScaler` 投递 `1608x1206 420f bt601`，`H264H7.videoencoder`（`videotoolbox_avc.mm:start()`）按尺寸上限拒绝 `size=4032x3024` 并返回 `err=-12902 detail=dims`。
+
+### 9.1 23G90 CameraUI 与 AVFCapture 根因链
+
+反汇编 23G90 `CameraUI` 与 `AVFCapture` 定位出视频模式滞留在拍照 `12MP`（`4032x3024`）格式的精确条件链：
+
+1. `CAMCaptureCapabilities::initWithHostProcess:`（`0x1a51cebe0..0x1a51cec20`）读取 `AVGestaltGetBoolAnswer("AVGQ6HD7ZNZD33DG7SG4DOHIPW4SUQ")` 与特性开关 `Camera/FRSV`（Front-Rear Simultaneous Video）。由于 V57（iPhone 18,3）静态布尔表将该键置为 `YES`，相机将 `_useMultiCamSession`（`[x19, #0xa]`）与 `_frontRearSimultaneousVideoSupported`（`[x19, #0x49]`）设为 `1`，在 `CAMCaptureEngine` 初始化时（`0x1a502ff94`）创建 `AVCaptureMultiCamSession` 替代 `AVCaptureSession`。
+2. `AVCaptureMultiCamSession::canSetSessionPreset:`（`0x1ab032058`）仅对 `AVCaptureSessionPresetInputPriority` 返回 `YES`，对 `AVCaptureSessionPresetHigh`、`AVCaptureSessionPreset1920x1080` 等预设均返回 `NO`。拍照模式（`_photoBasedModeDeviceFormatWithCaptureSession:`，`0x1a50bc574`）针对 `useMultiCamSession` 显式调用 `[session deviceFormatForSessionPreset:AVCaptureSessionPresetPhoto device:]` 解析出 `12MP`（`4032x3024`）格式并执行 `[device setActiveFormat:]`。
+3. 切入视频模式时，`avfcapture_caps.inc` 已将 `AVGQCameraHDR10BitVideoCaptureMaxFPS` 清零以匹配 K90 8-bit SDR 硬件，使 `CAMCaptureCapabilities::isHDR10BitVideoSupported` 返回 `0`。`CAMUserPreferences::colorSpaceForMode:1`（`0x1a50e7dbc`：`orn w8, w22, w26; and x25, x8, #1`）在 `HDR10BitVideoEnabled || !isHDR10BitVideoSupported` 成立时返回 `colorSpace = 1`。
+4. `AVCaptureDevice(CAMDebugging)::cameraVideoFormat:orPreset:...`（`0x1a5161f90`：`0xd >> 1 = 0b110`，bit 0 为 `0`）对 `colorSpace = 1` 且 `videoConfiguration = 0` 返回 `format = nil`、`preset = AVCaptureSessionPresetHigh`（映射 `V57/AVCaptureSession.plist` 的 `1080p30`、`Video-FullSensor-FES-30`、`format 15`）。
+5. `CAMModeAndDeviceCommand`（`0x1a503c574..0x1a503c5ec`）随后调用 `[session canSetSessionPreset:AVCaptureSessionPresetHigh]`，在 `AVCaptureMultiCamSession` 上返回 `NO`，跳过 `setSessionPreset:` 与 `setActiveFormat:`，使 `activeFormat` 停留在拍照模式的 `12MP`（`4032x3024`）；挂载 `AVCaptureMovieFileOutput` 后，`CMCapture` 以 `format 5` 配置 `PrimaryScaler = 4032x3024` 并触发编码器 `-12902 detail=dims`。
+
+K90 内核驱动 `/dev/annibale-camera` 单次仅允许一路活动传感器打开（并发打开返回 `EBUSY`），硬件不支持前后摄并发 MultiCam，V57 静态布尔表声明 FRSV／MultiCam 与真实硬件不符。
+
+### 9.2 后台 `cameracaptured` 152 MB 水位核查
+
+核对 Wave 5B `reuse-w5b-r1` 与 `reuse-w5b-r2` 串口日志确认：所有后台 `process cameracaptured [PID] crossed memory high watermark (152 MB); EXC_RESOURCE` 均发生在相机会话未启动阶段（日志均为 `stream: stop (0 frames, 0 pictures given)`，`camera_pool_policy.h` 未分配任何相机缓冲池）；越线前 `cameracaptured` 执行后台延迟图像处理与 Metal 着色器预热（`annibaledrawable` 导入 20 张 `1776x1344` `'L00h'` 与 `380x380` `'2C0h'` 纹理、`ir3 cache 320 hits`、`fd bo stats made=364`），前台启动相机运行 `reuse-w5b-r3`／`r3b` 时全程单 PID 稳定运行、无重启。
+
+### 9.3 修复内容与验证
+
+- **`hackios-xnu-userland/userland/src/inject/avfcapture_caps.inc`**：
+  - 将 `annibale_avf_decode_int_dict_slot` 泛化为 `annibale_avf_decode_dict_slot`，以相同的 4 条 ARM64 指令序列校验同时解码 `AVGestaltGetIntegerAnswer`（`0x1aaf81c70 -> 0x1ed0b34d0`）与 `AVGestaltGetBoolAnswer`（`0x1aaf7b5a0 -> 0x1ed0b34d8`），不匹配时安全回退。
+  - 在整数表对齐中补全全部 6 个 4K 帧率键（追加 `AVGQBravoCameraVideoCapture4kMaxFPS`、`AVGQSuperBravoCameraVideoCapture4kMaxFPS` 与 `AVGQRearFacingCameraHFRVideoCapture4kMaxFPS`），保留 1080p 与 720p 键不变。
+  - 新增 `annibale_avf_align_bool_dict()`，在无硬件 HEVC 编码器（同期清零 `AVGQCameraHDR10BitVideoCaptureMaxFPS`）时将 `AVGQ6HD7ZNZD33DG7SG4DOHIPW4SUQ` 与 `AVGQCaptureSessionSupportsMultiCamCapture` 置为 `kCFBooleanFalse`，保留 `AVGQHEVCEncodingCapability`（保护 HEIC 拍照）等其余布尔项，并打印 `int`/`bool`/`hdr10`/`frsv` 对齐计数日志。
+- **`hackios-xnu-userland/tools/tests/test-camera-video-caps.py`**：新增 23G90 `AVGestaltGetBoolAnswer` 14 字精确指令解码、指令篡改失败回退、全部 6 个 4K 键清零与布尔表 MultiCam／FRSV 对齐测试（ASan+UBSan）。
+- **验证结果**：`test-camera-video-caps.py` 与其余相机／编码宿主单测（ASan+UBSan）及 iPhoneOS `arm64e` `-Wall -Wextra -Werror` 交叉编译全部通过。
