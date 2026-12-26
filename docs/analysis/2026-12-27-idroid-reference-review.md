@@ -107,7 +107,7 @@ K90 本身保留已 root 的原厂 Android 双系统，具备两条渐进路线�
 
 - **一键脱敏诊断包**：`iDroid` 通过应用内「Share logs」菜单一键打包脱敏诊断 ZIP，并要求 bug 报告必须附带日志。本项目正在推进 [AnnibaleControl.app 设计](../plan/2026-12-27-ios-control-app-design.md)，建议在应用内增加同类入口，汇总版本哈希、`annibale-settingsd` 配置、内核 `dmesg`/panic 摘要与关键 `sysctl` 读数，并按[隐私提交约束](../../AGENTS.md#3-隐私信息提交约束)自动剔除序列号、IMEI、Wi-Fi 名称与内网地址。
 - **IPA 静态预检**：`iDroid` 的 `scripts/ipa-preflight.py` 在安装前静态检查 ZIP 成员名 NUL 注入、符号链接逃逸、Mach-O arm64 切片与 `LC_ENCRYPTION_INFO(_64)` 加密标志。将该检查逻辑引入本项目安装工具或辅助排障流程，可提前拦截加密包与损坏包，减少 `UX-15` 等无效排障。
-- **双系统文件互通与官网自动化**：`iDroid` 的 `guest/share/Folder.m` 通过 `NSFileProviderExtension` 将共享目录原生接入 iOS「文件」App，后续若在 K90 双系统间增加 UFS 共享交换区或只读挂载 Android 媒体目录，可采用相同前端形态。其 `site/` 与 `scripts/build-site.py` 从 GitHub Releases 自动生成双语主页与更新说明的做法也可供后续参考。
+- **双系统文件互通**：`iDroid` 的 `guest/share/Folder.m` 通过 `NSFileProviderExtension` 将共享目录原生接入 iOS「文件」App，后续若在 K90 双系统间增加 UFS 共享交换区或只读挂载 Android 媒体目录，可采用相同前端形态。
 
 ## 5. 工程化、测试体系与开源协作
 
@@ -117,7 +117,7 @@ K90 本身保留已 root 的原厂 Android 双系统，具备两条渐进路线�
 - **抗温控波动的交替性能对比与帧间隔分析**：`scripts/bench-compare.py` 按 `BASE HEAD HEAD BASE` 交替运行 N 轮，要求中位数和最快轮同时退化超过阈值才判回归并生成 Markdown 摘要，可消除 SM8750 温控限频造成的单轮误差（对应 `P22`、`G27`）。`gpu/perf/present.py` 与 `gpu/perf/gaps.py` 对 ≥ 50 ms 与 ≥ 100 ms 长帧、中位数和 P95 间隔的分析方法可并入 [round-stats.py](../../tools/round-stats.py) 或 `tools/k90auto/`。
 - **单命令日志自动分诊**：`scripts/triage-log.sh` 将长运行日志汇总为一屏统计表，按进程崩溃（信号与 PC 聚类）、`abort_with_payload` 及异常文本分组，并单独统计外部 `SIGKILL`、GPU 降级、Jetsam 回收和重启原因。在 `tools/k90auto/` 中编写面向 XNU 与 `oem log` 的等价分诊脚本，可缩短多轮测试后的日志人工排查时间。
 - **契约文档分级与统一编号注册表**：`docs/layers.md` 将契约严格区分为 `Today`（绑定现行代码）与 `Planned`（未实现规划），并通过 `docs/contracts/numbers.toml` 集中分配协议魔数与通道编号供 CI 校验；`AGENTS.md` 控制在 168 行，通过路由表按需引导阅读专题文档。本项目可借鉴单一注册表机制集中登记 `kern.annibale.*` sysctl、自定义 IOKit selector、notify 通道与 `darwin_nvram` 分区偏移，避免多仓或并行改动产生编号冲突。
-- **AI 辅助开源 Issue 分诊、PR 审查与许可扫描**：`.github/prompts/codex-issue-triage.md` 与 `.github/prompts/codex-pr-review.md` 采用只读分析加 workflow 结构化发帖的信任隔离，并配合 `KNOWN-ISSUES.md` 自动提醒补齐日志与归类重复问题；`scripts/source-terms.py` 可自动扫描源码树提取未标 SPDX 的版权与许可声明生成 `NOTICES`，适合本项目发版前核查 Mesa、ath12k 等第三方组件合规。
+- **AI 辅助开源 Issue 分诊、PR 审查与许可扫描**：`.github/prompts/codex-issue-triage.md` 与 `.github/prompts/codex-pr-review.md` 采用只读分析加 workflow 结构化发帖的信任隔离，自动提醒补齐日志与归类重复问题；`scripts/source-terms.py` 可自动扫描源码树提取未标 SPDX 的版权与许可声明生成 `NOTICES`，适合本项目发版前核查 Mesa、ath12k 等第三方组件合规。
 - **iOS 27 升级前瞻（ENG-12、ENG-17）**：本项目当前专注 iOS 26.6.2，见 [ENG-12 评估](2026-12-01-rca-eng12-ios27-abi.md)。后续启动 iOS 27 升级时，`iDroid` 已在 `24B156` 上跑通的 `bluetoothd` Skywalk user pipe A2DP、新版 `launchd` 服务集与 PosterBoard／Camera SPI 变更可直接作为对照基线。
 
 ## 6. 不建议照搬的部分
@@ -134,4 +134,4 @@ K90 本身保留已 root 的原厂 Android 双系统，具备两条渐进路线�
 
 1. **近期（紧扣当前未结主线）**：在 `annibalemetal_prewarm.inc` 补充 `current`/`quarantine` 崩溃隔离与编译队列避让；核查 `air_entry.inc` compute `threadgroup` 内存清零及 `DontCare` 附件语义（对应 `G29`、`G37`、`G38`）；对照 `H264H7.videoencoder` 原生路径与四项编码契约推进 `M10`、`P17`、`P26`；补充本仓的日志分诊脚本与交替基准对比脚本。
 2. **中期（体验与回归体系完善）**：打通前置色温传感器、selector 55 与硬件 PCC 实现原生原彩显示与夜览；在 `AnnibaleControl.app` 纳入一键导出脱敏诊断包与 IPA 静态预检；将 APFS 写路径与 `AnnibaleMetal` 的 Mac 对照测试固化为类 `tests/abi/` 回归集，并评估冷启动大核提速与 `FramePhase` 自适应相位。
-3. **中长期（生态与维护降本）**：优化固件制备工具的分发形态并评估 Android 侧双系统安装／升级向导 App；引入基于 `KNOWN-ISSUES.md` 的自动 Issue 分诊与第三方许可扫描脚本。
+3. **中长期（生态与维护降本）**：优化固件制备工具的分发形态并评估 Android 侧双系统安装／升级向导 App；引入自动 Issue 分诊与第三方许可扫描脚本。

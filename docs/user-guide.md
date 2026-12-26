@@ -1,10 +1,10 @@
 # 体验说明
 
-功能问题与后续验收集中在[待办目录](backlog/README.md)，当前项目状态见[进度表](plan/2026-10-23-tracking.md)。
+当前开放问题见 [GitHub Issues](https://github.com/iola1999/hackios-redmi-k90-annibale/issues)，项目进度见[进度表](plan/2026-10-23-tracking.md)。
 
 本文面向想在自己的 REDMI K90 上体验 iOS 26 的用户：从 Release 下载预构建包，在电脑上用自己的 IPSW 和手机固件合成引导镜像，再划分分区、写入系统盘并刷入引导镜像。全程不需要 Xcode 和 Docker。
 
-项目仍在实验阶段，目前只在一台 256 GB 的 K90 上验证过。写分区和刷机有风险，开始前请备份个人数据。
+项目处于实验阶段，目前只在一台 256 GB 的 K90 上验证过。写分区和刷机有风险，开始前请备份个人数据。
 
 ## 1. 交给 AI Agent
 
@@ -179,4 +179,4 @@ Android 系统更新对双系统的影响分三种情况。
 - 锁屏密码与屏下指纹仅保护系统界面。K90 没有 Apple SEP，iOS 数据卷未启用原生文件数据保护，请勿依靠锁屏密码或指纹防止离线读取。[验证范围](analysis/2026-12-19-s33-passcode-ratchet.md)
 - 熄屏时五指退出手势无效，先点亮屏幕再操作。
 - 只在一台 256 GB 测试机上完成完整验证；其他容量或屏幕批次的机器切分区前先按第 7 步用 `loader-shell.img` 检查显示。
-- 完整已知问题清单与硬件边界见[已知问题与硬件限制](../KNOWN-ISSUES.md)，功能完成情况见 [README](../README.md)，排查方法见[排查与协作手册](plan/debugging-and-collaboration.md)。
+- 当前开放问题见 [GitHub Issues](https://github.com/iola1999/hackios-redmi-k90-annibale/issues)，功能完成情况见 [README](../README.md)，排查方法见[排查与协作手册](plan/debugging-and-collaboration.md)。

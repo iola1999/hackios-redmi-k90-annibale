@@ -27,7 +27,7 @@ git tag --sort=-creatordate | head -n 10
 
 按报告涉及的问题范围定向查阅以下文件：
 
-- [KNOWN-ISSUES.md](../../KNOWN-ISSUES.md)：硬件支持范围、项目边界、当前开放问题编号与日志反馈要求。
+- [README.md](../../README.md) 与 [docs/user-guide.md](../../docs/user-guide.md)：硬件支持范围、项目边界与使用步骤。
 - [CHANGELOG.md](../../CHANGELOG.md)：各版本发布内容、升级步骤与对应 PR／Issue 编号。
 - [docs/backlog/experience-and-performance.md](../../docs/backlog/experience-and-performance.md)：K90 体验与性能问题编号（`Gxx`/`Mxx`/`Pxx`/`Sxx`/`UX-xx`）及验收范围。
 - 发布后提交与历史 Issue：运行 `git log --oneline <LATEST_TAG>..HEAD` 核对主干已合入但尚未发版的修复；用 `gh issue list -R "$repo" --state all --search "<keywords> in:title,body" --limit 20 --json number,title,state,stateReason,labels` 查重，优先以维护者（`OWNER`/`MEMBER`/`COLLABORATOR`）回复为准。
@@ -42,7 +42,7 @@ git tag --sort=-creatordate | head -n 10
 - `duplicate`：现象与根因均与已有 Issue（`duplicate_of`）一致，优先指向开放中的主跟踪 Issue。`high` 要求症状匹配且存在共同报错行、崩溃模块、版本区间或明确硬件特征。在最新正式版上复现已关闭问题属于回归，应判 `bug`。
 - `fixed`：已在高于反馈者版本的正式 Release（`fixed_in`）中修复。`high` 要求对应版本的更新日志、提交记录或维护者评论明确列出该症状，且报告无未解释的额外故障。
 - `fixed_on_main`：修复已合入 `main` 分支但尚未包含在最新正式 Release 中（`fixed_in` 填 `"main"`），保持开启等待发版验证。
-- `unsupported`：反馈对象超出已声明的硬件或项目边界（例如非 REDMI K90 机型、请求原生 FairPlay／App Store／Apple Pay、无硬件 SEP 下的离线存储加密、红外学习等），须以 [KNOWN-ISSUES.md](../../KNOWN-ISSUES.md) 明确条款为依据。
+- `unsupported`：反馈对象超出已声明的硬件或项目边界（例如非 REDMI K90 机型、请求原生 FairPlay／App Store／Apple Pay、无硬件 SEP 下的离线存储加密、红外学习等），须以 [README.md](../../README.md) 与 [docs/user-guide.md](../../docs/user-guide.md) 明确条款及已有 GitHub Issues 为依据。
 - `feature_request`：提出新功能、新机型支持或能力扩展请求，未报告既有功能故障。
 - `question`：咨询安装流程、升级步骤或使用方式，未报告程序故障。
 - `bug`：包含可定位信息（日志、报错原文或可复现步骤）的新缺陷，且无现有 Issue 覆盖。

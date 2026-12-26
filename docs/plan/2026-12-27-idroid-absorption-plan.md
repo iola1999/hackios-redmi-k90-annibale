@@ -34,7 +34,7 @@
 | I9 | 对照 §5 | S1、S2、S9、S18、S35、G48–G50 | `tools/abi/` Mac 原生 XNU 对照回归框架（`apfs_write`/`apfs_clone`/`metal_caps` 共 63 键与双向 `deviations.txt`）及 `docs/contracts/numbers.toml` + `tools/check-contracts.py` | ✅ 已完成 | 顶层 `04ff1f8`（2/2 宿主测试通过，`check-contracts.py --git-head` 校验 185+5 sysctl 与 106 selector 零差异） |
 | I10 | 对照 §4.1、§4.2 | ENG-01 | 净室纯 Go 零依赖制备工具 `tools/k90prep/`、无 Gradle Android root 伴侣 `tools/android-companion/` 及[双系统共享设计](2026-12-27-k90prep-companion-and-dualboot-share.md) | ✅ 已完成（宿主） | 顶层 `04ff1f8`（4/4 宿主测试通过，含 `go test -race` 与 `k90-companion.apk` 构建签名）；待 K90 Android B 槽实机验证 |
 | I11 | 对照 §3.6 | S8、P5、P25 | 外接键盘、鼠标、游戏手柄与手写笔 `IOHID` 契约头（`annibale_ext_hid.h`）与[外设设计](2026-12-27-external-hid-peripherals-design.md)；`P25` `loader_06d_usb_hotplug.inc` 接入 `xnuloader` | ✅ 已完成（宿主） | 内核 `97519a4c`、用户态 `731ab3b`、顶层 `04ff1f8`（30/30 宿主与变异测试通过）；待 Wave 5 真机验证 `getvar:usb-hotplug` |
-| I12 | 对照 §4.2、§5 | ENG-12、ENG-17 | 本总计划、[已知问题清单](../../KNOWN-ISSUES.md)、只读 CI 提示词模板（[Issue 分诊](../../.github/prompts/issue-triage.md)、[PR 审查](../../.github/prompts/pr-review.md)）、双语发布页构建器（`tools/build-site.py`、`site/`）与 [iOS 27 前瞻记录](../analysis/2026-12-27-ios27-forward-notes.md) | ✅ 已完成 | 顶层 `04ff1f8`（`check-docs.py` 410 文档 / 5138 链接 0 问题，`test-build-site.py` 通过） |
+| I12 | 对照 §4.2、§5 | ENG-12、ENG-17 | 本总计划、只读 CI 提示词模板（[Issue 分诊](../../.github/prompts/issue-triage.md)、[PR 审查](../../.github/prompts/pr-review.md)）与 [iOS 27 前瞻记录](../analysis/2026-12-27-ios27-forward-notes.md) | ✅ 已完成 | 顶层 `04ff1f8`（`check-docs.py` 全仓 0 问题） |
 
 ## 4. 120 Hz 桌面滑动掉帧专项（P-PERF）
 
