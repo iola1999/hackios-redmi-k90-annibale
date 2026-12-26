@@ -138,6 +138,7 @@
 
 - [S32 还原所有设置后进度条停滞（2026-12-14）](analysis/2026-12-14-s32-reset-settings.md)。
 - [S33 锁屏密码设置入口无界面（2026-12-19）](analysis/2026-12-19-s33-passcode-ratchet.md)：iOS 26 密码修改授权链、`DimpleKey_PassChange` ratchet 分支、`AppleCredentialManager` 缺失与上游 keybag 对照。
+- [第三批存储、生物识别 ACL、EL0 时钟与蓝牙会话修复分析（2026-12-27）](analysis/2026-12-27-wave3-sys-apfs-touchid-s19-bt.md)：Touch ID 23G90 DER ACL 与 `ModuleACM` 契约、EL0 `CNTVCT_EL0` 策略、蓝牙会话释放等待及 Android 17 `IBootControl` 核对。
 - [钥匙串类密钥真实加密设计（2026-12-25）](plan/2026-12-25-keychain-class-key-design.md)：AES-256 密钥包装、TrustZone HWKM 与设备密码派生、keybag 迁移不变量与分阶段验收（S23）；HWKM 可用性等待真机核实，本批不实现。
 - [桌面只有 2 个图标：启动参数丢了 launchd 缓存（2026-10-28）](analysis/2026-10-28-ios26-icon-model-and-launchd-cache.md)。
 - [iOS 26 镜像里「job 在、程序不在」的全量对照](analysis/2026-10-28-launchd-programs-audit.md)。
@@ -173,6 +174,7 @@
 - [P11 双簇拓扑与线程组调度设计（2026-12-20）](plan/2026-12-20-cpu-cluster-scheduling-design.md) 说明现行单簇限制、MPIDR 到 pset 的映射、Edge 默认矩阵、线程组生命周期与对照验收。
 - [K90 原生 USB 的可行性与门槛（2026-12-25）](analysis/2026-12-25-native-usb-feasibility.md)：能实现哪些 USB 功能、门槛分级、五项已定决策、苹果组件的命名与接入核对、内核空间余量与扩充办法、同 SoC 参考实现、`lockdownd` 连接来源检查和分阶段顺序。
 - [K90 原生 USB 设备模式技术设计（2026-12-20）](plan/2026-12-20-native-usb-design.md)：苹果组件的提取与填入、内核预留段与驻留线、类注册顺序、固件交接与复位、恒等映射、USB2 设备模式及 P26 验收顺序。镜像引用、板级参数和用户态调用见 [S8 静态分析](analysis/2026-12-01-rca-s8-native-usb.md)。
+- [Wave 3 专题分析：P25 热插拔轮询、S8 D0／R0 只读硬件契约与 #31 Type-C 耳机路径（2026-12-26）](analysis/2026-12-26-usbc-headset-and-s8-d0-r0.md)：`loader` 热插拔轮询、DWC3／xDCI 硬件与虚表契约及 Type-C 模拟开关路径。
 - [K90 蓝牙 HCI、配对与 A2DP 接入方案与详细设计（2026-12-20）](plan/2026-12-20-bluetooth-design.md) 记录 23G90 的 H4 字节流、Skywalk 选项、配对存储和音频等待判据，附 115200 与 3 Mbaud 同载荷对照、故障定位和回退命令。
 - [K90 显示：硬件 VSync 与 HBM／EDR 亮度详细设计（2026-12-20）](plan/2026-12-20-display-vsync-brightness-design.md)：`TEAR_COUNT` 高低 16 位语义、硬件刷新通知的传递路径、HBM 命令对与正常档分界、`edr-max-nits`／headroom 发布、温控限幅与逐帧亮度契约，含文件落点、开关与分轮验收判据。
 - [iOS 模拟门禁卡的可行性评估与实施方案（2026-12-25）](analysis/2026-12-25-nfc-access-card-feasibility.md)：评估原生 Apple Wallet 路径、独立 iOS 卡片管理（备选）与 SN220U 上电初始化及 eSE 静默刷卡（当前主线），给出 QTEE N0 归属查询、开漏 I2C、最小 NCI 2.x 监听序列与分步验证顺序。
@@ -211,6 +213,7 @@
 - [K90 Wi-Fi：Android cnss2 的上电与 WLFW 顺序（2026-11-01 实测）](analysis/2026-11-01-android-cnss2-wlan-bringup.md)。
 - [K90 音量与声音输出调研（2026-11-02）](analysis/2026-11-02-audio-and-volume.md)。
 - [UX-02 与 M3：v0.2.8 播放无声、音量停在最高档与澎湃 OS 4 固件对照（2026-12-12）](analysis/2026-12-12-ux02-speaker-playback.md)。
+- [Wave 3 专题分析：#66 通话音频回收与卡死、UX-12 语音备忘录与 #31 Type-C 路由恢复（2026-12-27）](analysis/2026-12-27-wave3-audio-call-teardown-ux12-usbc.md)：通话释放音频会话、语音备忘录采集及 Type-C 耳机路由恢复链路分析。
 - [K90 蓝牙接入调研（2026-11-02）](analysis/2026-11-02-bluetooth-bringup.md)。
 - [P26：K90 的 CarPlay 可行性与无车验证（2026-12-14）](analysis/2026-12-14-p26-carplay.md)：配件服务、蓝牙与车机热点、USB 角色切换、视频编码和桌面接收端。
 - [K90 屏幕亮度调节调研（2026-11-02）](analysis/2026-11-02-brightness-control.md)。

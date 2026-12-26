@@ -122,7 +122,7 @@ fastboot -s "$ANDROID_SERIAL" reboot
 
 - **日常开机进 iOS 26**：按电源键开机，`xnuloader` 自动维护自身槽位的 `slot-retry-count`，显示启动菜单并倒计时 5 秒；倒计时结束后自动加载内核、挂载 `darwin` 与 `darwin_var` 进入 iOS 26 桌面。
 - **从开机菜单切回 Android 或调试模式**：在 5 秒倒计时内按音量上／下键移动光标，按电源键确认，可选「Boot iOS 26」、「Boot Android」（自动将活动槽位切换到另一侧的 `android_slot` 并重启）或「USB Fastboot Debug Mode」。
-- **从 Android 切回 iOS 26**：在 Android 的 root 终端 App 或 `adb shell` 中将活动槽位切到 `xnuloader` 所在槽位（`0` 对应 `a` 槽，`1` 对应 `b` 槽）并重启，例如 `su -c 'bootctl set-active-boot-slot 0 && reboot'`；或在 FASTBOOT 模式下执行 `fastboot -s "$ANDROID_SERIAL" set_active <loader槽位> && fastboot -s "$ANDROID_SERIAL" reboot`。
+- **从 Android 切回 iOS 26**：在 Android 的 root 终端 App 或 `adb shell` 中将活动槽位切到 `xnuloader` 所在槽位（`0` 对应 `a` 槽，`1` 对应 `b` 槽）并重启，例如 `su -c 'bootctl set-active-boot-slot 0 && reboot'`；若 HyperOS 4 / Android 17 上 `bootctl` 报 `Error getting bootctrl v1.0 module.`，改用 AIDL 接口 `su -c 'service call android.hardware.boot.IBootControl/default 9 i32 <槽位编号> && reboot'`，或在 FASTBOOT 模式下执行 `fastboot -s "$ANDROID_SERIAL" set_active <loader槽位> && fastboot -s "$ANDROID_SERIAL" reboot`。
 
 ## 6. Android 系统内更新（OTA）与槽位轮换
 

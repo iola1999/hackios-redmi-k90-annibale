@@ -1,0 +1,89 @@
+# Wave 3 专题分析：P25 热插拔轮询、S8 D0／R0 只读硬件契约与 #31 Type-C 耳机路径（2026-12-26）
+
+适用于 REDMI K90（`annibale`、SM8750）、XNU 12377 与 iOS 26.6.2（23G90、V57AP）。本文汇总三项 USB 与 Type-C 后续能力的宿主实现契约、只读实测边界与后续真机接入条件，不修改 Wave 2 冻结文件。
+
+## 1. 结论与状态
+
+| 专题 | 宿主交付 | 真机前置条件 |
+|---|---|---|
+| P25 `xnuloader` 首次插线热插拔 | `loader_06d_usb_hotplug.inc` + `test-loader-usb-hotplug.py`（ASan/UBSan + AArch64 freestanding 编译通过） | Wave 2 合入后接入 `loader_06_usb_entry.inc`／`loader_03_ufs_block_watch.inc`，先在无 XNU 独立固件诊断中核对 `SignalEvent` 中断状态与耗时 |
+| S8 Stage D0／R0／R1 只读 DWC3／SMMU／UCSI 契约 | `AnnibaleUsbDwc3Hw.h` + `test-annibale-usb-dwc3.py`（交叉校验 `s8-usb-stop-report.py`） | 完成 K2 QEMU 与 P33 `#62` 定因，取得真机授权后由只读诊断路径采集 TCSR、GSNPSID、SMMU SID `0x40` 与 UCSI 读数 |
+| GH `#31` Type-C 有线耳机（`fsa4480@42` + UAC 路线） | `annibale_usbc_switch.h` + `test-annibale-usbc-switch.py` + 23G90 `AppleUSBAudio` 依赖闭合实测 | 模拟路径先经 SE3 只读探测核实 `0x42` 芯片 ID 与板级通路；数字路径依赖 S8 之后的 USB Host（xHCI）与音频类传输 |
+
+## 2. P25 `UsbConfigDxe` 首次插线轮询
+
+背景与固件反汇编基线见[开机后插线无法连接分析](2026-12-11-usb-hotplug-after-boot.md)及[电源、系统休眠与 USB 热插拔设计 §7](../plan/2026-12-21-power-sleep-usb-design.md#7-p25-首次插线与-loader-恢复)。独立实现模块位于 `hackios-xnu-kernel/xnuloader/loader_06d_usb_hotplug.inc`（`HP-BEGIN..HP-END`），对应宿主测试为 `hackios-xnu-kernel/tools/tests/test-loader-usb-hotplug.py`。
+
+### 2.1 分派优先级与固件校验
+
+1. **首选 Mu 受限接口（`ANNIBALE_USB_HOTPLUG_POLL_GUID`）**：由 Mu 侧管理 `UsbConfigDxe` 事件寿命与代次，只暴露 `poll_port_once(controller, expected_gen, budget_us, &result)`，不向 loader 暴露原始事件或回调函数指针。返回 `EFI_NOT_READY` 时保持 `ARMED` 等待下一拍，返回 `EFI_UNSUPPORTED`、错误状态或代次不一致时永久停用。
+2. **诊断回退（`QCOM_USB_CONFIG_PROTOCOL_GUID`）**：校验接口版本 `0x20001`、`+0x30` 函数指针减 `0x159c` 所得候选镜像基址 4 KiB 对齐、接口相对偏移为 `+0x14408` 或 `+0x142e0`、PE/COFF 头（`MZ`、`PE\0\0`、`Machine=0xAA64`、`PE32+`、`SizeOfImage` 覆盖 `+0x147c0` 与接口）。每次分派前现读 `+0x147c0` 事件槽（不跨拍缓存），核对 Mu AArch64 `IEVENT` 签名 `"evnt"`、类型 `0x80000200`、`SignalCount==0`、`NotifyTpl==8`、`NotifyFunction==base+0x4740`、`NotifyContext==NULL`。
+
+### 2.2 状态机、中断不变式与 Wave 3 接入点
+
+- 五态状态机：`DISABLED`、`ARMED`、`DISPATCHING`（拒重入）、`AWAIT_DEVICE`、`CONNECTED_ONCE`。首次收到 `Connected` 后永久锁存 `CONNECTED_ONCE` 至冷启动，不重复调用 `usb_start()`。
+- 硬门控条件：要求 `annibale` 平台、`USB != NULL`、`!usb_handed_off`（与 S8 K0 单向交接互斥）、`!usb_resting`、`!kernel_resources_held`、`!firmware_fault`、端点未隔离且无在途传输或近期活跃、剩余预算 `>= 50 ms`、距上次结束满 `100 ms`（`CNTFRQ_EL0` 换算）。
+- 中断不变式：分派前后采样 `DAIF` 与 `ICC_IGRPEN1_EL1`。若固件回调在要求屏蔽中断期间放开中断，立即重新屏蔽并永久锁存 `USB_HP_ERR_IRQ_UNMASKED_BY_CALLBACK`。单次分派超过 `250 ms` 锁存 `USB_HP_ERR_DISPATCH_OVERRUN`。
+- 充电头隔离：检测到 `CHARGER_ONLY`（DCP／浮空）或 `HOST_PARTNER` 后置 `charger_latched`，在观测到可靠 `DETACHED` 前禁止进入 `AWAIT_DEVICE`。
+- Wave 3 接入（待 Wave 2 提交解冻后）：在 `loader_06_usb_entry.inc` 的 `usb_start()` 成功后调用 `usb_hp_init()`、在两处 `UsbDeviceStateConnected` 分支调用 `usb_hp_note_connected()`，并在 `loader_03_ufs_block_watch.inc` 的 `lc_watch_round()` 空闲点与 `usb_command_loop()` 最外层空闲等待各接入一处 `usb_hp_poll_once()`。
+
+## 3. S8 Stage D0／R0／R1 只读硬件契约
+
+`hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleUsbDwc3Hw.h` 集中定义 K90（`annibale.dts.gz`）的 DWC3、M31 eUSB2 PHY、PMIH010X eUSB2 中继器、Apps SMMU SID `0x40` 与 PMIC GLINK UCSI（owner `32779`）坐标，并提供零 MMIO 写入的只读解码与审计函数，由 `hackios-xnu-kernel/tools/tests/test-annibale-usb-dwc3.py` 在宿主 C11 与 C++17 下经 ASan／UBSan 验证。
+
+### 3.1 K90 板级坐标与 DWC3 参数推导
+
+| 子模块 | 物理基址与参数 | 只读核验项 |
+|---|---|---|
+| Wrapper 与 TCSR | `ssusb@a600000`（`0x0a600000 + 0x100000`），`tcsr_dyn_en_dis` `0x01fc6000`，QSCRATCH `+0xf8800`（`HS_PHY_CTRL` `+0x10` bit 20） | `tcsr_dyn == 0x0f`，读取 `UTMI_OTG_VBUS_VALID` 与 EUD（`0x088e2000`／`0x0c278000`） |
+| DWC3 核心与中断 | 核心 `0x0a600000 + 0xd93c`，传给 `AppleUSBXDCI` 的 index 0 窗口为 `0x0a60c000 + 0x1000`，SPI 133（INTID 165，电平高） | `GSNPSID` 前缀为 `0x5533`／`0x3331`／`0x3332`，拒绝 `0`／`0xffffffff`；按 `GHWPARAMS0/6/7` 64 位计算 RX FIFO 字节数与 `rx_nump = min(16, (bytes - 40) / 1024)`，不足 40 字节或结果为 0 时拒绝 |
+| M31 PHY 与中继器 | `hsphy@88e3000 + 0x29c`；PMIH010X SID 7 `0xfd00`（`qcom,param-override-seq` 12 对 Device 参数） | 只读表项匹配 `annibale.dts.gz:12492`，Stage D0／R0 不写 PHY 或 SPMI |
+| R1 停机样本核验 | 1 份运行基线 + 2 份停机后样本 | 单调 `tick`、`GSNPSID` 不变、基线 `RUN_STOP=1 && DEVCTRLHLT=0`、两份停机样本 `RUN_STOP=0 && DEVCTRLHLT=1` 且全部活动事件环已屏蔽并稳定；输出 JSON 经 `tools/s8-usb-stop-report.py` 交叉校验通过 |
+
+### 3.2 Apps SMMU SID `0x40` 只读审计与 UCSI 角色门控
+
+- **SMMU 审计（`annibale_dwc3_smmu_audit_sid40`）**：按[原生 USB 设计 §6.3](../plan/2026-12-20-native-usb-design.md#63-恒等映射)只读扫描 `IDR0/1`、`SMR`、`S2CR`、`CBAR`、`CBA2R`。拒绝 `0xffffffff` 总线错误、宽掩码匹配与多重命中；即使 `SMR` 无效，只要 `S2CR` 为 `TYPE_TRANS` 即标为占用，同时排除摄像头保留 bank 与 LPASS 共享最高号 bank，返回首个可用槽位与干净 S1 bank。
+- **UCSI GLINK 解码（`annibale_ucsi_glink_decode`／`annibale_ucsi_parse_connector_status`）**：按 owner `32779` 区分 `READ`（64 B）、`WRITE` 响应（16 B）与 `NOTIFY`（24 B），校验 `ret_code == 0` 与 `CCI` 数据长度。仅当 `connected && usb_partner && partner_type == 1 (DFP)` 时置 `allow_device_mode = true`；`UFP (2/4)`、纯充电、`DebugAccessory (5)` 与 `AudioAccessory (6)` 均禁止进入 Device 模式。
+
+### 3.3 Stage D1 `AppleUSBXDCI` 280 槽运行期克隆虚表桥接
+
+`hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleUsbXdciVtable.h` 解决原版注入类继承在链接期无外部符号的问题：在非 PAC 的 K90 XNU 中（`OSMetaClass.cpp:269` 直接按偏移读取虚表项），注册阶段直接从已由 `usb_inject.py` 重定位的 `usb_const_start + stamp->xdci_vtable_off`（相对 XDCI `__DATA_CONST` 偏移 `0x6f0`）校验并克隆全部 280 槽到静态 282 字表（零堆分配、零全局静态构造器）。
+
+- **校验与覆写**：克隆前核对 7 个纯虚槽（`179, 267, 268, 269, 270, 277, 278`）等于 `__cxa_pure_virtual`、其余 273 槽非空且非纯虚；随后写入 15 处板级覆写、保存父类 `free`／`start`／`stop`／`defaultPowerState`／`controllerReset` 槽指针，并复查零纯虚残留。
+- **验证**：`test-annibale-usb-xdci-vtable.py` 已针对真实 23G90 280 槽虚表与 6 项负向变异通过 C11／C++17 ASan／UBSan 测试，并在真实 XNU 12377 `-Weverything -Werror` 下零警告通过。
+
+### 3.4 DWC3 核心引擎与 `AppleUSBXDCI` 15 槽平台胶水
+
+- **`AnnibaleUsbDwc3Core.h`**：实现 16 字节 Synopsys DWC3 TRB 环（含尾端 `LINK_TRB` 回绕、HWO 发布屏障与短包回收）、`GEVNT0` 事件环消费（按实际消费字节回写 `GEVNTCOUNT0`、跨环回绕与溢出计数）、有界 `DEPCMD` 序列化，以及 EP0 二／三阶段控制传输状态机（`USBRST`、`CONNECTDONE`、`GET_DESCRIPTOR`、`SET_ADDRESS`、`SET_CONFIGURATION`、三阶段 OUT、`SETSTALL` 自动恢复与 `DISCONN`）。
+- **`AnnibaleUsbDwc3Platform.h`**：实现设计文档 §5.3 单一所有者状态机（`FW_ACTIVE` 至 `RESET_REQUIRED`）、R1／D1 内核停机与 SMMU 切换序列，以及经由克隆虚表分派的全部 15 个 `AppleUSBXDCI` 平台覆写槽（`0, 1, 7, 14, 86, 87, 179, 227, 267, 268, 269, 270, 275, 277, 278`），确保 `+0x430/+0x438` 映射由基类 `free()` 单次释放、非授权角色禁止 `powerOn()`、非零周期带宽请求自动下电并锁存拒绝。
+- **验证**：`test-annibale-usb-dwc3-core.py` 在 C11／C++17 ASan／UBSan 下模拟完整 USB 2.0 HS 枚举与真实 23G90 280 槽虚表分派，并在真实 XNU 12377 `-Weverything -Werror` 下零警告通过。
+
+## 4. GH `#31` Type-C 有线耳机路径分析
+
+GH `#31` 反馈接入 Type-C 有线耳机后无法识别并导致系统音频失效直至重启。此前日志核查（v0.3.3）显示 ADSP AudioReach 正常排空（`completion_error 0`，用户态写入静音），音频路由回退已随 Wave 2 CoreAudio HAL 修复处理。在物理接口侧，Type-C 耳机分为数字 DAC（UAC）和被动模拟附件两类，硬件与驱动路径完全独立。
+
+### 4.1 被动模拟附件：`fsa4480@42`（SE3）只读探测
+
+根据 `annibale.dts.gz:24802-24840`、`2774-2822`、`30883` 与[外设设计 §8](../plan/2026-12-20-nonstandard-peripherals-design.md#8-type-c-模拟开关)：
+
+- `qupv3_se3_i2c`（`i2c@a8c000`，SDA `GPIO44`／SCL `GPIO45`）在当前 XNU 中无任何驱动占用，与 `hub_i2c0`（`GPIO64/65` 音频功放）、`I2S1` 和 `ldob15` 完全独立。
+- 总线上 `wcd939x_i2c@e`（phandle `0x516`）为 `disabled`，`fsa4480@42`（phandle `0x517`）为 `ok`；同时声卡节点声明 `qcom,msm-mbhc-usbc-audio-supported = <0x00>`。
+- `hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_usbc_switch.h` 提供严格的只读 5 寄存器探测函数（仅读 `0x00` ID、`0x04` Enable、`0x05` Select、`0x06` Status0、`0x07` Status1，零 I2C 写入），探测前后无条件保存并按位恢复 `GPIO44/45` 的 TLMM 配置寄存器。识别 `0xf6`（K90 `fsa4480-i2c.ko` 匹配的 `DIO4485`）、`0x09`（`FSA4480`）、`0xf1`（`HL5280`）、`0x12`（`WAS4780`）或未知型号，并把 DP AUX 状态（`0x07 == 0x1c/0x23`）与 USB2／音频路由分开判读。
+- 在真机确认 `0x42` 实际料号、上电初值、UCSI `AudioAccessory (6)` 上报以及 WCD939x／ADSP 模拟输入输出通路前，禁止写入 `0x04/0x05` 切换开关。
+
+### 4.2 数字 Type-C 耳机（UAC）：23G90 依赖闭合与两条实现路线
+
+数字 Type-C 耳机或音频转接器内置 USB DAC，在 UCSI 报告 `partner_type == 2 (UFP)` 或 `4 (PoweredCable+UFP)`，绝不能切换 `fsa4480` 至模拟模式。实测本地 23G90 `kernelcache.release.v57.macho` 的 `__PRELINK_INFO` 与 `LC_FILESET_ENTRY` 闭合体积如下：
+
+| 集合 | 条目数（含代码） | 非 `__LINKEDIT` 段总字节 | 说明 |
+|---|---:|---:|---|
+| USB Host 四根组件自身（`IOUSBHostFamily`、`AppleUSBXHCI`、`AppleUSBHub`、`AppleUSBHostCompositeDevice`） | 4（4） | 1,267,685 B | 仅根组件自身 |
+| USB Host 完整 `OSBundleLibraries` 闭合 | 32（31） | 7,208,054 B | 拉入 `AppleARMPlatform`、`AppleSMC`、`IOAccessoryManager`、`IOPortFamily` 等 |
+| 叠加 `com.apple.driver.AppleUSBAudio` 完整闭合 | 36（35） | 7,968,265 B | 相对 Host 仅增 4 项：`AppleUSBAudio`（527,655 B）、`IOAudio2Family`（29,643 B）、`AppleAudioClockLibs`（3,039 B）、`IOUSBDeviceFamily`（199,874 B，已含于 S8 Device） |
+
+K0 将驻留线上移至 192 MiB 后（S8 Device 之后余约 67.7 MiB），完整 Host + UAC 闭合（7.60 MiB）在空间上已可容纳。S8 Device（D1–D3）验收通过后，数字耳机有两条清晰路线可选：
+
+1. **原版苹果 Host + `AppleUSBAudio` 路线**：复现 35 个组件的符号绑定与 `AppleUSBXHCI` 子类，直接对接 `IOAudio2Family` 与系统音频策略。优点是原生兼容 UAC1／UAC2、麦克风、音量键 HID 与外设生态；主要工程成本在于 `IOAccessoryManager`／`IOPortFamily`／`AppleSMC` 依赖树的运行期适配。
+2. **轻量 K90 原生 xHCI + UAC1／UAC2 路线**：在 K90 内核驱动 DWC3 xHCI 主机模式与等时端点（参考同 SoC `Sm8750UsbHost` 寄存器序列），通过设备节点把外接 USB PCM 音频设备暴露给 `AnnibaleAudio.driver`（`kAudioDeviceTransportTypeUSB`），拔出时显式切换回内建扬声器。优点是零额外苹果 kext 依赖，可独立控制热拔插路由恢复；缺点是需自行维护 UAC 描述符解析与等时调度。
+
+无论采用哪条路线，均须在 S8 Device（K2 → D0 → R0 → R1 → D1）及 UCSI 角色切换链路稳定后单独立项实施。
