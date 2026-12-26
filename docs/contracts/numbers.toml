@@ -154,6 +154,7 @@ kACMCmdCopyData = 53
 "com.annibale.fp.hud" = { desc = "Under-display fingerprint HUD state from bkdm1 to SpringBoard inject_sb26_fod.c" }
 "com.annibale.layers.full" = { desc = "Dump full SpringBoard CALayer tree in inject_sb26_layers.c" }
 "com.annibale.layers.query" = { desc = "Query SpringBoard CALayer summary in inject_sb26_layers.c" }
+"com.annibale.safemode.triggered" = { desc = "SpringBoard crash-loop Safe Mode tripped by annibale-settingsd" }
 "com.annibale.shapes.test" = { desc = "Trigger shape overlay diagnostic in inject_sb26_layers.c" }
 "com.annibale.test" = { desc = "Self-test Darwin notification channel in svc_test.c" }
 "com.annibale.thumbs.arm" = { desc = "Arm AnnibaleMetal thumbnail diagnostic budgets in annibalemetal_diag.inc" }
@@ -166,6 +167,7 @@ kACMCmdCopyData = 53
 # ---------------------------------------------------------------------------
 [nvram.keys]
 "annibale-boot-args" = { owner = "xnuloader + annibale-settingsd", format = "space-separated allowlisted key=value tokens (<= 256 B)" }
+"annibale-safemode" = { owner = "xnuloader + annibale-settingsd", format = "one-shot safe mode flag: '1' (safe mode) or '2' (safe mode + safe graphics)" }
 "backlight-level" = { owner = "MiniAppleARMBacklight", format = "decimal panel brightness level" }
 "backlight-nits" = { owner = "MiniAppleARMBacklight", format = "0x%08x 16.16 fixed-point nits" }
 
