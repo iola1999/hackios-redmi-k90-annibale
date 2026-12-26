@@ -7,7 +7,7 @@
 | 专题 | 静态核查结论 | 后续动作（待 Wave 2 合入解冻或带卡真机条件） |
 |---|---|---|
 | `#66` 通话挂断后二通无响应与电话 App 卡死 | 定位 `callservicesd` 全部 4 处无超时 `DispatchSemaphore.wait()`（均在音频／铃声／路由路径）及 `AudioSessionServer`／`VirtualAudio` 退出边界；排除 `VirtualAudio` 停止超时死锁（上限 500 ms）与 `CSDDeviceLockStateObserver` `LaunchEvents` 缺失 | 联合基带侧按第 2.4 节采一次实机线程栈与日志，在 `CommCenter`、`callservicesd` 音频信号量与 `audiomxd` 之间定因 |
-| `UX-12` 语音备忘录在 v0.3.5 失效及首开竞态 | v0.3.5 失效与 `#64`/`#41`（Siri 16 kHz 与 `Speaker` 元素布局）同源，已由 Wave 2 HAL 覆盖；另定位 [M20 §6](2026-12-08-rca-m20-play-and-record-route.md#6-遗留) 首次打开 `/dev/annibale-mic` 报 `err 0` 的内核启动竞态（`map_handle == 0`） | Wave 2 上机核验 Siri 关／开两组语音备忘录 10 秒以上录音；Wave 2 解冻后合入 `annibale_mic.c` 延迟建图修复与宿主测试 |
+| `UX-12` 语音备忘录在 v0.3.5 失效及首开竞态 | v0.3.5 关闭 Siri 外放问题（`#64`）已在 Wave 2 实测解决，开启 Siri（`#41`）仍待 `audiomxd` `OSLOG` 定因；另定位并修复了 [M20 §6](2026-12-08-rca-m20-play-and-record-route.md#6-遗留) 首次打开 `/dev/annibale-mic` 报 `err 0` 的内核启动竞态（`map_handle == 0`） | 已在 `annibale_audio_reach.c` 与 `annibale_mic.c` 合入延迟建图修复及 ASan/UBSan 回归测试，待下一真机轮核验开机零 `mic open refused ... err 0` 与语音备忘录 10 秒以上录音 |
 | `#31` Type-C 耳机拔出后音频路由恢复 | 查明 `VirtualAudio.plugin` `Device_USB_Aspen` 与 `usbaudiodxpc.driver` 的拔出回收契约，以及模拟附件经 `Device_Codec_Aspen` `'jack'` 属性触发路由切换的条件 | 与 USB 侧按第 4.2 节对齐数字 UAC 与模拟 `fsa4480@42` 两条路线的 HAL 通知契约，无需在拔出时引入绕过补丁 |
 
 ## 2. #66 通话挂断后二通无响应与电话 App 卡死
@@ -64,10 +64,11 @@
 
 ### 3.2 v0.3.5 失效原因与 M20 §6 首次打开麦克风竞态
 
-1. **v0.3.5 录音约 1 秒自动停止与外放无声的根因**：[UX-02 §7](2026-12-12-ux02-speaker-playback.md#7-2026-12-26-根因定案与用户态-hal-修复6441936) 已确认两处独立 HAL 缺陷：其一是开启 Siri 后 `Codec` 仅声明 `48000 Hz` 导致 `16000 Hz` 切率失败并连带破坏 `Speaker` 与 `PlayAndRecord` 路由，其二是 v0.3.5 `02a5323` 的 `OBJECT_RECEIVER` 未校验 `mElement` 产生重复无控件 `'pspk'` 端口。Wave 2 的 `audio_plugin.c` 与 `audio_plugin_codec.inc` 已修复这两处缺陷，待上机同时核验 Siri 关闭与开启两种状态下的语音备忘录长录音（超过 10 秒）、保存与重开播放。
+1. **v0.3.5 录音约 1 秒自动停止与外放无声的根因**：[UX-02 §7](2026-12-12-ux02-speaker-playback.md#7-2026-12-26-根因定案与用户态-hal-修复6441936) 记录了 `OBJECT_RECEIVER` `mElement` 越界（`#64`）与开启 Siri 触发 `0 outputs / 0 devices`（`#41`）两类路径。Wave 2 真机轮（`kernel-12377-w2a-w2-r1`）确认关闭 Siri 的 `Speaker` 外放已恢复，开启 Siri 仍在 `16000 Hz` 切率前落回 `Null_Device`，已扩展 HAL 诊断上限并安排 `OSLOG="com.apple.audiomxd"` 单轮定因，同时待实机复核语音备忘录超过 10 秒录音。
 2. **内核首次打开 `/dev/annibale-mic` 被拒（`M20 §6` `err 0`）的根因**：核查 `annibale_mic.c:944-966`、`annibale_mic_hw.inc:402-415` 与 `annibale_audio_reach.c:410-425,525,808-817` 确认，`map_handle` 由后台线程 `reach_feeder_thread()` 在等待 ADSP GPR 就绪并完成 `OP_MEM_MAP_DONE` 后写入。当 `audiomxd` 在开机早期（如 Siri `vspd` 或开机即开语音备忘录）早于 `OP_MEM_MAP_DONE` 调用 `open("/dev/annibale-mic")` 时，`mic_hw_prepare()` 读到 `map_handle == 0` 返回 `false`。
 3. **首开竞态的副作用**：上述情况下 `mic_cdev_open()` 在 `mic_capture_error == 0` 时打印 `mic open refused: pid 65 (audiomxd) err 0` 并返回 `EIO`。随后 `audio_plugin_codec.inc` 退回只读打开 `/dev/annibale-audio`，虽然读取稍后成功，但整段采集失去 `/dev/annibale-mic` 的关闭即停语义，额外保持 ADSP 活跃 3 秒。
-4. **Wave 3 内核修复方案（待 Wave 2 解冻后合入）**：由 `annibale_audio_reach.c` 暴露只读状态查询（区分 AudioReach 仍在初始化与启动已永久失败）。在 `mic_cdev_open()` 中，若仅因 `map_handle == 0` 且 AudioReach 仍在初始化导致准备未就绪，不再返回 `EIO`，直接递增 `mic_open_clients` 并唤醒 `mic_capture_thread()` 待 `map_handle` 就绪后自动建图启动，期间非阻塞读返回 `EAGAIN`；若 ADSP 或建图永久失败则继续返回 `EIO`。同步在 `test-annibale-mic.py` 补齐“启动中延迟就绪”与“永久失败拒绝”回归用例。
+4. **AudioReach 初始化状态导出（已实现）**：在 [annibale_audio_reach.c](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_reach.c) 新增原子状态 `reach_init_pending` 与导出接口 `annibale_audio_reach_init_pending()`，启动 `reach_feeder_thread()` 前置 `true`，在 `OP_MEM_MAP_DONE` 释放写入 `map_handle` 或初始化失败退出时清为 `false`。
+5. **麦克风延迟建图与回归校验（已实现，待真机验证）**：在 [annibale_mic.c](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_mic.c) 新增 `mic_reach_waiting()`；AudioReach 初始化期间 `mic_cdev_open()` 递增 `mic_open_clients` 并唤醒 `mic_capture_thread()` 返回 `0`，非阻塞读返回 `EAGAIN`，待 `map_handle` 就绪后自动建图启动；初始化永久失败时拒绝新开并对延迟客户端锁存 `mic_capture_error = EIO`。[test-annibale-mic.py](../../hackios-xnu-kernel/tools/tests/test-annibale-mic.py) 新增 ASan+UBSan 回归与变异测试，10 项宿主测试与 XNU 12377 `arm64` `-Wshadow` 语法检查通过。
 
 ## 4. #31 Type-C 耳机拔出后的音频路由恢复契约
 
