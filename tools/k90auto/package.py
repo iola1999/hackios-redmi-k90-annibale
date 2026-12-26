@@ -919,6 +919,7 @@ def main():
     shutil.copy2(media, dest / "lib/libannibale-media.dylib")
     shutil.copy2(vt, dest / "lib/libannibale-vt.dylib")
     package_video.stage_h264h7(h264h7, dest)
+    package_control.stage_control_ipa(control_ipa, dest)
     for src, rel in ((vdec_test, "bin/video_decode_test"), (vplay_test, "bin/video_player_test"), (vcomb_test, "bin/video_combined_test")):
         shutil.copy2(src, dest / rel)
     if (SRC_ROOT / "out/av-test-4s.mp4").is_file(): shutil.copy2(SRC_ROOT / "out/av-test-4s.mp4", dest / "share/av-test-4s.mp4")
@@ -1019,9 +1020,8 @@ def main():
     # The staged root and the finished image are two different things: the check above reads the
     # directory this script filled, and only this one answers what the device will load.
     for name, product in (("/lib/libannibale.dylib", userland), ("/lib/libannibale-vt.dylib", vt), (package_video.H264H7_PATH, h264h7),
-                          ("/bin/video_encode_test", encode_test),
-                          ("/lib/libannibalemetal.dylib", driver),
-                          ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd), ("/bin/annibale-settingsd", settingsd),
+                          ("/bin/video_encode_test", encode_test), ("/lib/libannibalemetal.dylib", driver),
+                          ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd), ("/bin/annibale-settingsd", settingsd), (package_control.IPA_PATH, control_ipa),
                           ("/lib/libannibale-app.dylib", app),
                           *([("/lib/libBKDM1.dylib", bkdm1), ("/bin/fptool", fptool)] if package_touchid.ENABLED else ()),
                           *([("/lib/libannibale-mescal.dylib", mescal)] if MESCAL else ())):
@@ -1029,6 +1029,7 @@ def main():
             f"{name} in root.apfs is not what this pack built"
     added = (added_job_paths(before)
              | ({"/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/video_encode_test"} - set(before)) | ({"/bin/lsprobe"} if PROBE and "/bin/lsprobe" not in before else set())
+             | (package_control.IPA_PATHS - set(before))
              | ({"/bin/bluetool", "/bin/bluetoothd"} - set(before) if BLUETOOTH else set()) | ({"/lib/CommCenter"} - set(before) if BB_PATCH_COMM_CENTER else set())
              | ({"/lib/libBKDM1.dylib", "/bin/fptool"} - set(before) if package_touchid.ENABLED else set())
              | (({"/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test", "/bin/metal_reflection_test"} | ({"/share/av-test-4s.mp4"} if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else set())) - set(before))
@@ -1057,7 +1058,7 @@ def main():
                 "/lib/libannibaleair.dylib", "/lib/libannibale.dylib", "/lib/libannibale-sb26.dylib",
                 "/lib/libannibale-media.dylib", "/lib/libannibale-vt.dylib", *package_video.H264H7_PATHS, "/lib/libannibale-app.dylib",
                 "/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/video_encode_test", "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
-                "/bin/metal_reflection_test", *(["/share", "/share/av-test-4s.mp4"] if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else []),
+                "/bin/metal_reflection_test", *package_control.IPA_PATHS, *(["/share/av-test-4s.mp4"] if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else []),
                 *("/lib/" + p.filename for p in LOG_PROBES),
                 *(["/lib", "/lib/libannibale-ax.dylib"] if AX_PROCESSES else []), *(["/lib", "/lib/libannibale-statusbar.dylib"] if STATUSBAR_PROCESSES else []),
                 *(["/lib", "/lib/libannibale-mescal.dylib"] if MESCAL else []),

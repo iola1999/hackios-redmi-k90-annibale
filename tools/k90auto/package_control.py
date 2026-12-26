@@ -11,6 +11,8 @@ import zlib
 JOB = "com.annibale.settingsd.plist"
 DAEMON_TARGET = "annibale-settingsd"
 APP_TARGET = "annibale_control"
+IPA_PATH = "/share/AnnibaleControl.ipa"
+IPA_PATHS = {"/share", IPA_PATH}
 
 SOURCES = [
     "userland/com.annibale.settingsd.plist",
@@ -20,6 +22,8 @@ SOURCES = [
     "userland/src/apps/annibale_diag_export.h",
     "userland/src/apps/annibale_diag_sanitize.inc",
     "userland/src/apps/annibale_diag_export.c",
+    "userland/src/apps/annibale_builtin_app.h",
+    "userland/src/apps/annibale_builtin_app.c",
     "userland/src/apps/annibale_settingsd.c",
     "userland/src/apps/annibale_fod_render.h",
     "userland/src/apps/control_app_client.h",
@@ -102,6 +106,7 @@ def render_app_icon_png(size: int) -> bytes:
     return (
         b"\x89PNG\r\n\x1a\n"
         + _png_chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+        + _png_chunk(b"sRGB", b"\x00")
         + _png_chunk(b"IDAT", zlib.compress(bytes(rows), 9))
         + _png_chunk(b"IEND", b"")
     )
@@ -168,3 +173,13 @@ def build_control_ipa(src_root: Path, obj_dir: Path, out_dir: Path) -> tuple[Pat
         out_dir,
     )
     return ipa_path, cmd
+
+
+def stage_control_ipa(control_ipa: Path, dest: Path) -> Path:
+    """Stage AnnibaleControl.ipa into root/share/AnnibaleControl.ipa for boot auto-install."""
+    share = dest / "share"
+    share.mkdir(parents=True, exist_ok=True)
+    target = share / "AnnibaleControl.ipa"
+    shutil.copy2(control_ipa, target)
+    target.chmod(0o644)
+    return target

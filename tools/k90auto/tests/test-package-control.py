@@ -22,6 +22,40 @@ def verify_png(data: bytes, expected_size: int) -> None:
     assert data[:8] == b"\x89PNG\r\n\x1a\n"
     w, h, bit_depth, color_type = struct.unpack(">IIBB", data[16:26])
     assert (w, h, bit_depth, color_type) == (expected_size, expected_size, 8, 2)
+    assert b"sRGB" in data[:64], "AppIcon PNG missing sRGB chunk"
+
+
+def verify_build_sh_icon_parity(tmpdir: Path) -> None:
+    build_sh = (USERLAND / "userland/build.sh").read_text()
+    start = build_sh.index("python3 - obj/AnnibaleControl.app <<-'PY'")
+    body_start = build_sh.index("\n", start) + 1
+    body_end = build_sh.index("\n\t\tPY\n", body_start)
+    script = "\n".join(line[2:] if line.startswith("\t\t") else line for line in build_sh[body_start:body_end].splitlines())
+    icon_dir = tmpdir / "build-sh-icons"
+    icon_dir.mkdir()
+    subprocess.run([sys.executable, "-c", script, str(icon_dir)], check=True)
+    for size, scale in ((120, 2), (180, 3)):
+        got = (icon_dir / f"AppIcon60x60@{scale}x.png").read_bytes()
+        want = package_control.render_app_icon_png(size)
+        assert got == want, f"build.sh AppIcon60x60@{scale}x.png differs from package_control.py"
+        if sys.platform == "darwin":
+            out = subprocess.run(
+                ["/usr/bin/sips", "-g", "pixelWidth", "-g", "pixelHeight", "-g", "space", "-g", "hasAlpha",
+                 str(icon_dir / f"AppIcon60x60@{scale}x.png")],
+                capture_output=True, text=True, check=True,
+            ).stdout
+            assert f"pixelWidth: {size}" in out and f"pixelHeight: {size}" in out
+            assert "space: RGB" in out and "hasAlpha: no" in out
+    assert "install -m 0644 obj/AnnibaleControl.ipa root/share/AnnibaleControl.ipa" in build_sh
+    assert "${CONTROL_APP_IN_APPLICATIONS-0}" in build_sh
+
+
+def verify_package_py_wiring() -> None:
+    pkg = (K90AUTO / "package.py").read_text()
+    assert len(pkg.splitlines()) <= 1200, f"package.py exceeds 1200 lines ({len(pkg.splitlines())})"
+    assert "package_control.stage_control_ipa(control_ipa, dest)" in pkg
+    assert "package_control.IPA_PATH" in pkg
+    assert "package_control.IPA_PATHS" in pkg
 
 
 def main() -> int:
@@ -66,12 +100,20 @@ def main() -> int:
                     info = plistlib.loads(zf.read("Payload/AnnibaleControl.app/Info.plist"))
                     assert info["CFBundleIdentifier"] == "com.annibale.control"
                     assert info["CFBundleExecutable"] == "AnnibaleControl"
+                    assert info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconFiles"] == ["AppIcon60x60"]
+                    assert info["CFBundleIcons"]["CFBundlePrimaryIcon"]["UIPrerenderedIcon"] is True
+                    assert info["CFBundleSignature"] == "????"
+                    assert info["CFBundleSupportedPlatforms"] == ["iPhoneOS"]
+                staged = package_control.stage_control_ipa(ipa_path, tmpdir / "staged-root")
+                assert staged == tmpdir / "staged-root/share/AnnibaleControl.ipa"
+                assert staged.read_bytes() == ipa_path.read_bytes()
+                assert (staged.stat().st_mode & 0o777) == 0o644
                 # Cross-check the freshly built arm64e AnnibaleControl.ipa passes ipa-preflight.py
                 subprocess.run(
                     [sys.executable, str(ROOT / "tools/ipa-preflight.py"), str(ipa_path)],
                     check=True,
                 )
-                print(f"  [PASS] compile_targets.py arm64e build + AnnibaleControl.ipa ({ipa_path.stat().st_size} B) + ipa-preflight")
+                print(f"  [PASS] compile_targets.py arm64e build + AnnibaleControl.ipa ({ipa_path.stat().st_size} B) + stage + ipa-preflight")
             else:
                 print("  [SKIP] iPhoneOS SDK unavailable")
         else:
@@ -86,6 +128,10 @@ def main() -> int:
             )
             assert ipa_path.is_file()
             print("  [PASS] IPA assembly check (non-Darwin)")
+
+        verify_build_sh_icon_parity(tmpdir)
+        verify_package_py_wiring()
+        print("  [PASS] build.sh icon byte-parity, sips RGB/sRGB check, and package.py <= 1200L staging wiring")
 
     print("PASS: package_control host & arm64e packaging tests passed")
     return 0

@@ -185,6 +185,47 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             with self.assertRaisesRegex(SystemExit, "main.go"):
                 BR.verify_app_pack(packed, checkout)
 
+    def test_app_pack_binds_bundled_control_ipa_and_settingsd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            packed = checkout / "packed"
+
+            def fixture(path, body):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(body)
+                return path
+
+            app = fixture(packed / "root/lib/libannibale-app.dylib", b"app")
+            config = fixture(packed / "root/etc/inject.conf", b"inject")
+            image = fixture(packed / "root.apfs", b"root")
+            input26 = fixture(packed / "root/bin/input26-service", b"input26")
+            annsh = fixture(packed / "root/bin/annsh", b"annsh")
+            settingsd = fixture(packed / "root/bin/annibale-settingsd", b"settingsd")
+            control_ipa = fixture(packed / "root/share/AnnibaleControl.ipa", b"PK\x03\x04ipa")
+            package = fixture(checkout / "tools/k90auto/package.py", b"package")
+            video = fixture(checkout / "tools/k90auto/package_video.py", b"video")
+            rels = ("userland/src/inject/inject_app.c", "userland/src/inject/inject_app_network.inc",
+                    "userland/compile_targets.py", "userland/src/apps/annsh.c",
+                    "userland/src/services/input26_service.c", "userland/src/services/input26_service.entitlements")
+            sources = {rel: fixture(checkout / "hackios-xnu-userland" / rel, rel.encode()) for rel in rels}
+            manifest = packed / "manifest.json"
+            manifest.write_text(json.dumps({
+                "root_sha256": BR.digest(image),
+                "app_dylib_sha256": BR.digest(app),
+                "input26_sha256": BR.digest(input26),
+                "annsh_sha256": BR.digest(annsh),
+                "settingsd_sha256": BR.digest(settingsd),
+                "control_ipa_sha256": BR.digest(control_ipa),
+                "inject_conf_sha256": BR.digest(config),
+                "package_script_sha256": BR.digest(package),
+                "package_video_sha256": BR.digest(video),
+                "sources": {name: BR.digest(path) for name, path in sources.items()},
+            }))
+            BR.verify_app_pack(packed, checkout)
+            control_ipa.write_bytes(b"stale ipa")
+            with self.assertRaisesRegex(SystemExit, "AnnibaleControl.ipa"):
+                BR.verify_app_pack(packed, checkout)
+
     def test_verify_release_root_strips_ax_and_keeps_statusbar(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -372,6 +372,10 @@ def verify_app_pack(packed, source_root):
         require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
     require(packed / "root/bin/input26-service", record, "input26_sha256")
     require(packed / "root/bin/annsh", record, "annsh_sha256")
+    if record.get("settingsd_sha256"):
+        require(packed / "root/bin/annibale-settingsd", record, "settingsd_sha256")
+    if record.get("control_ipa_sha256"):
+        require(packed / "root/share/AnnibaleControl.ipa", record, "control_ipa_sha256")
     for rel in ("userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/services/input26_service.c",
                 "userland/src/services/input26_service.entitlements"):
         require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
