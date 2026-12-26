@@ -86,3 +86,52 @@ TrollStore 的 K90 构建可用 `HACKIOS_IPA_OPEN_TIMING=1` 打开计时。探�
 独立复测用同一份原 IPA，设备侧只读采集。面板在看到分享服务后连续 12.242 秒未换新画面，硬件计数增加 1475。期间没有下一帧分配或 GPU 提交。显示更新恢复 1.543 秒后，TrollStore 才收到文件 URL。收到后 867.695 毫秒发起确认框，1.967 秒完成转场。脚本在另一次复测点击了用户已进入的分享界面，那次的输入归属无法分辨。独立复测使用设备单调时钟计算间隔，主机快照约 23:14，设备墙钟仍显示 11 月 10 日。
 
 分享面板等待的调用仍缺线程栈。下次复测时在打开分享面板前启动固定时长的线程采样，覆盖 Files、SharingUIService、SpringBoard、backboardd 和 fileproviderd。确认框前的 IPA 预览阶段已有计时，可直接与线程栈和面板更新对齐。
+
+## 7. 12 月 26 日从文件打开 IPA
+
+23G90 的 `fp-b9r2` 轮次中，用户三次打开[刚下载的 IPA](2026-11-09-safari-download-fileprovider.md#11-12-月-26-日-safari-下载-ipa-时的停顿ux-03)。第一次启动 TrollStore，后两次复用同一进程和场景。统一日志中主程序和安装助手的 UUID 均与本地构建匹配。原始日志与进程读写计数保存在本地 `docs/analysis/local/20261226-184035-safari/`。
+
+### 7.1 打开到确认框（UX-09）
+
+下表按文件协调请求编号配对。起点取场景收到 `UIOpenURLAction`，读写开始取客户端 `invoked`，结束取服务端 `was revoked`。确认框取 UIKit 的 `_willShowAlertController`，时间均为 UTC+8。
+
+| 收到打开请求 | 开始协调读写 | 协调结束 | 确认框开始显示 | 从请求到确认框 |
+|---|---|---|---|---:|
+| 18:45:01.026 | 18:45:01.415 | 18:45:10.462 | 18:45:12.749 | 11.724 秒 |
+| 18:50:33.665 | 18:50:33.702 | 18:50:42.676 | 18:50:44.877 | 11.211 秒 |
+| 18:51:51.916 | 18:51:51.939 | 缺少服务端结束记录，18:52:01.303 回到前台 | 18:52:02.915 | 10.999 秒 |
+
+- 前两次从申请到获准分别用了 42 和 34 毫秒。获准后的读写分别持续 9.047 和 8.974 秒，结束后再过 2.287 和 2.200 秒开始显示确认框。
+- 首次启动时系统报告主线程卡顿 9.12 秒。当时主机也在读取日志，第二次打开时主机未取日志，仍有同样的长间隔。
+- 第三次从获准读写到回到前台相隔 9.364 秒。确认框开始显示 1.003 秒后收到关闭请求，安装助手运行了 37.828 秒。
+- 首次预览后、确认安装前，TrollStore 累计写入 184,774,656 字节，恰好是 HTTP 正文按 4 KiB 向上取整的大小。三次打开后同一进程累计写入 554,323,968 字节。计数覆盖整个进程，未按文件拆分。
+- [已安装应用的列表](../../TrollStore/TrollStore/TSAppTableViewController.m)初始化时读取基本信息，单元格图标在后台获取。用户第二次看到图标很快出现，协调读写仍占约 9 秒。[新 IPA 预览](../../TrollStore/TrollStore/TSAppInfo.m)另在后台读取基本信息、权限、大小和图标。本轮没有各项预览计时。
+
+23G90 的 UIKitCore 在 `0x18a72a1e8` 取得接收目录，`0x18a72a298` 发起复制。`0x18a0a0d34` 协调源文件读取和目标写入，回调在 `0x18a0a0fc0` 调用 `copyItemAtURL:toURL:error:`。这段复制占了打开时的大部分等待。
+
+该轮内核在卷写锁内复制全部数据。[S35 的线程快照](2026-11-16-apfs-write-path.md#51-克隆大文件时其他进程的等待)中，TrollStore 和「文件」曾长时间执行 `clonefileat`。本轮缺少内核栈，尚未确认具体系统调用及持锁时间。
+
+### 7.2 等待确认后返回 166（UX-15）
+
+该轮 TrollStore（`4e6559f`）的 Info.plist 将 `LSSupportsOpeningDocumentsInPlace` 设为 `false`。系统把接收目录里的副本交给应用。安装确认框可以继续显示，副本的清理按 UIKit 自己的计时执行。
+
+| 确认框开始显示 | 首个协调删除请求 | 安装助手开始 | 助手返回 |
+|---|---|---|---|
+| 18:45:12.749 | 18:46:13.478 | 18:48:14.462 | 18:48:14.462 返回 166 |
+| 18:50:44.877 | 18:51:44.268 | 18:51:45.770 | 18:51:45.771 返回 166 |
+| 18:52:02.915 | 确认前未见 | 18:52:04.365 | 18:52:42.193 返回 0 |
+
+- 23G90 的 UIKitCore 在复制回调 `0x18a72a478` 交付目标 URL，随后在 `0x18a72a4c8` 调用 `ui_scheduleForCleanup`。该方法在 `0x18a0f25ac` 至 `0x18a0f2630` 传入 60,000,000,000 纳秒并调用 `dispatch_after`。起算点是交付回调，用户看到确认框的时刻会稍有差异。
+- 清理回调先检查文件存在，再以 `NSFileCoordinatorWritingForDeleting`（值 1）申请写入，最后在 `0x18a0f2878` 调用 `removeItemAtURL:error:`。两次失败前同一进程均有 `Write options: 1` 和获准记录。系统隐去了 URL，无法从日志逐条核对删除路径和返回值。
+- [TSSceneDelegate](../../TrollStore/TrollStore/TSSceneDelegate.m) 把 `url.path` 交给[安装控制器](../../TrollStore/TrollStore/TSInstallationController.m)。用户确认后，[TSApplicationsManager](../../TrollStore/TrollStore/TSApplicationsManager.m) 将原路径传给安装助手。[RootHelper](../../TrollStore/RootHelper/main.m) 的 `installIpa` 在 `fileExistsAtPath:isDirectory:` 失败时直接返回 166，此时尚未解压。TrollStore 自己的清理在完成回调里执行。
+
+两次延迟确认都晚于系统清理请求。第三次重新打开后立即确认，安装成功。
+
+### 7.3 原地打开与确认期间的文件访问
+
+[Info.plist](../../TrollStore/TrollStore/Resources/Info.plist) 已启用 `LSSupportsOpeningDocumentsInPlace`。[场景入口](../../TrollStore/TrollStore/TSSceneDelegate.m)读取系统实际交付方式，应用内选取器也请求原地打开。启动时用于更新巨魔的文件摘要包括 Info.plist。
+
+- 原地打开时，[TSIPAFile](../../TrollStore/TrollStore/TSIPAFile.m)保留所选 URL 的访问权限。预览和安装各申请一次协调读取，等用户确认时释放读请求。安装或重试前核对设备、inode、大小及修改和状态变更时间，原件变动时要求重新确认。
+- 系统交付临时副本时，只接管应用自身两个接收目录里的普通文件。文件移到独立临时路径，结束后只清理该路径。其他路径下的同名文件和原地打开的原件均保留。
+- [宿主测试](../../TrollStore/tests/test-ipa-file.sh)等待 65 秒后仍可读取原件和接管的副本。替换原件后未进入读取回调。结束后原件和重新送到原接收路径的文件都保留。该测试使用 macOS Foundation，未运行 iOS 文件提供器。
+- 从生成的启动卷读回 Info.plist、应用主程序和两处安装助手，均与构建产物逐字节一致。真机仍需核对原地交付标志、确认框延迟、等待两分钟后安装、取消及原件保留情况。大文件克隆的内核改动见 [S35](2026-11-16-apfs-write-path.md#52-共享-extent-和写时复制2026-12-26)。

@@ -1463,3 +1463,32 @@ WDS 全程关闭，未取得逐订阅 NAS 或 DSD 读数。`cmcc-slot-one-late-r
 
 - ✅ VoNR 主被叫、IMS 注册和短信均在启用注入库的配置下通过。
 - 🔍 没有做过关闭注入库的真机对照，上表的必要性来自反汇编与源码。下一次基带真机轮单独去掉 `SMS/TransportFallback`，短信收发不受影响就删除该项。
+
+### 9.28 连续来电与麦克风关闭（2026-12-26）
+
+[#66](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/66) 反馈来电时 iOS 无响应，随后打不开电话 App，重启后恢复。反馈者使用广电和电信，单卡、双卡均能复现。接通过一次电话后和锁屏期间尤其容易发生。反馈中的版本为 v3.5，实际载荷未核实。
+
+[VirtualAudio](../../hackios-xnu-userland/userland/src/services/audio_plugin_codec.inc) 优先打开 `/dev/annibale-mic`，失败时改读 `/dev/annibale-audio`。后者没有独立的麦克风打开计数，[驱动](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_mic.c)用最近 3 秒内的读取判断是否需要继续采集。v0.3.4 和 v0.3.5 的两条读取路径都会更新时间戳。
+
+- [宿主回放](../../hackios-xnu-kernel/tools/tests/test-annibale-mic.py)关闭最后一个麦克风客户端，1 ms 后旧代码仍判定有采集需求。此时后台线程能重新启动刚停止的采集图。v0.3.5 还会在停止时释放麦克风硬件资源，重新启动时再申请。
+- 修订后只有音频节点的读取更新时间戳。采集线程持锁检查需求并决定是否启动，最后一次关闭与启动按顺序执行。音频节点首次启动采集时会唤醒采集线程。测试已覆盖关闭后保持停止、两个入口同时使用和音频读取超时后停止。
+
+#### 真机复测与资源释放应答
+
+`p33b-live1` 两次执行 `record_test 1 raw`，各读取 48000 个样本。两次各有一次启动和停止，关闭后超过 4 秒未重启采集。每次关闭时，三项时钟和两个硬件核心的释放应答全部被判为失败。
+
+- 十个请求均在 236～708 µs 内收到匹配回复。释放命令为 `0x01001010`，应答为 `0x02001003`。第一字是资源参数号，时钟为 `0x0800102c`，核心为 `0x08001032`。第二字是状态，均为 0。
+- [Linux q6prm](https://github.com/torvalds/linux/blob/v6.14/sound/soc/qcom/qdsp6/q6prm.c)分别处理申请与释放的专用应答。[ADSP 传输层](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_adsp.c)原先只识别申请应答，释放走通用应答判定。修订后校验释放应答类型、长度、资源参数号和状态。[宿主回放](../../hackios-xnu-kernel/tools/tests/test-annibale-audio-transport.py)在原版失败，修订后成功。
+
+两轮使用相同的辅助盘、启动卷和参数。各执行两次静默读取，取第二次关闭 4 秒以后的日志，检查采集图是否重新启动。
+
+| 轮次 | 每次样本数 | 采集图启动／停止 | 释放应答判为成功 | 采样结束后的 ADSP |
+|---|---:|---:|---:|---|
+| `p33b-cap2` | 48000 | 2／2 | 0／10 | 休眠 |
+| `p33c-cap3` | 48000 | 2／2 | 10／10 | 休眠 |
+
+两轮电话 App 均能正常进入前台并返回桌面。两轮均读到 `nas_reg=2`、`mpss_stops=0`。结果只确认释放应答误判已修复，原版同样能进入 ADSP 休眠，没有观测到上述误报导致资源泄漏。
+
+🔍 尚未拿到来电失败时的基带状态或线程栈。麦克风重启能解释挂断后的额外采集，无法据此判断来电为何没有响应。内核与载荷见 [P33 诊断记录](2026-12-22-display-clock-and-scroll-power.md#63-p33-诊断载荷与验收)。
+
+使用获准的受控对端，分别核对亮屏和锁屏的首次来电、接听挂断后的再次来电和电话 App 打开情况。失败时先保留 `modem_state`、`mpss_stops`、IMS 注册状态及麦克风启停日志。对照 CommCenter、callservicesd、InCallService 与 audiomxd 的线程状态，区分基带停机、来电未送达和音频服务等待。

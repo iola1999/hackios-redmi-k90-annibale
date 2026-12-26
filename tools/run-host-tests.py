@@ -76,8 +76,9 @@ def discover():
                 "tools/release/test-*.py", "tools/test-*.py"]),
         (KERNEL, ["tools/tests/test[-_]*.py", "xnuloader/test_*.py", "tools/tests/guard-test.sh",
                   "tools/tests/guard-volume-test.sh", "tools/qmi-test/run.sh", "tools/wpa-test/run.sh"]),
-        (USERLAND, ["tools/tests/test-*.py", "userland/test_*.py", "tools/apfs/test_wfs_random.py", "tools/apfs/test_annfs.py",
+        (USERLAND, ["tools/tests/test-*.py", "userland/test_*.py", "tools/apfs/test_wfs_*.py", "tools/apfs/test_annfs.py",
                     "tools/apfs/run-tests.sh", "tools/mesa/tests/test-*.py"]),
+        (ROOT / "TrollStore", ["tests/test-ipa-file.sh"] if sys.platform == "darwin" else []),
     ):
         for pattern in patterns:
             for path in sorted(repo.glob(pattern)):
@@ -89,6 +90,13 @@ def discover():
 
 def run(repo, path, scratch, env):
     command = ["bash", str(path)] if path.suffix == ".sh" else [sys.executable, str(path)]
+    if repo == USERLAND and path.name.startswith("test_wfs_"):
+        checker = USERLAND / "xnu-deps/build/apfsprogs/apfsck/apfsck"
+        if not checker.is_file():
+            return SKIP, "missing apfsck (tools/apfs/build-apfsck.sh)", 0.0
+        tool = scratch / "apfs-tool"
+        env = {**env, "APFS_TOOL": str(tool)}
+        command = ["bash", "-ec", 'bash tools/apfs/build-tool.sh "$APFS_TOOL" && exec "$@"', "apfs", *command]
     if path.name == "test-package-bluetooth.py" and not (USERLAND / "ios26/rootfs/usr/sbin/bluetoothd").is_file():
         return SKIP, "missing ios26/rootfs/usr/sbin/bluetoothd", 0.0
     missing = []

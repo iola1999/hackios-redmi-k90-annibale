@@ -4,6 +4,8 @@
 
 ## 1. 当前进展、任务与决策
 
+- [P33 黑屏与复位、P13 来电复测交接（2026-12-26）](progress/2026-12-26-p33-p13-handoff.md)
+- [S35 与巨魔打开 IPA 交接（2026-12-26）](progress/2026-12-26-s35-ipa-handoff.md) 记录共享块的回退风险、离线验证结果和真机验收顺序。
 - [更新日志与升级说明](../CHANGELOG.md)：按版本查看改动、下载发布包，按已安装的版本选择升级步骤。
 - [接近传感器近态掩码与模式处理（2026-12-21）](progress/2026-12-21-sensors-proximity-mask.md)：`0x440` 在 passive HID 路径的 near/far 真机结果，模式变化与剩余验收。
 - [UniXNU 参考项吸收进展（2026-12-25）](progress/2026-12-25-unixnu-absorption.md)：图形、无线、相机、亮度、内核与基带共 11 项改动的实现状态、离线验证与真机验收步骤，均未上机。
@@ -159,6 +161,7 @@
 - [K90 电源、系统休眠与 USB 热插拔详细设计（2026-12-21）](plan/2026-12-21-power-sleep-usb-design.md)覆盖 P9 多核下线与唤醒、P11 面板命令和 DSI 传输、P23 联网功耗对照，以及 P25 固件事件与资源归属。
 - [K90 指纹（Touch ID）能力可行性与详细设计（2026-12-20）](plan/2026-12-20-touchid-fingerprint-design.md)整理了小米 `mi_fp.ko` 与板级资源、23G90 平台判定和服务端调用链，列出真实录入、应用认证与锁屏各自的前提及验收步骤。
 - [当前刷入 iOS 启用 Touch ID 的可行性与门槛（2026-12-25）](analysis/2026-12-25-touchid-feasibility.md)用同版 OTA 的厂商 HAL 与 TA 定因：采集与模板在 TrustZone 内，`mesa` 设备树节点是平台判定的单一开关，给出硬件 bring-up、`BiometricKit` 直连、应用认证与锁屏解锁的门槛分级和所需改造。
+- [P15 指纹录入排查流程复核（2026-12-26）](analysis/2026-12-26-p15-enrollment-review.md)核对真机轮次和阶段提交，列出第二阶段无响应的复测条件与留机检查项。
 - [P13 蜂窝尾项技术设计：IPA Q6 GSI 停机、MPSS SSR 与剩余验收（2026-12-20）](plan/2026-12-20-cellular-p13-remainder-design.md)：IPA 5.5 Q6 EE1 通道表、`gsi_halt_channel_ee` 寄存器序列、SSR 重启判定、弱信号／无卡／RPMB／界面验收矩阵与回退顺序。
 - [P14 传感器两条主线：IMU 与环境光／接近的详细分析与设计（2026-12-20）](plan/2026-12-20-sensors-imu-als-design.md)：SSC 现有订阅与公开数据面、CoreMotion／CoreBrightness／backboardd 消费契约、上游 HakiOS 对照、运动环形缓冲与采样率策略、后置光感与 registry 持久化设计。
 - [运动传感器 HID 接入与方向服务隔离（2026-12-21）](progress/2026-12-21-sensors-motion-hid.md)：accel/gyro/mag 虚拟服务、CoreMotion 属性请求、公开 `CMMotionManager` 与 `CMMagnetometerData` 回调、SPU 6-axis provider、`CMDeviceMotion` 与 Safari 横屏最终真机结果，以及独立方向服务隔离记录。

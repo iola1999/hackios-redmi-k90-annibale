@@ -91,7 +91,10 @@ device 成员在全部 5 路审阅放行后完成全量集成编译、打包与�
   - `adreno8_governor=1`：`moving=98.6 fps`（`one_beat=92.8%`，`p50=8.33 ms`，`p95=16.67 ms`，`p99=75.0 ms`，`over_50ms=2`，长帧主因 `P_ms=99.0/74.7 ms` 准备阶段），`post_release=95.8 fps`，`touch_anim=98.5 fps`，`touch_to_latch_p50=16.36 ms`。结论：维持 `adreno8_governor=0` 默认不变。
 - **B3 `--hang-test` 挂起隔离实测与当前阻塞**：
   - 轮次 B 实测证实 10 秒超时收敛与按进程归因：strike 2 触发耗时 `10091–11149 ms`，内核记录 `pid 347: the GPU stood in its submission at a recovery; 2 in all` 并进入 GMU 复位重装至 `gbif qsb`。但 GMU 恢复未能让 `backboardd` 恢复提交，随即按安全规范经 `recover-loader.py` 退回。
-  - 静态定因（看板 #78）：`adreno8_step_gmu_start()` 写入 `GPU_GBIF_QSB_SIDE0` 时处于死循环的着色器仍在通电 GX 上访问 GBIF；`adreno8_gmu_reset_for_recovery()`（`adreno8_gmu.c:710-732`）仅置 `GMU_CM3_SYSRESET = 1`，缺少 `RBBM_GBIF_HALT`、`GBIF_HALT`、GMU 下电前导（`FALNEXT`/`KEEPALIVE`/TCS 空闲/`AHB_FENCE`）、`GX_GDSCR` 掉电复位与 RSCC 休眠唤醒闭环（配套需在 HWSCHED `gpu_register_config()` 清除 `GEN8_RBBM_GBIF_HALT`）。同时发现两处连带问题：`context_wait_slot()` 与 `adreno8_context_reset_for_recovery()` 对同一超时提交重复记次（解释首次恢复即报 `2 in all`）；`adreno8_return_quiesce()` 同样未停 GBIF／GX，在 GX 持续 DMA 时执行 `oem stop` 接 `reboot-fastboot` 存在总线挂死风险。
+  - 看板 #78 的静态分析发现，`adreno8_step_gmu_start()` 写入 `GPU_GBIF_QSB_SIDE0` 时处于死循环的着色器仍在通电 GX 上访问 GBIF。
+    - `adreno8_gmu_reset_for_recovery()`（`adreno8_gmu.c:710-732`）仅置 `GMU_CM3_SYSRESET = 1`，缺少 `RBBM_GBIF_HALT`、`GBIF_HALT`、GMU 下电前导（`FALNEXT`/`KEEPALIVE`/TCS 空闲/`AHB_FENCE`）、`GX_GDSCR` 掉电复位以及 RSCC 的休眠和唤醒步骤（配套需在 HWSCHED `gpu_register_config()` 清除 `GEN8_RBBM_GBIF_HALT`）。
+    - `context_wait_slot()` 与 `adreno8_context_reset_for_recovery()` 对同一超时提交重复记次（解释首次恢复即报 `2 in all`）。
+    - `adreno8_return_quiesce()` 同样未停 GBIF／GX，在 GX 持续 DMA 时执行 `oem stop` 接 `reboot-fastboot` 存在总线挂死风险。
   - 轮次 B 退回阶段 `oem reboot-fastboot` 后设备一度未重新枚举，用户手动重启复位后已恢复上线并完成轮次 C。
 - **D1／D2 真机专项**：D1 `le_mask_edits=1`、`bad_h4=0`、`ready=1`（HFP SCO 需真机通话交互）；D2 无服务时 `awdl0` 出包 `Oerrs=4`、0 次离信道 ROC。
 
@@ -184,7 +187,10 @@ device 成员在全部 5 路审阅放行后完成全量集成编译、打包与�
 
 以下内容来自 mesa-ir3 的回报（看板 #32、#33），改动位于 `hackios-xnu-userland/tools/mesa/`。验证官已审阅放行（看板 #34），并在干净工作目录独立重跑端到端宿主测试（11/11 基线复现、12/12 修复项与 `libfreedreno.a`/`tu_shader.cc.o`/`tu_pipeline.cc.o` 全部成功），临时产物已清理。
 
-- **A1 `ir3` 补丁（`0012`～`0019`）**：在 `hackios-xnu-userland/tools/mesa/rebase-26/` 新增 `0041`～`0047` 共 7 份补丁，对应参考 `0012`（`ir3_legalize` 非 GPR 过滤）、`0013`（编译失败改用 `setjmp`／`longjmp` 返回错误，含 Gallium 与 Turnip 空变体防护）、`0014`（非片元阶段 `samgq` 拆分）、`0016`（64 位 UBO 基址偏移）、`0017`（禁止 `nir_opt_if` 还原 64 位循环指针 phi）、`0018`（`has_getfiberid` 保留 `getfiberid`）、`0019`（`ir3_legalize` 保留循环出口 `(jp)`）。参考 `0015` 的 Turnip 3D load／store 路径因 K90 走 Gallium freedreno 架构跳过，且 K90 已有 `fdl6-linear-import-pitch.patch` 与 `0005-linear-import-last-level-padding.patch`；针对大 BO 内非 4 行对齐线性导入未标 `sysmem_only` 以及 `freedreno_gmem.c` 未检 `zsbuf` 的缺口，新增 `0049-fd-linear-import-unpadded-sysmem.patch`。
+- **A1 `ir3` 补丁（`0012`～`0019`）**。在 `hackios-xnu-userland/tools/mesa/rebase-26/` 新增 `0041`～`0047` 共 7 份补丁。
+  - 对应的参考补丁包括 `0012`（`ir3_legalize` 非 GPR 过滤）、`0013`（编译失败改用 `setjmp`／`longjmp` 返回错误，含 Gallium 与 Turnip 空变体防护）、`0014`（非片元阶段 `samgq` 拆分）、`0016`（64 位 UBO 基址偏移）、`0017`（禁止 `nir_opt_if` 还原 64 位循环指针 phi）、`0018`（`has_getfiberid` 保留 `getfiberid`）、`0019`（`ir3_legalize` 保留循环出口 `(jp)`）。
+  - 参考 `0015` 的 Turnip 3D load／store 路径因 K90 走 Gallium freedreno 架构跳过，且 K90 已有 `fdl6-linear-import-pitch.patch` 与 `0005-linear-import-last-level-padding.patch`。
+  - 针对大 BO 内非 4 行对齐线性导入未标 `sysmem_only` 以及 `freedreno_gmem.c` 未检 `zsbuf` 的缺口，新增 `0049-fd-linear-import-unpadded-sysmem.patch`。
 - **A2 A830 32768 退化三角形规避**：核实 K90 `adreno8_gpu_private.h` 写 `GEN8_PC_CHICKEN_BITS_3 = 0x00400000` 未置 bit 20 且载入原厂固件，确认需要该规避。新增 `0048-a830-degenerate-prims-quirk.patch`，为 A830 开启 `indexed_draw_degenerate_prims_quirk`，在 Gallium `fd6_rasterizer.cc` 与 Turnip `tu_pipeline.cc` 将 `POLYMODE6_TRIANGLES` 的 `PC_DGEN_RAST_CNTL` 设为 `POLYMODE6_LINES`。
 - **宿主测试**：新增 `tools/mesa/tests/test-ir3-a830-fixes.py`（配 `ir3-a830-fixes.c`、`fd6-a830-fixes.cc`）。全量补丁栈 `--fuzz=0` 应用通过；基线 `0000`～`0040` 复现 11 项缺陷，叠加 `0041`～`0049` 后 12 项运行检查全部成功，`libfreedreno.a`、`tu_shader.cc.o`、`tu_pipeline.cc.o` 编译通过。同步更新 `tools/mesa/rebase-26/README.md` 与 `tools/mesa/tests/README.md`。
 

@@ -107,7 +107,7 @@
 | [P10](platform.md) | 原生温控服务与传感器 | 待验收 |
 | [P11](platform.md) | 只读 SCMI 档位已与四个逻辑 CPU 的短链读数对照，调速请求和 GPU 时钟仍待验 | 待验收 |
 | [P12](platform.md) | 两次开机已读到 TSENS 缓存命中与仅由缓存提供的峰值。固件温度保护与 ACD 待验 | 待验收 |
-| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | 基带、电话、短信与移动数据 | USIM 停滞根因已确认：`a41e9586` 将非 GSI `PAS_MEM_SETUP` 窗口从整段 carveout 收缩到 ELF image span，映射顺序补丁与 RMTFS `b31ddd52` 已排除；修复 `2352ea53` 非 GSI 恢复整段、GSI 保持 span。12 月 5 日单变量复测轮（载荷 `c6f09c2d…`，内核 `80c52c5d…`）`app_st=2`、主 GW 分配、PIN 一次 accepted，同一 MPSS 会话 READY 区间 18、NAS 注册+PS 附着（5G），930.97 秒无命令空闲注册保持、无复位/SSR，Wi-Fi 回归通过，SIM／注册阶段已验收。[USIM 定因与真机复测](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) 原厂首次 GW 绑定来源仍待确认；更长时间运行、重启后恢复、短信/通话/数据业务与原版接管仍待验，业务实测缺获准受控对端。 |
+| [P13](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) | 基带、电话、短信与移动数据 | USIM 停滞根因已确认：`a41e9586` 将非 GSI `PAS_MEM_SETUP` 窗口从整段 carveout 收缩到 ELF image span，映射顺序补丁与 RMTFS `b31ddd52` 已排除；修复 `2352ea53` 非 GSI 恢复整段、GSI 保持 span。12 月 5 日单变量复测轮（载荷 `c6f09c2d…`，内核 `80c52c5d…`）`app_st=2`、主 GW 分配、PIN 一次 accepted，同一 MPSS 会话 READY 区间 18、NAS 注册+PS 附着（5G），930.97 秒无命令空闲注册保持、无复位/SSR，Wi-Fi 回归通过，SIM／注册阶段已验收。[USIM 定因与真机复测](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) 原厂首次 GW 绑定来源仍待确认；更长时间运行、重启后恢复、短信/通话/数据业务与原版接管仍待验，[#66 连续来电](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#928-连续来电与麦克风关闭2026-12-26) 需获准的受控对端。 |
 | [P13 界面子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#91-systemstatus-发布合成) | 独立基带的 SystemStatus 服务显示 | 已验证 `01028a4` 和 `c8f0b97` 发布库的真机载入。既往独立基带开机的状态栏裁剪仅见 Wi-Fi 和电量，设置主列表无「蜂窝网络」。界面状态与实卡注册仍待同轮核对，原版接管及业务仍待验收。[同开机观察](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#94-12-月-4-日的实体卡与注册读数) |
 | [P13 WDS 子项](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) | 移动数据会话与实际双向收发 | WDS 在 UIM 失效后须重新确认 `READY` 和 NAS 注册。有效 NAS 指示撤销在途恢复查询后，既有轮询会重发并等待新的匹配应答。宿主及隔离链接通过。IPA/GSI 接收候选已建完 bringup 序列、事件环 RP 寄存器路径、RX poll 与 QMAP v5 接 `pdp_ip0`、DPM Open Port 客户端（宿主 20/20，内核 `b875c77f…`）。第二里程碑已实现发送 TRE 提交路径、IPA 端点 init 寄存器机制层（IPA_HW_v5_5、configure-then-enable、配置值经 ops 注入、hdr_len 8/4 随协商）与 AP SID 0x4a0 SMMU 映射就绪层，宿主 24/24、隔离链接通过（内核 `4de570d7…`）。apps_smmu 候选 apply 干净、9 项宿主通过；§8 两处 loader 回收条件已实现（osfmk/arm64 `psci_smp_others_stopped()` 门控 iris/cam 无锁回收、相机 bank 未配置 CBAR 时跳过），宿主 52 成功含新增 psci-smmu-reclaim/camera-bank-reclaim 及敏感性反证、隔离链接通过（内核 `855de4b4…`）。候选集成与 IPA ops 注册胶水（`annibale_ipa_smmu_register`→`annibale_ipa_smmu_set_ops`，映射失败 ops 留 NULL）已入库，宿主 54 成功含 apps-smmu/ipa-smmu-ops 及 bank_retained=NULL/门控翻真双敏感性反证，apply.sh 全新制备整核链接通过（内核 `895a59c3…`，新文件经 patch04 注册 conf/files 可复现）。`smmu_sid_owned` 仍 false：待真机只读确认 AP SID 0x4a0 的 SMR/S2CR/CBAR 映射与保留区间；`gsi_ee_confirmed` 独立门控按 gsi-ee-checklist 另行观测，门控仍停 `IPA_STOP_SMMU_SID`。filter/routing 与 modem IPA-QMI 握手未实现，数据面真机收发待验；依赖顺序为先真机确认 IPA 寄存器基址与 RX 格式、再确认 DPM vs IPA-QMI 控制路径、再取 `ipa_qmi_service_v01.h` 与 MHI 契约。[候选实现与宿主验证](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#6-apn-与移动数据) 数据路径可用、同会话确认 USIM `READY` 和 NAS 注册并取得移动数据业务授权后，再验收参数、双向流量与 Stop 清理 |
 | [P14](platform.md) | 加速度和陀螺仪静置各读到 12/12 个样本。开机首份光感和接近事件已在真机核对，非零照度字段已过宿主回归。用户态 `707e95f` 已修复 HID 回调队列自锁导致的 `0x10004003` 超时与接近服务启动拒收，见[S31 与 P14 定因修复](../analysis/2026-12-01-rca-p14-sensors-last-mile.md#20-s31-与接近服务启动超时的根因和修复)。轴向、原生客户端和光照或遮挡变化待验 | 待验收 |
@@ -123,7 +123,7 @@
 | [P15](platform.md) | 锁屏指纹区防误触和熄屏按住解锁已通过用户复测，拔线深睡唤醒和待机电流待验。追加第二枚后曾丢失已有指纹，目录重载已修复。待验证取消追加后仍能识别首枚，再复核图标时延、录入重试与应用认证。 | [锁屏误触与熄屏按压唤醒](../analysis/2026-12-25-touchid-feasibility.md#11-锁屏误触与熄屏按压唤醒)、[追加指纹故障](../analysis/2026-12-25-touchid-feasibility.md#1011-追加指纹后原指纹消失)、[锁屏复测](../analysis/2026-12-25-touchid-feasibility.md#106-fp-b9r2-首触解锁复测) |
 | [P24](platform.md) | 自动锁定与空闲定时器；真机空闲熄屏及连续交互通过 | 已归档 |
 | [P21](platform.md) | Wi-Fi 主动关联成功，断开后约 6 秒自动重连 | 已归档 |
-| [P33](platform.md) | 拔线后亮屏操作中黑屏，随后卡死重启；[现象与记录](../plan/2026-12-25-ir-remote-app-design.md#71-待查测试期间的黑屏与重启) | 待定因 |
+| [P33](platform.md) | 亮屏黑屏、拔线后复位。两个场景分别验收 | 三次唤醒和 USB 休眠通过，待[拔线复测](../progress/2026-12-26-p33-p13-handoff.md) |
 | [P34](platform.md) | 红外遥控小米电视与移动机顶盒，用户确认可用；机顶盒编码方案与电源键重复测试待登记 | 待验收 |
 | [P35](platform.md) | NFC 与门禁卡静默刷卡（方向三为主线，方向二为备选）；[可行性与方案](../analysis/2026-12-25-nfc-access-card-feasibility.md) | 待实现 |
 | [P25](platform.md) | 开机后插入的数据线无法连接 loader，取日志需插线开机 | 待研究，暂缓 |
@@ -134,7 +134,7 @@
 | 编号 | 问题 | 状态 |
 | --- | --- | --- |
 | [S32](system.md) | 还原所有设置后进度条停滞。待区分还原任务、重启和数据卷挂载阶段 | 待排查 |
-| [S35](system.md) | 安装或复制大文件时全系统写入停顿十几秒，蓝牙服务可能重启 | 原因已确定，待实现共享 extent 与写时复制 |
+| [S35](system.md) | 安装或复制大文件时全系统写入停顿十几秒，蓝牙服务可能重启 | 共享 extent 与写时复制已通过宿主检查，待真机验收 |
 | [S36](system.md) | `mobileassetd` 与 `cryptexd` 在 `libimage4` 初始化时崩溃 | 待排查 |
 | [S34](system.md) | 闲置时后台服务反复要求验证设备密码，认证成功后钥匙串写入失败 | 后台写入与重新锁屏后读写通过，待验证受保护项目 |
 | [S33](system.md#3-已解决归档) | K90 已通过锁屏密码设置、改密与电源键再次锁屏验收，保护范围见 [S33 分析](../analysis/2026-12-19-s33-passcode-ratchet.md) | 已归档 |
@@ -188,14 +188,14 @@
 | U12 | 所检红果安装包缺少声明的 iPhone 图标资源；按该包的输入约束归档 | [原包核查](../progress/2026-11-21-user-test-issues.md#82-红果短剧图标u12) | 已归档 |
 | UX-01 | 拖动主屏图标跨页时断触，观察连续触点和最终落点 | [来源](../analysis/2026-11-08-issue-reassessment.md) | 待验收 |
 | [UX-02](multimedia.md) | Spotify 冷启显示播放但无声，重启后仍可复现 | [原反馈](../analysis/2026-11-08-issue-reassessment.md) · [#9 日志与固件对照](../analysis/2026-12-12-ux02-speaker-playback.md) | 待排查 |
-| UX-03 | 小文件交付失败已修复；仅跟踪约 685 MB 下载末写后的 9.529 秒停帧 | [原修复与大文件记录](../analysis/2026-11-09-safari-download-fileprovider.md) | 待验收 |
+| UX-03 | Safari 下载大文件，收完响应后界面停顿。采集交付最终 URL 前的线程栈和卷锁等待，复测约 185 MB 和 685 MB 文件 | [下载时序](../analysis/2026-11-09-safari-download-fileprovider.md#11-12-月-26-日-safari-下载-ipa-时的停顿ux-03) | 待验收 |
 | UX-04 | USB 引导苹果标志后转圈并重复充电提示，采集同一窗口的进程退出、充电状态和复位来源 | [来源](../progress/2026-12-02-device-fixes.md) | 待验收 |
 | UX-05 | 备忘录与股票组件占位按用户原决定暂缓 | [搁置记录](../plan/2026-11-16-followup.md#1-当前基线与搁置边界) | 暂缓 |
 | UX-06 | 已见的「始终允许」符合原版两阶段。若完成授权、正常重启后同活动仍询问，再排查 | [来源](../plan/2026-12-03-issue-fix-sweep.md) | 条件待办 |
 | UX-07 | Resident Evil 4 实际运行与画面兼容，先区分历史着色器记录和现行版本上的可复现故障 | [来源](../../hackios-xnu-userland/docs/air.md) | 待验收 |
 | UX-08 播放 | 红果在当前日常载荷的推荐流中通过播放、暂停和继续播放；此前竖屏正片和清屏也已通过。片源帧率、实际出声及音画同步待查；实际面板是否出现横向接缝待复查 | [当前载荷复测](../analysis/2026-12-01-rca-m12-software-decode.md#日常载荷下的画面与音频复测) | 已完成竖屏复测 |
 | UX-08 全屏 | 红果竖屏清屏模式已验证进入、持续播放和退出。本次安装包仅在 iPad 声明横屏，横向输出需用支持横屏的 iPhone 应用验收 | [横向分配记录](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) | 待验收 |
-| UX-09 | 空分享面板已验收。仅跟踪 TrollStore 收到大 IPA 的 URL 前 12.242 秒的停帧。确认原 IPA 位置，在既有健康轮次复用原场景，同一次停帧采集 Files 和 `SharingUIService` 的等待栈 | [大文件记录](../progress/2026-12-02-device-fixes.md#3-当晚新增问题) | 待验收 |
+| UX-09 | 空分享面板已验收。已启用原地打开。复测分享服务交付前的停顿、实际交付方式和确认框延迟，核对大 IPA 是否重复写入 | [分享面板](../progress/2026-12-02-device-fixes.md#3-当晚新增问题) · [接收副本](../analysis/2026-11-30-ro-freeze-sample-analysis.md#71-打开到确认框ux-09) | 待验收 |
 | UX-10 | 知乎单次白屏未伴随崩溃，原轮 Safari 回归通过。等相同导航的新记录再排查 | [原轮记录](../progress/2026-11-27-batch7-user-visible.md#2-b5r18-四判决11-27-下午pre-0024-基线稳定轮-41-分钟) | 条件待办 |
 | U3/U9 | 后摄实际方向与预览延迟、照片缩放前后方向分别验收 | [来源](../progress/2026-11-21-user-test-issues.md) | 待验收 |
 | U18/U20 | 相机暗光、户外、变焦及双向曝光补偿分别按原场景回归 | [来源](../progress/2026-11-21-user-test-issues.md) | 待验收 |
@@ -207,6 +207,7 @@
 | MISC-9 | 锁屏后重进设置隐私页卡住；另验控制中心蓝牙在服务超时或重启后是否恢复。两条触发分别取主线程栈 | [现场与 H4 修复](../progress/2026-11-18-ui-freeze-bluetoothd.md) | 待验收 |
 | UX-13 | 灵动岛物理遮罩和开孔位置，随 G21 验证；检查实屏几何、静态到展开、缩放及转场 | [批 29](../progress/2026-11-29-batch29-results.md) | 待验收 |
 | UX-14 | 提醒事项、备忘录、计算器的原应用回归。用测试数据新增提醒和本地备忘录，退出重开并读回；计算器冷启动后验证一次基本运算。旧镜像的临时容器做法不沿用 | [历史退出记录](../analysis/2026-11-05-app-exits-root-cause-and-fixes.md) · [进度表](../plan/2026-10-23-tracking.md) | 待验收 |
+| UX-15 | TrollStore 等待确认后安装返回 166。原地打开和临时文件管理已通过宿主检查，真机复测立即确认、等两分钟后确认和取消，核对原件与临时文件 | [清理时序和安装结果](../analysis/2026-11-30-ro-freeze-sample-analysis.md#72-等待确认后返回-166ux-15) · [实现](../analysis/2026-11-30-ro-freeze-sample-analysis.md#73-原地打开与确认期间的文件访问) | 待验收 |
 | P19（SDR 调光） | 设置转场短暗与低亮度滑块异常按历史修复记录和用户确认归档。HBM 与面板硬件渐变继续按 P19 跟踪 | [根因与修复](../plan/2026-11-06-issues-and-followup.md#14-进入设置子页面时背光短暂变暗再恢复与低亮度滑块线性区间) · [滑块回归](../progress/2026-11-10-arch-review-execution.md#4-屏幕高亮度与控制中心滑块低位不同步的根因与修复方案) | 已归档 |
 | P1（解锁亮度） | 历史解锁亮度重置已修；40.513 nits 跨两次重启和解锁保留 | [原场景与验收](../plan/2026-11-16-followup.md) | 已归档 |
 | P19（开机抖动） | 已修复并通过开机与交互真机验收；现行内核含 `c89bca38`，DCS 读回 8/8 匹配 | [真机验收](../progress/2026-11-27-batch8-opening.md#5-b5r24-判决11-27-凌晨flipwd13-组合轮) | 已归档 |
