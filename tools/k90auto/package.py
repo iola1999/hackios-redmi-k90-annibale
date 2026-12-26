@@ -804,6 +804,7 @@ def main():
                             "userland/src/services/camera_isp.c",
                             "userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/apps/orientd.c", "userland/com.annibale.orientd.plist", "userland/src/tests/video_encode_test.m",
                             "userland/src/services/input26_service.c",
+                            "userland/src/services/annibale_input.h", "userland/src/services/input26_touch.inc",
                             "userland/src/services/input26_service.entitlements",
                             "userland/src/inject/inject_app.c",
                             "userland/src/inject/inject_app_network.inc",
