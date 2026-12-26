@@ -650,3 +650,26 @@ loader 的截图读取内核复制的一份画面。画面以 120 帧/秒连续�
   - 根因是 `adreno8_speed_idle_tick()` 与 `adreno8_unit_sleep()` 未检查 `adreno8_gpu8_ifpc`，在 `OOB_GPU` 持续持有时仍下发 `GPU rest`（DDR 带宽归零）并令 RSCC 休眠，撤回 GMU 持有的 GX 电源投票导致后续 `gpu_accessible()` 读取 `GMU_PWR_CLK_STATUS` 失败。
   - Wave 5B 已在 `adreno8_gmu.c` 与 `adreno8_hfi_speed.inc` 跳过 `!adreno8_gpu8_ifpc` 时的总线休眠与 RSCC 休眠，并在 `adreno8_gpu.c` `gpu_status_ok()` 失败路径输出 `GMU_PWR_CLK_STATUS` 等状态位。
 - **Wave 5B 单变量真机隔离探针**：修复 `adreno8_ifpc=0` 后可在 `modem=3` 下依次运行两组单变量 30 秒采集：（1）`adreno8_ifpc=0` 区分 IFPC GX 恢复与活跃 GX 硬件／总线受限；（2）`llcc=1`（写入全部 32 条切片表以避免 `llcc=0` 触发 MPSS `servreg` 超时，但关闭 `GPU`/`GPUHTW` 切片）区分 LLCC 切片竞争与 RPMh／电源轨或总线仲裁。
+
+### 18.4 Wave 6A 四路真机隔离与 `adreno8`／GEMNOC 根因审计（2026-12-27）
+
+在 K90 真机（内核 `dc35de99`，统一 `fb_overlay=0` 与 `ui-fps.py` 四场景）上完成四路单变量隔离，`1.280 s` 周期 GPU 停顿的归因收敛如下：
+
+| 轮次与变量 | `tl: f` 总数 | `>= 13 ms` | `>= 16 ms` | 最大耗时 | 相位特征与结论 |
+|---|---:|---:|---:|---:|---|
+| `reuse-w5-r1b`（`modem=3, llcc=2, ifpc=1`） | 4,453 | 21 | 13 | 19.95 ms | `21/21` 锁在 `t mod 1280 ms ∈ [1048.7, 1056.5] ms` |
+| `reuse-w5b-r2`（`modem=3, adreno8_ifpc=0`） | 5,066 | 35 | 15 | 19.68 ms | GX 经 `OOB_GPU` 常开仍锁在 `mod 1280 ms ∈ [1266, 1278] ms`，排除 IFPC 恢复 |
+| `reuse-w6-llcc1`（`modem=3, llcc=1`） | 5,249 | 22 | 14 | 19.3 ms（周期内） | `GPU`/`GPUHTW` 切片关闭（`on: 0`）仍 `20/22` 锁在 `mod 1280 ms ∈ [752.5, 759.0] ms`，排除 GPU LLCC 竞争 |
+| `reuse-w6-lpm`（`modem=3` + 飞行模式 `DMS LPM=1`） | 5,325 | 0 | 0 | 11.85 ms | 切换飞行模式后（`t >= 180.57 s`）周期停顿归零，证实根因在活跃 MPSS 射频／DRX 寻呼唤醒 |
+
+对照 `hackios-xnu-kernel` 驱动代码、`docs/analysis/data/annibale.dts.gz`、K90 `aop_map.elf`、上游 `OnePlusOSS` SM8750 `graphics-kernel`（`d50b305f7da9`）与 `MiCode` `drivers/interconnect/qcom/{sun.c,icc-rpmh.c,qnoc-qos.c}`（`f66f8c8bcbe3`），完成三项静态审计：
+
+- **GMU HFI 特性、BCL／CLX／ACD 与寄存器一致性**：`adreno8_hwsched.c` 开启的 5 项特性（`HFI_FEATURE_IFPC (9)`、`HWSCHED (1)`、`KPROF (16)`、`PREEMPTION (2)`、`AQE (29)`）与 `gen8_0_1` 定义对齐，省略项仅限降频限流（`ACD`/`BCL`/`CLX`）、`LPAC`、`HW_FENCE` 与诊断项。
+  - `adreno8_cx.c` 经 `SCM 0x42002801` 仅传入 `0x9`（`GPU_ALWAYS_EN_REQ | GPU_TSENSE_EN_REQ`），未请求 `GPU_BCL_EN_REQ` 或 `GPU_CLX_EN_REQ`；`gen8_0_0_gbif_cx_regs` 6 项、`GEN8_UCHE_GBIF_GX_CONFIG (0x010240e0)` 与 `GEN8_RBBM_GBIF_CLIENT_QOS_CNTL (0x22122212)` 与原厂逐字一致。
+  - 电源轨层面 `VDD_GFX`／`VDD_GFX_MXC`（`V8D`）与 `VDD_MODEM`（`V8G`）物理分立，五轮真机中电池始终在 `4347～4469 mV`、`25.4～39.5 °C`，且 `34/42` 次停顿期间 APSS `MC0`/`SH0` 保持 `4224 MHz` 无额外 RPMh 投票，排除了温控、PMIC BCL 欠压与 APSS DDR 投票冲突。
+- **DDR／NoC BCM（`ACV`/`AB`）与 GEMNOC QoS 差异**：
+  - `adreno8_cx.c` 的 `adreno8_bcms[]`（`SH0`/`MC0`/`ACV`）与 `CN0` 对齐原厂，但 `ACV`（`1 << 2`）仅在 `bw >= 10,687,500 KB/s`（`bus >= 7`，即 GPU `>= 734 MHz`）才置位；默认触摸档 `adreno8_touch_speed=6`（`525 MHz`，`bus = 4`）与 `annibale_ddr.c` 均投 `ACV = 0`，且 HLOS 在开机时撤回了 `ACV` 票。
+  - 原厂 `annibale.dts.gz` 的 `gem_noc`（`0x24100000`）未设 `qcom,skip-qos`，`qnoc-sun` 在探测阶段写入 `QOSGEN_MAINCTL_LO (+0x8)`，含 `qnm_gpu_qos`（`0x24131008`/`0x241b1008`：`prio=0, urg_fwd=1, prio_fwd_disable=1`）与 `alm_gpu_tcu_qos`（`0x2423d008`：`prio=1, urg_fwd=0, prio_fwd_disable=1`），当前 XNU 未映射或编程该区间。
+- **中断、SMMU 与零重编 Wave 6B 真机分阶段探针**：`AnnibaleGPUWait.inc` 在 `IRQ 336` 未到达时每 `2 ms` 轮询内存 EOP，且相邻排队批次在 `15 ms` 释放墙后顺序串行退休，排除了单纯中断延迟；GPU 拥有独立 `kgsl-smmu@3da0000`，且 `llcc=1` 已排除 `GPU`/`GPUHTW` 切片。
+  - 在写入任何内核改动前，应利用现行内核（`dc35de99`／`9519c0dd`）已内置的 `gpu_tl=1`（`adreno8_hfi.c` `TS_RETIRE` `19.2 MHz` 硬件时间戳 `tl: R <ts> ctx <c> sub <us> sop <us> eop <us>`）执行单次开机两段式探测（`modem=3 fb_overlay=0 gpu_tl=1`）：
+  - 第一段保持默认 `kern.annibale.gpu_touch_speed=6`（`ACV=0`）并前后采集 `kern.annibale.ddr_stats`，直接将 `~15 ms` 死区切分为 GMU 派发（`sub - Q`）、CP 启动（`sop - sub`）或活跃 GX 执行（`eop - sop`）三段之一；第二段在同一开机内将 `kern.annibale.gpu_touch_speed=10`（`832 MHz`, `bus=10`, `ACV=1<<2`）复测并复采 `ddr_stats`，一步验证 `ACV` 性能模式能否消除该停顿。

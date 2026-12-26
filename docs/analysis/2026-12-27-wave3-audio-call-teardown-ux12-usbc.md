@@ -64,7 +64,7 @@
 
 ### 3.2 v0.3.5 失效原因与 M20 §6 首次打开麦克风竞态
 
-1. **v0.3.5 录音约 1 秒自动停止与外放无声的根因**：[UX-02 §7](2026-12-12-ux02-speaker-playback.md#7-2026-12-26-根因定案与用户态-hal-修复6441936) 记录了 `OBJECT_RECEIVER` `mElement` 越界（`#64`）与开启 Siri 触发 `0 outputs / 0 devices`（`#41`）两类路径。Wave 2 真机轮（`kernel-12377-w2a-w2-r1`）确认关闭 Siri 的 `Speaker` 外放已恢复，开启 Siri 仍在 `16000 Hz` 切率前落回 `Null_Device`，已扩展 HAL 诊断上限并安排 `OSLOG="com.apple.audiomxd"` 单轮定因，同时待实机复核语音备忘录超过 10 秒录音。
+1. **v0.3.5 录音约 1 秒自动停止与外放无声的根因**：[UX-02 §7](2026-12-12-ux02-speaker-playback.md#7-2026-12-26-至-2026-12-27-根因定案与修复6441936) 记录了 `OBJECT_RECEIVER` `mElement` 越界（`#64`）与开启 Siri 触发 `0 outputs / 0 devices`（`#41`）两类路径。Wave 2 真机轮（`kernel-12377-w2a-w2-r1`）确认关闭 Siri 的 `Speaker` 外放已恢复，开启 Siri 仍在 `16000 Hz` 切率前落回 `Null_Device`，已扩展 HAL 诊断上限并安排 `OSLOG="com.apple.audiomxd"` 单轮定因，同时待实机复核语音备忘录超过 10 秒录音。
 2. **内核首次打开 `/dev/annibale-mic` 被拒（`M20 §6` `err 0`）的根因**：核查 `annibale_mic.c:944-966`、`annibale_mic_hw.inc:402-415` 与 `annibale_audio_reach.c:410-425,525,808-817` 确认，`map_handle` 由后台线程 `reach_feeder_thread()` 在等待 ADSP GPR 就绪并完成 `OP_MEM_MAP_DONE` 后写入。当 `audiomxd` 在开机早期（如 Siri `vspd` 或开机即开语音备忘录）早于 `OP_MEM_MAP_DONE` 调用 `open("/dev/annibale-mic")` 时，`mic_hw_prepare()` 读到 `map_handle == 0` 返回 `false`。
 3. **首开竞态的副作用**：上述情况下 `mic_cdev_open()` 在 `mic_capture_error == 0` 时打印 `mic open refused: pid 65 (audiomxd) err 0` 并返回 `EIO`。随后 `audio_plugin_codec.inc` 退回只读打开 `/dev/annibale-audio`，虽然读取稍后成功，但整段采集失去 `/dev/annibale-mic` 的关闭即停语义，额外保持 ADSP 活跃 3 秒。
 4. **AudioReach 初始化状态导出（已实现）**：在 [annibale_audio_reach.c](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_reach.c) 新增原子状态 `reach_init_pending` 与导出接口 `annibale_audio_reach_init_pending()`，启动 `reach_feeder_thread()` 前置 `true`，在 `OP_MEM_MAP_DONE` 释放写入 `map_handle` 或初始化失败退出时清为 `false`。

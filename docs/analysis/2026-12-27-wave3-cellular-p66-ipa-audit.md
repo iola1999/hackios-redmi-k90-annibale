@@ -92,4 +92,15 @@ Wave 5 真机对比轮 `r3b`（内核 `12377-w5a`，启动参数含 `modem=3 ipa
   - 后续阶段与本仓差异：`AFTER_SHUTDOWN`（`case 3`，`0xecdcc..0xecdd4`）对 IPA 5.5 跳过该调用，只按标志位运行 `ipa3_client_prod_post_shutdown_cleanup()`（`0x651c`），`BEFORE_POWERUP`（`case 0`）运行 `ipa3_q6_pre_powerup_cleanup()`（`0x6450`）。本仓 `annibale_modem_ssr.inc` 将 `annibale_ipa_q6_halt_all()` 放在 `PAS_SHUTDOWN(4/38)` 之后，且尚未清理 Q6 过滤／路由表及挂起 Q6 PROD 端点。
 - **差异 C（与 IPA 无关：待核查的 18 MiB 堆尾与 PIL／看门狗项，🔍 未验证/待确认）**：`annibale_ipa_mdt.inc:84-90,195` 将 `setup_size = 0xf600000` 传入 `PAS_MEM_SETUP(4)` 而 `span = highest_off = 0xe400000`，二次装载不会清零 Boot 1 写脏的 18 MiB 尾区 `[0x99e00000..0x9b000000)`（Linux `qcom_mdt_load_no_init` 同样只清零各段 `p_memsz - p_filesz`，TZ 或 MPSS 是否容忍脏尾区待单变量验证）。原厂 `qcom_q6v5_pas.ko` 在 `PAS_AUTH_AND_RESET` 后还会调用 `qcom_pil_info_store`（`0x2150`）与 `qcom_scm_pas_metadata_release`（`0x221c`/`0x1afc`）并监听 `modem_pas` `wdog` 中断（SPI 264），本仓尚未接入。
 
-`v0.3.6` 维持 `ipa_q6_halt=0` 默认值不变（`p13-ipa24-final` 与 `r2b` 已验证崩溃停机无整机复位）。发版后按先剥离 IPA、再对齐 IPA 5.5 时序的顺序分步二分：第一步在 `ipa_data=0` 下补齐差异 A（`DSM1`/`DSM2` 停机归还与重启重分配）及 `RESTART_DONE` 清 `smp2p_prev`，核对与 `P14` 同条件的无 IPA 二次拉起能否消除 `HARD_RESET`（必要时单变量补充差异 C 尾区清零）；第二步在无 IPA 二次拉起通过后，按差异 B 将 `annibale_ipa_q6_halt_all()` 移至 `PAS_SHUTDOWN(4)` 之前并补齐 Q6 过滤／路由表清理与 Q6 PROD 端点挂起，复测 `ipa_data=1 ipa_q6_halt=1 modem_ssr_force=2`。
+`v0.3.6` 维持 `ipa_q6_halt=0` 默认值不变（`p13-ipa24-final` 与 `r2b` 已验证崩溃停机无整机复位）。发版后按先剥离 IPA、再对齐 IPA 5.5 时序的顺序分步验证。
+
+### 7.4 Wave 6B `r2` 实测验收：差异 A 修复消除无 IPA 二次拉起复位（`9519c0dd`）
+
+`hackios-xnu-kernel@9519c0dd` 补齐了差异 A 与 `SMP2P_FLAG_RESTART_DONE` 清 `smp2p_prev` 修复：`annibale_tz_assign_mem_from()` 支持显式 `src_vmid`，`annibale_tz_unassign_mem()` 在 `PAS_SHUTDOWN(4/38)` 释放后把 `DSM1` 与 `DSM2` 由 `VMID_MSS_MSA (15)` 归还 `VMID_HLOS (3, RW=6)`，每次 `modem_bringup_sequence()` 重新分配；`mpss_smp2p_ssr_epoch` 在回翻 `SMP2P_FLAG_RESTART_ACK` 时清零 `smp2p_prev`。
+
+Wave 6B 真机 `r2`（内核 `12377-w6`，`9519c0dd`，参数 `ipa_data=0 ipa_q6_halt=1`，触发 `sysctl kern.annibale.modem_ssr_force=2`）实测通过：
+
+- **停机与归还**：`SMP2P stop_ack=1 waited=225 ms (val=0x6->0x10e)`、`PAS_SHUTDOWN modem=(0,0) tries=1 dtb=(0,0)`、`HYP_UNASSIGN dsm1=(0,0) dsm2=(0,0) mask=0`、`load_state off=1`、`proxy votes dropped=1`。
+- **二次冷启与恢复**：零整机复位，`SMP2P slave-kernel` 按 `val=0x10e flags=0 (0 ms)` → `val=0 flags=0x1 (650 ms)` → `val=0x6 flags=0x1 (700 ms)` 在 `700 ms` 回到 `READY`；随后 GLINK 与 QMI 服务 `0x09`/`0x03`/`0x0b`/`0x05`/`0x01`/`0x02`/`0x10` 全部重新上线，`QMI LOC` 恢复应答，+16 s 读数 `kern.annibale.modem_state = 4`，`apfs_wstats` 为 `2615` 次提交、0 次失败。
+- **同步证实 `llcc=1` 规避方案**：Wave 6A `reuse-w6-llcc1`（`modem=3 llcc=1`）写入全部 32 项切片表且保持 `GPU`/`GPUHTW` 关闭，全程 `modem_state = 4` 且 0 次 `servreg` SSR，验证 §7.1 建议有效。
+- **下一步（差异 B，`ipa_data=1`）**：在无 IPA 全量 SSR 通过的基础上，按差异 B 将 `annibale_ipa_q6_halt_all()` 前移至 `PAS_SHUTDOWN(4)` 之前并补齐 Q6 过滤／路由表清理与 Q6 PROD 端点挂起，再复测 `ipa_data=1 ipa_q6_halt=1 modem_ssr_force=2`；在此之前 `ipa_q6_halt` 默认值维持 `0`。
