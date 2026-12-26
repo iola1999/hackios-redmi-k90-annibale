@@ -57,3 +57,28 @@
 - 共享 ADC5 先以 `pmic_adc5=1` 只读核验 `0x090`/`0x091` SDAM owner、`0x70c` PMIC LITE 及 `0x190` PM8550 GPIO9（`mos-ctrl-gpio`）状态，确认 `owner == 0` 后再在 `pmic_adc5=2` 启用带 `completed_at` 完成时间戳的串行采样。
 - 双 NTC 连接器防烧状态机 `charger_antiburn_step()` 已在 `annibale_charger_probe.h` 实现并通过 ASan+UBSan 宿主测试，严格对齐 K90 DTS `connector_antiburn` 阈值（触发 `65 °C`、复充 `< 55 °C`、板温组合 `>= 60 °C && B <= 50 °C`、速率组合 `>= 35 °C && R >= 4 °C/s`、基准下限 `25 °C`）：单路失效时仍允许另一路高温触发保护，任一传感器缺失或采样超时均阻断高压与自动解除，恢复后重置双路速率基准。
 - `annibale_battery.c` 已在 `pmic_glink_lock` 锁外接入只观察模式的 `stage2_adc5_observe_unlocked()`，经 `annibale_adc5_read()` 读取 `0x747`/`0x14b`/`0x74a`/`0x046`/`0x710` 五路温度与前两路原始码，并以影子模式运行 `charger_antiburn_step()` 输出至 `kern.annibale.charger_state`；`pmic_adc5=0/1` 时首路即返回零 MMIO，且在实机标定比对通过前绝不锁存 `CHG_FAULT_ANTIBURN` 或操作 GPIO9。
+
+## 4. Wave 3/4 真机实测回读、GH `#40-4` 功率上限审计与 Wave 5 矩阵
+
+### 4.1 Wave 3/4 K90 真机实测结果
+
+- Stage 2 只读探针（`reuse-w34-r1`）：`stage2 probed=1 cell=12(lwn) dev=XM89@BM7`，实装电芯确认为 LWN（禁止混用 ATL 参数表）；电荷泵 `cp present=1 en=0 id=0x85 mode=1 shut_ok=0 probe_st=1 nlpm=0 int=0 errhl=0 irq=0xff`，确认为 SC8585（地址 `0x6e`，默认 DIV2 未使能）。
+- Stage 4 原生充电上限与电源开关：`chls=1`、`fv=4470..4480`、`battery_only=1` 触发 `chgr=7 ibus_ma=0 susp=1` 并正常恢复，`battery_test` 通过；`xm_type=1`（SDP）下 `icl=2500 ichg=3000` 实测 `vbus_mv=5002 ibus_ma=1937`。
+- 共享 SPMI/ADC5 归属核验（`reuse-w34-r2a`，`pmic_adc5=1`）：`lite(apid=640 own=0 v=1 warn=125C shut=145C)`、`sdam0(apid=593 own=0 id=0 hs=0x1 st=0 eoc=0 req=0)`、`sdam1(apid=594 own=0 id=0 hs=0x1)`、`gpio9(apid=611 own=0 st=0x80 mode=0 en=0x80)`，四项均归属 APPS（`own=0`），已满足 Wave 5 开启 `pmic_adc5=2` 的前置条件。
+
+### 4.2 GH `#40-4` 充电功率上限与亮熄屏行为审计
+
+- **5 V PD/PPS 输入电流瓶颈核查（K90 原厂实证）**：复查 K90 原厂 `mca_strategy_buckchg.ko`（`0x18ec..0x1918` 与 `strategy_buckchg_is_support_pps_100w` `0x0004..0x0034`，DTS `support_pps_100w = <0x03>`）确认，本机 Buck 驱动对 `XM_PD_VERIFY` 允许将 5 V 输入电流上限提高至 `min(pdo[0].max_ma, 2500 mA)`（`0x9c4`）、`ichg = 3000 mA`，与本机已实测的 5 V SDP `2500/3000 mA` 一致。此前 `annibale_charger_policy.inc` 在 5 V 下沿用 9 V 档 `in_pd = 1600 mA`（仅 8.0 W），使 67 W／100 W PD／PPS 充电器功率低于电脑 USB-A 口。
+- **5 V PD/PPS 故障闭锁修复（零升压）**：现已在 `annibale_charger_policy.inc` 与 `annibale_battery.c` 中，仅在实测 VBUS 处于 `(4000 mV, 6000 mV]` 且首槽 `PDO[0]` 为有效 5 V 固定档时，将 `XM_PD`/`XM_PD_VERIFY`/`XM_PPS` 的 ICL 放宽至 `min(2500, pdo_ma)`（上限 12.5 W，不超适配器声明且低于 USB-C 3 A 线缆基准）。VBUS 未知或超过 6 V 时立即闭锁回 `1600 mA`（`battery_soon` 1 秒复采），并保留全部 JEITA、OVP、`CHLS`、热表与故障锁存优先权；同步更新 `charger_select_contract()` 匹配 9 V 固定 PDO 槽位。
+- **DCP／Type-C／CDP 维持保守表**：非 PD 充电器无 PDO 电流契约，`in_dcp=1500`、`in_cdp=900` 保持原厂 DTS 值，不凭 AICL 或 CC 上拉盲目增流。
+- **亮屏与熄屏无额外内核限流**：反汇编 K90 `mca_strategy_buckchg.ko`（`0x402c` `strategy_buckchg_panel_notifier_cb`）确认原厂面板回调仅用于反向供电（`support_revchg_screenon`）；当前 HackiOS 未接入亮屏热档降流，且外电供电时 `battery_wait()` 保持 5 s 采样。亮屏充电偏慢主因是 120 Hz 显示与 CPU／GPU 负载叠加 5 V Buck 上限，后续需依赖 Stage 3A（9 V 固定 PD 14.4 W）与 Stage 3B（SC8585 + LWN 电芯 PPS）进一步抬升。
+- **两项待跟进底层观测**：其一，SC8585 `reg 0x10` 为实时比较器状态 `INT_STAT`（`sc8581_sy6541.ko` `0x11ac`／`0x4264`／`0x50ec`），在 `nlpm=0` 下读得 `0xff`，Stage 3B 写寄存器前须先只读核对 `0x11` `INT_FLAG` 及 GPIO110 唤醒后的读数；其二，`r1-sweep.txt` 中 `stats ok=633 timeout=4 bad_seq=4 last_fail=0x20004/633/3` 源于 `annibale_adsp.c:649` 仅同步轮询 2 ms 且音频空闲时 `annibale_ipcc_wait` 兜底周期为 1000 ms（大于 500 ms MCA 超时），后续进入 Stage 3A/3B 前需与 ADSP 侧协同缩短在途 MCA 等待期的轮询间隔。
+
+### 4.3 Wave 5 单次开机验证矩阵（`pmic_adc5=2`、`battery_only=1`、`fb_overlay=2`）
+
+| 步骤 | 启动参数／命令 | 观测字段与验收标准 |
+|---|---|---|
+| 1. `pmic_adc5=2` 只观察热采集 | 启动参数加 `pmic_adc5=2`；执行 `sysctl kern.annibale.pmic_adc5_probe`、`sysctl kern.annibale.charger_state`、`sysctl kern.annibale.torch_state` | `pmic_adc5_probe` 显示 `mode=2 active=1 quar=0 flt=0 to=0`；`charger_state` 显示 `adc5 active=1 err=0 mask=0x1f`，5 路温度 `usb`/`conn2`/`quiet`/`chg0`/`pmih` 落在合理室温至机身区间（`15000..60000 mC`）且 `ab=0 hv=1`；`torch_state` 开灯 1 s 时 `flash_valid=1` 且 `flash_c` 合理 |
+| 2. 5 V PD／SDP 功率与 HUD 验证 | `sysctl -w kern.annibale.fb_overlay=2`；读 `sysctl kern.annibale.charger_state` 与 `sysctl kern.annibale.battery_current_ma`，截取一次 `oem screenshot` | USB 充电态紧缩 HUD 显示绿色功率与 SOC；SDP 维持 `icl=2500 ichg=3000`；若外接 5 V／3 A PD 充电器，`pdos` 显示有效槽位且 `applied icl=2500`（若 ADSP 自主升至 9 V 则 `icl=1600`） |
+| 3. `battery_only=1` 纯电池切换与恢复 | `sysctl -w kern.annibale.battery_only=1`，等 6 s 读 `charger_state` 与 `battery_current_ma` 并截图，再恢复 `sysctl -w kern.annibale.battery_only=0` 等 6 s 复读 `charger_state` | 开启后 `applied en=0 susp=1`、`chgr=7`、`ibus_ma=0`，HUD 切换青色 `NC` 净放电；恢复 `0` 后 `applied en=1 susp=0`、`ibus_ma > 0`，`stop_unconf=0` 且 `faults=0` |
+| 4. 清理复原 | `sysctl -w kern.annibale.fb_overlay=0`（或回到目标 HUD 档） | `battery_only=0`，无残留隔离态或异常重启 |

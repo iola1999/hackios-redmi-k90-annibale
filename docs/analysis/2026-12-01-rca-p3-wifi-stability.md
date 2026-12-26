@@ -205,3 +205,44 @@ K90 旧载荷在一次 HTTPS 请求前后均返回 54 Mbit/s。只更换内核�
 关联请求与固件对端配置共用监听间隔。SMPS 声明与两条接收链保持一致。内核默认启用 Block Ack，可用 `wifi_ba=0` 单独对照。
 
 K90 待测场景包括获取地址后的 DNS 查询与公网访问、持续双向局域网传输、关闭再打开 Wi-Fi，以及接入点断开后的重新关联。对照两种带宽时记录主信道、实际宽度与 Block Ack 会话数。首次关联失败仍按第 16 节单独排查。
+
+## 18. 2026-12-27 Wi-Fi 开关重扫、数据路径吞吐与蓝牙关闭核查
+
+按 GH `#40` 第 5、7 项反馈（原报告对应 v0.3.4），核查当前 `k90-port` 中的 Wi-Fi 开关重扫、数据路径吞吐限制以及蓝牙关闭链路，并与 23G90 `IO80211.framework`、`wifid` 和 `bluetoothd` 反汇编逐项对照。
+
+### 18.1 Wi-Fi 关闭再打开后无法扫描（GH `#40-7`）
+
+反汇编 23G90 `IO80211.framework` 与 `wifid` 定位到三处契约缺口：
+
+- `IO80211` 的 `_Apple80211ScanAsync`（`0x25d473934..0x25d473a24`）在 `SIOCSA80211 SCAN_REQ` 返回 `0` 后立即置位 `handle->scan_in_progress`（`[x19, #0xe8] = 1`），并将定时器设为 10 年（`315360000.0 s`）。`_eventRead`（`0x25d45d2a0..0x25d45d4cc`）转发 `EVENT_POWER_CHANGED`（`1`）时不会清零 `[x19, #0xe8]`；`wifid` 在 `0x100064310` 清空自身命令队列时同样不复位 `IO80211` 句柄。
+- 只有 `_dispatchAsyncScanEvent`（`0x25d477ef0..0x25d4782d8`）收到 `EVENT_SCAN_DONE`（`10`）并拉取 `SCAN_RESULT` 至 `EIO`（`5`，`0x25d478110`）或重发 `SCAN_REQ` 返回 `ENETDOWN`（`0x25d4781d0 -> 0x25d47825c`）时，才会清零 `[x19, #0xe8]`。此前 [annibale_sta.c](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_sta.c) 的 `annibale_sta_ask_power(false)` 直接将 `asked_scans_count` 清零且不发 `ANNIBALE_STA_SCAN_DONE`，导致设置页在扫描期间关闭 Wi-Fi 后 `scan_in_progress` 卡在 `1`，重开后后续扫描失效。
+- `sta_runs()` 在 `ops->power()` 返回非零错误时只发出 `!power_on` 事件，未把 `sta_on` 回滚为 `!power_on`，导致 `annibale_sta_powered()` 与硬件状态脱节，期间继续受理的扫描请求无对应硬件接口。
+- [lx_80211.c](../../hackios-xnu-kernel/wifi/lx/src/lx_80211.c) 的 `lx_station_up()` 在 `ops->start()` 成功但 `ops->add_interface()` 失败时未调用 `ops->stop()`、未清零 `radio->started` 且未释放 `radio->vif_memory`，下次重开重复调用 `ops->start()` 会触发 `ath12k_mac_op_start()` 的重复启动拒绝（`-EINVAL`）。
+
+本轮按上述原生契约修复三处：`annibale_sta_ask_power(false)` 将已受理的排队扫描转入 `cancelled_scans` 并清空 `heard_count`，由 `sta_runs()` 在 `ops->power(false)` 之前逐个发出 `ANNIBALE_STA_SCAN_DONE(ECANCELED)`；`ops->power()` 失败且无更新电源请求时同步回滚 `sta_on` 并排空竞态排队的扫描；`lx_station_up()` 在 `add_interface()` 失败时立即回滚 `ops->stop()`、`radio->started = false` 并释放 `vif_memory`。
+
+### 18.2 Wi-Fi 数据路径吞吐核查与优化（GH `#40-5`）
+
+v0.3.4 之后，`ec1eecce` 与 `d85bb54a` 已默认开启 Block Ack（`wifi_ba=1`）、修正 HT SMPS（2x2 接收链）与 VHT 160 MHz 子信道校验，并在 K90 实测达到 867 Mbps VHT80 2x2 SGI 物理速率。本轮继续排查数据路径源码，确认并修复五处剩余热路径瓶颈：
+
+| 模块 | 根因 | 修复内容 |
+|---|---|---|
+| [lx_80211.h](../../hackios-xnu-kernel/wifi/lx/src/lx_80211.h) / [lx_80211.c](../../hackios-xnu-kernel/wifi/lx/src/lx_80211.c) | WCN7850 要求 `iova_mask = 127`（128 字节对齐）。原生 802.11 QoS 发送在 `ath12k_dp_tx_encap_nwifi()` 调用 `skb_pull(skb, 2)`，使 `skb->data & 127 == 2`，导致每个 QoS 发送包都在非缓存 DMA 池上触发 `ath12k_dp_tx_align_payload()` 整包 `memmove()` | 新增 `lx_tx_reserve()` 与 `lx_frame_new_aligned()`，按 `pull_bytes = 2` 预偏移发送缓冲，使剥离 QoS 字段后 `skb->data & 127 == 0`，跳过非缓存 `memmove()` |
+| [lx_80211.c](../../hackios-xnu-kernel/wifi/lx/src/lx_80211.c) / [lx_pci.c](../../hackios-xnu-kernel/wifi/lx/ath12k/lx_pci.c) | `lx_ethernet_send()` 每发一包都调用 `lx_pci_wake_rings()`，在 `wifi_lpi=3` 已可信时仍频繁争抢全局 `lx_lock` 并唤醒 `wifi-rings` | 新增 `lx_pci_wake_rings_tx()`，在 `bus.lpi == LPI_DRIVE && view.trusted && bus.data` 时无锁跳过冗余唤醒，非可信或轮询模式保留原路径 |
+| [lx_pci.c](../../hackios-xnu-kernel/wifi/lx/ath12k/lx_pci.c) | `bus_looks()` 每次数据中断都持全局 `lx_lock` 遍历全部 9 个 Copy Engine 与全部 11 个 `ext_irq_grp`（WCN7850 组 `7..10` 为空） | 启动时按 `ab->hw_params->ring_mask` 预计算有效组位图；在可信 `wifi_lpi=3` 的纯 `RING_IRQ` 中按 `ring_service_ce()` 跳过控制面 CE 轮询，按 `ring_dp_group_mask()` 仅处理触发向量对应的数据组（`dp.c:230` 映射 `8 + (i % 8)`），超时、信号与超额续轮仍全量扫描 |
+| [annibale_lx.c](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_lx.c) | `lx_queue_runs()` 每发一包加解锁两次，`lx_link_transmit()` 在工作线程已运行时仍逐包 `thread_wakeup()` | `lx_queue_runs()` 外层持锁减少一半锁开销，`lx_link_transmit()` 仅在 `lx_queue_sleeping` 为真时唤醒 |
+| [lx_join.c](../../hackios-xnu-kernel/wifi/lx/src/lx_join.c) / [annibale_net.c](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_net.c) | `station_abilities()` 仅从 HT `rx_mask[1]` 推导 `rx_nss`；`en0` 固定上报 `100 Mbps` 接口带宽 | 在 VHT 能力解析时同步按 `rx_mcs_map` 推导 2 流 `rx_nss`；无线 `en0` 上报 `1 Gbps` 链路速率 |
+
+802.11ax（HE）站端关联协商与 XNU `IFNET_CSUM_*` 硬件校验和卸载需配合真机 Wi-Fi 6 路由器抓包与兼容性回归，保留至后续真机批次单独推进。
+
+### 18.3 蓝牙开关关闭链路核查（GH `#40-5`）
+
+反汇编 23G90 `bluetoothd` 运行期关闭路径（`0x100581818`）确认：状态切至 `2` 后调用 `StackManager` 关栈（`0x1005aa020`），发出标准 `HCI_Reset`（`0x0c03`，超时 15 s）并关闭 `com.apple.uart.sk.bluetooth` 与 Skywalk 通道，随后调用芯片下电（`0x100401ff8`）向 `com.apple.BlueTool` 发送 `"deepsleep"`（`0x100400268`）并将状态置 `0` 通知设置页。
+
+对照 `c6528e3`（`package_bluetooth.py` 修复启动 `0x581208`/`0x581210` 默认关闭回弹与 `KeepAlive=False`）、`1c76ff28`（单控制通道与会话排空）、`5c932a39`（`annibale_bt_session_handoff.h` 覆盖 `close(kctl_fd)` 到 `os_channel_destroy()` 的 2000 ms 有界切换窗口）以及 `bluetool.c`（`bt_ready=1` 时立即返回 `result=0`），当前 `k90-port` 蓝牙开关关闭与快速重开路径未发现残留缺陷。
+
+### 18.4 宿主验证与真机待测项
+
+- **宿主回归**：[扫描队列回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-scan-queue.py)（覆盖电源关闭排空、快速开关、上电失败回滚与变异检查）、[LPI 分发回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-lpi.py)与[发送对齐与回滚回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-tx-align.py)（2/2 编译变异拦截）均通过 ASan+UBSan，全部 27 项 Wi-Fi、`ath12k`、`lx` 及蓝牙宿主测试通过。
+- **语法检查**：XNU 12377 `arm64`（`annibale_sta.c`、`annibale_lx.c`、`annibale_net.c`）与 `arm64-apple-ios16.5`（`lx_80211.c`、`lx_join.c`、`lx_pci.c`）语法检查均为 `rc=0`。
+- **真机构建与验收注意**：本次修改包含 `wifi/lx/` 源码，真机打包前需先运行 `hackios-xnu-kernel/tools/mk-ath12k.sh` 重建 `ath12k.o`，再构建内核。真机重点复测设置页扫描期间反复关闭/打开 Wi-Fi、对比 `kern.annibale.wifi_rings` 的 `signal` 与 `irq` 计数及双向 TCP 吞吐，并抽测蓝牙开关连续关闭/重开。

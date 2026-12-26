@@ -1491,3 +1491,25 @@ WDS 全程关闭，未取得逐订阅 NAS 或 DSD 读数。`cmcc-slot-one-late-r
 🔍 尚未拿到来电失败时的基带状态或线程栈。麦克风重启能解释挂断后的额外采集，无法据此判断来电为何没有响应。内核与载荷见 [P33 诊断记录](2026-12-22-display-clock-and-scroll-power.md#63-p33-诊断载荷与验收)。
 
 使用获准的受控对端，分别核对亮屏和锁屏的首次来电、接听挂断后的再次来电和电话 App 打开情况。失败时先保留 `modem_state`、`mpss_stops`、IMS 注册状态及麦克风启停日志。对照 CommCenter、callservicesd、InCallService 与 audiomxd 的线程状态，区分基带停机、来电未送达和音频服务等待。
+
+### 9.29 4G 开关（NAS `0x0033`）、LTE／4G 状态栏文本与来电链路审计（2026-12-27）
+
+反汇编 iOS 26.6.2（23G90）的 `libCommCenterMCommandDrivers.dylib`、`SystemStatusServer`、`libIPTelephony.dylib` 并核对 [AnnibaleBasebandPolicy.inc](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandPolicy.inc) 与 [annibale_bb_qmux.h](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bb_qmux.h)，完成 [#7](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/7) 4G 开关与状态栏文本及 [#66](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/66) 来电路径审查。
+
+#### 4G 开关（QMI NAS `0x0033`／`0x0034`）
+
+- `QMINetworkRegistrationDriver::enable5G`（`0x23e365d28`）只携带 Apple 私有 TLV `0xa5`／`0xa4`／`0xa6`；`enable5GStandalone`（`0x23e366164`）与 `setSystemSelectionPreference`（`0x23e36713c..0x23e367210`）发送 4 字节 `TLV 0x2e`（`NRDisableMode`，序列化长度由 `0x23e192754` 确认为 7 字节），且只取 `{0, 1, 2}`，在清除 `TLV 0x11` bit 6（`ratMask < 0x40`）时省略 `TLV 0x2e`。
+- `a3147b27` 存在四处缺陷：`BB_NR_DISABLE_SA_NSA = 3u` 超出标准 Qualcomm `nas_nr5g_disable_mode_type_v01` 枚举范围（`{0=NONE, 1=SA, 2=NSA}`）；`BB_MODE_4G = 0x003f`／`BB_MODE_5G = 0x007f` 混入 K90 MPSS `0x34` 基线（`0x005c`，见 §9.13）未通告的 CDMA／TD-SCDMA 位；开机早于 SIM 激活发出的 `0xa5=0` 在注册后会被订阅默认配置覆盖（与 `k33`／`k34` 对比 `k38` 的差异一致）；设置 `bb_rat[sub].want` 后未调用 `annibale_modem_kick()` 且 `annibale_bb_pending()` 未包含策略待办。
+- 已修订 [AnnibaleBasebandPolicy.inc](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandPolicy.inc) 与 [AnnibaleBaseband.cpp](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp)：默认掩码改为 `0x005c` 并从成功 `0x34` 应答的 `TLV 0x11` 同步真实支持位；关闭 5G 时发送清 bit 6 的 `TLV 0x11` 与 `TLV 0x17=0` 并省略 `TLV 0x2e`，恢复 5G 时附带 `TLV 0x2e=0`；开机 4G 偏好在 `reg=1` 时补发一次；补齐 `annibale_modem_kick()`、`bb_policy_pending()`、`usage` `EAGAIN` 重试及副卡 `0x45` 失败重绑。
+- 宿主回归 [test-annibale-bb-mux.py](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-mux.py) 与 [test-annibale-bb-rat.py](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-rat.py) 及全套变异用例全部通过（ASan+UBSan）；实卡切换效果待带卡真机复核（🔍）。
+
+#### 状态栏 `LTE` 与 `4G` 显示
+
+- `SystemStatusServer`（`STTelephonyStateProvider` `0x277a283dc`）经 `[CoreTelephonyClient copyCarrierBundleValueWithDefault:context key:@"DataIndicatorOverrideForLTE" bundleType:1 error:&err]` 判断该键为 `"4G"` 时置位 `LTEConnectionShows4G`，随后 `0x277a233d8` 将 `modemDataConnectionType` 的 `{7, 8, 9, 10}`（`LTE`～`5GE`）映射为 `6`（`4G`）交由 `SystemStatusUI` 渲染。
+- 23G90 内置四家中国大陆运营商包（`CMCC_cn.bundle`、`Unicom_cn.bundle`、`ChinaTelecom_USIM_cn.bundle`、`CBN_cn.bundle`）的 `carrier.plist` 均已声明 `DataIndicatorOverrideForLTE = "4G"`，`overrides_V53_V54_V57.plist` 未覆盖该项；仅 `Unknown.bundle` 缺省。12 月 8 日 `k36` 见到 `LTE` 时 `bb_sim_activation=1` 尚未默认开启，运营商包未激活。无需绕过运营商包签名，待带卡切至 4G 后直接实机核对（🔍）。
+
+#### 来电挂起链路与 `1.280 s` DRX 窗口审查
+
+- 基带桥对 `VOICE (0x09)` 与 `QOS (0x04)` 按客户端分配独立 QRTR 端口并改写 `QOS_BIND_DATA_PORT (0x002b)` 为 `4:1`；`libIPTelephony.dylib` 全部 37 处 `MutableMessageBase` 调用确认 `AVCRTPStackController` 仅发送 `AUDIO (0xe1) NotifyIpVersion (0x0038)`（桥已回成功），`QMIRTPCommandDriver::Audio` 其余消息在启用 AP 媒体栈时跳过。
+- `QMISipLogger:MAVIMS (0xe6)` 与 `call.AudioDriver.qmi`/`AudioRoutingCommandDriver.qmi`（`0xe1`）立即返回 `NOT_SUPPORTED`，无 20 秒超时阻塞；`IMSNasClient` 发送的 `NAS 0x00a1`／`0x1007`／`0x1008` 出错回调（`0x20de8a0dc`）不阻塞。`v0.3.4` 与 `v0.3.5` 均早于 `440e8caa`、`a3147b27` 与 `47bef909` 三项麦克风／ADSP 修复，带卡复测时需一并关注 `NAS 0x00a1`/`0x1007`/`0x1008` 20 秒超时日志、锁屏期 `AppleIPAppender blockPDPTraffic` 与 `RTPManager` 重建事件。
+- 针对 `1.280000 s` 周期 GPU 停顿窗口：`AnnibaleBaseband` 与 `annibale_modem_worker` 仅持独立 `bb_lock`／`modem_lock`，不触及 GPU 或显示锁，且 `QMI_NAS_SIG_INFO_IND (0x51)` 仅每 `2.56–5.12 s` 出现一次，软件日志与中断处理已排除。该周期对应驻网 MPSS 自主 3GPP 空闲 DRX 寻呼唤醒（`T = 128` 帧）；配合 `modem=0`、`llcc=0`、`adreno8_ifpc=0` 单变量对照，必要时可在 `modem=3` 下切换飞行模式（DMS `LPM`）区分 DRX 射频唤醒与静态基带驻留。

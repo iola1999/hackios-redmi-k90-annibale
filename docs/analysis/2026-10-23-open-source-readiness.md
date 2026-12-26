@@ -9,7 +9,7 @@
 | `hackios-redmi-k90-annibale`（原名 `hackios-k90-port`） | `main` | public | 独立的顶层工作区 |
 | `hackios-xnu-kernel` | `k90-port` | public | `oosexgang/hackios-xnu-kernel` 的 fork |
 | `hackios-xnu-userland` | `k90-port` | public | `oosexgang/hackios-xnu-userland` 的 fork |
-| `hackios-mu-silicium` | `k90-port` | public（2026-11-05 起） | 独立仓库，`main` 为上游 `42fe563` 的导入 |
+| `hackios-mu-silicium-redmi-k90-annibale` | `k90-port` | public（2026-11-05 起） | 独立仓库，`main` 为上游 `42fe563` 的导入 |
 
 ## 2. 隐私检查与处理范围
 
@@ -41,7 +41,7 @@
 
 2026-11-08 检查本轮用户态差异，发现 `userland/mkjobs.py` 的上游历史注释包含两个实际内网地址，提交归属为上游导入 `89779df`。当前注释改为记录 IPv4 与 TCP DNS 的行为，本轮新增文件版本和提交说明重新检查通过；上游历史继续保留。
 
-同日公开 `hackios-mu-silicium` 前检查了 `k90-port` 相对上游导入的全部差异与提交说明，没有本机路径、主机名或设备序列号；三笔作者为本机用户名的提交改为项目的提交署名后再推送。
+同日公开 `hackios-mu-silicium-redmi-k90-annibale` 前检查了 `k90-port` 相对上游导入的全部差异与提交说明，没有本机路径、主机名或设备序列号；三笔作者为本机用户名的提交改为项目的提交署名后再推送。
 
 2026-12-25 发现设备树导出 `docs/analysis/data/annibale.fdt` 与 `annibale.dts.gz` 的启动命令行里带有本机屏幕面板标识 `msm_drm.panel_cell_id` 和白点校准值 `msm_drm.oled_wp`。
 

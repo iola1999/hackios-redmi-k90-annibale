@@ -1,6 +1,6 @@
 # annibale（REDMI K90 / SM8750「sun」）真机设备树硬件资源图谱
 
-数据源：**合并设备树** `hackios-xnu-kernel/Mu-Silicium/Platforms/Xiaomi/annibalePkg/FdtBlob/sm8750-xiaomi-annibale.dtb`（956,243 B，[hackios-mu-silicium](https://github.com/iola1999/hackios-mu-silicium) 标签 `loader-v16`）。它由分区备份 `annibale-backup/20261022-2355` 中 vendor_boot_a ramdisk 的基础 DT（qcom,sun）叠加 dtbo_a、经 fdtoverlay 合并而成，来源说明见同目录 `Source.txt`；dtbo 单独存放在 `docs/analysis/data/annibale-dtbo.dtb`。反编译：
+数据源：**合并设备树** `hackios-xnu-kernel/Mu-Silicium/Platforms/Xiaomi/annibalePkg/FdtBlob/sm8750-xiaomi-annibale.dtb`（956,243 B，[hackios-mu-silicium-redmi-k90-annibale](https://github.com/iola1999/hackios-mu-silicium-redmi-k90-annibale) 标签 `loader-v16`）。它由分区备份 `annibale-backup/20261022-2355` 中 vendor_boot_a ramdisk 的基础 DT（qcom,sun）叠加 dtbo_a、经 fdtoverlay 合并而成，来源说明见同目录 `Source.txt`；dtbo 单独存放在 `docs/analysis/data/annibale-dtbo.dtb`。反编译：
 
 ```bash
 dtc -I dtb -O dts -o annibale-merged.dts hackios-xnu-kernel/Mu-Silicium/Platforms/Xiaomi/annibalePkg/FdtBlob/sm8750-xiaomi-annibale.dtb   # dtc 1.8.1，5553 节点，43,867 行

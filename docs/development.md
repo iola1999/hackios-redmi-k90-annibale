@@ -120,7 +120,7 @@ python3 tools/k90auto/build-air.py
 
 完整细节见 [loader 镜像构建](analysis/annibale-uefi-build.md)。需要[长启动命令行](../tools/k90auto/README.md#32-启动命令行容量)时，用同一批源码构建 loader、内核和用户态。
 
-1. 取 UEFI 源码：把 [iola1999/hackios-mu-silicium](https://github.com/iola1999/hackios-mu-silicium) 的 `k90-port` 分支连同子模块克隆到 `hackios-xnu-kernel/Mu-Silicium/`。
+1. 取 UEFI 源码：把 [iola1999/hackios-mu-silicium-redmi-k90-annibale](https://github.com/iola1999/hackios-mu-silicium-redmi-k90-annibale) 的 `k90-port` 分支连同子模块克隆到 `hackios-xnu-kernel/Mu-Silicium/`。
 2. 构建 UEFI：用 `docker/build.sh` 生成开发容器镜像，`docker/dev.sh` 进入容器；建符号链接 `Binaries/annibale` → `dodge`，运行 `tools/fixup-mu-nasm.sh` 和 `python3 build_uefi.py -d annibale`，得到 `SILICIUM_UEFI.fd`，再按该文档第 3 节装配参考 loader 镜像。
 3. 合并内核、辅助盘、启动卷与 loader：
 

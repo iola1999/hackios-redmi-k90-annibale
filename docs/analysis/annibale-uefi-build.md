@@ -4,7 +4,7 @@
 
 ## 1. 源码
 
-- [iola1999/hackios-mu-silicium](https://github.com/iola1999/hackios-mu-silicium)：[Project-Silicium/Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) 的副本，许可证 BSD-2-Clause。`main` 是上游 `42fe563` 的导入；`k90-port` 增加 `Platforms/Xiaomi/annibalePkg`（从同为 SM8750 的 OnePlus 13R `dodgePkg` 复制后修改）、`Resources/Configs/annibale.toml`，以及 BootManager 里启动 XNU loader 的改动。
+- [iola1999/hackios-mu-silicium-redmi-k90-annibale](https://github.com/iola1999/hackios-mu-silicium-redmi-k90-annibale)：[Project-Silicium/Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) 的副本，许可证 BSD-2-Clause。`main` 是上游 `42fe563` 的导入；`k90-port` 增加 `Platforms/Xiaomi/annibalePkg`（从同为 SM8750 的 OnePlus 13R `dodgePkg` 复制后修改）、`Resources/Configs/annibale.toml`，以及 BootManager 里启动 XNU loader 的改动。
 - 标签 `loader-v16`：loader v6～v16 镜像里 FD 的源码状态。这些镜像里的 FD 与该状态在 2026-10-23 的构建产物逐字节相同。
 - 标签 `loader-v17`（`33dcffa`）：v17 镜像里 FD 的源码状态，2026-11-05 起刷在 `boot_a`。它比 `loader-v16` 多了 BootShim 严格载荷检查、`XNU_Payload` 保留区和 XnuLoader 失败路径的修改，内容与内核仓库的 `uefi/mu-silicium.patch`、`uefi/annibale/`、`uefi/files/` 一致，见第 4 节。
 - 高通 DXE 驱动来自子模块 `Binaries`（Project-Silicium/Device-Binaries）。annibalePkg 引用 `Binaries/annibale/...`，上游没有这个目录，需要建一个指向 `dodge` 的符号链接。
@@ -17,7 +17,7 @@
 
 ```sh
 # 主机上，工作区根目录
-git clone -b k90-port --recurse-submodules https://github.com/iola1999/hackios-mu-silicium.git hackios-xnu-kernel/Mu-Silicium
+git clone -b k90-port --recurse-submodules https://github.com/iola1999/hackios-mu-silicium-redmi-k90-annibale.git hackios-xnu-kernel/Mu-Silicium
 
 # 容器内
 cd /work/hackios-xnu-kernel/Mu-Silicium

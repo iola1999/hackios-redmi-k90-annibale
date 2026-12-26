@@ -24,7 +24,7 @@
 
 ## 3. 安装驻留 loader
 
-loader 镜像是 Git 忽略的本地构建产物，构建步骤见 [annibale UEFI 与 loader 镜像构建](../analysis/annibale-uefi-build.md#3-装配-loader-镜像)。将本轮完整 loader 镜像路径设为 `LOADER_IMAGE`，核对文件大小、SHA-256 与构建记录后再操作。其中的 UEFI 源码在 [iola1999/hackios-mu-silicium](https://github.com/iola1999/hackios-mu-silicium) 的 `k90-port` 分支；历史 v17 镜像沿用 v16 的 loader，替换了 UEFI，标签 `loader-v17` 对应其中的 FD。
+loader 镜像是 Git 忽略的本地构建产物，构建步骤见 [annibale UEFI 与 loader 镜像构建](../analysis/annibale-uefi-build.md#3-装配-loader-镜像)。将本轮完整 loader 镜像路径设为 `LOADER_IMAGE`，核对文件大小、SHA-256 与构建记录后再操作。其中的 UEFI 源码在 [iola1999/hackios-mu-silicium-redmi-k90-annibale](https://github.com/iola1999/hackios-mu-silicium-redmi-k90-annibale) 的 `k90-port` 分支；历史 v17 镜像沿用 v16 的 loader，替换了 UEFI，标签 `loader-v17` 对应其中的 FD。
 
 镜像可以先不刷写：在 LK 执行 `fastboot -s "${ANDROID_SERIAL}" boot "$LOADER_IMAGE"`，2026-10-31 实测 loader 约 18 秒后枚举，不改 `boot_<hackios_slot>`，也不扣槽位重试次数（[SOP §4](device-boot-target-sop.md#4-常见问题与注意事项均为实测) 第 1 条）。`cycle.py` 用环境变量 `LOADER_IMAGE=FILE` 指定检查点要启动的镜像。
 
