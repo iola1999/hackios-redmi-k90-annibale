@@ -1,0 +1,10 @@
+@ timer.cntfrq_sig: 0
+@ timer.cntvct_sig: 0
+@ timer.cntfrq_nonzero: 1
+@ timer.cntfrq_in_range: 1
+@ timer.mach_timebase_ok: 1
+@ timer.cntvct_not_uninit: 1
+@ timer.cntvct_monotonic: 1
+@ timer.cntvct_advanced: 1
+@ timer.cntvct_vs_mach_advanced: 1
+@ __end__: ok

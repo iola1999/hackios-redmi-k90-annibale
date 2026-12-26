@@ -32,7 +32,8 @@ DEVIATIONS_FILE = ABI_DIR / "deviations.txt"
 sys.path.insert(0, str(ABI_DIR))
 import abi_compare  # noqa: E402
 
-ALL_PROBES = ("apfs_write", "apfs_clone", "metal_caps")
+ALL_PROBES = ("apfs_write", "apfs_clone", "metal_caps", "el0_timer")
+HOST_PROBES = ("apfs_write", "apfs_clone", "metal_caps")
 
 
 def extract_objc_method(path: Path, signature_prefix: str) -> str:
@@ -63,7 +64,7 @@ def extract_objc_method(path: Path, signature_prefix: str) -> str:
 
 def build_mac_probe(probe: str, work: Path) -> Path:
     exe = work / f"{probe}_mac"
-    if probe in ("apfs_write", "apfs_clone"):
+    if probe in ("apfs_write", "apfs_clone", "el0_timer"):
         src = PROBES_DIR / f"{probe}_mac.c"
         subprocess.run(
             ["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
@@ -244,11 +245,19 @@ def run_metal_hackios_probe(work: Path) -> str:
     return res.stdout
 
 
+def verify_el0_timer_binary(exe: Path) -> None:
+    """Confirm the compiled arm64/arm64e binary emits real MRS CNTFRQ_EL0 and CNTVCT_EL0."""
+    dis = subprocess.check_output(["xcrun", "objdump", "-d", str(exe)], text=True)
+    for reg in ("CNTFRQ_EL0", "CNTVCT_EL0"):
+        if not re.search(rf"\bmrs\s+x\d+,\s*{reg}\b", dis, re.IGNORECASE):
+            raise RuntimeError(f"{exe} missing expected 'mrs xN, {reg}' instruction in disassembly")
+
+
 def build_ios_probes(probes: list[str], out_dir: Path) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     for probe in probes:
         dst = out_dir / f"abi_{probe}"
-        if probe in ("apfs_write", "apfs_clone"):
+        if probe in ("apfs_write", "apfs_clone", "el0_timer"):
             src = PROBES_DIR / f"{probe}_mac.c"
             cmd = [
                 "xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64e",
@@ -264,6 +273,8 @@ def build_ios_probes(probes: list[str], out_dir: Path) -> int:
                 "-o", str(dst),
             ]
         subprocess.run(cmd, check=True)
+        if probe == "el0_timer":
+            verify_el0_timer_binary(dst)
         print(f"BUILT iOS arm64e: {dst}")
     return 0
 
@@ -275,10 +286,18 @@ def main() -> int:
     ap.add_argument("--ios-out", type=Path, default=ROOT / "out/abi-ios", help="Output dir for build-ios")
     args = ap.parse_args()
 
-    probes = list(args.probes) if args.probes else list(ALL_PROBES)
+    default_probes = HOST_PROBES if args.mode == "host" else ALL_PROBES
+    probes = list(args.probes) if args.probes else list(default_probes)
     for p in probes:
         if p not in ALL_PROBES:
             print(f"run-abi: unknown probe {p!r} (valid: {', '.join(ALL_PROBES)})", file=sys.stderr)
+            return 2
+        if args.mode == "host" and p not in HOST_PROBES:
+            print(
+                f"run-abi: probe {p!r} requires real ARM64 EL0 execution on device "
+                f"(build via 'build-ios {p}' and run out/abi-ios/abi_{p} on K90)",
+                file=sys.stderr,
+            )
             return 2
 
     if args.mode == "build-ios":

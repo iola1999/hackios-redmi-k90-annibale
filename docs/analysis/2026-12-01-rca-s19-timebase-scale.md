@@ -44,3 +44,9 @@
 - `libsystem_kernel`、`libsystem_platform` 与 `dyld` 中的全部 `MRS CNTVCT_EL0` 分支均受 commpage 标志（`_COMM_PAGE_USER_TIMEBASE`、`_COMM_PAGE_CONT_HWCLOCK`）门控，在 `USER_TIMEBASE_NONE` 下保持为 `0`，苹果系统调用继续走 24 MHz 5/4 SVC 快路径。
 
 实现改动：`hackios-xnu-kernel/xnu/files/osfmk/arm64/arm64_el0_cntkctl_policy.h` 定义 `arm64_cntkctl_apply_el0_policy()`，已接入 `hackios-xnu-kernel/xnu26/patches/42-osfmk%arm64%machine_routines.c.patch` 的 `_enable_timebase_event_stream()`：在 `USER_TIMEBASE_NONE` 下置位 `CNTKCTL_EL1_PL0VCTEN`（允许 EL0 读取 `CNTVCT_EL0` 与 `CNTFRQ_EL0`，频率统一为 19.2 MHz）并保持 `CNTKCTL_EL1_PL0PCTEN` 清零。详细分析见 [Wave 3 专题记录](2026-12-27-wave3-sys-apfs-touchid-s19-bt.md)。
+
+2026-12-27 真机轮 `reuse-w34-r1` 复核结论（内核无需修改，临时探针语法错误已定位并沉淀为固化探针）：
+
+- `MRS CNTFRQ_EL0` 在 K90 EL0 直接返回 `19200000` 且未触发 `SIGILL`，已实证内核 `CNTKCTL_EL1.PL0VCTEN = 1` 生效；反汇编已编内核目标文件 `machine_routines.o` 中的 `_wfe_timeout_init` 亦确认缩放路径写入 `CNTKCTL_EL1[3:0] = 0xe`（`EVENTDIR | EVNTEN | PL0VCTEN`，`PL0PCTEN = 0`），并在 `arm_init.c` 的主核、从核与非保持空闲唤醒路径均调用。
+- 当轮临时探针 `el0_timer_probe` 与 `el0_timer2` 读取到固定栈／共享缓存地址（`0x1f9854100`、`0x16f9d7318`）的根因是内联汇编写作 `"isb; mrs %0, cntvct_el0"`：在 Darwin arm64 Mach-O 汇编语法中 `;` 为行注释符，Clang 实际生成 `isb ; mrs xN, cntvct_el0`，目标二进制中完全不含 `MRS CNTVCT_EL0` 指令，`-O2` 消除初始赋值后打印了未初始化寄存器残留值。
+- 后续实机复核统一使用 [ABI 回归测试框架](../../tools/abi/README.md) 的 `el0_timer` 探针（`python3 tools/abi/run-abi.py build-ios el0_timer` 生成 `out/abi-ios/abi_el0_timer`）：采用换行分隔的 `isb\nmrs`、用哨兵值预置 `"+r"` 输出寄存器，并在构建时经 `objdump -d` 强校验产物包含 `MRS CNTFRQ_EL0` 与 `MRS CNTVCT_EL0`。

@@ -95,8 +95,12 @@ class AbiLiveProbesTest(unittest.TestCase):
                 capture_output=True, text=True, check=False,
             )
             self.assertEqual(res_ios.returncode, 0, msg=res_ios.stdout + res_ios.stderr)
-            for name in ("abi_apfs_write", "abi_apfs_clone", "abi_metal_caps"):
+            for name in ("abi_apfs_write", "abi_apfs_clone", "abi_metal_caps", "abi_el0_timer"):
                 self.assertTrue((Path(td) / name).is_file(), f"missing built iOS binary {name}")
+            # Verify abi_el0_timer actually emits both MRS instructions (no Darwin ';' comment bug)
+            dis = subprocess.check_output(["xcrun", "objdump", "-d", str(Path(td) / "abi_el0_timer")], text=True)
+            self.assertIn("CNTFRQ_EL0", dis.upper())
+            self.assertIn("CNTVCT_EL0", dis.upper())
 
 
 if __name__ == "__main__":
