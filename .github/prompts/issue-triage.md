@@ -27,7 +27,7 @@ git tag --sort=-creatordate | head -n 10
 
 按报告涉及的问题范围定向查阅以下文件：
 
-- [KNOWN-ISSUES.md](../../KNOWN-ISSUES.md)：硬件支持范围、项目边界、当前开放问题编号与主干已修复列表。
+- [KNOWN-ISSUES.md](../../KNOWN-ISSUES.md)：硬件支持范围、项目边界、当前开放问题编号与日志反馈要求。
 - [CHANGELOG.md](../../CHANGELOG.md)：各版本发布内容、升级步骤与对应 PR／Issue 编号。
 - [docs/backlog/experience-and-performance.md](../../docs/backlog/experience-and-performance.md)：K90 体验与性能问题编号（`Gxx`/`Mxx`/`Pxx`/`Sxx`/`UX-xx`）及验收范围。
 - 发布后提交与历史 Issue：运行 `git log --oneline <LATEST_TAG>..HEAD` 核对主干已合入但尚未发版的修复；用 `gh issue list -R "$repo" --state all --search "<keywords> in:title,body" --limit 20 --json number,title,state,stateReason,labels` 查重，优先以维护者（`OWNER`/`MEMBER`/`COLLABORATOR`）回复为准。
@@ -73,7 +73,7 @@ git tag --sort=-creatordate | head -n 10
   "references": [59],
   "basis": [
     "Issue 正文报告版本为 v0.3.5，手电筒点亮约 30 秒后熄灭。",
-    "KNOWN-ISSUES.md 第 3 节与 #59 记录该限制已在 main 分支解除，待下一正式版发布。"
+    "#59 与 main 分支近期提交记录该限制已解除，将随下一正式版发布。"
   ],
   "comment": "该问题与 #59 一致，已在 main 分支解除手电筒 30 秒单次点亮限制并通过真机连续点亮复测，将随下一正式版发布。若方便从源码构建可提前验证。"
 }

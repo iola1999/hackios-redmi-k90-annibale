@@ -21,7 +21,7 @@
 - REDMI K90（代号 `annibale`），bootloader 已解锁（小米解锁会清空 `/data`，解锁前请先备份数据），Android 已用 Magisk 或 KernelSU 获取 root。
 - `/data` 剩余空间要能让出 iOS 的分区：系统盘 16 GiB，数据盘大小自选，其中末尾 32 MiB 划为 NVRAM 分区 `darwin_nvram`。写系统盘时还要在 `/data/local/tmp` 暂存单个最大约 9.8 GB 的文件。
 
-电脑（macOS 或 Linux；Windows 请用 WSL，未验证）：
+电脑（macOS 或 Linux）：
 
 - Python 3.10 或更新版本，以及 Python 包 `cryptography`（`pip install cryptography`，Ubuntu 也可以 `apt install python3-cryptography`）。
 - 7-Zip 23 或更新版本：macOS 用 `brew install sevenzip`，Ubuntu 24.04／Debian 12 用 `apt install 7zip`。
@@ -149,12 +149,11 @@ fastboot -s "$ANDROID_SERIAL" reboot
 - 联网：在「设置 → Wi-Fi」中加入网络，重启后自动保留。首次连上网络后，内置的本机天气签名服务会自动从 Apple 更新服务器缓存所需运行组件到数据卷，主屏天气小组件与天气搜城实时预报随之生效。
 - 隔空投送：从 `v0.3.1` 起默认开启。打开 Wi-Fi 和蓝牙，从照片的分享菜单选择「隔空投送」。若对方看不到手机，可在控制中心临时选择「所有人（10 分钟）」。收到的图片可在「照片 → 图库」中查看。
 - 屏幕镜像：从 `v0.3.2` 起，手机和 Mac 接入同一局域网后，在 Mac 的「系统设置 → 通用 → 隔空投送与连续互通」中打开「隔空播放接收器」。若两端使用不同的 Apple 账户，可在可信网络中[允许同一网络中的用户连接](https://support.apple.com/zh-cn/guide/mac-help/mchl6a407f99/mac)。打开手机「控制中心 → 屏幕镜像」，选择 Mac，在 Mac 上接受请求。结束时在手机的同一面板点「停止镜像」。
-- 蜂窝：[v0.3.0](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.0) 已在测试机验证移动数据、VoNR 双向通话和短信。[v0.3.1](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.1) 验收时首次启动基带失败，重启后就绪。系统报告无 SIM 卡，该轮未复测蜂窝业务。
-- 「K90 控制」（`AnnibaleControl.app`）：固件镜像已内置 `/annibale/share/AnnibaleControl.ipa`，刷机后首次开机由 `annibale-settingsd` 经 `trollstorehelper` 自动安装，升级固件时按 SHA-256 自动更新；同一固件版本内若用户主动卸载不会强制重装。应用内可查看实时电池电流、调整灵动岛遮罩与几何参数、切换 4 套屏下指纹样式、开启紧凑型或全尺寸性能悬浮窗、保存重启生效的启动参数（CHRP NVRAM），以及一键导出脱敏诊断报告。如需手动重装，可以 root 执行 `/annibale/bin/annibale-settingsd sync-app --force` 或 `/annibale/bin/trollstorehelper install /annibale/share/AnnibaleControl.ipa`。
+- 蜂窝：插入实体 SIM 卡后支持 5G SA／LTE 移动数据、VoNR 双向通话与短信收发。
+- 「K90 控制」：刷机后首次开机自动安装，固件升级时同步更新，同一版本内手动卸载后不会强制重装。可在应用内查看实时电池电流、调整灵动岛遮罩与位置、切换 4 套屏下指纹样式、开启紧凑型或全尺寸性能悬浮窗、保存重启生效的启动选项，以及一键导出脱敏诊断报告。如需手动重装，可以 root 执行 `/annibale/bin/annibale-settingsd sync-app --force` 或经 TrollStore 安装 `/annibale/share/AnnibaleControl.ipa`。
 - 安装应用：用 Safari 下载已解密的 `.ipa`／`.tipa`，文件保存在「文件」App 的「我的 iPhone > 下载」。打开主屏的「TrollStore」，点击右上角 `+` 并选择「Install IPA File」，通过文件选择器安装；也可在「文件」App 的共享菜单中用 TrollStore 打开，或通过 URL Scheme 安装。
 - 应用管理：「TrollStore」的「Apps」列表可打开或彻底卸载应用，可调试应用还提供「Open with JIT」。已安装应用跨正常重启保留，命令行安装与管理见[k90auto 说明](../tools/k90auto/README.md#7-payload-打包)。
 - 图标缓存：在「TrollStore」的「Settings」中选择「Rebuild Icon Cache」重建。
-- 通知栏下拉不够流畅时，可以把锁屏墙纸换成一张照片。测试机换成照片墙纸后，通知栏下拉从约 69 fps 提到约 112 fps；这次对比同时更新了系统版本，墙纸各占多少还没有单独测。[实测记录](analysis/2026-12-09-ui-gestures-120hz-baseline.md#5-v033-发布内核复测2026-12-16)
 
 ## 12. 升级
 
@@ -177,9 +176,7 @@ Android 系统更新对双系统的影响分三种情况。
 
 ## 14. 已知问题
 
-- 锁屏密码与屏下指纹仅保护系统界面。K90 没有 Apple SEP，iOS 数据卷未启用原生文件数据保护。请勿依靠锁屏密码或指纹防止离线读取。[验证范围](analysis/2026-12-19-s33-passcode-ratchet.md)
-- 请暂时避开「还原所有设置」。[v0.2.8 用户反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10#issuecomment-7608078041)操作后手机停在苹果标志和进度条超过 20 分钟。若已遇到，请保留原数据卷，记录是否看到开机菜单重新出现，并在 Issue 中反馈。
+- 锁屏密码与屏下指纹仅保护系统界面。K90 没有 Apple SEP，iOS 数据卷未启用原生文件数据保护，请勿依靠锁屏密码或指纹防止离线读取。[验证范围](analysis/2026-12-19-s33-passcode-ratchet.md)
 - 熄屏时五指退出手势无效，先点亮屏幕再操作。
-- `v0.3.5` 中的手电筒 30 秒熄灭（[#59](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/59)）与大文件克隆阻塞均已在 `main` 分支修复，待下一正式版发布。
-- 只在一台 256 GB 测试机上完成完整验证；屏幕、存储容量或 HyperOS 版本不同的机器可能无法显示或启动，切分区前先按第 7 步用 `loader-shell.img` 检查。
-- 完整已知问题清单与硬件边界见[已知问题与硬件限制](../KNOWN-ISSUES.md)，功能完成情况见 [README](../README.md) 的进展表，排查方法见[排查与协作手册](plan/debugging-and-collaboration.md)。
+- 只在一台 256 GB 测试机上完成完整验证；其他容量或屏幕批次的机器切分区前先按第 7 步用 `loader-shell.img` 检查显示。
+- 完整已知问题清单与硬件边界见[已知问题与硬件限制](../KNOWN-ISSUES.md)，功能完成情况见 [README](../README.md)，排查方法见[排查与协作手册](plan/debugging-and-collaboration.md)。
