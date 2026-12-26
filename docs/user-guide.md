@@ -146,7 +146,7 @@ fastboot -s "$ANDROID_SERIAL" reboot
 - 从 iOS 切回 Android：重启后在倒计时内选「[2] BOOT ANDROID」并按电源键确认，loader 会切换活动槽位并重启进入 Android。
 - 从 Android 切回 iOS：在 root 终端或 `adb shell` 里把活动槽位切到 loader 所在的槽位（`0` 对应 `a`，`1` 对应 `b`）并重启，例如 `su -c 'bootctl set-active-boot-slot 0 && reboot'`。
 - HyperOS 4 / Android 17 已移除 HIDL `bootctrl@1.0`，`bootctl` 会报 `Error getting bootctrl v1.0 module.`。此时改用 AIDL `IBootControl` 切槽并重启：`su -c 'service call android.hardware.boot.IBootControl/default 9 i32 <槽位编号> && reboot'`（`0` 对应 `a` 槽，`1` 对应 `b` 槽），也可在 FASTBOOT 下执行 `fastboot -s "$ANDROID_SERIAL" set_active <loader槽位> && fastboot -s "$ANDROID_SERIAL" reboot`，或在 TWRP「重启 → 切换槽位」中切换（见 [#10](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10#issuecomment-7608078041)）。
-- 联网：在「设置 → Wi-Fi」中加入网络，重启后自动保留。首次连上网络后，内置的本机天气签名服务会自动从 Apple 更新服务器缓存所需运行组件到数据卷，主屏天气小组件与天气搜城实时预报随之生效。
+- 联网：在「设置 → Wi-Fi」中加入网络，重启后自动保留；连网后天气预报与主屏天气小组件随即自动刷新。
 - 隔空投送：默认开启。打开 Wi-Fi 和蓝牙，从照片的分享菜单选择「隔空投送」。若对方看不到手机，可在控制中心临时选择「所有人（10 分钟）」。收到的图片可在「照片 → 图库」中查看。
 - 屏幕镜像：手机和 Mac 接入同一局域网后，在 Mac 的「系统设置 → 通用 → 隔空投送与连续互通」中打开「隔空播放接收器」。若两端使用不同的 Apple 账户，可在可信网络中[允许同一网络中的用户连接](https://support.apple.com/zh-cn/guide/mac-help/mchl6a407f99/mac)。打开手机「控制中心 → 屏幕镜像」，选择 Mac，在 Mac 上接受请求。结束时在手机的同一面板点「停止镜像」。
 - 蜂窝：插入实体 SIM 卡后支持 5G SA／LTE 移动数据、VoNR 双向通话与短信收发。

@@ -148,6 +148,7 @@
 - [S33 锁屏密码设置入口无界面（2026-12-19）](analysis/2026-12-19-s33-passcode-ratchet.md)：iOS 26 密码修改授权链、`DimpleKey_PassChange` ratchet 分支、`AppleCredentialManager` 缺失与上游 keybag 对照。
 - [第三批存储、生物识别 ACL、EL0 时钟与蓝牙会话修复分析（2026-12-27）](analysis/2026-12-27-wave3-sys-apfs-touchid-s19-bt.md)：Touch ID 23G90 DER ACL 与 `ModuleACM` 契约、EL0 `CNTVCT_EL0` 策略、蓝牙会话释放等待及 Android 17 `IBootControl` 核对。
 - [K90 原生 iOS 系统控制与持久化设置 App 技术设计（2026-12-27）](plan/2026-12-27-ios-control-app-design.md)：`AnnibaleControl.app` 与 `annibale-settingsd` 权限边界、设置目录、原子 plist 持久化、灵动岛与指纹样式配置。
+- [「K90 控制」可选无根越狱、插件注入与设置扩展设计（v0.3.6 后规划，2026-12-27）](plan/2026-12-27-control-app-rootless-and-settings-expansion.md)：基于 `darwin_var` 可写 APFS 的可选 `/var/jb`（Procursus + Sileo）、独立 `插件注入`（`ElleKit` + `libannibale-tweaks.dylib`）、崩溃循环自动安全模式、单次 NVRAM 安全模式与设置项全量对照审计。
 - [#62 265 秒 workqueue 锁超时根因分析与加固方案（2026-12-27）](analysis/2026-12-27-rca-62-wq-lock-timeout.md)：`touchid1-fp-stage1` 溯源、MPSS 崩溃日志风暴放大机制与 `console_write()` 单锁批量写入加固。
 - [钥匙串类密钥真实加密设计（2026-12-25）](plan/2026-12-25-keychain-class-key-design.md)：AES-256 密钥包装、TrustZone HWKM 与设备密码派生、keybag 迁移不变量与分阶段验收（S23）；HWKM 可用性等待真机核实，本批不实现。
 - [桌面只有 2 个图标：启动参数丢了 launchd 缓存（2026-10-28）](analysis/2026-10-28-ios26-icon-model-and-launchd-cache.md)。

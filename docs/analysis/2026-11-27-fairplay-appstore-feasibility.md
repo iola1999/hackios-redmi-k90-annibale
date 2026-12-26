@@ -2,7 +2,7 @@
 
 本文基于 `gh` 实查外部仓库源码与 README，对照看雪 `thread-293705`《IPA-Decrypt：从App Store 原包下载到离线FairPlay 解密的实现-iOS安全》摘要，并结合 `hackios-xnu-userland/userland/src/inject/` 与 `hackios-xnu-kernel/xnu/` 现有实现，评估 REDMI K90（SM8750 / XNU 12377 / iOS 26.6.2 `23G90`）在原生 FairPlay、App Store 与离线解密安装路径上的可行性。既有 `fairplayd.H2` 实测见[历次反馈复核 §3.6](2026-11-08-issue-reassessment.md#36-天气签名与-unfairplay-参考范围)与[架构审查 §12.1、§12.5](2026-11-08-architecture-review.md#121-weathermaps-与-fairplay)。
 
-§3 为 2026-11-29 补充的第三方应用商店与侧载工具评估。
+§3 为 2026-11-29 补充的第三方应用商店与侧载工具评估；§4 为 2026-12-27 补充的解耦外置无根扩展包参考架构。
 
 APP、iPadn 的设备侧授权要求及 NX789J Wave 43 的软件后端见 [12 月 11 日备选方案](2026-12-11-appstore-alternative.md)。下文关于原生 FairPlay 的结论适用于 K90 当时的苹果原版服务，软件后端另行评估。
 
@@ -63,9 +63,33 @@ APP、iPadn 的设备侧授权要求及 NX789J Wave 43 的软件后端见 [12 �
 - 同一时段设备上由 root 运行的 `net_test fetch` 访问同一地址成功，其 DNS 结果是局域网代理分配的地址。设备的 DNS 列表同时含路由器通告的 IPv6 DNS，部分查询会拿到真实地址并绕过代理。
 - 默认源收录的多是面向真 iPhone 的越狱与漏洞工具（Jaility、TrollBoard、DirtyJIT 等），在 K90 上没有用途。`alt.getutm.app` 与 AltStore 官方源 `cdn.altstore.io/file/altstore/apps.json` 能按 TrollApps 的数据结构解析，宿主机直连可达。
 
-## 4. 结论与下一步安排
+## 4. 解耦外置无根扩展包参考架构（2026-12-27）
+
+参考 `iDroid` 生态中的 `iDroid Apple Auth` 与 `iAuth` 做法，可将 Apple 账户登录、App Store 通用包下载与下载后离线解密彻底拆出基础系统镜像，改由用户通过无根包管理器按需安装独立外置扩展包。
+
+### 4.1 项目边界与前置条件
+
+- **核心仓库边界**：本仓库与官方 Release 始终不包含任何苹果系统二进制文件与 FairPlay 解密逻辑，基础固件的构建、打包与日常安装路径保持独立。
+- **运行前置条件**：依赖用户主动开启的可选无根 `/var/jb` 环境（Procursus + `dpkg`/`apt` + Sileo）、独立的可选插件注入开关（`ElleKit`）以及安全模式防循环崩溃保护；相关基础架构设计见[控制应用无根环境与设置扩展设计](../plan/2026-12-27-control-app-rootless-and-settings-expansion.md)（列为 `v0.3.6` 之后评估项）。
+
+### 4.2 外置扩展包职责划分
+
+该模式下，外置包由用户在 Sileo 中添加独立第三方 APT 源后自行安装，与基础系统解耦，覆盖三部分能力：
+
+- **独立账户登录与退出**：提供独立的 Apple 账户／iCloud 登录（支持双因素认证 2FA）与干净退出流程，在缺少部分原厂硬件服务时不卡住退出链路。
+- **App Store 浏览与通用 `.ipa` 下载**：支持在 App Store 浏览并下载用户本人 Apple 账户获取或购买的通用 `.ipa` 安装包。
+- **个人授权导入与下载后离线解密（`iAuth` 模式）**：由独立辅助应用通过「文件」App 或文档选择器导入用户本人的解密授权，对同一 Apple 账户经 App Store 下载的应用执行下载后离线解密，使其正常启动。用户自备授权支持两种来源：
+  - **Apple Silicon Mac `.fpauth`**：在用户本人登录同一 Apple 账户的 Apple Silicon Mac 上，使用 `iOSStore` 的 `ipadownload-fpauth` 或 `ipatool-rs fairplay-export-auth` 导出。
+  - **已越狱 iPhone 16 字节 `credential`**：在登录同一 Apple 账户的已越狱 iPhone 上经 `ipadecrypt` 导出。
+
+### 4.3 风险、合规与当前状态
+
+- 解密授权材料须由用户本人从本人登录同一 Apple 账户的设备自行导出并仅在本地使用；本仓库不提供、不托管也不分发任何授权凭据、苹果系统二进制或 FairPlay 绕过产物。
+- 本节仅记录该外置扩展参考架构，目前不安排代码实现；相关需求待 `v0.3.6` 发布及可选无根 `/var/jb` 环境评估落地后再行决定，详见 [#46](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/46) 与 [#6](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/6)。
+
+## 5. 结论与下一步安排
 
 - 维持不在缺少硬件密钥根的 K90 上实现原生 `FairPlayIOKit`、`fairplayd.H2`、`FairPlayed` 与 `AppStore` 直接登录安装。
-- 若后续需要打通受 Apple ID 加密分发的第三方 IPA 安装流程，优先按「macOS 宿主机（`IPA-Decrypt` 或 `ipatool` + `fairplay-decrypt`）下载解密 -> K90 `TrollStore` 安装」验证流程。
+- 若后续需要打通受 Apple ID 加密分发的第三方 IPA 安装流程，短期优先按「macOS 宿主机（`IPA-Decrypt` 或 `ipatool` + `fairplay-decrypt`）下载解密 -> K90 `TrollStore` 安装」验证流程；中长期可参考 §4 的解耦外置无根扩展包模式（在 `v0.3.6` 之后结合可选无根 `/var/jb` 环境再评估，当前不实现）。
 - 如需在 K90 本机提供离线导入解密能力，仅移植 `fairplay-decrypt` 纯离线解密逻辑即可；若额外追求机端 `ipatool` 登录下载，须先单独验证 `unicorn-2.1.4` `PROT_EXEC` 页权限边界与 AMFI 策略。
 - 不引入爱思助手移动端、AltStore 与 SideStore；应用商店式入口在现有 TrollStore 上补齐，先上机验证 TrollApps，验收条件见[系统待办](../backlog/system.md) S21。
