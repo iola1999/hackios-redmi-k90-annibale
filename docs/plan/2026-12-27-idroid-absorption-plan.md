@@ -23,18 +23,18 @@
 
 | 主线 | 参考章节 | 关联问题 | 目标与主要落点 | 状态 | 提交与验收门禁 |
 |---|---|---|---|---|---|
-| I1 | 对照 §2.1 | G15、G29 | `annibalemetal_prewarm.inc` 增加 `current`/`quarantine` 崩溃隔离、内容寻址 `blobs/` 去重与 128/96 MiB LRU 裁剪、前台编译队列避让、窄化着色器缓存失效键 | 🔍 待验证/进行中 | 宿主 ASan/UBSan 测试通过；真机连续重启预热零重复崩溃 |
-| I2 | 对照 §2.2、§2.3 | G2、G27、G31、G37、G38、G48、U5 | `air_entry.inc`/`air_metal_compute.inc` 增加 compute `threadgroup` 并行清零与 barrier；核查 `MTLLoadActionDontCare` 首次自读返回 0、scissor 并集收窄 GMEM `renderArea`、GLES 边角与 `CA_VIBRANT_CLAMP_LIMIT=1`；补齐 Metal 像素自检矩阵与 `G31` `surface-cache.html` | 🔍 待验证/进行中 | 宿主编译与像素回归通过；真机验证 `G31`/`G37`/`G38` 回归与帧耗时变化 |
-| I3 | 对照 §3.1、§3.3 | M10、P17、P26、G28、#34 | 原生 `/System/Library/VideoEncoders/H264H7.videoencoder` 封装 Iris H.264 编码器；补齐接收端 4 项编码契约；录像建会话期捕获池扩容（6→18/32 帧）、预览迟到帧跳过与 60 fps `AverageNonDroppableFrameRate` 协商；记录无线 CarPlay iAP2 握手契约 | 🔍 待验证/进行中 | 宿主测试与编译通过；真机验证相机录像、AirPlay 镜像与 `avconferenced` 按需加载 |
-| I4 | 对照 §3.2 | P14、P19、G8 | 显示侧接入 `IOMobileFramebufferSetMatrix`（selector 55）到 SM8750 DPU 12.0 硬件 PCC；传感器侧接入前置色温传感器（`xiaomi.sensor.front_cct*`）与 Planckian/日光 xy→XYZ 转换及 `ALSSensorType = 9` 上报 | 🔍 待验证/进行中 | 双端宿主与 ASan/UBSan 测试通过；真机验证原彩显示与夜览硬件矩阵切换 |
-| I5 | 对照 §3.4 | S7、ENG-16、P22、P23、G29 | 实现自适应帧相位 `FramePhase`（32 帧窗、倒数第 2 慢加 p90-p10 余量、每 8 帧限幅 `period/12` 调整，通过可选 `sysctl` 控开关）与有界冷启动大核提速 `launch_boost`（上限 1500 ms，到期／挂起清除且 `fork`/`pthread_create` 不继承） | 🔍 待验证/进行中 | ASan/UBSan 宿主测试通过；真机验证与 `cpufreq_park=1` 共存且待机功耗不回退 |
-| I6 | 对照 §3.5 | S11、P23、X3、ENG-28 | 对照 `mkjobs.py` 核查无 SEP 崩溃循环守护进程（`lskdd`、`fairplayd.*` 残留 `MachServices`、`fileindexerd`、`accessibility.heard`）；审计 `memorystatus_control` 与 `kIdleExit` 后台 `.appex` 回收策略（并与麦克风空闲唤醒修复衔接） | 🔍 待验证/进行中 | 宿主测试通过；真机核对熄屏唤醒源、开机等待时间与后台重启计数 |
-| I7 | 对照 §4.2 | UX-15 | `annibale-settingsd` 与 `AnnibaleControl.app` 增加一键导出脱敏诊断包（自动剔除序列号、IMEI、SSID、MAC、内网地址与本机路径）；实现 `tools/ipa-preflight.py` 并接入安装流程，拦截路径穿越、符号链接逃逸与加密 IPA | 🔍 待验证/进行中 | 宿主隐私脱敏与 IPA 样本测试全过；真机验证一键导出包内容与脱敏结果 |
-| I8 | 对照 §5 | P22、G27、ENG-19 | 新增主机工程工具集与单测：`tools/k90auto/triage-log.py`（日志单屏聚类）、`tools/k90auto/bench-compare.py`（`BASE HEAD HEAD BASE` 抗温控交替对比）、`tools/k90auto/frame-gaps.py`（≥50 ms/≥100 ms/P95 长帧分析）与 `tools/release/source-terms.py`（第三方许可扫描） | ✅ 已完成 | 提交 `dc56b5a`；6/6 宿主测试通过，文档与隐私检查零问题 |
-| I9 | 对照 §5 | S1、S2、S9、S18、S35、G48–G50 | 建立 `tools/abi/` Mac 原生 XNU 对照回归框架（`@ key: value` 输出与双向 `deviations.txt` 校验），首批覆盖 APFS 写路径与 `AnnibaleMetal`；建立 `docs/contracts/numbers.toml` 与 `tools/check-contracts.py` 集中登记 `kern.annibale.*`、自定义 IOKit selector、`notifyd` 通道与 NVRAM 键 | 🔍 待验证/进行中 | 宿主校验器与首批探针回归通过；双向偏差校验可检出新增回归与过期登记 |
-| I10 | 对照 §4.1、§4.2 | ENG-01 | 净室纯 Go 零外部依赖制备工具 `tools/k90prep/`（HTTP Range 续传、校验、IPSW/AEA 与固件合成，与 `assemble.py` 并行共存）；轻量无 Gradle 的 Android root 双系统伴侣骨架 `tools/android-companion/` 及双系统共享交换／`NSFileProviderExtension` 设计稿 | 🔍 待验证/进行中 | `go test ./...` 与离线合成校验通过；不破坏既有 `tools/release/assemble.py` 流程 |
-| I11 | 对照 §3.6 | S8、P5、P25 | 整理外接键盘、鼠标、游戏手柄与手写笔的 `IOHID` 契约头、宿主测试与设计文档（对齐 S8 原生 USB 与 P5 蓝牙）；并完成 `P25` `loader_06d_usb_hotplug.inc` 在 `xnuloader` 的接入 | 🔍 待验证/进行中 | 宿主契约测试与 `xnuloader` 编译通过；真机验证开机后插线枚举 |
-| I12 | 对照 §4.2、§5 | ENG-12、ENG-17 | 维护本总计划、[已知问题清单](../../KNOWN-ISSUES.md)、只读 CI 提示词模板（[Issue 分诊](../../.github/prompts/issue-triage.md)、[PR 审查](../../.github/prompts/pr-review.md)）、双语发布页构建器（`tools/build-site.py`、`site/`、`tools/tests/test-build-site.py`）与 [iOS 27 前瞻记录](../analysis/2026-12-27-ios27-forward-notes.md) | ✅ 已完成 | `tools/check-docs.py`、`tools/unwrap_md.py --check` 与 `tools/run-host-tests.py build-site` 全部通过，待提交入库 |
+| I1 | 对照 §2.1 | G15、G29 | `annibalemetal_prewarm.inc` 崩溃隔离（`current`/`quarantine`）、内容寻址 `blobs/` 去重与 128/96 MiB LRU 裁剪、前台编译队列避让、窄化着色器缓存失效键 | ✅ 已完成（宿主） | 内核 `bbc8d244`、用户态 `87e1225`、顶层 `04ff1f8`（8/8 宿主测试通过）；待 Wave 5 真机连续重启预热验收 |
+| I2 | 对照 §2.2、§2.3 | G2、G27、G31、G37、G38、G48、U5 | compute `threadgroup` 并行清零、`MTLLoadActionDontCare` 自读清零、scissor 收窄 GMEM `renderArea`、GLES/VFX 边角修复、`CA_VIBRANT_CLAMP_LIMIT` 审计、Metal 探针与 `G31` `surface-cache.html` | ✅ 已完成（宿主） | 内核 `297dcecc`、用户态 `7284154`、顶层 `52c9c03`（21/21 宿主测试通过）；待 Wave 5 真机运行 `metal-contracts-probe` 与 `surface-cache.html` |
+| I3 | 对照 §3.1、§3.3 | M10、P17、P26、G28、#34 | 原生 `/System/Library/VideoEncoders/H264H7.videoencoder`、AirPlay/CarPlay 4 项编码契约、录像建会话捕获池扩容（6→18/32 帧）、预览迟到帧跳过、60 fps 协商与 CarPlay iAP2 契约 | ✅ 已完成（宿主） | 用户态 `1a5a106`、顶层 `04ff1f8`（14/14 宿主测试通过）；Wave 3/4 真机已验 `AVGestalt` 与 `video_encode_test` 30/30 帧，相机 `IMG_0388.MOV` 缺视频轨根因排查及原生 `H264H7` 真机验收进行中 |
+| I4 | 对照 §3.2 | P14、P19、G8 | 显示侧 `IOMobileFramebufferSetMatrix`/`GetMatrix`（selector 55/54）接入 SM8750 DPU 12.0 硬件 PCC；传感器侧接入 `cct_front` 与 Planckian/日光 xy→XYZ 及 `ALSSensorType = 9` | ✅ 已完成（宿主） | 内核 `92b04761`、用户态 `c7d3246`、顶层 `04ff1f8`（19/19 宿主测试通过）；Wave 3/4 已验 `fb_pcc_probe`（`dspp=0x3`、`IGC_EN=0`、`GC_EN=0`），待 Wave 5 真机联调原彩与夜览 |
+| I5 | 对照 §3.4 | S7、ENG-16、P22、P23、G29 | 可选自适应帧相位 `FramePhase`（`fb_framephase=0` 默认关闭）与有界冷启动大核提速 `launch_boost`（`launch_boost=0` 默认关闭，上限 1500 ms，不跨 `fork`/`pthread_create` 继承） | ✅ 已完成（宿主） | 内核 `dabcf576`、顶层 `04ff1f8`（11/11 宿主测试通过）；待 Wave 5 真机 `fb_framephase=1` 与 `launch_boost=1` A/B 对照 |
+| I6 | 对照 §3.5 | S11、P23、X3、ENG-28 | 无 SEP 守护进程过滤（`lskdd`/`lskdP7d`/`fairplayd.{A2,T2}`/`fileindexerd`）、非 iOS 变体屏蔽、`com.apple.jetsamproperties.V57.plist` 恢复与 `annibale_mic.c` 事件驱动空闲等待 | ✅ 已完成（宿主） | 内核 `32ac7bdc`、用户态 `511afbd`/`611c3e4`、顶层 `04ff1f8`/`81862b1`（`test_mkjobs` 13/13、宿主测试 13/13 通过）；待 Wave 5 真机核对 `hw.mempath` 与空闲唤醒 |
+| I7 | 对照 §4.2 | UX-15 | `annibale-settingsd` 与 `AnnibaleControl.app` 一键导出脱敏诊断报告、AppIcon 与固件内置开机自动安装；净室 `tools/ipa-preflight.py` 接入 `install-ipa.py` 拦截路径穿越、大小写覆盖、符号链接逃逸与加密 IPA | ✅ 已完成（宿主） | 用户态 `1a5a106`/`bce111f`、顶层 `04ff1f8`/`eba48b5`（7/7 宿主测试通过）；待 Wave 5 真机验证开机自装图标与应用内脱敏导出 |
+| I8 | 对照 §5 | P22、G27、ENG-19 | 主机工程工具集：`tools/k90auto/triage-log.py`、`tools/k90auto/bench-compare.py`、`tools/k90auto/frame-gaps.py` 与 `tools/release/source-terms.py` | ✅ 已完成 | 顶层 `dc56b5a`（6/6 宿主测试通过） |
+| I9 | 对照 §5 | S1、S2、S9、S18、S35、G48–G50 | `tools/abi/` Mac 原生 XNU 对照回归框架（`apfs_write`/`apfs_clone`/`metal_caps` 共 63 键与双向 `deviations.txt`）及 `docs/contracts/numbers.toml` + `tools/check-contracts.py` | ✅ 已完成 | 顶层 `04ff1f8`（2/2 宿主测试通过，`check-contracts.py --git-head` 校验 185+5 sysctl 与 106 selector 零差异） |
+| I10 | 对照 §4.1、§4.2 | ENG-01 | 净室纯 Go 零依赖制备工具 `tools/k90prep/`、无 Gradle Android root 伴侣 `tools/android-companion/` 及[双系统共享设计](2026-12-27-k90prep-companion-and-dualboot-share.md) | ✅ 已完成（宿主） | 顶层 `04ff1f8`（4/4 宿主测试通过，含 `go test -race` 与 `k90-companion.apk` 构建签名）；待 K90 Android B 槽实机验证 |
+| I11 | 对照 §3.6 | S8、P5、P25 | 外接键盘、鼠标、游戏手柄与手写笔 `IOHID` 契约头（`annibale_ext_hid.h`）与[外设设计](2026-12-27-external-hid-peripherals-design.md)；`P25` `loader_06d_usb_hotplug.inc` 接入 `xnuloader` | ✅ 已完成（宿主） | 内核 `97519a4c`、用户态 `731ab3b`、顶层 `04ff1f8`（30/30 宿主与变异测试通过）；待 Wave 5 真机验证 `getvar:usb-hotplug` |
+| I12 | 对照 §4.2、§5 | ENG-12、ENG-17 | 本总计划、[已知问题清单](../../KNOWN-ISSUES.md)、只读 CI 提示词模板（[Issue 分诊](../../.github/prompts/issue-triage.md)、[PR 审查](../../.github/prompts/pr-review.md)）、双语发布页构建器（`tools/build-site.py`、`site/`）与 [iOS 27 前瞻记录](../analysis/2026-12-27-ios27-forward-notes.md) | ✅ 已完成 | 顶层 `04ff1f8`（`check-docs.py` 410 文档 / 5138 链接 0 问题，`test-build-site.py` 通过） |
 
 ## 4. 120 Hz 桌面滑动掉帧专项（P-PERF）
 
@@ -54,13 +54,23 @@
 
 ### 4.3 真机采样基线与前后对照表
 
-采集命令统一使用 `ui-fps.py --scenes desktop,settings --swipe-rounds 3`，同轮采集 `fb_overlay=2`（`P99` 与 `J<n>`）、`kern.annibale.thermal_sources`、`kern.annibale.cpufreq` 及逐帧 `SwapBegin -> GPU submit -> GPU done -> DPU flush -> TE latch` 日志，供三路逐帧归因。
+2026-12-27 在 Wave 3/4 冻结构建（`12377-w34a` 内核 `fb604301fe3f1f62`、`libannibaleair.dylib` `6196b8f7`、`fb_overlay=1`）上完成了四场景对照采样（每场景 `desktop`/`applib` 3 组往返、`nc`/`cc` 2 组拉下与关闭）。下表列出 `moving` 段帧率、1 拍占比、百分位、长帧计数（`>=25 ms` / `>=50 ms`）、首帧跟手延迟（`touch_to_latch p50`）与 3 拍及以上长帧归因：
 
-| 轮次与配置 | 场景 | `moving fps` | `p50 (ms)` | `p95 (ms)` | `p99 (ms)` | `over_16ms` | `over_50ms` | `touch_to_latch_p50 (ms)` | 状态 |
+| 轮次与配置 | 场景 | `moving fps` | `1-beat` | `p50 / p95 / p99 (ms)` | `max (ms)` | `>=25ms / >=50ms` | `touch_to_latch p50 (ms)` | 3 拍以上归因 | 状态 |
 |---|---|---|---|---|---|---|---|---|---|
-| 基线默认（`adreno8_governor=0`, `fb_relbuf=0`） | desktop / settings | 待填 | 待填 | 待填 | 待填 | 待填 | 待填 | 待填 | 🔍 待真机实测 |
-| A/B 组（`adreno8_governor=1`, `fb_relbuf=1`） | desktop / settings | 待填 | 待填 | 待填 | 待填 | 待填 | 待填 | 待填 | 🔍 待真机实测 |
-| P-PERF 修复后复测 | desktop / settings | 待填 | 待填 | 待填 | 待填 | 待填 | 待填 | 待填 | 🔍 待真机实测 |
+| `reuse-w34-r1` 默认（`gov=0, relbuf=0`） | `desktop` | 107.4 | 91.5% | 8.33 / 16.67 / 25.00 | 58.33 | 4 / 1 | 20.07 | `P+G:2, P:1, G:1` | ✅ 已实测 |
+| `reuse-w34-r2a` A/B（`gov=1, relbuf=1`） | `desktop` | 107.8 | 90.0% | 8.33 / 16.67 / 25.00 | 25.00 | 3 / 0 | 12.71 | `P:3`（`G` 归零） | ✅ 已实测 |
+| `reuse-w34-r1` 默认（`gov=0, relbuf=0`） | `applib` | 73.6 | 49.0% | 16.67 / 16.67 / 66.67 | 91.67 | 4 / 2 | 73.60 | `P+G:2, P:1, P+G+C:1` | ✅ 已实测 |
+| `reuse-w34-r2a` A/B（`gov=1, relbuf=1`） | `applib` | 72.4 | 49.3% | 16.67 / 16.67 / 75.00 | 91.67 | 5 / 3 | 82.87 | `P:3, P+G:2` | ✅ 已实测 |
+| `reuse-w34-r1` 默认（`gov=0, relbuf=0`） | `nc` | 91.3 | 72.4% | 8.33 / 16.67 / 16.67 | 50.00 | 1 / 1 | 55.05 | `P:1` | ✅ 已实测 |
+| `reuse-w34-r2a` A/B（`gov=1, relbuf=1`） | `nc` | 96.9 | 81.9% | 8.33 / 16.67 / 25.00 | 50.00 | 3 / 1 | 50.51 | `P:2, P+G:1` | ✅ 已实测 |
+| `reuse-w34-r1` 默认（`gov=0, relbuf=0`） | `cc` | 83.5 | 60.9% | 8.33 / 16.67 / 41.67 | 41.67 | 2 / 0 | 16.99 | `P+G:1, P+G+C:1` | ✅ 已实测 |
+| `reuse-w34-r2a` A/B（`gov=1, relbuf=1`） | `cc` | 80.0 | 60.0% | 8.33 / 16.67 / 58.33 | 58.33 | 4 / 1 | 37.58 | `P+G:3, P+G+C:1` | ✅ 已实测 |
+| P-PERF 修复后复测（Wave 5） | `desktop / applib / nc / cc` | 待填 | 待填 | 待填 | 待填 | 待填 | 待填 | 待填 | 🔍 待真机实测 |
+
+首轮对照显示，开启 `adreno8_governor=1` 与 `fb_relbuf=1` 后主屏滑动的 GPU 停顿（`G` 类）由 3 次降至 0 次，最大帧间隔由 `58.33 ms` 降至 `25.00 ms`（`>=50 ms` 由 1 次降至 0 次），首帧跟手延迟由 `20.07 ms` 降至 `12.71 ms`，通知中心也提升至 `96.9 fps`（1 拍占比由 `72.4%` 升至 `81.9%`）。
+
+用 `tools/k90auto/frame-gaps.py --hz 120 --pause-ms 90` 复算四场景均无 `>=100 ms` 活跃卡顿，且 `desktop` 的 `ready->present` 中位数由 `8.61 ms` 降至 `7.71 ms`、`applib` P95 由 `18.50 ms` 降至 `14.62 ms`。控制中心拉动最大帧间隔回退至 `58.33 ms`，资源库滑动仍受生产端瓶颈限制（约 `73 fps`、1 拍占比 `49%`，期间 `SpringBoard` 并发 GPU 提交达 71～73 次）。另需注意两轮均开启了 `fb_overlay=1`，使 `fb_direct=1` 零拷贝回退到 CPU 合成；Wave 5 复测改在 `fb_overlay=0` 下采集并对照。
 
 ## 5. 明确排除项与原因
 

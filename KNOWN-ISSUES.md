@@ -21,7 +21,7 @@
 
 | Issue | 现象 | 当前状态与临时规避 |
 |---|---|---|
-| [#34](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/34) | 相机视频模式无法保存录像 | 主干已支持视频模式 30 fps 实时彩色预览，1080p30 H.264（`avc1`）`.MOV` 编码落盘修复已合入代码，正在等待 K90 真机实测确认。 |
+| [#34](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/34) | 相机视频模式无法保存录像 | 主干已支持视频模式 30 fps 实时彩色预览与独立 1080p30 H.264 硬件编码测试，系统相机录像视频轨落盘仍在排查。 |
 | [#41](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/41) | 开启 Siri 后扬声器无声且音量滑块无法拖动 | 真机已复现并定位到 Siri 开启后音频输出路由异常，修复开发中。临时规避：关闭 Siri 后重启设备。 |
 | [#31](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/31) | Type-C 有线耳机无法识别，插拔后外放失效 | 主干已补齐 OTG 5 V 保护、被动 UCSI 通知与拔出后外放音频路由恢复；USB 数字耳机（UAC）依赖原生 USB 主机模式，持续跟进中。 |
 | [#68](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/68) | 支付宝等第三方应用内指纹验证或支付不可用 | 主干已合入 DER ACL 与 `ModuleACM` 生物识别校验修复并通过宿主测试，待真机人工设置密码与指纹后复测。依赖 Apple SEP 硬件私钥的支付项仍受平台硬件边界限制。 |

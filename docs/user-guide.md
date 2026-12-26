@@ -150,6 +150,7 @@ fastboot -s "$ANDROID_SERIAL" reboot
 - 隔空投送：从 `v0.3.1` 起默认开启。打开 Wi-Fi 和蓝牙，从照片的分享菜单选择「隔空投送」。若对方看不到手机，可在控制中心临时选择「所有人（10 分钟）」。收到的图片可在「照片 → 图库」中查看。
 - 屏幕镜像：从 `v0.3.2` 起，手机和 Mac 接入同一局域网后，在 Mac 的「系统设置 → 通用 → 隔空投送与连续互通」中打开「隔空播放接收器」。若两端使用不同的 Apple 账户，可在可信网络中[允许同一网络中的用户连接](https://support.apple.com/zh-cn/guide/mac-help/mchl6a407f99/mac)。打开手机「控制中心 → 屏幕镜像」，选择 Mac，在 Mac 上接受请求。结束时在手机的同一面板点「停止镜像」。
 - 蜂窝：[v0.3.0](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.0) 已在测试机验证移动数据、VoNR 双向通话和短信。[v0.3.1](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.1) 验收时首次启动基带失败，重启后就绪。系统报告无 SIM 卡，该轮未复测蜂窝业务。
+- 「K90 控制」（`AnnibaleControl.app`）：固件镜像已内置 `/annibale/share/AnnibaleControl.ipa`，刷机后首次开机由 `annibale-settingsd` 经 `trollstorehelper` 自动安装，升级固件时按 SHA-256 自动更新；同一固件版本内若用户主动卸载不会强制重装。应用内可查看实时电池电流、调整灵动岛遮罩与几何参数、切换 4 套屏下指纹样式、开启紧凑型或全尺寸性能悬浮窗、保存重启生效的启动参数（CHRP NVRAM），以及一键导出脱敏诊断报告。如需手动重装，可以 root 执行 `/annibale/bin/annibale-settingsd sync-app --force` 或 `/annibale/bin/trollstorehelper install /annibale/share/AnnibaleControl.ipa`。
 - 安装应用：用 Safari 下载已解密的 `.ipa`／`.tipa`，文件保存在「文件」App 的「我的 iPhone > 下载」。打开主屏的「TrollStore」，点击右上角 `+` 并选择「Install IPA File」，通过文件选择器安装；也可在「文件」App 的共享菜单中用 TrollStore 打开，或通过 URL Scheme 安装。
 - 应用管理：「TrollStore」的「Apps」列表可打开或彻底卸载应用，可调试应用还提供「Open with JIT」。已安装应用跨正常重启保留，命令行安装与管理见[k90auto 说明](../tools/k90auto/README.md#7-payload-打包)。
 - 图标缓存：在「TrollStore」的「Settings」中选择「Rebuild Icon Cache」重建。
@@ -176,10 +177,9 @@ Android 系统更新对双系统的影响分三种情况。
 
 ## 14. 已知问题
 
-- 锁屏密码仅保护系统界面。K90 没有 Apple SEP，iOS 数据卷未启用原生文件数据保护。请勿依靠锁屏密码防止离线读取。[验证范围](analysis/2026-12-19-s33-passcode-ratchet.md)
+- 锁屏密码与屏下指纹仅保护系统界面。K90 没有 Apple SEP，iOS 数据卷未启用原生文件数据保护。请勿依靠锁屏密码或指纹防止离线读取。[验证范围](analysis/2026-12-19-s33-passcode-ratchet.md)
 - 请暂时避开「还原所有设置」。[v0.2.8 用户反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10#issuecomment-7608078041)操作后手机停在苹果标志和进度条超过 20 分钟。若已遇到，请保留原数据卷，记录是否看到开机菜单重新出现，并在 Issue 中反馈。
-- 手电筒点亮约 30 秒后自动熄灭，界面仍显示开启。关闭后重新打开即可再次点亮，见 [#59](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/59)。
 - 熄屏时五指退出手势无效，先点亮屏幕再操作。
-- 安装或复制很大的文件时，其他应用可能停顿十几秒，蓝牙耳机可能断开，操作完成后再重新连接。
-- 只在一台测试机上验证过；屏幕、存储容量或 HyperOS 版本不同的机器可能无法显示或启动，先按第 7 步检查。
-- 功能完成情况见 [README](../README.md) 的进展表，排查方法见[排查与协作手册](plan/debugging-and-collaboration.md)。
+- `v0.3.5` 中的手电筒 30 秒熄灭（[#59](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/59)）与大文件克隆阻塞均已在 `main` 分支修复，待下一正式版发布。
+- 只在一台 256 GB 测试机上完成完整验证；屏幕、存储容量或 HyperOS 版本不同的机器可能无法显示或启动，切分区前先按第 7 步用 `loader-shell.img` 检查。
+- 完整已知问题清单与硬件边界见[已知问题与硬件限制](../KNOWN-ISSUES.md)，功能完成情况见 [README](../README.md) 的进展表，排查方法见[排查与协作手册](plan/debugging-and-collaboration.md)。
