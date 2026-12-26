@@ -8,14 +8,67 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.4`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.5`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
 
 若升级期间更新过 Android，刷入前先按[槽位轮换说明](docs/plan/dual-boot-setup.md#6-android-系统内更新ota与槽位轮换)确认当前闲置槽位。
 
+`v0.3.6` 起 `darwin_var` 启用 APFS 写时复制克隆（共享块引用计数），首次以 `v0.3.6` 挂载后请勿再降级刷回 `v0.3.5` 或更早内核直接挂载同一数据卷，详见[兼容性不变量](docs/analysis/2026-11-16-apfs-write-path.md#53-s35-与旧内核的兼容性不变量及防混挂约束2026-12-27)。
+
 ## 2. v0.3.x
+
+### [v0.3.6](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.6)（2026-12-27）
+
+[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.5...v0.3.6) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.5...v0.3.6) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.5...v0.3.6)
+
+沿用 iOS 26.6.2（23G90）。从 `v0.3.5` 或 `v0.2.3`～`v0.3.4` 升级只需重新合成并刷入 `boot-ios.img`，无需重刷 `darwin` 系统盘，但 `v0.3.6` 挂载过的数据卷请勿降级回 `v0.3.5` 及更早内核。
+
+#### 相机录像与音频
+
+- 系统相机录像 [#34](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/34)：合入原生 `/System/Library/VideoEncoders/H264H7.videoencoder`、对齐单摄 `AVGestalt` 与高清视频 ITU-R BT.709 色彩矩阵，支持 `'420v'`／`'420f'` 帧直通与 NEON 范围转换。K90 实录 `1920x1080` 30 fps H.264 视频轨与 AAC 音频轨均正常保存并生成缩略图，退出相机后 Iris VPU 正常下电。[相机录像分析](docs/analysis/2026-12-27-wave3-camera-video-and-live-photo-audit.md)
+- 开启 Siri 音频路由 [#41](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/41)：在内核 `GenericARMPE` 与 `xnuloader` 补齐 V57 设备树 `/product/audio/supports-barge-in`，解决开启 Siri 时 `VirtualAudio` 抛出 `'fiid'` 异常导致外放无声和音量条变灰的问题。K90 实测开启 Siri 后扬声器路由与音量控制保持正常，同时合入常规扬声器、延迟开麦与空闲麦克风事件驱动等待修复 [#9](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/9)、[#64](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/64)。[音频分析](docs/analysis/2026-12-12-ux02-speaker-playback.md)
+- 视频编解码：新增 Iris VP9 与 AV1 硬件解码 VideoToolbox 支持，优化 ReplayKit 录屏缩放与相机捕获池容量。
+
+#### 系统、安全、存储与控制应用
+
+- APFS 写时复制克隆 [#60](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/60)：`darwin_var` 实现共享块引用计数 `clonefile`，消除大文件安装或复制时的整机卡顿与蓝牙断开；TrollStore 支持从「文件」App 原地打开并安装 `.ipa`／`.tipa`。
+- 内置「K90 控制」应用（`AnnibaleControl.app`）：刷机后首次开机自动安装并随新版本同步更新（同版本手动卸载后不强装），支持实时调节灵动岛、紧凑／全尺寸性能悬浮窗、指纹动效样式、重启生效启动参数（CHRP NVRAM 白名单）与一键导出脱敏诊断报告。[设计说明](docs/plan/2026-12-27-ios-control-app-design.md)
+- 一机一码不可逆设备标识：`xnuloader` 从 SM8750 SMEM `socinfo` 硬件种子经域隔离 SHA-256 确定性派生每台手机独立的序列号、MLB、本地管理型 Wi-Fi／蓝牙 MAC 与 53 位 ECID（不向日志输出原始种子或标识），启动阶段自动同步 `apticket.der` 供 `BBUpdater` 校验，诊断导出同步脱敏全部标识字段。
+- 超声波屏下指纹（Touch ID）：默认启用 QFS4008 驱动、20 向量 BGE 自动校准、`libBKDM1` XPC 服务、锁屏触控路由与熄屏按压唤醒；无 Apple SEP 硬件隔离，安全边界同锁屏密码。[实现与边界](docs/analysis/2026-12-25-touchid-feasibility.md)
+- 天气本机签名 [#8](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/8)：默认开启本机 `sapd` 转发（无需 Apple ID），天气搜城与主屏天气小组件均可正常取数刷新。
+- 系统与守护进程修复：修复「还原所有设置」卡死 [#16](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/16)、`mobileassetd` 与 `cryptexd` 崩溃 [#61](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/61)、EL0 `CNTVCT_EL0` 计时器读写 [#8](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/8)，补齐 `com.apple.jetsamproperties.V57.plist` 并精简无 SEP 后台守护进程。
+
+#### 图形、显示与 120 Hz 流畅度
+
+- DPU `DMA0` 硬件性能悬浮窗：性能悬浮窗改由 SM8750 DPU 独立 `DMA0` 通道硬件叠层，开启紧凑／全尺寸悬浮窗时保持 `fb_direct=1` 零拷贝扫描输出（零拷贝回退次数为 0），并与灵动岛开关自由组合。[性能悬浮窗分析](docs/analysis/2026-12-19-framebuffer-performance-overlay.md)
+- 120 Hz 流畅度优化 [#54](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/54)：合入 CPU 20 ms 交互提频保持、GPU DCVS 无锁预排空与热路径 Metal 冗余日志门控，大幅减少滑动期 CPU 锯齿降频与栅栏等锁。
+- 原彩显示与夜览硬件通路：接入 SM8750 DPU 12.0 硬件 PCC 矩阵（`fb_pcc`，修复运行时 `sysctl` 写入只读常量崩溃）与前置色温传感器 CIE XYZ 输出。
+- 画面与渲染修复：修复黑屏卡死 [#63](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/63)、视频层偶发白闪 [#55](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/55) 与预览扫描文稿闪退 [#65](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/65)。
+- 界面显示与 Metal 契约：修复深色模式控制中心卡死 [#26](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/26)、图标条纹 [#35](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/35) 与灵动岛重叠和顶部对齐 [#32](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/32)；合入 Metal 管线预热隔离、LRU 裁剪与 `threadgroup` 零初始化，6/6 项硬件契约在 K90 真机全部通过。
+
+#### 网络、蜂窝、蓝牙与外设
+
+- Wi-Fi [#28](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/28)、[#40](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40)：修复开放网络与网页认证（Captive Portal）入口、补齐 TKIP 组播与 26 个中国区信道；修复关闭再开启 Wi-Fi 后扫描卡死的问题，并优化 QoS TX 128 字节 DMA 对齐与 LPI 选择性中断派发。
+- 蜂窝与基带 [#7](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/7)：修复 QMI NAS 4G／5G 切换参数与重启重应用逻辑，加固双卡与 IPA RX 内存路径，并修复多处并发日志锁竞争。
+- 红外遥控与 NFC：默认启用 `/dev/annibale-ir` 驱动与 `irtool`（支持 32 个品牌家电与空调码库）；提供可选 SN220U NFC 门禁卡模拟与标签读取（`nfc=1`，修复 `ce-stop` 后读卡 `IO_ERROR`）。
+
+#### 电源、充电、待机与按键
+
+- 原生软件关机与侧键组合 [#40](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40)：移除旧版 SpringBoard 关机方法交换，在 `xnuloader` 接入 PMK8550 `PS_HOLD` 硬件下电，K90 实测支持「电源 + 音量上」短按截屏、长按弹出原版关机／SOS 滑块，以及滑动关机后经 `launchd` 完整卸载卷并保存 NVRAM 后交还 loader。
+- 手电筒与充电管理 [#59](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/59)、[#37](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/37)：解除手电筒 30 秒硬上限并加入逐级热保护降档；支持 80% 充电上限（`CHLS`）、`pmic_adc5=2` 热敏遥测、安全 5 V PD／PPS 2500 mA 限流恢复，并优化 DDR 休眠顺序与空闲唤醒。
+
+#### 安装、构建与仓库
+
+- 修复非 root 的 `adb shell` 下 `assemble.py wifi-mac` 读取失败 [#69](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/69)，强化发布构建对内置应用图标、压缩包隐私路径与固件输入的自动校验。
+- 三个子模块及 UEFI 仓库同步更名为 `*-redmi-k90-annibale`，通用化全部指南与手册中的 A/B 槽位说明，并新增 `xnuloader` USB 热插拔探测与可选自适应帧相位／冷启动提速开关。
+
+#### 已知限制与兼容性提醒
+
+- 升级至 `v0.3.6` 挂载 `darwin_var` 后请勿降级刷回 `v0.3.5` 或更早内核。
+- 锁屏密码与屏下指纹无 Apple SEP 硬件隔离，仅保护系统界面。
+- 蜂窝基带启用（`modem=3`）时，每 1.280 秒存在一次由基带唤醒周期引发的短暂 GPU 帧停顿（`modem=0` 对比下主屏滑动达 118.7 fps），后续版本将进一步隔离底层竞争。
 
 ### [v0.3.5](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.5)（2026-12-25）
 

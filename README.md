@@ -6,7 +6,7 @@
 
 将 [HackiOS](https://github.com/oosexgang/hackios-xnu-kernel)（XNU + 未修改的 iOS 用户态）移植到 **REDMI K90（骁龙 8 至尊版 / SM8750，代号 `annibale`）**，保留原厂 Android 双系统切换。
 
-[![release](https://img.shields.io/badge/release-v0.3.5-blue)](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/latest) ![iOS](https://img.shields.io/badge/iOS-26.6.2%20(23G90)-lightgrey) [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![release](https://img.shields.io/badge/release-v0.3.6-blue)](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/latest) ![iOS](https://img.shields.io/badge/iOS-26.6.2%20(23G90)-lightgrey) [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [亮点](#1-亮点) · [支持状态](#2-支持状态) · [体验与安装](#3-体验与安装) · [常见问题](#4-常见问题) · [工作原理](#5-工作原理) · [开发与仓库](#6-开发与仓库) · [免责声明](#7-免责声明)
 
@@ -20,7 +20,7 @@
 - **120 Hz 高刷与芯片级待机**：支持 120 Hz 硬件渲染与零拷贝扫描输出，桌面流畅翻页，可运行常见 Metal 与 OpenGL ES 3D 应用和游戏；熄屏空闲时整颗芯片休眠，测试机待机平均约 0.29 W。
 - **5G 通话上网与跨设备互联**：插卡可使用 5G 上网、VoNR 通话和短信；支持 Wi-Fi 自动重连、蓝牙耳机播放与通话、室外卫星定位，以及与 Mac 的隔空投送和无线投屏。
 - **屏下指纹、密码与系统控制**：支持锁屏密码、超声波屏下指纹（Touch ID）录入与熄屏按压解锁；内置「K90 控制」应用随刷机开机自动安装，可实时调节灵动岛遮罩、性能悬浮窗与启动选项并导出脱敏诊断报告；同时支持红外遥控与 NFC 门禁卡功能。
-- **拍照录音与细腻震感**：前后摄像头均可预览拍照（后摄支持自动对焦与闪光灯），配双扬声器外放与通话听筒，支持内置麦克风录音和对齐 iPhone 的系统触觉反馈。
+- **拍照录像与细腻震感**：前后摄像头均可预览拍照（后摄支持自动对焦与闪光灯）与 1080p 30 fps 录像，配双扬声器外放与通话听筒，支持内置麦克风录音和对齐 iPhone 的系统触觉反馈。
 - **双系统一键切换，重启保留数据**：Android 保留在另一槽位，开机菜单无需连电脑即可自由切换；独立 APFS 数据卷支持写时复制克隆，应用、设置与屏幕亮度跨重启自动保存。
 - **自由安装应用，上手门槛低**：预装 `TrollStore`，可从「文件」App 原地打开并安装第三方 `.ipa`／`.tipa` 应用；刷机准备只需常见工具，安装过程不需要 Xcode 和 Docker。
 
@@ -66,7 +66,7 @@
 
 | 状态 | 功能 | 说明 |
 | :---: | --- | --- |
-| 🟡 | 相机 | 前后摄实时预览、镜头切换、闪光灯、后摄自动对焦、曝光调节与拍照可用；视频模式支持 30 fps 实时预览，暂不支持系统相机录像保存 |
+| ✅ | 相机 | 前后摄预览、切换、闪光灯、自动对焦、曝光调节、拍照与 1080p 30 fps 录像可用 |
 | ✅ | 屏幕录制 | 控制中心可录制屏幕并直接保存到相册 |
 | ✅ | 视频播放与网页 | 支持 H.264、HEVC 10-bit、VP9 与 AV1 硬件解码，Safari 与第三方应用可正常浏览网页并播放带音频的在线视频 |
 | ✅ | 传感器 | 支持加速度计、陀螺仪、磁力计、横竖屏切换、环境光自动亮度、原彩显示与通话贴耳接近感应 |

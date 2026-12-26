@@ -24,17 +24,17 @@
 | 主线 | 参考章节 | 关联问题 | 目标与主要落点 | 状态 | 提交与验收门禁 |
 |---|---|---|---|---|---|
 | I1 | 对照 §2.1 | G15、G29 | `annibalemetal_prewarm.inc` 崩溃隔离（`current`/`quarantine`）、内容寻址 `blobs/` 去重与 128/96 MiB LRU 裁剪、前台编译队列避让、窄化着色器缓存失效键 | ✅ 已完成（宿主） | 内核 `bbc8d244`、用户态 `87e1225`、顶层 `04ff1f8`（8/8 宿主测试通过）；待 Wave 5 真机连续重启预热验收 |
-| I2 | 对照 §2.2、§2.3 | G2、G27、G31、G37、G38、G48、U5 | compute `threadgroup` 并行清零、`MTLLoadActionDontCare` 自读清零、scissor 收窄 GMEM `renderArea`、GLES/VFX 边角修复、`CA_VIBRANT_CLAMP_LIMIT` 审计、Metal 探针与 `G31` `surface-cache.html` | ✅ 已完成（宿主） | 内核 `297dcecc`、用户态 `7284154`、顶层 `52c9c03`（21/21 宿主测试通过）；待 Wave 5 真机运行 `metal-contracts-probe` 与 `surface-cache.html` |
-| I3 | 对照 §3.1、§3.3 | M10、P17、P26、G28、#34 | 原生 `/System/Library/VideoEncoders/H264H7.videoencoder`、AirPlay/CarPlay 4 项编码契约、录像建会话捕获池扩容（6→18/32 帧）、预览迟到帧跳过、60 fps 协商与 CarPlay iAP2 契约 | ✅ 已完成（宿主） | 用户态 `1a5a106`、顶层 `04ff1f8`（14/14 宿主测试通过）；Wave 3/4 真机已验 `AVGestalt` 与 `video_encode_test` 30/30 帧，相机 `IMG_0388.MOV` 缺视频轨根因排查及原生 `H264H7` 真机验收进行中 |
-| I4 | 对照 §3.2 | P14、P19、G8 | 显示侧 `IOMobileFramebufferSetMatrix`/`GetMatrix`（selector 55/54）接入 SM8750 DPU 12.0 硬件 PCC；传感器侧接入 `cct_front` 与 Planckian/日光 xy→XYZ 及 `ALSSensorType = 9` | ✅ 已完成（宿主） | 内核 `92b04761`、用户态 `c7d3246`、顶层 `04ff1f8`（19/19 宿主测试通过）；Wave 3/4 已验 `fb_pcc_probe`（`dspp=0x3`、`IGC_EN=0`、`GC_EN=0`），待 Wave 5 真机联调原彩与夜览 |
-| I5 | 对照 §3.4 | S7、ENG-16、P22、P23、G29 | 可选自适应帧相位 `FramePhase`（`fb_framephase=0` 默认关闭）与有界冷启动大核提速 `launch_boost`（`launch_boost=0` 默认关闭，上限 1500 ms，不跨 `fork`/`pthread_create` 继承） | ✅ 已完成（宿主） | 内核 `dabcf576`、顶层 `04ff1f8`（11/11 宿主测试通过）；待 Wave 5 真机 `fb_framephase=1` 与 `launch_boost=1` A/B 对照 |
-| I6 | 对照 §3.5 | S11、P23、X3、ENG-28 | 无 SEP 守护进程过滤（`lskdd`/`lskdP7d`/`fairplayd.{A2,T2}`/`fileindexerd`）、非 iOS 变体屏蔽、`com.apple.jetsamproperties.V57.plist` 恢复与 `annibale_mic.c` 事件驱动空闲等待 | ✅ 已完成（宿主） | 内核 `32ac7bdc`、用户态 `511afbd`/`611c3e4`、顶层 `04ff1f8`/`81862b1`（`test_mkjobs` 13/13、宿主测试 13/13 通过）；待 Wave 5 真机核对 `hw.mempath` 与空闲唤醒 |
-| I7 | 对照 §4.2 | UX-15 | `annibale-settingsd` 与 `AnnibaleControl.app` 一键导出脱敏诊断报告、AppIcon 与固件内置开机自动安装；净室 `tools/ipa-preflight.py` 接入 `install-ipa.py` 拦截路径穿越、大小写覆盖、符号链接逃逸与加密 IPA | ✅ 已完成（宿主） | 用户态 `1a5a106`/`bce111f`、顶层 `04ff1f8`/`eba48b5`（7/7 宿主测试通过）；待 Wave 5 真机验证开机自装图标与应用内脱敏导出 |
+| I2 | 对照 §2.2、§2.3 | G2、G27、G31、G37、G38、G48、U5 | compute `threadgroup` 并行清零、`MTLLoadActionDontCare` 自读清零、scissor 收窄 GMEM `renderArea`、GLES/VFX 边角修复、`CA_VIBRANT_CLAMP_LIMIT` 审计、Metal 探针与 `G31` `surface-cache.html` | ✅ 已实机验收 | 内核 `297dcecc`/`dc35de99`、用户态 `7284154`、顶层 `52c9c03`/`fef00d3`（21/21 宿主测试通过；Wave 5B K90 `metal-contracts-probe` **6/6 PASS**，含 `tg_len=256 static=0 partial=0 dyn=0`） |
+| I3 | 对照 §3.1、§3.3 | M10、P17、P26、G28、#34 | 原生 `/System/Library/VideoEncoders/H264H7.videoencoder`、AirPlay/CarPlay 4 项编码契约、录像建会话捕获池扩容（6→18/32 帧）、预览迟到帧跳过、60 fps 协商、BT.709 色彩矩阵与 `AVGestalt` 单摄对齐 | ✅ 已实机验收 | 用户态 `1a5a106`/`ce76982`/`708e25f`/`677a346`、顶层 `04ff1f8`/`acf9f96`；Wave 5C K90 实录 `IMG_0394.MOV`（`1920x1080` `30 fps` `h264` 152 帧 + `aac` 240 帧 + 4 `mebx`，Iris PAS 9 正常下电），GH `#34` 已关闭 |
+| I4 | 对照 §3.2 | P14、P19、G8 | 显示侧 `IOMobileFramebufferSetMatrix`/`GetMatrix`（selector 55/54）接入 SM8750 DPU 12.0 硬件 PCC；传感器侧接入 `cct_front` 与 Planckian/日光 xy→XYZ 及 `ALSSensorType = 9` | ✅ 已实机验收 | 内核 `92b04761`/`dc35de99`、用户态 `c7d3246`、顶层 `04ff1f8`/`fef00d3`；Wave 5/5B K90 验证 `als_cct=2500`、`fb_pcc=1` 启动与运行时 `sysctl 0->1->0` 零异常（`dspp=0x3`） |
+| I5 | 对照 §3.4 | S7、ENG-16、P22、P23、G29 | 可选自适应帧相位 `FramePhase`（`fb_framephase=0` 默认关闭）与有界冷启动大核提速 `launch_boost`（`launch_boost=0` 默认关闭，上限 1500 ms，不跨 `fork`/`pthread_create` 继承） | ✅ 已实机验收 | 内核 `dabcf576`、顶层 `04ff1f8`（11/11 宿主测试通过）；Wave 5 K90 验证 `fb_framephase=1`（`eff_lead_us=5000 period_us=8325`）与 `launch_boost=1`（`started=1 expired=1 fail=0`） |
+| I6 | 对照 §3.5 | S11、P23、X3、ENG-28 | 无 SEP 守护进程过滤（`lskdd`/`lskdP7d`/`fairplayd.{A2,T2}`/`fileindexerd`）、非 iOS 变体屏蔽、`com.apple.jetsamproperties.V57.plist` 恢复与 `annibale_mic.c` 事件驱动空闲等待 | ✅ 已实机验收 | 内核 `32ac7bdc`、用户态 `511afbd`/`611c3e4`、顶层 `04ff1f8`/`81862b1`；Wave 5 K90 验证 0 `Unable to load jetsam database`、0 `mic open refused`、0 `lskdd` 与 `record_test` 48000 样本通过 |
+| I7 | 对照 §4.2 | UX-15 | `annibale-settingsd` 与 `AnnibaleControl.app` 一键导出脱敏诊断报告、AppIcon 与固件内置开机自动安装；净室 `tools/ipa-preflight.py` 接入 `install-ipa.py` 拦截路径穿越、大小写覆盖、符号链接逃逸与加密 IPA | ✅ 已实机验收 | 用户态 `1a5a106`/`bce111f`/`46ae196`、顶层 `04ff1f8`/`eba48b5`；Wave 5 K90 验证开机自装与主屏图标正常、`export-diag` 脱敏 57 处（零标识泄露） |
 | I8 | 对照 §5 | P22、G27、ENG-19 | 主机工程工具集：`tools/k90auto/triage-log.py`、`tools/k90auto/bench-compare.py`、`tools/k90auto/frame-gaps.py` 与 `tools/release/source-terms.py` | ✅ 已完成 | 顶层 `dc56b5a`（6/6 宿主测试通过） |
 | I9 | 对照 §5 | S1、S2、S9、S18、S35、G48–G50 | `tools/abi/` Mac 原生 XNU 对照回归框架（`apfs_write`/`apfs_clone`/`metal_caps` 共 63 键与双向 `deviations.txt`）及 `docs/contracts/numbers.toml` + `tools/check-contracts.py` | ✅ 已完成 | 顶层 `04ff1f8`（2/2 宿主测试通过，`check-contracts.py --git-head` 校验 185+5 sysctl 与 106 selector 零差异） |
-| I10 | 对照 §4.1、§4.2 | ENG-01 | 净室纯 Go 零依赖制备工具 `tools/k90prep/`、无 Gradle Android root 伴侣 `tools/android-companion/` 及[双系统共享设计](2026-12-27-k90prep-companion-and-dualboot-share.md) | ✅ 已完成（宿主） | 顶层 `04ff1f8`（4/4 宿主测试通过，含 `go test -race` 与 `k90-companion.apk` 构建签名）；待 K90 Android B 槽实机验证 |
-| I11 | 对照 §3.6 | S8、P5、P25 | 外接键盘、鼠标、游戏手柄与手写笔 `IOHID` 契约头（`annibale_ext_hid.h`）与[外设设计](2026-12-27-external-hid-peripherals-design.md)；`P25` `loader_06d_usb_hotplug.inc` 接入 `xnuloader` | ✅ 已完成（宿主） | 内核 `97519a4c`、用户态 `731ab3b`、顶层 `04ff1f8`（30/30 宿主与变异测试通过）；待 Wave 5 真机验证 `getvar:usb-hotplug` |
-| I12 | 对照 §4.2、§5 | ENG-12、ENG-17 | 本总计划、只读 CI 提示词模板（[Issue 分诊](../../.github/prompts/issue-triage.md)、[PR 审查](../../.github/prompts/pr-review.md)）与 [iOS 27 前瞻记录](../analysis/2026-12-27-ios27-forward-notes.md) | ✅ 已完成 | 顶层 `04ff1f8`（`check-docs.py` 全仓 0 问题） |
+| I10 | 对照 §4.1、§4.2 | ENG-01 | 净室纯 Go 零依赖制备工具 `tools/k90prep/`、无 Gradle Android root 伴侣 `tools/android-companion/` 及[双系统共享设计](2026-12-27-k90prep-companion-and-dualboot-share.md) | ✅ 已完成（宿主） | 顶层 `04ff1f8`（4/4 宿主测试通过，含 `go test -race` 与 `k90-companion.apk` 构建签名）；待 K90 Android 侧实机验证 |
+| I11 | 对照 §3.6 | S8、P5、P25 | 外接键盘、鼠标、游戏手柄与手写笔 `IOHID` 契约头（`annibale_ext_hid.h`）与[外设设计](2026-12-27-external-hid-peripherals-design.md)；`P25` `loader_06d_usb_hotplug.inc` 接入 `xnuloader` | ✅ 已实机验收 | 内核 `97519a4c`、用户态 `731ab3b`、顶层 `04ff1f8`；Wave 5 K90 验证 `getvar usb-hotplug: s=4 b=0 e=10 sk=0 n=0 nr=0 max=0` |
+| I12 | 对照 §4.2、§5 | ENG-12、ENG-17 | 本总计划、只读 CI 提示词模板（[Issue 分诊](../../.github/prompts/issue-triage.md)、[PR 审查](../../.github/prompts/pr-review.md)）与 [iOS 27 前瞻记录](../analysis/2026-12-27-ios27-forward-notes.md) | ✅ 已完成 | 顶层 `04ff1f8`/`e4de34e`（`check-docs.py` 全仓 0 问题） |
 
 ## 4. 120 Hz 桌面滑动掉帧专项（P-PERF）
 
@@ -66,11 +66,16 @@
 | `reuse-w34-r2a` A/B（`gov=1, relbuf=1`） | `nc` | 96.9 | 81.9% | 8.33 / 16.67 / 25.00 | 50.00 | 3 / 1 | 50.51 | `P:2, P+G:1` | ✅ 已实测 |
 | `reuse-w34-r1` 默认（`gov=0, relbuf=0`） | `cc` | 83.5 | 60.9% | 8.33 / 16.67 / 41.67 | 41.67 | 2 / 0 | 16.99 | `P+G:1, P+G+C:1` | ✅ 已实测 |
 | `reuse-w34-r2a` A/B（`gov=1, relbuf=1`） | `cc` | 80.0 | 60.0% | 8.33 / 16.67 / 58.33 | 58.33 | 4 / 1 | 37.58 | `P+G:3, P+G+C:1` | ✅ 已实测 |
-| P-PERF 修复后复测（Wave 5） | `desktop / applib / nc / cc` | 待填 | 待填 | 待填 | 待填 | 待填 | 待填 | 待填 | 🔍 待真机实测 |
+| `reuse-w5-r1b`（`modem=3, ov0`） | `desktop` | 109.4 | 94.9% | 8.33 / 16.67 / 25.00 | 66.67 | 7 / 1 | 9.48 | 含 `1.280 s` DRX GPU 停顿（21 次 `>=13 ms`） | ✅ 已实测 |
+| `reuse-w5-r1b`（`modem=3, ov2 DMA0`） | `desktop` | 109.6 | 94.7% | 8.33 / 16.67 / 25.00 | 58.33 | 7 / 1 | 8.31 | 零拷贝 `0` 回退，含 DRX 停顿 | ✅ 已实测 |
+| `reuse-w5-r1b`（`modem=3, ov0`） | `applib` | 114.8 | 96.2% | 8.33 / 8.33 / 16.67 | 25.00 | 2 / 0 | 69.16 | 较 W34 `73.6 fps` 大幅提升 | ✅ 已实测 |
+| `reuse-w5-r1b`（`modem=3, ov0`） | `nc` | 109.6 | 94.0% | 8.33 / 16.67 / 16.67 | 50.00 | 1 / 1 | 58.92 | 较 W34 `91.3 fps` 提升 | ✅ 已实测 |
+| `reuse-w5-r2`（`modem=0, ov0`） | `desktop` | 118.7 | 98.9% | — | — | 0 / 0 | — | `>=13 ms` GPU 停顿归零（`0/5117`） | ✅ 已实测 |
+| `reuse-w5-r2`（`modem=0, ov0`） | `nc` | 116.5 | 97.0% | — | — | 0 / 0 | — | `applib` 上滑 `118.5 fps`（`99.4%`） | ✅ 已实测 |
 
-首轮对照显示，开启 `adreno8_governor=1` 与 `fb_relbuf=1` 后主屏滑动的 GPU 停顿（`G` 类）由 3 次降至 0 次，最大帧间隔由 `58.33 ms` 降至 `25.00 ms`（`>=50 ms` 由 1 次降至 0 次），首帧跟手延迟由 `20.07 ms` 降至 `12.71 ms`，通知中心也提升至 `96.9 fps`（1 拍占比由 `72.4%` 升至 `81.9%`）。
+Wave 5 真机复测确认三项收益：`602cd550` 20 ms 交互提频保持将滑动期 CPU 锯齿降频压低 94%～98%；`070863f5` 无锁 GPU DCVS 预排空与 Metal 日志门控配合 `d2255574` DPU `DMA0` 硬件悬浮窗（`fb_overlay=2` 零拷贝回退为 0），将 `applib` 推升至 `114.8 fps`（`96.2%` 1 拍），`desktop` 首帧跟手延迟降至 `8.31～9.48 ms`。
 
-用 `tools/k90auto/frame-gaps.py --hz 120 --pause-ms 90` 复算四场景均无 `>=100 ms` 活跃卡顿，且 `desktop` 的 `ready->present` 中位数由 `8.61 ms` 降至 `7.71 ms`、`applib` P95 由 `18.50 ms` 降至 `14.62 ms`。控制中心拉动最大帧间隔回退至 `58.33 ms`，资源库滑动仍受生产端瓶颈限制（约 `73 fps`、1 拍占比 `49%`，期间 `SpringBoard` 并发 GPU 提交达 71～73 次）。另需注意两轮均开启了 `fb_overlay=1`，使 `fb_direct=1` 零拷贝回退到 CPU 合成；Wave 5 复测改在 `fb_overlay=0` 下采集并对照。
+`reuse-w5-r2`（`modem=0`）将 `1.280 s` 周期的 `15–20 ms` GPU 停顿由 `21/21` 归零，主屏滑动达到 `118.7 fps`（`98.9%` 1 拍、`0` 个 `>=25 ms` 长帧）。`reuse-w5b-r2`（`adreno8_ifpc=0 modem=3`，`dc35de99`）表明该停顿在 GX 常开时依然存在（`35` 次 `>=13 ms`），`v0.3.6` 之后按 `llcc=1 modem=3` 与飞行模式（`DMS LPM=1`）继续隔离底层资源竞争，详见[显示时钟与滑动功耗 §18.3](../analysis/2026-12-22-display-clock-and-scroll-power.md)。
 
 ## 5. 明确排除项与原因
 

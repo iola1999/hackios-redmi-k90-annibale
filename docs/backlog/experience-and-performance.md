@@ -67,12 +67,12 @@
 | [M18（相机停止计数）](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启) | 工作线程退出后读取计数，双向切换与重复停止记录均通过 | 已验收 |
 | [M20](multimedia.md#3-已解决归档) | 王者荣耀大厅声音停止、开局卡死。插件 Codec 改为 4 声道后，大厅声音与训练营开局通过 | 已验收 |
 | [M19](multimedia.md#3-已解决归档) | 奇数尺寸的 10 位相机缓冲区漏写色度边缘。三个格式均已在 K90 按完整色度平面验证 | 已归档 |
-| [M3](multimedia.md) | 扬声器出声与音量控制：[#64](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/64)／[#9](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/9)／[#10](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10) 已修复关闭（`ac4c595`／`a3147b27`）；Siri 开启时的音频通路在 [#41](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/41) 跟进，已合入 M20 延迟开麦（`47bef909`）、空闲唤醒收敛（`32ac7bdc`）与 HAL 诊断（`013b666`） | 待验收 |
+| [M3](multimedia.md) | 扬声器出声与音量控制：[#64](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/64)／[#9](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/9)／[#10](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10)（`ac4c595`／`a3147b27`）与 [#41](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/41) Siri 开启音频路由（`dc35de99`，Wave 5B K90 实测 `1 output Speaker`）均已修复关闭；剩余音量归零静音与声道方向人工听辨 | 待验收 |
 | [M21](multimedia.md) | 冷启动进入桌面后音量条偶尔延迟出现 | 待排查 |
 | [M16](multimedia.md) | `s2d` 已验切入、切换无咔嗒。仅余近远点按对焦听感与 OIS 来源 | 待验收 |
 | [M6](multimedia.md) | 相机画质调校（人像模式属外部边界） | 待验收 |
 | [M7](multimedia.md) | 板级核对、条纹及 TFE2 单帧 RAW 已有记录。ISP 持续输出待重建旧诊断输入后验收 | 条件待办 |
-| [M10](multimedia.md) | HEVC 与 H.264 跨进程编码及 ReplayKit SDR 录屏已验收；Wave 3（`883de51`／`87808c3`）完成 [#34](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/34) 相机录像三件套对齐（`video_encode_test` 30/30 通过，`IMG_0388.MOV` 缺视频轨待收口），Wave 5 Track I3（`1a5a106`）合入原生 `H264H7.videoencoder`、`ftvc`、相机缓冲池扩容（`6 -> 18/32`）、预览跳帧、60 fps 与 [#121](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/121) 实况照片 | 待验收 |
+| [M10](multimedia.md) | HEVC 与 H.264 跨进程编码、ReplayKit SDR 录屏及系统相机 1080p 30 fps 录像（[#34](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/34)，`1a5a106`/`ce76982`/`708e25f`/`677a346`，Wave 5C K90 `IMG_0394.MOV` 152 帧 `h264` + 240 帧 `aac` 通过并已关闭）均已验收；剩余 [#121](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/121) 实况照片与多摄扩展 | 已验核心（余项待定） |
 | [M11](multimedia.md) | 当前 SLM 建管线冷／暖耗时已实测，实际派发及历史长等待的归属待验 | 待验收 |
 | [M12](multimedia.md) | H.264 短片像素与客户端 CPU 已核对，Safari 播放 VP9 返回错误 4，零帧 | 待验收 |
 | [M4（Safari 音视频播放）](multimedia.md) | Safari 网页彩色视频和 PCM 音频在 b5r86 通过 | 已归档 |
@@ -184,7 +184,7 @@
 | U11 | 内核 `7e5a3cee` 修复 `444f` 转换后，清缓存并重启，TrollStore 桌面图标显示正常 | [原场景与验收](../progress/2026-11-21-user-test-issues.md#81-trollstore-图标u11) | 已归档 |
 | U12 | 所检红果安装包缺少声明的 iPhone 图标资源；按该包的输入约束归档 | [原包核查](../progress/2026-11-21-user-test-issues.md#82-红果短剧图标u12) | 已归档 |
 | UX-01 | 拖动主屏图标跨页时断触，观察连续触点和最终落点 | [来源](../analysis/2026-11-08-issue-reassessment.md) | 待验收 |
-| [UX-02](multimedia.md) | Spotify 冷启播音与外放音量：[#64](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/64)／[#9](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/9) 已修复关闭（`ac4c595`／`a3147b27`）；Siri 开启时的音频通路在 [#41](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/41) 跟进（`47bef909`／`013b666`） | [原反馈](../analysis/2026-11-08-issue-reassessment.md) · [#9 日志与固件对照](../analysis/2026-12-12-ux02-speaker-playback.md) | 待验收 |
+| [UX-02](multimedia.md#3-已解决归档) | Spotify 冷启播音、常规外放与开启 Siri 音频路由：[#64](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/64)／[#9](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/9)（`ac4c595`／`a3147b27`）与 [#41](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/41)（`dc35de99` `supports-barge-in`，Wave 5B K90 `mic_voice_recognition` + `1 output Speaker` 通过）均已修复关闭 | [原反馈](../analysis/2026-11-08-issue-reassessment.md) · [#9 与 #41 分析](../analysis/2026-12-12-ux02-speaker-playback.md) | 已验收关闭 |
 | UX-03 | Safari 下载大文件，收完响应后界面停顿。采集交付最终 URL 前的线程栈和卷锁等待，复测约 185 MB 和 685 MB 文件 | [下载时序](../analysis/2026-11-09-safari-download-fileprovider.md#11-12-月-26-日-safari-下载-ipa-时的停顿ux-03) | 待验收 |
 | UX-04 | USB 引导苹果标志后转圈并重复充电提示，采集同一窗口的进程退出、充电状态和复位来源 | [来源](../progress/2026-12-02-device-fixes.md) | 待验收 |
 | UX-05 | 备忘录与股票组件占位按用户原决定暂缓 | [搁置记录](../plan/2026-11-16-followup.md#1-当前基线与搁置边界) | 暂缓 |
