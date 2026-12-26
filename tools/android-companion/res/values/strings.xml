@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">K90 Dual-Boot Companion</string>
+    <string name="subtitle">REDMI K90 (annibale) bare-metal dual-boot helper</string>
+    <string name="btn_refresh">Refresh Status</string>
+    <string name="btn_reboot_ios">Reboot to iOS 26</string>
+    <string name="status_loading">Tap Refresh Status to inspect boot slots and partitions.</string>
+    <string name="confirm_title">Switch Active Slot and Reboot</string>
+    <string name="confirm_yes">Reboot</string>
+    <string name="confirm_no">Cancel</string>
+</resources>

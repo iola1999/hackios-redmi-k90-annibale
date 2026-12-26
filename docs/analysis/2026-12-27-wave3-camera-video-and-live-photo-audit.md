@@ -123,3 +123,13 @@
 | 方案 B：接入 `VTParavirtualizedJPEGSession` | 用户态 VideoToolbox 插件／服务 | 提供 `VTParavirtualizedJPEGSessionCreate` 对应的准虚拟化 JPEG 编码会话（后端可对接 libjpeg-turbo 或 SM8750 JPEG 引擎） | 无需新增内核 UserClient 结构体逆向；需确认 `CMPhoto` `0x1a7367964` 在 `AppleJPEGDriver` 缺失时启用准虚拟化路径的条件与 sandbox 权限 |
 
 当前阶段先保持 `mkcameraresources.py` 与既有配置不强行开启实况照片，待 `#34` 1080p30 硬件 `avc1` 录像真机验收通过，并由项目负责人确定方案 A 或方案 B 后再立项实施。
+
+## 6. Wave 5（Track I3）原生 H264H7 插件、AirPlay／CarPlay 契约与相机缓冲池扩展
+
+在 `#34` 修复基础上，参照 `tiann/iDroid` 公开媒体框架契约以洁净室方式补齐以下原生视频编码与相机管线能力：
+
+- **原生 `/System/Library/VideoEncoders/H264H7.videoencoder` 插件**：新增 `h264h7_plugin.c`（导出 `H264H7EncoderRegister`）与 `init_mount.inc` `/lib/VideoEncoders -> /flash/System/Library/VideoEncoders` 挂载，并纳入 `compile_targets.py`、`build.sh`、`package_video.py` 与 `package.py`。23G90 `VideoToolbox`（`0x1904de340`）原生加载该插件并在所有进程注册 Iris `'avc1'` 与 `'ftvc'` 编码器；`videotoolbox_iris.c` 在检测到该文件存在时自动跳过重复注册。
+- **AirPlay／CarPlay 四项编码契约**：在 `annibale_avc_vui.h` 与 `videotoolbox_avc.mm` 实现 `DependsOnOthers` 首帧门控、`EncoderFirstMbInRecvSlices`／`UserFrameType == 3`／`SetDPB` 即时 IDR、`NegotiationDetails` 尾字节 `0x00` 追加，以及 `'ftvc'` `'420f' -> '420v'` 转换与 H.264 SPS VUI 时钟注入（详细协议说明见[P26 CarPlay 分析 §8](2026-12-14-p26-carplay.md#8-无线-iap2-切换契约0x43010x57010x5703与原生-h264h7-ftvc-插件2026-12-27)）。
+- **相机录像缓冲池动态扩展**：新增 `camera_pool_policy.h`，在 `camera_device.c`／`camera_device_stream.inc` 接入 `VideoRecordingInProgress` 与 `MaximumAllowedFrameRate`，经 `CVPixelBufferPoolCreatePixelBufferWithAuxAttributes` 将连续预览缓冲上限约束在 `6` 帧、录像期间及停录后 `3` 帧排空期按帧率动态扩展至 `18` 帧（30 fps）或 `32` 帧（60 fps）。
+- **预览迟到帧跳过与 60 fps 属性**：在 `media_video_caps.inc` 的 `BWImageQueueSinkNode -renderSampleBuffer:forInput:`（位于录像分叉下游）按 100 ms 延迟阈值与 60 ms（30 fps）／30 ms（60 fps）节拍跳过积压预览帧，不影响录像输出；并在 `test-videotoolbox-avc.py` 校验 `AverageNonDroppableFrameRate` 与 `ExpectedFrameRate = 60` 编码参数。
+- **新增验证**：`test-avc-vui-and-pool.py` 与扩展后的 `test-videotoolbox-avc.py`、`test-ui.py` 全量通过 ASan+UBSan，5 组真机 `arm64e` 目标（含 `H264H7.videoencoder` 与 `init.c`）`-Wall -Wextra -Werror` 编译通过且 `nm -gU` 确认导出 `_H264H7EncoderRegister`。

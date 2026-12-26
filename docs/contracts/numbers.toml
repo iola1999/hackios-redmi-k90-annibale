@@ -1,0 +1,384 @@
+# HackiOS Cross-Layer Contract Registry
+#
+# Single authoritative registry for HackiOS numeric and string interfaces across
+# hackios-xnu-kernel (xnuloader + XNU drivers + userland-driver) and
+# hackios-xnu-userland (userland daemons, control app, Mesa AIR/DRM).
+#
+# Validated by `python3 tools/check-contracts.py` (and `tools/tests/test-contracts.py`).
+# Update this file in the same change whenever adding, removing, or modifying a
+# registered sysctl, IOKit selector, Darwin notifyd channel, or NVRAM contract.
+
+[policy]
+# Reserved private/experimental ranges that never collide with shared entries below.
+gpu_selector_private = [0x60, 0x6f]
+fb_selector_private = [0xf0, 0xff]
+aks_selector_private = [0xf0, 0xff]
+notify_private_prefix = "com.annibale.exp."
+
+# ---------------------------------------------------------------------------
+# 1. Custom IOKit UserClient Selectors & Command IDs
+# ---------------------------------------------------------------------------
+
+# AnnibaleGPUUserClient: shared across AnnibaleGPU.cpp, annibalemetal.m,
+# annibaledrawable.m, annibale_drm.c, and air_metal_texture.inc.
+[iokit_selectors.AnnibaleGPU]
+kDrmGemClose = 0x09
+kMsmGetParam = 0x40
+kMsmSetParam = 0x41
+kMsmGemNew = 0x42
+kMsmGemInfo = 0x43
+kMsmGemCpuPrep = 0x44
+kMsmGemCpuFini = 0x45
+kMsmGemSubmit = 0x46
+kMsmWaitFence = 0x47
+kMsmGemMadvise = 0x48
+kMsmSubmitQueueNew = 0x4a
+kMsmSubmitQueueClose = 0x4b
+kMsmSubmitQueueQuery = 0x4c
+kAnnibaleMemory = 0x7c
+kAnnibaleGPUWorked = 0x7d
+kAnnibaleSurface = 0x7e
+kAnnibaleShow = 0x7f
+
+# IOMobileFramebufferUserClient (MiniIOMobileFramebuffer.cpp).
+[iokit_selectors.IOMobileFramebuffer]
+kFBMethodGetLayerDefaultSurface = 3
+kFBMethodSwapBegin = 4
+kFBMethodSwapEnd = 5
+kFBMethodSwapWait = 6
+kFBMethodGetID = 7
+kFBMethodGetDisplaySize = 8
+kFBMethodRequestPowerChange = 12
+kFBMethodIsMainDisplay = 18
+kFBMethodSwapSignal = 20
+kFBMethodGetDigitalOutState = 25
+kFBMethodGetDotPitch = 28
+kFBMethodGetDisplayArea = 29
+kFBMethodSwapCancel = 52
+kFBMethodGetMatrix = 54
+kFBMethodSetMatrix = 55
+kFBMethodGetColorRemapMode = 57
+kFBMethodNotifications = 72
+kFBMethodChangeFrameInfo = 73
+kFBMethodSupportedFrameInfo = 74
+kFBMethodGetCurrentAbsoluteTime = 77
+kFBMethodSetBlock = 78
+kFBMethodGetBlock = 79
+kFBMethodSwapCancelAll = 81
+kFBMethodGetProtectionOptions = 82
+kFBMethodSetDisplayType = 88
+
+# IOMobileFramebuffer notification type IDs (MiniIOMobileFramebuffer.cpp).
+[iokit_selectors.IOMobileFramebufferNotify]
+kFBNotifyFrameInfo = 3
+kFBNotifyVSync = 5
+kFBNotifyRelbufInfo = 7
+
+# AppleKeyStoreUserClient (MiniAppleKeyStore.cpp).
+[iokit_selectors.AppleKeyStore]
+kAKSOpenCheck = 0x00
+kAKSCreateBag = 0x02
+kAKSSaveBag = 0x03
+kAKSUnloadBag = 0x04
+kAKSSetSystem = 0x05
+kAKSLoadBag = 0x06
+kAKSGetLockState = 0x07
+kAKSLockDevice = 0x08
+kAKSUnlockDevice = 0x09
+kAKSWrapKey = 0x0a
+kAKSUnwrapKey = 0x0b
+kAKSUnlockBag = 0x0c
+kAKSGetSystem = 0x0e
+kAKSChangeSecretOpts = 0x0f
+kAKSGetDeviceState = 0x11
+kAKSGetBagUUID = 0x17
+kAKSAssertHold = 0x1a
+kAKSAssertDrop = 0x1b
+kAKSSetConfiguration = 0x1e
+kAKSGetConfiguration = 0x1f
+kAKSLockDeviceNow = 0x20
+kAKSGetExtendedState = 0x23
+kAKSGeneration = 0x28
+kAKSVerifyPasswordOpts = 0x2a
+kAKSRefKey = 0x2b
+kAKSAssertPromote = 0x64
+kAKSAssertConsume = 0x65
+kAKSNotifyStateSet = 0x66
+kAKSNotifyStateIsSet = 0x67
+kAKSChangeSecretEpilogue = 0x69
+kAKSPrewarm = 0x73
+
+# AppleCredentialManager DRCS command IDs (MiniAppleCredentialManagerCore.h + MiniACMAcl.h).
+[iokit_selectors.AppleCredentialManagerCmd]
+kACMCmdContextCreate = 1
+kACMCmdContextDelete = 2
+kACMCmdVerifyPolicy = 3
+kACMCmdContainsCredType = 4
+kACMCmdAddCredential = 5
+kACMCmdRemoveCredsByType = 9
+kACMCmdVerifyAclConstraint = 11
+kACMCmdProcessAcl = 12
+kACMCmdContainsPassphrase = 13
+kACMCmdReplacePassphrase = 15
+kACMCmdRemovePassphrasePurpose = 16
+kACMCmdParseAcl = 17
+kACMCmdCreateWithExtFormLegacy = 18
+kACMCmdGetExtForm = 19
+kACMCmdGetEnvVar = 25
+kACMCmdKernelControl = 26
+kACMCmdPing29 = 29
+kACMCmdProcessAclAndCopyAuthMethod = 30
+kACMCmdGetAclAuthMethod = 31
+kACMCmdVerifyAclConstraintForOp = 32
+kACMCmdContextCreateV2 = 36
+kACMCmdCreateWithExtFormV2 = 37
+kACMCmdSetData = 40
+kACMCmdGetData = 41
+kACMCmdSetEnvVar = 44
+kACMCmdGetInfo = 46
+kACMCmdPing47 = 47
+kACMCmdSEPControl = 51
+kACMCmdContextCreateV2Flags = 52
+kACMCmdCopyData = 53
+
+# ---------------------------------------------------------------------------
+# 2. Darwin notifyd Channels (com.annibale.*)
+# ---------------------------------------------------------------------------
+[notifyd.channels]
+"com.annibale.audit.pass" = { desc = "Trigger one AnnibaleMetal render-pass audit dump" }
+"com.annibale.ax" = { desc = "Query accessibility tree dump in ax.m" }
+"com.annibale.ax.on" = { desc = "Enable accessibility tree inspection in ax.m" }
+"com.annibale.battery.nofx" = { desc = "Toggle battery-view visual effects in inject_sb26_layers.c" }
+"com.annibale.button.lock" = { desc = "Lock-button press/release state (1=up, 2=down) from inject_touch.inc" }
+"com.annibale.fod.style" = { desc = "64-bit packed Touch ID indicator style/color/scale/opacity from annibale-settingsd to SpringBoard" }
+"com.annibale.fp.hud" = { desc = "Under-display fingerprint HUD state from bkdm1 to SpringBoard inject_sb26_fod.c" }
+"com.annibale.layers.full" = { desc = "Dump full SpringBoard CALayer tree in inject_sb26_layers.c" }
+"com.annibale.layers.query" = { desc = "Query SpringBoard CALayer summary in inject_sb26_layers.c" }
+"com.annibale.shapes.test" = { desc = "Trigger shape overlay diagnostic in inject_sb26_layers.c" }
+"com.annibale.test" = { desc = "Self-test Darwin notification channel in svc_test.c" }
+"com.annibale.thumbs.arm" = { desc = "Arm AnnibaleMetal thumbnail diagnostic budgets in annibalemetal_diag.inc" }
+"com.annibale.unlock" = { desc = "Trigger unlock diagnostic hook in inject_sb26.c" }
+"com.annibale.wallpaper.resume" = { desc = "Resume PosterBoard wallpaper rendering from inject_sb26.c" }
+"com.annibale.wallpaper.suspend" = { desc = "Suspend PosterBoard wallpaper rendering (state 0/1) from inject_sb26.c" }
+
+# ---------------------------------------------------------------------------
+# 3. NVRAM Keys & Allowlisted Boot-Args
+# ---------------------------------------------------------------------------
+[nvram.keys]
+"annibale-boot-args" = { owner = "xnuloader + annibale-settingsd", format = "space-separated allowlisted key=value tokens (<= 256 B)" }
+"backlight-level" = { owner = "MiniAppleARMBacklight", format = "decimal panel brightness level" }
+"backlight-nits" = { owner = "MiniAppleARMBacklight", format = "0x%08x 16.16 fixed-point nits" }
+
+[nvram.annibale_boot_args]
+# Must match loader_04b_nvram_bootargs.inc and annibale_settings_catalog.inc 1-to-1.
+allowlist = [
+  "torch_max_s",
+  "cpufreq_mhz",
+  "nfc",
+  "ir",
+  "mesa",
+  "gpu_log",
+  "syssleep",
+  "fb_relbuf",
+  "ipa_q6_halt",
+  "fb_dim_dcs",
+  "annibale_usb",
+  "pmic_adc5",
+]
+
+# ---------------------------------------------------------------------------
+# 4. Kernel Sysctls (kern.* custom and kern.annibale.*)
+# ---------------------------------------------------------------------------
+[sysctls.kern_custom]
+annibale_memory = { type = "PROC", source = "xnu/files/bsd/miscfs/apfs/apfs_vfsops.c" }
+annibale_switch_root = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_apfs_check.c" }
+apfs_stats = { type = "PROC", source = "xnu/files/bsd/miscfs/apfs/apfs_vfsops.c" }
+apfs_synthetic = { type = "PROC", source = "xnu/files/bsd/miscfs/apfs/apfs_vfsops.c" }
+apfs_wstats = { type = "PROC", source = "xnu/files/bsd/miscfs/apfs/apfs_vfsops_write.inc" }
+
+[sysctls.kern_annibale]
+adreno8_governor = { type = "INT", source = "xnu/files/bsd/dev/adreno8/adreno8.c" }
+als_cct = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_sensors.c" }
+als_lux = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_sensors.c" }
+aop_monitor = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_mmio.c" }
+apss_sleep_stats = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_apss_sleep_stats.inc" }
+battery_charge_uah = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_charger_action = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_charger_present = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_charging = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_current_ma = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_cycles = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_design_uah = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_from_dsp = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_full_uah = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_only = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_power.inc" }
+battery_power_capture = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_battery_power.inc" }
+battery_power_report = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_battery_power.inc" }
+battery_present = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_soc = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_soc_estimated = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_temperature_c = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_trace = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_battery_trace.inc" }
+battery_unplugged = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+battery_voltage_mv = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
+bb_sahara = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_modem.c" }
+bl_nits_cap = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+bl_thermal_test_c = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+bt_ended = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_bt_ios.c" }
+bt_piece = { type = "UINT", source = "xnu/files/bsd/dev/annibale/annibale_bt_hci.c" }
+bt_ready = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_bt_ios.c" }
+bt_uart_baud = { type = "UINT", source = "xnu/files/bsd/dev/annibale/annibale_bt_uart.c" }
+bt_uart_rx_overruns = { type = "UINT", source = "xnu/files/bsd/dev/annibale/annibale_bt_uart.c" }
+btstat = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_bt_ios.c" }
+cellular_bars = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_modem.c" }
+cellular_dns = { type = "STRING", source = "xnu/files/bsd/dev/annibale/annibale_ipa.c" }
+cellular_gw = { type = "STRING", source = "xnu/files/bsd/dev/annibale/annibale_ipa.c" }
+cellular_ipv4 = { type = "STRING", source = "xnu/files/bsd/dev/annibale/annibale_ipa.c" }
+cellular_operator = { type = "STRING", source = "xnu/files/bsd/dev/annibale/annibale_modem.c" }
+cellular_rat = { type = "STRING", source = "xnu/files/bsd/dev/annibale/annibale_modem.c" }
+cellular_rsrp = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_modem.c" }
+cellular_sim_state = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_modem.c" }
+charger_state = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_charger_mca.inc" }
+chip_sleep = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_rest.c" }
+cmd = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+cpu_idle_depth = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+cpufreq_boost = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq.c" }
+cpufreq_ddr_mhz = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq.c" }
+cpufreq_get_ms = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq.c" }
+cpufreq_late = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq.c" }
+cpufreq_overrun = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq.c" }
+cpufreq_park = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq_park.inc" }
+cpufreq_park_outs = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq_park.inc" }
+cpufreq_parked = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq_park.inc" }
+cpufreq_rush = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq.c" }
+cpufreq_rush_mhz = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq.c" }
+cpufreq_rushes = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq.c" }
+cpus = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+ctr_el0 = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+darwin_bytes = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+darwin_var_bytes = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+ddr_sleep_mode = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ddr.c" }
+ddr_stats = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ddr.c" }
+display_activity = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+display_autorefresh_probe = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+dpa_probe = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_dataplane_probe.c" }
+env = { type = "STRING", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+fb_color_matrix = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_frameinfo = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_frameinfo_hold = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_frameinfo_lead_us = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_frameinfo_state = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_framephase = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferFrameInfo.inc" }
+fb_framephase_state = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferFrameInfo.inc" }
+fb_island = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_island_rect = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_orientation = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_overlay = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_pcc = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_pcc_probe = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_relbuf = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_relbuf_phase = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_still = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fp_lock_target = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_fp.c" }
+fp_log = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_fp_hw.inc" }
+frames = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_input.c" }
+gic_lpi = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+gic_spi = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+gpu_fault = { type = "STRING", source = "xnu/files/bsd/dev/adreno8/adreno8_hfi.c" }
+gpu_hurries = { type = "INT", source = "xnu/files/bsd/dev/adreno8/adreno8.c" }
+gpu_hurry_speed = { type = "INT", source = "xnu/files/bsd/dev/adreno8/adreno8.c" }
+gpu_rests = { type = "UINT", source = "xnu/files/bsd/dev/adreno8/adreno8_hfi.c" }
+gpu_target = { type = "INT", source = "xnu/files/bsd/dev/adreno8/adreno8.c" }
+gpu_touch_speed = { type = "INT", source = "xnu/files/bsd/dev/adreno8/adreno8.c" }
+gpu_unit_sleeps = { type = "UINT", source = "xnu/files/bsd/dev/adreno8/adreno8_hfi.c" }
+halt = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+inbox = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+ipa_data = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ipa_data.inc" }
+ipa_hold = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ipa_data.inc" }
+ipa_stage = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ipa_data.inc" }
+ipa_status = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ipa_data.inc" }
+launch_boost = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq_launch.inc" }
+launch_boost_ms = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq_launch.inc" }
+launch_boost_state = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq_launch.inc" }
+llcc = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_llcc.c" }
+mmio = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_mmio.c" }
+mmio_at = { type = "UINT", source = "xnu/files/bsd/dev/annibale/annibale_mmio.c" }
+mmio_word = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_mmio.c" }
+modem_enroll = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_modem_enroll.inc" }
+modem_loc_status = { type = "STRING", source = "xnu/files/bsd/dev/annibale/annibale_modem.c" }
+modem_ssr_force = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_modem_ssr.inc" }
+modem_state = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_modem.c" }
+outbox = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+panic_log = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_nvram.inc" }
+pmic_adc5_probe = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_spmi_adc5.c" }
+prof = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+prof_on = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+prof_pid = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+prox_near = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_sensors.c" }
+qtee_fs_ops = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
+qtee_gpfs_ops = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
+qtee_pfm_calls = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
+qtee_pfm_err = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
+qtee_pfm_ok = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
+qtee_ready = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
+qtee_rpmb_ops = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
+qtee_time_ops = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
+rec_arm = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_input.c" }
+rec_info = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_input.c" }
+rec_stream = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_input.c" }
+rpmh_at = { type = "UINT", source = "xnu/files/bsd/dev/annibale/annibale_mmio.c" }
+rpmh_sleep_tcs = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ddr.c" }
+rpmh_vote = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_mmio.c" }
+say = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+sched_stats = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq.c" }
+soc_sleep = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ddr.c" }
+soccp = { type = "STRING", source = "xnu/files/bsd/dev/annibale/annibale_soccp.inc" }
+sound_snapshot = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_audio.c" }
+subsystem_sleep = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_apss_sleep_stats.inc" }
+sys_sleep = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+sys_sleep_arm = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+task_io = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+tdump = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+thermal_sources = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq_report.inc" }
+thread_dump = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+thread_wakes = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+thread_wakes_ms = { type = "UINT", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+torch_state = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_torch.c" }
+touch_stacks = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+tsens_diag = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq_tsens.inc" }
+ufs_bytes = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+ufs_copy_us = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+ufs_errors = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+ufs_native = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+ufs_native_async_completions = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_bandwidth = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_bytes = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_errors = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_fallbacks = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+ufs_native_hibern8 = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_interrupts = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_irq_route = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ufshc_intr.inc" }
+ufs_native_most_in_flight = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_refused = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_requests = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_sleeps = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_spin = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_wait_us = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_write_bytes = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_write_errors = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_native_writes = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
+ufs_requests = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+ufs_wait_us = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+ufs_write_bytes = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+ufs_write_errors = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+ufs_write_refused = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+ufs_writes = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+usbc_state = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_usbc_switch_sysctl.inc" }
+usbc_switch_probe = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_usbc_switch_sysctl.inc" }
+wifi_awdl_listen = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_sta.c" }
+wifi_card = { type = "PROC", source = "xnu/files/bsd/dev/mhi/mhi_pcie_sleep.inc" }
+wifi_card_sleep = { type = "PROC", source = "xnu/files/bsd/dev/mhi/mhi_pcie_sleep.inc" }
+wifi_msi_route = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_lx.c" }
+wifi_msi_status = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_lx.c" }
+wifi_powersave = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_sta.c" }
+wifi_rings = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_lx.c" }

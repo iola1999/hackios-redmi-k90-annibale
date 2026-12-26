@@ -15,6 +15,7 @@ Arbitrary IPA paths can be supplied via argument or through the IPA_PATH or K90_
 Exit status: 0 once installed, 1 otherwise.
 """
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -31,6 +32,19 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 PIECE = 15 << 20
 REMOTE_DIR = "/private/var/tmp/ipa"
+
+
+def _load_ipa_preflight():
+    spec = importlib.util.spec_from_file_location("ipa_preflight", HERE.parent / "ipa-preflight.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError("cannot load tools/ipa-preflight.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+IPA_PREFLIGHT = _load_ipa_preflight()
 
 
 def rsh(round_dir, *words):
@@ -275,11 +289,12 @@ def embedded_entitlements(data):
 
 
 def prepare_ipa(ipa_path):
-    """Unpack IPA, recursively sign all Mach-O binaries with entitlements, and return repacked IPA bytes."""
+    """Unpack IPA safely, recursively sign all Mach-O binaries with entitlements, and return repacked IPA bytes."""
+    ipa_path = Path(ipa_path)
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
         with zipfile.ZipFile(ipa_path, "r") as z:
-            z.extractall(tmp)
+            IPA_PREFLIGHT.safe_extract_payload(z, tmp, raw_path=ipa_path)
 
         # LaunchServices creates containers for declared groups and may remove them
         # at uninstall. Preserve the original groups without adding other apps' groups.
@@ -296,6 +311,8 @@ def prepare_ipa(ipa_path):
         for root, _, files in os.walk(payload_dir):
             for f in files:
                 p = Path(root) / f
+                if p.is_symlink():
+                    continue
                 if is_macho(p):
                     p.chmod(0o755)
                     merged = embedded_entitlements(p.read_bytes())
@@ -314,13 +331,26 @@ def prepare_ipa(ipa_path):
 
         out_buf = io.BytesIO()
         with zipfile.ZipFile(out_buf, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-            for root, _, files in os.walk(tmp):
+            for root, dirs, files in os.walk(tmp):
+                for d in dirs:
+                    dir_path = Path(root) / d
+                    if dir_path.is_symlink():
+                        zi = zipfile.ZipInfo(dir_path.relative_to(tmp).as_posix())
+                        zi.create_system = 3
+                        zi.external_attr = (0o120777 << 16)
+                        zout.writestr(zi, os.readlink(dir_path))
                 for f in files:
                     file_path = Path(root) / f
                     if f.startswith("entitlements-") and f.endswith(".plist"):
                         continue
                     arcname = file_path.relative_to(tmp).as_posix()
-                    zout.write(file_path, arcname)
+                    if file_path.is_symlink():
+                        zi = zipfile.ZipInfo(arcname)
+                        zi.create_system = 3
+                        zi.external_attr = (0o120777 << 16)
+                        zout.writestr(zi, os.readlink(file_path))
+                    else:
+                        zout.write(file_path, arcname)
         return out_buf.getvalue()
 
 
@@ -370,8 +400,9 @@ def find_running_round():
 
 
 def main():
-    args = [a for a in sys.argv[1:] if a != "--open"]
+    args = [a for a in sys.argv[1:] if a not in ("--open", "--preflight")]
     open_after = "--open" in sys.argv
+    preflight_only = "--preflight" in sys.argv
 
     round_dir = None
     ipa_path = None
@@ -401,15 +432,23 @@ def main():
         print(__doc__.strip())
         return 1
 
+    try:
+        report = IPA_PREFLIGHT.preflight_ipa(ipa_path)
+    except IPA_PREFLIGHT.PreflightError as exc:
+        print(f"install-ipa: preflight failed for {ipa_path.name}: {exc.message}")
+        return exc.code
+
+    if preflight_only:
+        arches = ", ".join(s.arch for s in report.slices)
+        print(f"install-ipa: preflight OK: {report.display_name} ({report.bundle_id}) [{arches}]")
+        return 0
+
     if str(round_dir) != "-" and (not round_dir or not (round_dir / "run").is_dir() or (round_dir / "run/reboot.json").exists()):
         print(f"install-ipa: {round_dir} is not a running round (specify running ROUND_DIR, '-', or start cycle.py)")
         return 1
 
-    identifier, name, is_encrypted = app_info(ipa_path)
-    if is_encrypted:
-        print(f"install-ipa: {ipa_path.name} ({identifier}) is encrypted by the App Store and cannot run here; "
-              f"a decrypted copy is needed")
-        return 1
+    identifier = report.bundle_id
+    name = report.display_name
 
     print(f"install-ipa: preparing and ad-hoc signing {ipa_path.name}...")
     data = prepare_ipa(ipa_path)

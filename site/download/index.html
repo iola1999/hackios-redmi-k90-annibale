@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<!--#head-->
+<title><span class="zh">下载与合成准备 · HackiOS REDMI K90</span><span class="en">Download and Assembly · HackiOS REDMI K90</span></title>
+<meta name="description" content="下载最新的 HackiOS REDMI K90 预构建发布包并核对 SHA-256 校验值，配合本地 IPSW 与手机固件合成引导镜像。" data-en-content="Download the latest HackiOS REDMI K90 prebuilt release archive, verify its SHA-256 digest, and assemble boot-ios.img locally.">
+</head>
+<body>
+<!--#header-->
+<main class="container">
+  <!--#breadcrumbs-->
+  <h1><span class="zh">下载发布包</span><span class="en">Download Release Package</span></h1>
+  <section class="card">
+    <h2>{{download_tag}} <span class="badge zh">{{download_channel_zh}}</span><span class="badge en">{{download_channel_en}}</span></h2>
+    <p class="meta-bar">
+      <span><span class="zh">发布日期：{{download_date_zh}}</span><span class="en">Published: {{download_date_en}}</span></span>
+      <span><span class="zh">文件大小：{{download_size_mb}} MB</span><span class="en">Size: {{download_size_mb}} MB</span></span>
+    </p>
+    <p class="zh">文件名：<code>{{download_asset_name}}</code><br>SHA-256：<code>{{download_sha256}}</code></p>
+    <p class="en">Archive: <code>{{download_asset_name}}</code><br>SHA-256: <code>{{download_sha256}}</code></p>
+    <div class="actions">
+      <a class="button primary" href="{{download_asset_url}}" rel="noopener"><span class="zh">下载压缩包</span><span class="en">Download Archive</span></a>
+      <a class="button secondary" href="{{download_notes_path}}"><span class="zh">查看本版说明</span><span class="en">View Release Notes</span></a>
+      <a class="button secondary" href="{{download_page_url}}" rel="noopener"><span class="zh">在 GitHub 查看</span><span class="en">View on GitHub</span></a>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="zh">准备与合成说明</span><span class="en">Prerequisites and Local Assembly</span></h2>
+    <p class="zh">发布包不包含任何苹果 iOS 系统镜像或手机厂商固件。请在 macOS 或 Linux 主机安装 Python 3.10+、<code>cryptography</code>、7-Zip 23+、<code>adb</code> 与 <code>fastboot</code>，按<a href="https://github.com/{{repo}}/blob/main/docs/user-guide.md" rel="noopener">体验说明</a>提取本机固件并运行 <code>tools/release/assemble.py</code> 合成专用 <code>boot-ios.img</code>。</p>
+    <p class="en">Release archives contain no Apple iOS system images or vendor firmware. On macOS or Linux with Python 3.10+, <code>cryptography</code>, 7-Zip 23+, <code>adb</code>, and <code>fastboot</code>, follow the <a href="https://github.com/{{repo}}/blob/main/docs/user-guide.md" rel="noopener">user guide</a> to extract device firmware and run <code>tools/release/assemble.py</code> locally.</p>
+  </section>
+</main>
+<!--#footer-->
+</body>
+</html>

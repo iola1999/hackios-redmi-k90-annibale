@@ -703,6 +703,7 @@ def main():
     userland = OUT / "libannibale.dylib"
     media = OUT / "libannibale-media.dylib"
     vt = OUT / "libannibale-vt.dylib"
+    h264h7 = OUT / "H264H7.videoencoder"
     vdec_test = OUT / "video_decode_test"
     vplay_test = OUT / "video_player_test"
     vcomb_test = OUT / "video_combined_test"
@@ -743,6 +744,7 @@ def main():
                 "userland": build(USERLAND_SOURCES, "/annibale/lib/libannibale.dylib", USERLAND_FLAGS, userland),
                 "media": build(MEDIA_SOURCES, "/annibale/lib/libannibale-media.dylib", MEDIA_FLAGS, media),
                 "vt": package_video.build_vt(build, sha, vt),
+                "h264h7": package_video.build_h264h7(build, sha, h264h7),
                 "video_decode_test": build(VDEC_TEST_SOURCES, "", VDEC_TEST_FLAGS, vdec_test, dynamic=False),
                 "video_player_test": build(VPLAY_TEST_SOURCES, "", VPLAY_TEST_FLAGS, vplay_test, dynamic=False),
                 "video_combined_test": build(VCOMB_TEST_SOURCES, "", VCOMB_TEST_FLAGS, vcomb_test, dynamic=False),
@@ -807,7 +809,7 @@ def main():
                             "userland/src/inject/inject_media.c", "userland/src/inject/media_video_caps.inc",
                             "userland/src/services/camera_device.c",
                             "userland/src/services/camera_device_native.inc",
-                            "userland/src/services/camera_device_stream.inc", "userland/src/services/camera_pdaf.inc",
+                            "userland/src/services/camera_device_stream.inc", "userland/src/services/camera_pdaf.inc", "userland/src/services/camera_pool_policy.h",
                             "userland/src/services/camera_isp.c",
                             "userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/apps/orientd.c", "userland/com.annibale.orientd.plist", *package_control.SOURCES, "userland/src/tests/video_encode_test.m",
                             "userland/src/services/input26_service.c",
@@ -818,7 +820,7 @@ def main():
                             "userland/src/tests/torch_test.c",
                             "userland/src/tests/sound_test.c",
                             "userland/src/tests/record_test.c",
-                            *package_video.SOURCES, *package_video.HEADERS, "userland/src/inject/vcphevc_register.inc", *VDEC_TEST_SOURCES,
+                            *package_video.ALL_SOURCES, *package_video.HEADERS, "userland/src/inject/vcphevc_register.inc", *VDEC_TEST_SOURCES,
                             *VPLAY_TEST_SOURCES, *VCOMB_TEST_SOURCES,
                             *REFLECTION_TEST_SOURCES, "tools/mesa/air/air_metal.c", "tools/mesa/air/air_to_nir.c",
                             "tools/mesa/air/air_metal_yuv.h", "tools/mesa/air/air_metal_yuv.inc",
@@ -916,6 +918,7 @@ def main():
     shutil.copy2(userland, dest / "lib/libannibale.dylib")
     shutil.copy2(media, dest / "lib/libannibale-media.dylib")
     shutil.copy2(vt, dest / "lib/libannibale-vt.dylib")
+    package_video.stage_h264h7(h264h7, dest)
     for src, rel in ((vdec_test, "bin/video_decode_test"), (vplay_test, "bin/video_player_test"), (vcomb_test, "bin/video_combined_test")):
         shutil.copy2(src, dest / rel)
     if (SRC_ROOT / "out/av-test-4s.mp4").is_file(): shutil.copy2(SRC_ROOT / "out/av-test-4s.mp4", dest / "share/av-test-4s.mp4")
@@ -1016,7 +1019,7 @@ def main():
     after, bodies = records(OUT / "root.apfs")
     # The staged root and the finished image are two different things: the check above reads the
     # directory this script filled, and only this one answers what the device will load.
-    for name, product in (("/lib/libannibale.dylib", userland), ("/lib/libannibale-vt.dylib", vt),
+    for name, product in (("/lib/libannibale.dylib", userland), ("/lib/libannibale-vt.dylib", vt), (package_video.H264H7_PATH, h264h7),
                           ("/bin/video_encode_test", encode_test),
                           ("/lib/libannibalemetal.dylib", driver),
                           ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd), ("/bin/annibale-settingsd", settingsd),
@@ -1038,7 +1041,7 @@ def main():
              | ({"/lib/" + p.filename for p in LOG_PROBES} - set(before))
              | ({"/lib/libannibale-ax.dylib"} if AX_PROCESSES else set()) | ({"/lib/libannibale-statusbar.dylib"} if STATUSBAR_PROCESSES else set())
              | ({"/lib/libannibale-mescal.dylib"} if MESCAL else set())
-             | ({"/lib/libannibale-vt.dylib"} - set(before))
+             | ({"/lib/libannibale-vt.dylib"} | package_video.H264H7_PATHS) - set(before)
              | {"/LaunchDaemons/" + name for name in rest_added}
              | ({"/etc/env"} | {"/etc/env/" + name for name in EXT_ENV} if EXT_ENV else set())
              # build.sh stages the AIR library only when build-air.py had already written it
@@ -1053,7 +1056,7 @@ def main():
     expected = {"/lib/libannibale-sbmetal-experiment.dylib", "/lib/libannibalemetal.dylib",
                 "/lib/AnnibaleMetal.bundle/AnnibaleMetal",
                 "/lib/libannibaleair.dylib", "/lib/libannibale.dylib", "/lib/libannibale-sb26.dylib",
-                "/lib/libannibale-media.dylib", "/lib/libannibale-vt.dylib", "/lib/libannibale-app.dylib",
+                "/lib/libannibale-media.dylib", "/lib/libannibale-vt.dylib", *package_video.H264H7_PATHS, "/lib/libannibale-app.dylib",
                 "/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/video_encode_test", "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
                 "/bin/metal_reflection_test", *(["/share", "/share/av-test-4s.mp4"] if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else []),
                 *("/lib/" + p.filename for p in LOG_PROBES),

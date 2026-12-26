@@ -260,7 +260,7 @@ SE6 升压旁路与面板亮度分开处理。两份 K90 树都只给 HL7603 配
    - 优先使用 PCC 硬件二阶对角多项式 `V' = a * V + b * V^2`（`C = 0` 保证黑电平保持为 0，`a + b = srgb_oetf(gain_linear)` 保证白点无误差，无需写入 `IGC`/`GC` 查找表）：在 `H = 1.2..2.575` 区间，10%～100% 亮度相对误差控制在 `<= 1.82%`（`H = 1.2` 时 `<= 0.30%`，`H = 2.0` 时 `<= 1.27%`）。若实机需要更严格的 1% 暗部线性度，再启用一次性 `IGC`/`GC` sRGB 查找表并改由 PCC 一次项直接乘 `gain_linear`。
 5. 实机硬件探针前置门控与退出清理：
    - K90 原厂 `msm_drm.ko` `dspp_pcc`（`0x10279c`）对 PCC v5.0／v6.0 只接 `reg_dma`（`qcom,sde-reg-dma-off = <0x00 0x800>`、`trigger = 0x119c`），未注册 CPU 直写回退；主线 Linux `dpu_hw_dspp.c` 则直接经 CPU MMIO 写入相同偏移。
-   - 轨 3 实施前须在真机执行一次单变量只读与单帧探针：读取 `DSPP_{0,1}` 的 `IGC`（`+0x1260`）、`PCC_EN`（`+0x1700`）与 `GC`（`+0x17c0`）初值，并验证 CPU MMIO 写 `DSPP_{0,1} + 0x1700` 配合 `CTL_DSPP_{0,1}_FLUSH = 0x10` 与 `CTL_FLUSH |= (1u << 29)` 能否在下个 TE 清零并生效；若硬件强制要求 `reg_dma`，再按 `qcom,sde-reg-dma-*` 补最小提交路径。
+   - 轨 3 实施前须在真机执行一次单变量只读与单帧探针：读取 `DSPP_{0,1}` 的 `IGC`（`+0x1260`）、`PCC_EN`（`+0x1700`）与 `GC`（`+0x17c0`）初值，并验证 CPU MMIO 写 `DSPP_{0,1} + 0x1700` 配合 `CTL_DSPP_{0,1}_FLUSH = 0x10` 与 `CTL_FLUSH |= (1u << 29)` 能否在下个 TE 清零并生效；若硬件强制要求 `reg_dma`，再按 `qcom,sde-reg-dma-*` 补最小提交路径。Night Shift 与 True Tone（`IOMobileFramebufferSetMatrix`/`GetMatrix` selector 55/54）对应的独立硬件 PCC 接入与 `fb_pcc` 开关见 [Wave 5 轨 I4 硬件色彩矩阵分析](../analysis/2026-12-27-wave5-hardware-pcc-color-matrix.md)。
    - `MiniIOMobileFramebufferQuiesce()` 与 `MiniIOMobileFramebufferPowerOff()` 返回 loader 或关机前，若曾使能 PCC，必须将活动 `DSPP(n)` 的 `PCC_EN` 置 `0` 并同步 `CTL_DSPP_n_FLUSH = 0x10`、`CTL_FLUSH |= (1u << 29)` 等 `flip_taken()` 确认锁存。
 6. 止血文件收尾：待 R5 验收通过后，移除 `hackios-xnu-userland/userland/var/preferences/com.apple.libEDR.plist`，并在后续开机清理已有数据卷中的该文件。
 

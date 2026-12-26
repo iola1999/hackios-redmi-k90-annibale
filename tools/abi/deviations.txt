@@ -1,0 +1,26 @@
+# HackiOS ABI deviations from Mac native XNU / APFS / Metal baselines.
+#
+# Format (4 pipe-separated fields):
+#   probe | key | hackios_value | reason
+#
+# Validated two-way by tools/abi/abi_compare.py:
+#   - Undocumented differences fail as regressions.
+#   - Listed deviations that match Mac baseline again fail as stale entries.
+#   - Listed deviations whose actual value changes to a third value fail.
+
+# AnnibaleMetal (SM8750 Adreno 830 / Mesa Freedreno fdl6) hardware & default-policy limits
+metal_caps | device.max_tg_memory_bytes | 16384 | AnnibaleMetal reports 16 KiB threadgroup memory (annibalemetal_device_caps.inc maxThreadgroupMemoryLength) matching its feature profile table
+metal_caps | device.max_threads_per_tg | 1024x1024x64 | AnnibaleMetal caps threadgroup z-dimension at 64 (annibalemetal_device_caps.inc maxThreadsPerThreadgroup)
+metal_caps | device.sample_count_2 | 0 | AnnibaleMetal supports 1x by default and 4x only with ANNIBALE_MSAA; 2x MSAA is declined
+metal_caps | device.sample_count_4 | 0 | AnnibaleMetal gates 4x MSAA behind ANNIBALE_MSAA env var (off in default host probe)
+metal_caps | device.sample_count_8 | 0 | Adreno 830 Freedreno backend declines 8x MSAA (valid_sample_count)
+metal_caps | linear_align.r8_unorm | 64 | Freedreno fdl6_layout_image requires max(64 bytes, 16 pixels) for explicit linear rows
+metal_caps | linear_align.rg8_unorm | 64 | Freedreno fdl6_layout_image requires max(64 bytes, 16 pixels) for explicit linear rows
+metal_caps | linear_align.rgba8_unorm | 64 | Freedreno fdl6_layout_image requires max(64 bytes, 16 pixels) for explicit linear rows
+metal_caps | linear_align.bgra8_unorm | 64 | Freedreno fdl6_layout_image requires max(64 bytes, 16 pixels) for explicit linear rows
+metal_caps | linear_align.bgra8_srgb | 64 | Freedreno fdl6_layout_image requires max(64 bytes, 16 pixels) for explicit linear rows
+metal_caps | linear_align.rgb10a2_unorm | 64 | Freedreno fdl6_layout_image requires max(64 bytes, 16 pixels) for explicit linear rows
+metal_caps | linear_align.bgr10a2_unorm | 64 | Freedreno fdl6_layout_image requires max(64 bytes, 16 pixels) for explicit linear rows
+metal_caps | linear_align.rg32_float | 128 | Freedreno fdl6_layout_image requires max(64 bytes, 16 pixels) -> 128 B for 8 Bpp formats
+metal_caps | linear_align.rgba16_float | 128 | Freedreno fdl6_layout_image requires max(64 bytes, 16 pixels) -> 128 B for 8 Bpp formats
+metal_caps | linear_align.rgba32_float | 256 | Freedreno fdl6_layout_image requires max(64 bytes, 16 pixels) -> 256 B for 16 Bpp formats

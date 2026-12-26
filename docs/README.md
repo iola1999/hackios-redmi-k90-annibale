@@ -4,6 +4,8 @@
 
 ## 1. 当前进展、任务与决策
 
+- [iDroid 参考项吸收计划与 120 Hz 流畅度专项（2026-12-27）](plan/2026-12-27-idroid-absorption-plan.md)：汇总 Wave 5 十二条参考项吸收主线（`I1`～`I12`）、120 Hz 桌面滑动掉帧专项（`P-PERF`）、验收门禁与明确排除项。
+- [已知问题与硬件限制](../KNOWN-ISSUES.md)：面向用户的硬件边界、当前开放 Issue 列表、主干已修复项与脱敏日志反馈说明。
 - [P33 黑屏与复位、P13 来电复测交接（2026-12-26）](progress/2026-12-26-p33-p13-handoff.md)
 - [S35 与巨魔打开 IPA 交接（2026-12-26）](progress/2026-12-26-s35-ipa-handoff.md) 记录共享块的回退风险、离线验证结果和真机验收顺序。
 - [更新日志与升级说明](../CHANGELOG.md)：按版本查看改动、下载发布包，按已安装的版本选择升级步骤。
@@ -56,11 +58,13 @@
 - [只读反编译分析 Prompt](plan/readonly-analysis-prompt.md)。交给只做只读工作的模型，用本地 iOS 文件、设备树和 idalib 提前查清待办需要的苹果原生契约，含并行拆分与主会话审阅步骤。
 - [12 月根因复核与逐项结论](analysis/2026-12-02-rca-review.md)，包含本轮实测边界和待核条件。
 - [全量问题根因排查 Prompt](plan/root-cause-sweep-prompt.md)。交给可以操作真机、整夜无人值守运行的 agent，逐个查清待办里全部未结问题的根因，只做实验与记录、不修复，含任务队列、探针隔离与主会话审阅步骤。
+- 只读 CI 提示词模板：[Issue 分诊](../.github/prompts/issue-triage.md)、[PR 审查](../.github/prompts/pr-review.md)（严格只读信任边界、隐私与原生对齐红线核查）。
 
 ## 3. 构建、版本与工程维护
 
 - [仓库公开与隐私检查记录](analysis/2026-10-23-open-source-readiness.md)。
 - [iOS 26.6.2／27.0.1 与 XNU 的内核接口差异（静态分析，2026-10-26）](analysis/2026-10-26-ios26-27-kernel-abi.md)。
+- [iOS 27 升级前瞻笔记：内核 ABI 与用户态契约变化（ENG-12 / ENG-17，2026-12-27）](analysis/2026-12-27-ios27-forward-notes.md)：汇总 26/27 内核接口差异与 `24B156` 用户态系统服务变化，明确维持 iOS 26.6.2 主线与未来原生适配原则。
 - [26 线 arm64e 用户态产物的宿主构建路径（2026-10-28）](analysis/2026-10-28-arm64e-userland-build-path.md)。
 - [方案架构审查与全面建议（2026-11-08）](analysis/2026-11-08-architecture-review.md)。
 - [用户态与驱动隐式状态机收敛及超长文件拆分（2026-11-09）](analysis/2026-11-09-implicit-state-machines.md)。
@@ -68,6 +72,8 @@
 - [多轮代码、提交与真机回归审查记录（2026-11-15）](analysis/2026-11-15-code-and-commit-review.md)。
 - [annibale UEFI 与 loader 镜像构建](analysis/annibale-uefi-build.md)。
 - [内核启动参数目录](analysis/boot-args.md)。
+- [跨层契约登记表与 Mac 原生 ABI 回归框架](contracts/README.md)：集中校验 `kern.annibale.*` sysctl、自定义 IOKit selector、`notifyd` 通道与 NVRAM 白名单，并提供 Mac XNU 与 HackiOS 双向 ABI 回归入口。
+- [单文件固件制备工具 `k90prep`、Android 伴侣 App 与双系统文件交换设计（2026-12-27）](plan/2026-12-27-k90prep-companion-and-dualboot-share.md)：纯 Go 零依赖 `k90prep`、无 Gradle 的 Android root 双系统伴侣与双系统共享交换方案。
 - [xnu-8796 内核的 Linux 容器构建](analysis/kernel-build-linux.md)。
 - [Mesa 26.2.5 移植层（rebase-26）](analysis/mesa-rebase-2026-10.md)。
 
@@ -89,6 +95,7 @@
 ## 5. 图形、显示与性能
 
 - [内核帧缓冲性能悬浮窗（2026-12-19）](analysis/2026-12-19-framebuffer-performance-overlay.md)：面板锁存 FPS 口径、方向链路、合成开销和真机验收。
+- [Wave 5 Track I1：Metal 管线预热加固与收窄 NIR 缓存失效键（2026-12-27）](analysis/2026-12-27-wave5-i1-pipeline-prewarm-hardening.md)：内容寻址 blob 去重、两级崩溃隔离、`flock` 分阶段 LRU 清理、前台让出与按编译器哈希收窄缓存键。
 - [刷新时钟对齐与滚动功率（2026-12-22）](analysis/2026-12-22-display-clock-and-scroll-power.md)：QuartzCore 显示时钟、零拷贝扫描输出、面板与 Wi-Fi 芯片休眠、GPU 帧间断电、大核停用，以及与原厂 Android 的电量计对照。
 - [息屏待机功耗与芯片级睡眠（2026-12-23）](analysis/2026-12-23-soc-sleep-standby.md)：晶振与内存在普通空闲中停下的条件、各模块的阻止原因与修复、唤醒引脚、蓝牙带内睡眠，以及与原厂的电池供电对照。
 - [P23 第二阶段研究计划（2026-12-14，待评审）](plan/2026-12-14-p23-power-and-frame-pacing.md)：同机息屏与亮屏静置功耗、后摄附近温升、两页主屏横滑的帧间隔和跟手延迟。
@@ -137,6 +144,7 @@
 ## 6. 启动服务、应用与系统契约
 
 - [S32 还原所有设置后进度条停滞（2026-12-14）](analysis/2026-12-14-s32-reset-settings.md)。
+- [无 SEP 守护进程与 `memorystatus`／`jetsamproperties` 核查（2026-12-27）](analysis/2026-12-27-wave5-no-sep-daemons-and-memorystatus-audit.md)：无 SEP 崩溃循环清理、非标准 iOS 变体遮蔽修复，以及 `bindfs` 隐藏 `com.apple.jetsamproperties.V57.plist` 的定位与分阶段落地。
 - [S33 锁屏密码设置入口无界面（2026-12-19）](analysis/2026-12-19-s33-passcode-ratchet.md)：iOS 26 密码修改授权链、`DimpleKey_PassChange` ratchet 分支、`AppleCredentialManager` 缺失与上游 keybag 对照。
 - [第三批存储、生物识别 ACL、EL0 时钟与蓝牙会话修复分析（2026-12-27）](analysis/2026-12-27-wave3-sys-apfs-touchid-s19-bt.md)：Touch ID 23G90 DER ACL 与 `ModuleACM` 契约、EL0 `CNTVCT_EL0` 策略、蓝牙会话释放等待及 Android 17 `IBootControl` 核对。
 - [K90 原生 iOS 系统控制与持久化设置 App 技术设计（2026-12-27）](plan/2026-12-27-ios-control-app-design.md)：`AnnibaleControl.app` 与 `annibale-settingsd` 权限边界、设置目录、原子 plist 持久化、灵动岛与指纹样式配置。
@@ -172,6 +180,7 @@
 - [Wave 4 专题分析：`#10` 澎湃 OS 4 固件兼容性核查与双卡基带链路审计（2026-12-27）](analysis/2026-12-27-wave4-hyperos4-and-dualsim-audit.md)：澎湃 OS 4 分区长度钳制与 FAT16 边界加固、四大中文运营商包与广电 VoNR 约束核查，以及 UIM `0x0032`/`0x002F` 扩展 TLV、热插拔 IMSI 清理与 `sub >= 2` NAS 隔离修复。
 - [Wave 4 专题分析：#28 开放 Wi-Fi Captive Portal 全链路审计与 P27/P28 修复（2026-12-27）](analysis/2026-12-27-wave4-wifi-captive-portal-audit.md)：23G90 Captive Portal 链路核对与 `init.c` `purplebuddy.sentinel` 预创建，以及 P27 6 GHz 扫描泄漏过滤、初始国家码等待和 P28 `_buildRSNIE` TKIP 组播修复。
 - [P14 传感器两条主线：IMU 与环境光／接近的详细分析与设计（2026-12-20）](plan/2026-12-20-sensors-imu-als-design.md)：SSC 现有订阅与公开数据面、CoreMotion／CoreBrightness／backboardd 消费契约、上游 HakiOS 对照、运动环形缓冲与采样率策略、后置光感与 registry 持久化设计。
+- [Wave 5 Track I4：K90 前置 CCT 传感器与 CIE 1931 彩色环境光适配（2026-12-27）](analysis/2026-12-27-wave5-truetone-color-als.md)：ADSP SSC `cct_front` 订阅、V3 环境快照与 `CoreBrightness` `ALSSensorType=9` 彩色环境光契约。
 - [运动传感器 HID 接入与方向服务隔离（2026-12-21）](progress/2026-12-21-sensors-motion-hid.md)：accel/gyro/mag 虚拟服务、CoreMotion 属性请求、公开 `CMMotionManager` 与 `CMMagnetometerData` 回调、SPU 6-axis provider、`CMDeviceMotion` 与 Safari 横屏最终真机结果，以及独立方向服务隔离记录。
 - [P14 deviceMotion 与 SPU 驱动接口分析（2026-12-21）](analysis/2026-12-21-p14-device-motion-spu.md)：23G90 的 52 字节 type-3 报文、`IOHIDEventServiceFastPathClass` 接口、虚拟 HID 事件回调与 FastPath 的关系，以及旧零样本报文的静态对照。
 - [P14 deviceMotion SPU provider 详细设计（2026-12-21）](plan/2026-12-21-p14-device-motion-provider-design.md)：已落地的 provider 结构、type-3 字段布局、6-DoF 互补融合参数、线程边界、构建命令、真机读数和故障定位表。
@@ -184,6 +193,7 @@
 - [K90 原生 USB 的可行性与门槛（2026-12-25）](analysis/2026-12-25-native-usb-feasibility.md)：能实现哪些 USB 功能、门槛分级、五项已定决策、苹果组件的命名与接入核对、内核空间余量与扩充办法、同 SoC 参考实现、`lockdownd` 连接来源检查和分阶段顺序。
 - [K90 原生 USB 设备模式技术设计（2026-12-20）](plan/2026-12-20-native-usb-design.md)：苹果组件的提取与填入、内核预留段与驻留线、类注册顺序、固件交接与复位、恒等映射、USB2 设备模式及 P26 验收顺序。镜像引用、板级参数和用户态调用见 [S8 静态分析](analysis/2026-12-01-rca-s8-native-usb.md)。
 - [Wave 3 专题分析：P25 热插拔轮询、S8 D0／R0 只读硬件契约与 #31 Type-C 耳机路径（2026-12-26）](analysis/2026-12-26-usbc-headset-and-s8-d0-r0.md)：`loader` 热插拔轮询、DWC3／xDCI 硬件与虚表契约及 Type-C 模拟开关路径。
+- [Wave 5 Track I11：外置 HID 外设契约预研与接口设计（2026-12-27）](plan/2026-12-27-external-hid-peripherals-design.md)：键盘、指针、手柄与触控笔的 22 槽位 ABI、防粘键合成、输出反馈去重与 S8／P5 接入路线。
 - [K90 蓝牙 HCI、配对与 A2DP 接入方案与详细设计（2026-12-20）](plan/2026-12-20-bluetooth-design.md) 记录 23G90 的 H4 字节流、Skywalk 选项、配对存储和音频等待判据，附 115200 与 3 Mbaud 同载荷对照、故障定位和回退命令。
 - [K90 显示：硬件 VSync 与 HBM／EDR 亮度详细设计（2026-12-20）](plan/2026-12-20-display-vsync-brightness-design.md)：`TEAR_COUNT` 高低 16 位语义、硬件刷新通知的传递路径、HBM 命令对与正常档分界、`edr-max-nits`／headroom 发布、温控限幅与逐帧亮度契约，含文件落点、开关与分轮验收判据。
 - [iOS 模拟门禁卡的可行性评估与实施方案（2026-12-25）](analysis/2026-12-25-nfc-access-card-feasibility.md)：评估原生 Apple Wallet 路径、独立 iOS 卡片管理（备选）与 SN220U 上电初始化及 eSE 静默刷卡（当前主线），给出 QTEE N0 归属查询、开漏 I2C、最小 NCI 2.x 监听序列与分步验证顺序。
@@ -258,6 +268,7 @@
 - [一加平板 2 Pro macOS 移植（v0.6～v0.15.0）与 TurnipMetal 对 K90 iOS 26 的参考对照（2026-12-24）](analysis/2026-12-24-erhai-macos-reference.md)：分层评估 TurnipMetal 在 iOS 26 上的参考价值（Mesa `ir3` 补丁、内核 GPU 单一所有权与 512 GiB VA、`A830Governor`、`MTLCompilerService` 边界），并汇总蓝牙、Iris 视频、Wi-Fi／AWDL、ARM64 微架构、调度与 `s2idle` 休眠的可借鉴项及 12-25 吸收结果。
 - [UniXNU NativeMetal 核查与对 K90 的参考价值（2026-12-25）](analysis/2026-12-25-unixnu-nativemetal.md)：NativeMetal 的构成、支持范围、A830 与 iOS 26 移植现状和第三方实测，建议保留现有驱动并按项吸收；含 G49、G50 两处行为差异和 UniXNU 本地仓库的路径约定。
 - [UniXNU 近期更新与 K90 对照（2026-12-25）](analysis/2026-12-25-unixnu-changelog-review.md)：逐项核对 12 条更新日志，并补查 11-29～12-25 的显示、内核、多媒体、无线、基带与账号服务改动，列出已吸收项、立项与约束例外和仍待核查的候选。
+- [iDroid 参考对照与对 K90 的借鉴建议（2026-12-27）](analysis/2026-12-27-idroid-reference-review.md)：对照 `tiann/iDroid`（`1a7bdada`，iOS 27.2.1）的图形补丁与原生框架契约，以及固件制备和测试工程体系，按 K90 当前问题清单列出可借鉴项、不采用项与分阶段落地顺序。
 
 ## 9. 跨主题问题与阶段交接
 

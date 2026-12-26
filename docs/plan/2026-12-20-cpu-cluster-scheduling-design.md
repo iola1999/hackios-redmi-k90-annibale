@@ -138,3 +138,12 @@ xcrun llvm-objdump -d --disassemble-symbols=_sched_perfcontrol_thread_group_pref
 | D0 · 单簇基线观测 | ✅ 真机通过 | `xnu/files/bsd/dev/annibale/annibale_cpufreq_frames.inc` 在保持 `SCHED_PERFCONTROL_CALLBACKS_VERSION_7` 的前提下实现无锁、无指针持久化的 `perfctl_csw()`，经只读 `kern.annibale.sched_stats` 输出分簇统计；`12377-w2a` 真机读回 `cpus=6 rec=0x3a c0(csw=1733992 ui=33081ms bg=18217ms) c1(csw=1275228 ui=20186ms bg=6234ms)`，证实单簇停泊下仍有 23.6% 后台/工具时长落在大核 |
 | D1 · 拓扑分类与 Edge 规划 | ✅ 宿主通过 | 纯 C11 头文件 `xnu/files/osfmk/arm64/annibale_cpu_topology.h`（337 行）与 ASan/UBSan 回归 `tools/tests/test-annibale-cpu-topology.py`（170 行），覆盖第 3 节全部 5 组 P 启动排列、`cpumask=0x3f bootcpu=5` E 启动排列、同 Aff1 不同 Aff2（`0x100` 与 `0x10100`）消歧、异常拒绝，以及 E/P 启动各自的 Edge 矩阵与偏好回滚计划 |
 | D1b/D1c · 隔离双簇补丁与 D3 策略引擎 | ✅ 宿主与 10 单元 XNU 编译通过 / 🔍 待真机 D2/D3 对照 | `xnu26/patches/{71,42,106}` 与 `xnu26/build-macos.sh` 已支持缺省关闭的 `ANNIBALE_DUAL_CLUSTER=1` 隔离构建（独立 `BUILD/obj-dual`）。新增 `xnu/files/osfmk/arm64/annibale_sched_policy.h` 与 `test-annibale-sched-policy.py`，实现第 4 节单写入者线程组偏好向量（仅将普通应用 `UT`/`BG` 覆盖至 E 簇）、退出回滚、无锁 SPSC 诊断环与缺口中断迁移归因，并与 XNU 12377 `kern_types.h`/`thread_group.h`/`machine_routines.h` 做静态断言对齐；`test-annibale-dual-cluster-prep.py` 扩展覆盖 10 个核心 `osfmk` 单元双簇编译及 `sched_edge_dispatch` / `sched_edge_tg_preferred_pset_change` 宏展开校验 |
+| I5 · 前台 `.app` 冷启动有界大核提速 | ✅ 宿主与单/双簇 XNU 编译通过 / 🔍 待真机 A/B | `xnu/files/bsd/dev/annibale/annibale_launch_boost.h` 与 `annibale_cpufreq_launch.inc` 联动 `annibale_cpufreq_park.inc` 与补丁 `09`/`57`，在 `launch_boost=1` 时于前台 `.app` 冷启动 `exec` 立即唤醒大核并将主线程单线程放置至大核（单簇模式受控绑核、双簇 `__AMP__` 模式走 `thread_soft_bind_pset_id`），上限 1500 ms，子线程与 `fork` 原生不继承，到期、挂起、退出或热限前先解绑再停泊 |
+
+## 7. 桌面 120 Hz 滚动掉帧的处理器与调度侧静态排查（P-PERF）
+
+结合 [刷新时钟对齐与滚动功率](../analysis/2026-12-22-display-clock-and-scroll-power.md) 与当前 `annibale_cpufreq*.inc` 源码，K90 裸机与 `tiann/iDroid` 在桌面滚动阶段的瓶颈分布存在差异，核对结果如下。
+
+- **中核 1500 MHz 起步与升频响应滞后**：触摸后中核抬频基线为 `BOOST_MHZ=1500`，负载窗口 `MEASURE_MS=40 ms`（约 5 拍）才刷新一次；`cpufreq_rush` 需单帧耗过 50% 预算（约 4.16 ms）才触发异步唤醒并经 SCMI 升至 2500 MHz，面对起手图标重绘或 backing store CPU 尖峰容易错过首拍。
+- **单簇停泊大核的 80 ms 唤醒门槛**：`cpufreq_park=1` 需要连续两个测量窗（`PARK_OUT_WINDOWS=2`，≥ 80 ms）满足 `need_khz[0] >= 3000 MHz` 或四核均 ≥ 70% 占用才解停大核；单线程或双线程短尖峰常无法触发解停，触发后 `park_heavy_set` 仍把 25.5% 的全系统 `UT`/`BG` 时长带入大核。
+- **自适应相位与冷启动提速的适用边界**：`fb_framephase=1` 可在轻载滚动时平滑收窄固定 5 ms 心跳提前量以降低触控延迟，并在重载或掉拍时回升至上限，但它无法消除超过 8.33 ms 的单帧 CPU 或 GPU 阻塞；`launch_boost=1` 针对的是前台应用冷启动前 1500 ms 无帧间隔阶段的单核瓶颈，待 Wave 3/4 真机 `ui-fps` 与 `kern.annibale.thermal_sources` 日志落盘后与显示/GPU 侧逐帧归因对齐。

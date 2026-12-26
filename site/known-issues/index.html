@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<!--#head-->
+<title><span class="zh">已知问题与限制 · HackiOS REDMI K90</span><span class="en">Known Issues and Limits · HackiOS REDMI K90</span></title>
+<meta name="description" content="REDMI K90 运行 iOS 26 的硬件边界、当前开放问题清单与反馈日志采集说明。" data-en-content="Hardware boundaries, currently open issues, and log-collection guidelines for HackiOS on REDMI K90.">
+</head>
+<body>
+<!--#header-->
+<main class="container">
+  <!--#breadcrumbs-->
+  <h1><span class="zh">已知问题与硬件边界</span><span class="en">Known Issues and Boundaries</span></h1>
+  <p class="lede zh">提交新 Issue 前请先查阅仓库中的完整<a href="https://github.com/{{repo}}/blob/main/KNOWN-ISSUES.md" rel="noopener">已知问题文档（KNOWN-ISSUES.md）</a>与最新<a href="/releases/">版本说明</a>。</p>
+  <p class="lede en">Before opening a new issue, review <a href="https://github.com/{{repo}}/blob/main/KNOWN-ISSUES.md" rel="noopener">KNOWN-ISSUES.md</a> in the repository and the latest <a href="/releases/">release notes</a>.</p>
+
+  <section class="card">
+    <h2><span class="zh">明确不列入支持或受硬件限制的项目</span><span class="en">Out-of-Scope and Hardware Boundaries</span></h2>
+    <ul class="zh">
+      <li>仅在一台 256 GB REDMI K90 上完成完整验证；512 GB／1 TB 需先用 <code>loader-shell.img</code> 验证显示，其他机型需独立移植。</li>
+      <li>没有 Apple SEP 硬件隔离：锁屏密码与屏下指纹仅保护系统界面，不提供原生文件数据保护，不支持原生 App Store、FairPlay 或 Apple Pay。</li>
+      <li>请勿使用「设置 → 通用 → 传输或还原 iPhone → 还原所有设置」（已知会停在进度条）。</li>
+      <li>K90 无红外接收头，配套遥控应用不支持学习实体遥控器；NFC 刷卡依赖 Android 侧预置的默认 eSE 门禁卡。</li>
+    </ul>
+    <ul class="en">
+      <li>Full validation covers a single 256 GB REDMI K90; 512 GB and 1 TB variants must verify <code>loader-shell.img</code> display output first, and other models require independent porting.</li>
+      <li>No Apple SEP hardware isolation: passcode and Touch ID lock the UI only, without native File Data Protection, stock App Store, FairPlay, or Apple Pay.</li>
+      <li>Avoid Settings → General → Transfer or Reset iPhone → Reset All Settings, which is known to hang on the progress bar.</li>
+      <li>K90 has no IR receiver for learning physical remotes; NFC access-card emulation depends on the default eSE card provisioned under Android.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2><span class="zh">日志采集与隐私脱敏</span><span class="en">Reporting and Redaction</span></h2>
+    <p class="zh">反馈故障时请说明版本号、手机容量、复现步骤并附上 <code>fastboot oem log</code> 输出或进程崩溃记录，上传前务必移除本机路径、设备序列号、IMEI、MAC 地址与 Wi-Fi 名称。</p>
+    <p class="en">Include release version, storage tier, reproduction steps, and <code>fastboot oem log</code> output or crash logs. Remove local paths, device serial numbers, IMEI, MAC addresses, and Wi-Fi SSIDs before uploading.</p>
+  </section>
+</main>
+<!--#footer-->
+</body>
+</html>

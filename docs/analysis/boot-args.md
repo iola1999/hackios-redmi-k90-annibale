@@ -2,7 +2,7 @@
 
 本文由 `tools/bootargs.py` 从 `hackios-xnu-kernel` 的 `xnu/files/`、`xnu26/files/` 与 `xnu26/patches/` 生成，不要手工修改。参数的取值与作用见「读取位置」列出的源文件。运行时拼出的参数名和经由其他封装函数读取的参数不在表内。命令行没有给出的参数，内核取 `xnu/files/pexpert/gen/annibale_boot_defaults.h` 中的默认值；命令行带 `boot_defaults=0` 时不取默认值。
 
-共 244 个参数。
+共 247 个参数。
 
 | 参数 | 读取位置 |
 |---|---|
@@ -111,6 +111,7 @@
 | `dpa_probe` | `bsd/dev/annibale/annibale_dataplane_probe.c` |
 | `fb_frameinfo` | `iokit/Kernel/MiniFramebufferFrameInfo.inc` |
 | `fb_frameinfo_lead_us` | `iokit/Kernel/MiniFramebufferFrameInfo.inc` |
+| `fb_framephase` | `iokit/Kernel/MiniFramebufferFrameInfo.inc` |
 | `fb_relbuf` | `iokit/Kernel/MiniFramebufferFrameInfo.inc` |
 | `fb_relbuf_phase` | `iokit/Kernel/MiniFramebufferFrameInfo.inc` |
 | `fb_src_tl` | `iokit/Kernel/MiniIOMobileFramebuffer.cpp` |
@@ -133,6 +134,8 @@
 | `ipa_stage` | `bsd/dev/annibale/annibale_ipa_data.inc` |
 | `ir` | `bsd/dev/annibale/annibale_ir.c` |
 | `iris_hw` | `bsd/dev/annibale/annibale_iris_hw.c` |
+| `launch_boost` | `bsd/dev/annibale/annibale_cpufreq_launch.inc` |
+| `launch_boost_ms` | `bsd/dev/annibale/annibale_cpufreq_launch.inc` |
 | `llcc` | `bsd/dev/annibale/annibale_llcc.c` |
 | `loader_return_after` | `osfmk/arm64/loader_return.c` |
 | `lowdma` | `bsd/dev/annibale/annibale_adsp_fastrpc_rpc.inc`、`bsd/dev/annibale/annibale_audio_reach.c`、`bsd/dev/annibale/annibale_ipa.c`、`bsd/dev/annibale/annibale_ipa_smem_cmd.inc`、`bsd/dev/annibale/annibale_modem_svc.inc`、`bsd/dev/mhi/mhi_pcie_fw.c`、`bsd/dev/mhi/mhi_pcie_wlfw.c` |

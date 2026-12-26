@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Host tests for package_jetsam.py and 23G90 no-SEP daemon / jetsamproperties invariants."""
+import os
+import plistlib
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools/k90auto"))
+import package_jetsam  # noqa: E402
+
+
+def sample_jetsam_plist():
+    return {
+        "Version4": {
+            "System": {"Default": {"Global": {}}, "Override": {"Global": {"UserReclaimableLimit": 58}}},
+            "Daemon": {"Default": {"Global": {}}, "Override": {"Global": {"JetsamPriority": 40}}},
+            "Extension": {"Default": {"Global": {}}, "Override": {"Global": {"ThreadLimit": 32}}},
+        }
+    }
+
+
+class PackageJetsamTest(unittest.TestCase):
+    def test_stage_and_verify_synthetic_jetsamproperties(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "rootfs"
+            src_ld = root / "System/Library/LaunchDaemons"
+            src_ld.mkdir(parents=True)
+            jp_name = "com.apple.jetsamproperties.V57.plist"
+            (src_ld / jp_name).write_bytes(plistlib.dumps(sample_jetsam_plist(), fmt=plistlib.FMT_BINARY))
+            # Regular daemon plist must not be staged by stage_jetsam_properties.
+            (src_ld / "com.apple.demo.plist").write_bytes(plistlib.dumps({
+                "Label": "com.apple.demo", "Program": "/usr/libexec/demo",
+            }, fmt=plistlib.FMT_BINARY))
+
+            dest = Path(td) / "dest/LaunchDaemons"
+            staged = package_jetsam.stage_jetsam_properties(root, dest)
+            self.assertEqual(staged, [jp_name])
+            self.assertTrue((dest / jp_name).is_file())
+            self.assertFalse((dest / "com.apple.demo.plist").exists())
+            mode = stat.S_IMODE((dest / jp_name).stat().st_mode)
+            self.assertEqual(mode & 0o022, 0)
+
+            after = {"/LaunchDaemons/" + jp_name: {"sha256": "abc"}}
+            cache_ok = {"LaunchDaemons": {"/System/Library/LaunchDaemons/com.apple.demo.plist": {"Label": "com.apple.demo"}}}
+            package_jetsam.verify_jetsam_properties_staged(after, cache_ok, staged)
+
+            cache_bad = {"LaunchDaemons": {"/System/Library/LaunchDaemons/" + jp_name: {}}}
+            with self.assertRaisesRegex(AssertionError, "must not be registered as a launchd job"):
+                package_jetsam.verify_jetsam_properties_staged(after, cache_bad, staged)
+
+            with self.assertRaisesRegex(AssertionError, "missing from packed root.apfs"):
+                package_jetsam.verify_jetsam_properties_staged({}, cache_ok, staged)
+
+    def test_rejects_malformed_jetsamproperties(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "rootfs"
+            src_ld = root / "System/Library/LaunchDaemons"
+            src_ld.mkdir(parents=True)
+            (src_ld / "com.apple.jetsamproperties.V57.plist").write_bytes(
+                plistlib.dumps({"BadKey": {}}, fmt=plistlib.FMT_BINARY)
+            )
+            with self.assertRaisesRegex(ValueError, "missing Version4"):
+                package_jetsam.stage_jetsam_properties(root, Path(td) / "dest")
+
+            (src_ld / "com.apple.jetsamproperties.V57.plist").write_bytes(
+                plistlib.dumps({"Version4": {"System": {}}}, fmt=plistlib.FMT_BINARY)
+            )
+            with self.assertRaisesRegex(ValueError, "missing sections"):
+                package_jetsam.stage_jetsam_properties(root, Path(td) / "dest")
+
+    def test_real_23g90_rootfs_when_present(self):
+        rootfs = ROOT / "hackios-xnu-userland/ios26/rootfs"
+        if not (rootfs / "System/Library/LaunchDaemons/com.apple.jetsamproperties.V57.plist").is_file():
+            self.skipTest("23G90 rootfs not extracted locally")
+
+        with tempfile.TemporaryDirectory() as td:
+            dest = Path(td) / "LaunchDaemons"
+            staged = package_jetsam.stage_jetsam_properties(rootfs, dest)
+            self.assertEqual(staged, ["com.apple.jetsamproperties.V57.plist"])
+            doc = plistlib.loads((dest / staged[0]).read_bytes())
+            v4 = doc["Version4"]
+            self.assertGreaterEqual(len(v4["Daemon"]["Override"]), 600)
+            self.assertGreaterEqual(len(v4["Extension"]["Override"]), 150)
+            self.assertEqual(v4["System"]["Override"]["Global"]["UserReclaimableLimit"], 58)
+
+            mkjobs = ROOT / "hackios-xnu-userland/userland/mkjobs.py"
+            mkcache = ROOT / "hackios-xnu-userland/userland/mkcache.py"
+            subprocess.run(
+                [sys.executable, str(mkjobs), "--rest", str(rootfs), str(dest)],
+                check=True,
+                env=dict(os.environ, ALLOW="com.apple.dmd audio bluetooth"),
+                stdout=subprocess.DEVNULL,
+            )
+            names = {p.name for p in dest.iterdir()}
+            for blocked in (
+                "com.apple.lskdd.plist",
+                "com.apple.lskdP7d.plist",
+                "com.apple.fairplayd.H2.plist",
+                "com.apple.fileindexerd.plist",
+                "com.apple.sysdiagnose.darwinos.plist",
+                "com.apple.corerepaird.darwinos.plist",
+                "com.apple.sysmond.darwinos.plist",
+                "com.apple.systemstatusd-nonui.plist",
+            ):
+                self.assertNotIn(blocked, names, blocked)
+            for required in (
+                "com.apple.jetsamproperties.V57.plist",
+                "com.apple.sysdiagnose.plist",
+                "com.apple.systemstatusd.plist",
+                "com.apple.accessibility.heard.plist",
+                "com.apple.cloudpaird.plist",
+                "com.apple.fairplaydeviceidentityd.plist",
+                "com.apple.CommCenter.plist",
+                "com.apple.bluetoothd.plist",
+            ):
+                self.assertIn(required, names, required)
+
+            out_cache = Path(td) / "launchd.plist"
+            subprocess.run(
+                [sys.executable, str(mkcache), str(rootfs / "System/Library/xpc/launchd.plist"),
+                 str(dest), str(out_cache)],
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            cache = plistlib.loads(out_cache.read_bytes())
+            after = {"/LaunchDaemons/" + n: {"sha256": "ok"} for n in names}
+            package_jetsam.verify_jetsam_properties_staged(after, cache, staged)
+            self.assertIn("/System/Library/LaunchDaemons/com.apple.sysdiagnose.plist", cache["LaunchDaemons"])
+
+
+if __name__ == "__main__":
+    unittest.main()

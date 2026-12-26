@@ -66,7 +66,12 @@ def main() -> int:
                     info = plistlib.loads(zf.read("Payload/AnnibaleControl.app/Info.plist"))
                     assert info["CFBundleIdentifier"] == "com.annibale.control"
                     assert info["CFBundleExecutable"] == "AnnibaleControl"
-                print(f"  [PASS] compile_targets.py arm64e build + AnnibaleControl.ipa ({ipa_path.stat().st_size} B)")
+                # Cross-check the freshly built arm64e AnnibaleControl.ipa passes ipa-preflight.py
+                subprocess.run(
+                    [sys.executable, str(ROOT / "tools/ipa-preflight.py"), str(ipa_path)],
+                    check=True,
+                )
+                print(f"  [PASS] compile_targets.py arm64e build + AnnibaleControl.ipa ({ipa_path.stat().st_size} B) + ipa-preflight")
             else:
                 print("  [SKIP] iPhoneOS SDK unavailable")
         else:
