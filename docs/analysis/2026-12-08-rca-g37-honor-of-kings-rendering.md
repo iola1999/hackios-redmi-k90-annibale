@@ -137,7 +137,12 @@ smoba: annibalemetal[smoba 403]: Mesa would not allocate 48480 bytes ...
 - 岩壁纯黑说明网格画了、颜色为 0；地面露天空可以理解为地形着色器按贴图 alpha 丢弃了片元。两者都指向部分贴图内容为 0，原因待查。
 - `g37f` 抓到的一次地形绘制（当次地面正常）：180 个索引，顶点与常量数据数值正常，绑定 10 张贴图，深度比较 `GreaterEqual`。逐绘制缩略图没有输出这 10 张贴图，原因未核对（可能不支持压缩格式）。
 - 怀疑方向：闪退修复后缓冲区开始大量回收复用（`g37e` 一局 3017 次新建、585 次关闭、2893 次缓存命中，修复前关闭为 0 次），而 Mesa 补丁 0029～0032 改过缓存与子分配的复用规则。尚未核对修复前的用户态是否也有黑墙：`g37d` 的岩壁是在某些机位不显示，与纯黑不同。
-- 下一步：用修复前的用户态（`e9f7c2e`）加现行内核对照一轮；给 freedreno 缓存与子分配复用各加一个关闭开关；给缩略图工具补压缩格式贴图的全零检查。
+- 2026-12-27 静态审计结论：核查 Mesa 补丁 `0029`～`0034`（`freedreno_bo_cache.c`、`freedreno_bo_heap.c`、`freedreno_bo.c`、`fd_bo_state()`、`fd6_blitter.cc`、`fd6_texture.cc`）与 `g37f`/`g37g` 日志，确认 BO 缓存复用、`heap_clean`、`texture_start_zeroed()`、`fd6_sampler_view_update()` 与 `6000x6600` A2D 步幅位宽均满足围栏与硬件位宽约束。
+- 12-09 之后已陆续合入多项 Unity 纹理与着色器修复（`0cf74fb` 纹理类型失配归零、`244fa89` 压缩纹理 `usage 0x15`、`5135c76` 按名称链接 varying、`e01ea0a` 动态背面剔除、`e221e51` Mesa `0041`～`0049`）；本轮在用户态复制与上传路径查明并修复了三处根因缺陷：
+  1. **缓冲区到纹理复制漏同步镜像缓冲与 `bytesPerImage`（`annibalemetal_blit.inc`、`air_metal_copy.inc`、`air_metal_copy.h`、`annibalemetal_mesa.inc`、`annibalemetal_work_private.h`）**：`RW_COPY_BUFFER_TEXTURE` 此前在 `mesa.finish()` 后直接读取 `[buffer contents]`，漏拉取 `-newBufferWithBytesNoCopy:` 镜像缓冲的调用方写入、漏回写源缓冲纹理、丢弃 `sourceBytesPerImage` 且缺源偏移越界检查。现新增 `rwa_buffer_copy_to_texture()`（旧 dylib 回退路径保留 3D 切片步幅写入与越界校验）。
+  2. **缓冲区到缓冲区复制漏同步镜像与缓冲纹理（`air_metal_copy.inc`）**：`rwa_buffer_copy()` 与 `rwa_buffer_copy_nowait()` 此前缺少 `buffer_mirror_pull(src/dst)`、已写缓冲纹理下载与 `dst->mirror` 写回，且 `rwa_buffer_copy()` 遗漏目标缓冲纹理重传。现已合并为 `do_buffer_copy()` 与 `rwa_buffer_fill()` 保持一致。
+  3. **压缩纹理读回按像素尺寸拷贝越界（`air_metal_texels.inc` `rwa_texture_read()`）**：此前使用 `box.width * blocksize` 与 `box.height` 而未按压缩块行列计算，读取 `ASTC`/`BC` 压缩纹理时会按块面积倍数越界读写。现改为 `util_format_get_stride()` 与 `util_format_get_nblocksy()`。
+- 宿主验证：`hackios-xnu-userland/tools/mesa/tests/test-air-copy-sync.py`（含 5 条变异用例）与 `hackios-xnu-kernel/tools/tests/test-metal-blit-copy.py` 在 ASan+UBSan 下全部通过。剩余真机项：待 Wave 3 用户态上机后在王者荣耀对局复测，若仍出现偶发全零静态贴图，再对照 `FD_MESA_DEBUG=nobocache` / `e9f7c2e` 并对缩略图工具补压缩格式全零检查。
 - 本地保留的材料（Git 忽略，不入库）：`docs/progress/evidence/k90auto/g37-handoff/` 下 `g37e`、`g37f`、`g37g` 三轮对局期间每 20 秒一份的内核日志快照（`g37f/thumbs1.log` 含上面那次地形绘制的抓取），`smoba-ipa/` 为王者荣耀安装包（供 UnityFramework 反汇编），`tools/` 为日志轮询脚本和截断缩略图解码脚本。本节问题定因后即可删除。
 
 ### 7.2 多任务界面横屏卡片四角的半透明遮罩

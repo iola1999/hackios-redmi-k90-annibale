@@ -65,3 +65,19 @@ CoreImage 把 CIKL 内核编译成 `[[stitchable]]` Metal 函数，再读函数�
 桌面翻页时触发，出错签名与 `wp2` 相同（`0x8`、`syndrome 0xe0013`）。出错地址 `0x10fbb0500` 属于 `pid 30` 在 2 ms 前建立的可写缓冲区 `0x10fba8000+0x9000`，当时的页表项可读写。
 
 这一页在此前 2.65 秒内没有数据缓冲区使用过，更早一次使用（持续约 10 秒）本来就是可写的。期间能落在这一页上的只读映射只有较小缓冲区末尾的守护页，与 §5.1 的后果一相符。
+
+### 5.3 寄存器解码与残留缺陷审计（2026-12-27）
+
+按 Arm IHI 0062D.c `SMMU_CBn_FSYNR0` 与 Qualcomm Adreno SMMU 故障通道定义，两次现场记录的 `FSR=0x8`、`FSYNR0=0xe0013`、`FSYNR1=0x3` 解码如下：
+
+- `FSR = 0x8`：阶段 1 权限故障（`PF`，位 3）。
+- `FSYNR0 = 0xe0013`：`PLVL = 3`（4 KiB 叶子页表项）、`WNR = 1`（写访问）、`PNU = 0`（非特权）、`IND = 0`（数据访问）、`PTWF = 0`（翻译后访问故障）、`S1CBNDX = 0x0e`（位 `[23:16]`）。
+- `FSYNR1 = 0x3`：`MID = 0x3`，对应 Adreno `UCHE`（统一二级缓存）管线。
+
+对照 §5.1 修复后的 `adreno8_bo.c`、`adreno8_smmu.c` 与 `AnnibaleGPUSubmit.inc` 做全链路审计，确认并修复了三处残留缺陷：
+
+1. **释放 BO 时未刷出与失效只读守护页（`adreno8_bo.c` `adreno8_bo_release()`）**：`adreno8_bo_unmap()` 只清理并失效 `[address, address + size)`，刻意保留只读守护页 `bo_guard_pte`；此前的 `adreno8_bo_release()` 仅在 CPU 缓存中写 `*guard = 0`，既未刷出到 DRAM 也未执行 `TLBIVA`，导致旧守护页项残留在页表内存与 SMMU TLB。现已在写零后立即调用 `adreno8_space_publish_range(&adreno8_gpu_space, address + size, SMMU_GRANULE)` 完成单页刷出与失效。
+2. **未提交预留释放与恢复后残留脏区间（`adreno8_bo.c` `adreno8_bo_release()`、`adreno8_bo_reset_for_recovery()`）**：`adreno8_bo_reserve()` 会将守护页并入 `bo_mapped_low`/`bo_mapped_high`。若 `AnnibaleGPUUserClient::newBuffer()` 在 8192 句柄耗尽或中途映射失败时未提交即释放，或在恢复后遗留旧范围，下一次跨未分配 2 MiB 叶子的 `adreno8_bo_commit()` 会触发 `bo_fail()` 关闭 GPU。现已在释放时收敛未提交范围，并在恢复入口重置 `bo_mapped_low`/`bo_mapped_high`。
+3. **关闭回退提交队列跳过在途等待（`AnnibaleGPUSubmit.inc` `submitQueueClose()`）**：此前仅在 `slot >= 2` 时等待 `annibale_gpu_last_for(slot)`，关闭槽位 0 或满槽回退的槽位 1 时直接清空队列记录而不等待 GPU 排空。现改为对所有 `slot >= 0` 执行排空等待，仅对 `slot >= 2` 调用 `annibale_gpu_context_release(slot)`。
+
+宿主验证：`hackios-xnu-kernel/tools/tests/test-adreno8-bo.py` 新增 `RELEASE_SYNC`、`RELEASE_UNCOMMITTED`、`RECOVERY_DIRTY_RESET` 场景及 3 条变异用例；`hackios-xnu-kernel/tools/tests/test-annibale-gpu-submit-close.py` 覆盖槽位 0/1/2+ 排空与释放；真机端若再现 `FSR=0x8`，需附带 `adreno8_tlbiva=0` 对照轮并在故障打印处读取 `UCHE_CLIENT_PF` 以区分具体 UCHE 子客户端。
