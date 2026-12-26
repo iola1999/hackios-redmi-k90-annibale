@@ -146,9 +146,12 @@ python3 tools/k90auto/push-tree.py - 本机目录 /private/var/annibale/baseband
 - 现有异常截图计数针对 GMEM 分 bin 边界下方的状态栏蓝色块（2026-10-25 的 framebuffer fetch 缓存问题）。每个图形批次还需实际打开截图，检查桌面组件、多任务卡片及转场画面；采样、原图审阅和缺样判定见[真机调试手册 §7.1](../../docs/plan/device-test-playbook.md#71-图像审阅与短暂异常)。
 - 温度和 CPU 档位来自 `cpufreq=1` 或 `2` 时内核每 30 s 写的日志。`N by temperature, M without a reading` 区分限频由读数触发还是没有读数触发；判断限频是否守住看紧跟的 `hot ticks` 一行。
 - backboardd 的 GPU 时间按 pass 拆分：`JOB_ENV` 加 `com.apple.backboardd.plist:ANNIBALE_PASS_TIMES=1` 和 `com.apple.backboardd.plist:FD_GPU_TRACEPOINT=-all,+render_pass,+draw_ib,+compute,+blit,+nondraw,+tile_loads,+tile_stores`，日志每 5 秒打印一组 `pass times`。AIR 库要带 `tools/mesa/rebase-26/0008`，读法见[GPU 提频后的 120 Hz](../../docs/analysis/2026-11-02-120hz-after-gpu-clock.md) §6；带 `0018` 时还会为不低于 2 ms 的 draw 打印 `draw gpu slow`，每个进程每 5 秒最多 4 行。
+- `triage-log.py [--top N | --all] [--baseline PATH] [--json] [--ips PATH ...] TARGET...` 按频次聚类单轮日志、合并轮次目录和 `.ips` 崩溃报告中的 `usertrap`（自动减去共享缓存 slide）、`userabort`、payload 终止、`SIGKILL`／jetsam、核心守护进程多 PID 重启、GPU 卡死／SMMU 故障与 `pmic-pon` 复位记录。
+- `bench-compare.py [--rounds N] [--warmup W] [--limit PCT] [--higher-is-better] [--summary FILE] [--json]` 按 `BASE HEAD HEAD BASE ...` 交替顺序运行或离线比对配对指标（含 `ui-fps.py --json`），用十进制算术要求中位数和最佳值同时越界才判回归，避免热波动和单次噪声误报。
+- `frame-gaps.py [--hz 120] [--min-ms 50] [--pause-ms MS] [--top 10] [--markdown] [--json] TARGET` 统计无触摸或带触摸日志的帧呈现间隔（中位数、P95、P99、最大、`>=50 ms`、`>=100 ms`）、刷新倍数直方图及 `ready->present` 延迟，兼容 `k90auto` 轮次目录与三列纳秒延迟采样文件。
 - 震动、亮度、声音等需要人感知的项目不在判定范围内。
 
-离线检查：`python3 tools/k90auto/tests/test-tools.py` 用临时替身代替 fastboot，覆盖帧间隔分组、快照合并、队列失败后停止、收尾状态、开机菜单的锁定与 `restarted` 记录、启动卷上传顺序及大小和状态不符的拒绝路径。`recover-loader.py` 与 `cycle.py` 的状态判断分别由 `tests/test-recover-loader.py`、`tests/test-cycle-state.py` 覆盖。
+离线检查：`python3 tools/k90auto/tests/test-tools.py` 用临时替身代替 fastboot，覆盖帧间隔分组、快照合并、队列失败后停止、收尾状态、开机菜单的锁定与 `restarted` 记录、启动卷上传顺序及大小和状态不符的拒绝路径。`recover-loader.py`、`cycle.py`、`triage-log.py`、`bench-compare.py` 与 `frame-gaps.py` 的离线回归分别位于 `tests/test-*.py`（`tools/run-host-tests.py` 自动发现）。
 
 ## 5. 软件进入 LK FASTBOOT
 
