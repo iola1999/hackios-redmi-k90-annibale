@@ -84,16 +84,22 @@ Metal 规范要求 `threadgroup` 内存首次读取前内容为零。Gallium 与
 - **Freedreno A830 GMEM 局部重绘瓶颈**：`freedreno_devices.py` 定义 A830 为 `num_ccu=6`、`num_slices=3`、`tile_align_w=96`、`tile_align_h=32`。`freedreno_gmem.c` 在 A6xx+ 上固定以 `(0, 0, pfb->width, pfb->height)` 计算 GMEM 布局，因为 `fd6_gmem.cc` 的 `update_vsc_pipe()` 与硬件分块裁剪均假设 VSC 坐标原点为 `(0, 0)`。同时 `fd6_gmem.cc` 的 `emit_conditional_ib()` 只要检测到 `batch->cleared != 0` 就会关闭 `CP_COND_EXEC` 瓦片跳过，导致「颜色 `Load+Store` + 深度/模板 `Clear`」的局部 Scissor 重绘仍会强制全屏恢复和回写 1206×2622 全部瓦片。
 - **A830 `renderArea` 对齐准备**：`hackios-xnu-userland/tools/mesa/air/air_render_area.h` 已实现纯 C11 资格判定与外扩对齐算法（`rwa_render_area_step()` 取 `lcm(tile_align_w, 64) × lcm(tile_align_h, 32)`，A830 上为 `192×32`），仅在全部颜色附件为 `Load`、无 Resolve、且 Pass 内每次绘制均带 Scissor 时收窄。由于 A830 仅在单分块（`nbins_x == 1 && nbins_y == 1`，不启用 VSC）下可直接脱离 `(0, 0)` VSC 约束，Mesa 侧 `fd6_gmem.cc` 改动需先等待 K90 实机 `ANNIBALE_DAMAGE_PROBE=1` 统计桌面滑动与日常界面的全 Scissor 帧占比后再决定投入。
 
-## 7. 验证范围与待实机确认事项
+## 7. 验证结果与待实机确认事项
 
-主机侧已完成以下编译与单元测试。
+主机侧编译与单元测试结果全部通过。
 
 - 真实 `arm64e` Mesa 26.2.5 `-fsyntax-only`（`air_reflection.c`、`air_to_nir.c`、`air_metal.c`）：全部通过（`rc=0`）。
-- 真实 iPhoneOS `arm64e` `-fsyntax-only`（`annibalemetal.m` 与 `-Wall -Wextra -Werror` 下的 `metal-contracts-probe.m`）：全部通过（`rc=0`）。
+- 真实 iPhoneOS `arm64e` 编译检查（`annibalemetal.m` 与 `-Wall -Wextra -Werror` 下的 `metal-contracts-probe.m`）：全部通过（`rc=0`）。
 - 主机 ASan+UBSan 测试套件（`air-zero-shared`、`air-render-area`、`air-resolve-stencil`、`air-clear-plan`、`air-render-reflection`、`air-nircache-key`、`air-surface-alias`、`air-view-writeback`、`air-g29-decoupling`、`air-metal-primitive`、`air-rast-cache`、`air-compute-split-limits`、`metal-i2-contracts`、`metal-rotation-resolve`、`metal-completion`、`metal-matched-sync`、`metal-shared-event`、`metal-blend-color`、`metal-blit-copy`、`metal-console-pacing`、`annibale-perf2`）：全部通过。
 
-以下三项需在 K90 真机上完成最终确认。
+K90 真机（`12377-w5a`）首轮 `metal-contracts-probe` 已验证 5/6 项像素契约与动态共享内存归零通过，并对静态共享内存探针做了根因修正。
 
-- 🔍 在 K90 上编译并运行 `hackios-xnu-kernel/tools/tests/metal-contracts-probe.m`，验证 6 项像素/缓冲自测全部返回 `PASS`。
+- ✅ `fbfetch-dontcare`（`L=(64,255,0,255) R=(64,0,0,255)`）、`scissor-load-store`（`in=(0,0,255,255) out=(255,0,0,255)`）、`separate-depth-stencil`（`px=(0,255,0,255)`）、`late-msaa-resolve`（`top=(255,0,0,255) bot=(0,0,255,255)`）、`rotated-srgb-view`（`px=(188,188,188,255)`）及 `threadgroup-zero` 动态分支（`dyn_or=0x00000000`）均在 Adreno 830 上一次通过。
+- 首轮 `threadgroup-zero` 静态分支报 `static_or=0xedededde`，经同份 MSL 在 Apple Silicon 原生 Metal 复测，得到完全相同的 `staticThreadgroupMemoryLength=0` 与 `or=0xedededde`（`0xa5a5a59a | 0xcccccccc`）。原因是初版 `tg_check_static` 对内部 `threadgroup` 数组没有任何写入，Apple Metal LLVM 前端将未写内部 `addrspace(3)` 全局变量折叠为 `undef` 并消除整条输出存储。
+- 已修正 `metal-contracts-probe.m` 的 `tg_check_static`，加入运行期条件写入（`write_mask=0` 全零复测与 `write_mask=1` 偶通道写／奇通道读零复测）、独立 `poisonBuf` 与 `staticThreadgroupMemoryLength >= 256` 断言；修正后在 Apple Silicon 原生 Metal 5 项通用自测全部通过（`PASS threadgroup-zero: tg_len=256 static=0 partial=0 dyn=0`）。
+
+以下事项待下一轮 K90 真机确认。
+
+- 🔍 在 K90 上复跑修正后的 `metal-contracts-probe.m`，确认 6/6 全通过（含 `tg_len=256 static=0 partial=0 dyn=0`）。
 - 🔍 在 K90 Safari 打开 `tools/k90auto/fixtures/surface-cache.html` 并滚动截屏，核对 `G31` 非对称瓦片是否存在行距错位或撕裂。
 - 🔍 在 K90 真机实测 `CA_VIBRANT_CLAMP_LIMIT=1` 对控制中心与主屏按压高亮的影响，并结合 `ui-fps.py` 与 `ANNIBALE_DAMAGE_PROBE=1` 数据决定 Freedreno 单分块 GMEM 收窄与 `fb_relbuf=1`/`fb_framephase=1` 后续动作。

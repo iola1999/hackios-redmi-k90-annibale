@@ -638,4 +638,15 @@ loader 的截图读取内核复制的一份画面。画面以 120 帧/秒连续�
 
 - **无锁预排空与调频收敛**：新增 `adreno8_context_pending_fence()`、`adreno8_speed_prepare()` 与 `annibale_gpu_speed_prepare()`。`AnnibaleGPUUserClient::submit()` 在命令校验前若存在待执行的非主动降频切档，先通过释放 `gGPULock` 的 `gpuWait()` 等待在途栅栏（最多 `20 ms`），避免持锁排空阻塞显示与栅栏等待线程，切档阶段持锁排空上限收紧至 `500 µs`；触摸／交互立即提频放宽至当前档位低于目标档位（同时尊重温控与电池上限）；退出 `adreno8_bus_resting` 时将恢复带宽与升频合并为单次 HFI 30 投票；旧模式主动降频与空闲非温控降频统一使用 `500 µs` 排空。
 - **Metal 管线热路径日志按开关收敛**：将 `annibalemetal_stitch.inc` 的 `rw_stitch_dump_begin()` 递归属性图转储，以及 `annibalemetal_device.inc` 的顶点描述符摘要、管线复用行（`reused`）和混合配置摘要收敛至 `ANNIBALE_METAL_LOG_VERBOSE=1`；新编译（`ok`）与拒绝（`refused`）日志保持默认输出以兼容既有故障归因工具。
-- **验证状态**：`run-host-tests.py` 17 项 GPU 与 Metal 宿主测试（ASan+UBSan，含 `adreno8-governor`、`adreno8-hfi` 变异、`annibale-gpu-dispatch` 无锁预排空与 `metal-console-pacing`）全部成功；XNU 12377 `arm64` 对 4 个改动内核编译单元的 `clang -fsyntax-only` 以及 iPhoneOS `arm64e` 对 `annibalemetal.m` 的语法检查均通过且无新增告警。真机复测待 Wave 5 统一构建在 `fb_overlay=0` 条件下验收。
+- **验证状态**：`run-host-tests.py` 17 项 GPU 与 Metal 宿主测试（ASan+UBSan，含 `adreno8-governor`、`adreno8-hfi` 变异、`annibale-gpu-dispatch` 无锁预排空与 `metal-console-pacing`）全部成功；XNU 12377 `arm64` 对 4 个改动内核编译单元的 `clang -fsyntax-only` 以及 iPhoneOS `arm64e` 对 `annibalemetal.m` 的语法检查均通过且无新增告警。
+
+### 18.3 Wave 5 真机复测、MPSS DRX 归因与 `adreno8_ifpc=0` 修复（2026-12-27）
+
+在 K90 真机 Wave 5（内核 `2cf2dcf2`，含 `070863f5` 无锁预排空与 `d2255574` `DMA0` 硬件浮层）上完成 `modem=3`（`ov0`/`ov2`）与 `modem=0` 对照采集，并复盘 `adreno8_ifpc=0` 探针日志：
+
+- **`modem=0` 消除 100% 周期停顿并验证 120 Hz 目标达成**：`modem=3` `ov0` 仍有 21 次 `tl: f >= 13 ms`（全部结束于 `t mod 1280 ms ∈ [1048.7, 1056.5] ms`）；关闭基带（`modem=0`）后 `5,117` 次栅栏等待中 `>= 13 ms` 降至 **0 次**（最大 `9.03 ms`），桌面跟手升至 `118.7 fps`（`98.9%` 单拍、0 次 `>= 25 ms` 卡顿）、通知中心 `116.5 fps`、控制中心 `94.1 fps`、资源库上滑 `118.5 fps`（`99.4%`）。
+- **MPSS DRX 窗口同时拖慢活跃 GX 与 IFPC 恢复**：在 `modem=3` 日志中，APSS 侧 CPU 编码耗时（`tl: b -> s`）在停顿窗口内与窗口外完全一致（资源库中位 `2.83 ms` 对 `2.81 ms`）；但除空闲间隙 `> 300 µs` 进入 IFPC 的提交外，前序栅栏尚未退休即入队的零空闲活跃提交（`ov0/desktop 10718` `8.87 ms` 对常态 `3.11 ms`、`ov0/nc 15267+15268` `15.99 ms` 对常态 `6.39 ms`、`ov2/cc 25442+25443` `7.89 ms` 对紧邻同量级提交 `1.43 ms`）在 `[1033, 1053] ms` 内同样明显拉长。
+- **`adreno8_ifpc=0` 闲置断电根因与修复**：Wave 5 Round 3A（`adreno8_ifpc=0`）在 `idle GPU speed 660 -> 160 MHz` 后触发 `GPU power, HFI or translation check failed; OOB requested=1 acknowledged=1`。
+  - 根因是 `adreno8_speed_idle_tick()` 与 `adreno8_unit_sleep()` 未检查 `adreno8_gpu8_ifpc`，在 `OOB_GPU` 持续持有时仍下发 `GPU rest`（DDR 带宽归零）并令 RSCC 休眠，撤回 GMU 持有的 GX 电源投票导致后续 `gpu_accessible()` 读取 `GMU_PWR_CLK_STATUS` 失败。
+  - Wave 5B 已在 `adreno8_gmu.c` 与 `adreno8_hfi_speed.inc` 跳过 `!adreno8_gpu8_ifpc` 时的总线休眠与 RSCC 休眠，并在 `adreno8_gpu.c` `gpu_status_ok()` 失败路径输出 `GMU_PWR_CLK_STATUS` 等状态位。
+- **Wave 5B 单变量真机隔离探针**：修复 `adreno8_ifpc=0` 后可在 `modem=3` 下依次运行两组单变量 30 秒采集：（1）`adreno8_ifpc=0` 区分 IFPC GX 恢复与活跃 GX 硬件／总线受限；（2）`llcc=1`（写入全部 32 条切片表以避免 `llcc=0` 触发 MPSS `servreg` 超时，但关闭 `GPU`/`GPUHTW` 切片）区分 LLCC 切片竞争与 RPMh／电源轨或总线仲裁。

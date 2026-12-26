@@ -92,21 +92,25 @@ fastboot -s xnuloader get_staged audio-test.log
 - [音频插件](../../hackios-xnu-userland/userland/src/services/audio_plugin.c)在收到显式静音或音量小于等于零时下发静音标记。[AudioReach](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_reach.c) 的 `fill_period_slot` 在静音时将左右声道样本写零。若走 §5 的软件缩放路径，还需看进入驱动的 PCM 峰值。
 - 音量条单独计时，分别记录桌面可交互、首次按键事件、首次出现音量条和首个播放会话的时刻。原设备已经重建数据卷，现有记录无法还原当时的偏好值。
 
-## 7. 2026-12-26 根因定案与用户态 HAL 修复（#64、#41、#9、#36）
+## 7. 2026-12-26 至 2026-12-27 根因定案与修复（#64、#41、#9、#36）
 
 [#64](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/64) 在 v0.3.5 上复现了 `sound_test route` 返回 `0 outputs, volume 0.50` 与 `0 devices`，但直接写 `/dev/annibale-audio` 正常发声。[#41](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/41) 第三条评论定位到明确触发条件：在设置中开启 Siri 后立即出现外放无声、音量条置灰和语音备忘录约 1 秒自动停止，关闭 Siri 后无需清空数据卷即恢复。
 
-反编译 iOS 26.6.2（`23G90`）的 `VirtualAudio.plugin` 并核对 [audio_plugin.c](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 后，先针对 `OBJECT_RECEIVER` 元素过滤与 `Codec` 16/24/48 kHz 采样率切换合入了两处 HAL 修复。Wave 2 真机轮（`kernel-12377-w2a-w2-r1`）确认关闭 Siri 的外放回归（`#64`）已解决，同时实测出开启 Siri 时的 `0 outputs / 0 devices`（`#41`）发生在 `Codec` 切至 `16000 Hz` 之前，排除了单一采样率拒绝假设。
+经反编译 iOS 26.6.2（`23G90`）的 `VirtualAudio.plugin`、`libMobileGestalt.dylib` 与实机 `audiomxd` 日志，两类故障已全部定因：关闭 Siri 场景的无声（`#64`）源于 [audio_plugin.c](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 中 `OBJECT_RECEIVER` 忽略 `mElement` 产生重复无控件 `'pspk'` 端口；开启 Siri 场景的全局无声（`#41`、`#9`、`#36`）源于设备树 `/product/audio` 缺少 `supports-barge-in = <u32 1>`，导致 `VirtualAudio` 选用缺少 `'fiid'` 属性声明的 `beam_mic_voice_recognition.dspg` 并中止整条 MultiRoute。
 
 ### 7.1 开启 Siri 触发全局无声与音量条失效（#41、#9、#36）
 
 - 持久化路径：开启 Siri 后状态写入数据卷 `darwin_var` 的 `/private/var/mobile/Library/Preferences/com.apple.assistant.support.plist`，解释了 [#9](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/9) 与 `#36` 重建数据卷后恢复的原因。
-- 16 kHz 采样率链路（`23G90`）：Siri 启用后，`AVVoiceTriggerServer` 向 `VirtualAudioPlugIn` 写入 `{'spde', 'glob', 0} = 1`（解除 `mDisabledAltVADs` 中的 `altID` 6 与 7），`VirtualAudio` 在无共享硬件时可经 `sub_152B7C`（`0x1545d0` → `0xdb5b8` → `0x1fa260`）向 `"Codec"` 下发 `16000.0 Hz`。
-- 16/24/48 kHz 支持（已实现）：已在 [audio_plugin_codec.inc](../../hackios-xnu-userland/userland/src/services/audio_plugin_codec.inc) 与 [audio_plugin.c](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 为 `"Codec"` 补齐 `16000 / 24000 / 48000 Hz` 离散采样率、时钟步进换算与 48 kHz 到 16/24 kHz 的盒式均值降采样。
-- Wave 2 真机实测（`kernel-12377-w2a-w2-r1`）：在关闭 Siri 播放通过后，写入 `Assistant Enabled = True` 并重启 `audiomxd` / `corespeechd`，`sound_test route` 立即变为 `0 outputs, volume 0.50` 与 `0 devices`；`sound_test activate` 在 `36.9 ms` 内返回 `category=1 error=0` 与 `active=1 error=0`，但随后 48,000 帧写入 `Null_Device`，日志全程零条 `codec sample rate is 16000 Hz` 且零条 `annibale: audio: playing`；将 `Assistant Enabled` 改回 `False` 后立即恢复 `1 output Speaker`。
-- 23G90 静态排障已排除项：反汇编 `AudioToolbox`（`AVVoiceTriggerServer.mm` `0x1bc32f614`）、`VirtualAudio.plugin` 与 `libAudioDSP.dylib` 确认，K90 上 `kern.exclaves_status == 0` 不会创建安全音频会话；`Device_Codec_Aspen::GetVolumeControl`（`0x14ef2c`）返回全局 `NullVolumeControl` 单例；`DeviceSpecificProperties`（`0x1195e0`）在缺少 `'fird'` 属性时直接跳过；`AUFIRFilter` 已存在于 `libAudioDSP.dylib`；`SubPortPolicy::SetActiveSubPorts`（`0x40151c`）仅在 4 声道降为 1 声道时等待 2 秒，与 `36.9 ms` 立即回落 `Null_Device` 的实测耗时不符。
-- 可观测性缺口：Wave 2 实机日志中 `audio_plugin.c` 的 `UNKNOWN_TOLD = 64` 在 `OBJECT_RECEIVER 'aerE'` 处达到上限，掩盖了后续对 `OBJECT_CODEC` 的缺失属性探测，且该轮未采集 `audiomxd` 的 `os_log`。
-- 下轮采样方案：已将 `UNKNOWN_TOLD` 扩至 `256`，并在 [audio_plugin_codec.inc](../../hackios-xnu-userland/userland/src/services/audio_plugin_codec.inc) 增加 `SetPropertyData` 拒绝记录、无效采样率打印与 `'ssrc'` 数据源变更日志；下一真机轮开启 `OSLOG="com.apple.audiomxd"` 即可直接定位 `VirtualAudio` / `MediaExperience` 丢弃 `Speaker` 路由的具体语句。
+- 16 kHz 采样率配套（已实现）：已在 [audio_plugin_codec.inc](../../hackios-xnu-userland/userland/src/services/audio_plugin_codec.inc) 与 [audio_plugin.c](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 为 `"Codec"` 补齐 `16000 / 24000 / 48000 Hz` 离散采样率、时钟步进换算与 48 kHz 到 16/24 kHz 的盒式均值降采样，并将 `UNKNOWN_TOLD` 扩至 `256` 同时记录 `SetPropertyData` 拒绝项。
+- Wave 5 真机 `audiomxd` 日志定因（`OSLOG="com.apple.audiomxd"`）：开启 Siri 时 `AnnibaleAudio.driver` 零条 `set rejected`，全部 13 个 `VirtualAudio_Ports`（含 `pspk`、`pstp`、`pmbi`、`prec`）与关闭 Siri 场景完全一致。但在 MultiRoute 包含 `crec/vrom`（`vspd` 语音检测）时，`RoutingHandler_Record_N51.cpp:117` 在 `Codec`（`pmbi`）上实例化了 `beam_mic_voice_recognition`。
+- 异常抛出链路：`AID8023/VAD/graph_configurations.plist` 为 `beamformed_mic_voice_recognition` 声明了 `ddpr: [('pmbi', 'fiid')]`，`RouteUtilities.cpp:366` 据此向 DSP 图写入属性 `'fiid'`，但 `AID8023/VAD/beam_mic_voice_recognition.dspg` 并未声明 `property fiid`。
+- 路由中止后果：`AUDSPGraph`（`Graph.cpp:2511`）抛出 `Code=1702388592 ('excp') "graph property 'fiid' does not exist"`，`DSPChain.mm:865` 抛 `std::logic_error`，`RoutingManager.cpp:3520` 捕获后中止整个 MultiRoute（含 `vdef -> Speaker`）并回退至 `Null_Device`（仅保留 `vdef`/`vzzz`/`vhaw`/`vlqd` 4 个 VAD，`0 outputs, volume 0.50`）。
+- 开关对照解释：关闭 Siri 时，`AVVoiceTriggerServer` 在约 40 ms 后发送移除禁用策略命令将 `crec/vrom` 移出 MultiRoute，剩余 7 个 VAD 与 `Speaker` 正常建链；开启 Siri 时每次路由重配都保留 `crec/vrom`，反复在同一异常处中止并停留在 `Null_Device`。
+- 原生契约差异（V57AP / `AID8023`）：反汇编 `VirtualAudio`（`0x474b80`、`0x48eda4`、`0x493760`、`0x47e110`）确认其查询 `MGGetBoolAnswer("DeviceSupportsSiriBargeIn")`。该键为真时，`VirtualAudio` 跳过加载 `beamformed_mic_voice_recognition`，`crec/vrom` 改用 `siri_barge_in`（`mic_voice_recognition.dspg`，4 声道 `pmbi` + 2 声道 `pstp`，无 `'fiid'` 属性），非 barge-in 的 `'beam'` 路径改映射 `beamformed_mic_voice_messages`（`beam_mic_voice_messages.dspg` 已声明 `property fiid` 并连至 `built_in_mic_hardware` 的 `ftrd`）。
+- 设备树来源：`libMobileGestalt.dylib`（`0x1b22c5a88` → `0x1b22abebc`）从 `IODeviceTree:/product/audio/supports-barge-in` 读取 4 字节小端 `CFData`（`<01 00 00 00>`）。V57AP 原厂 `DeviceTree.v57ap.bin` 在 `/product/audio` 下同时包含 `acoustic-id = 8023` 与 `supports-barge-in = 1`，而此前 [mkidentity.py](../../hackios-xnu-kernel/xnuloader/mkidentity.py) 仅复制了 `acoustic-id`。继续省略 `supports-concurrent-hp-lp-mics` 可保持 `VirtualAudio` `0x2fcc84` 返回假，不要求不存在的 `AOP Audio-1` 设备。
+- Loader 设备树修复：更新 [mkidentity.py](../../hackios-xnu-kernel/xnuloader/mkidentity.py) 与 [identity_v57.h](../../hackios-xnu-kernel/xnuloader/identity_v57.h)，在 `--audio` 下同步提取并携带 4 字节 `supports-barge-in`。
+- 内核兼容修复：在 [GenericARMPE.cpp](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/GenericARMPE.cpp) 的 `GenericARMPE::start()` 中新增 `publishAudioProperties()`（沿用 `publishImage4Properties()` 模式），当 `/product/audio` 存在且 `acoustic-id == 8023` 且缺失 `supports-barge-in` 时补齐 4 字节 `OSData(<u32 1>)`。该逻辑使未重刷驻留 loader 的现有设备立即生效，且 `init_mount.inc` 每次开机都会清理 `com.apple.MobileGestalt.plist` 缓存。
+- 副作用核查：核对 23G90 DSC 与根文件系统确认，`mic_voice_recognition.dspg` 与 `beam_mic_voice_messages.dspg` 引用的全部 AudioUnit 4CC（`nbeq`、`sdly`、`ecso`、`drev`、`dnos`、`nnrs`、`nnsp`、`spro`、`bmfd`、`clsl`、`bem2`、`agc2`、`sfcl`、`fxgn`、`firf`）均存在于 `libAudioDSP.dylib`／`libEmbeddedSystemAUs.dylib`。全部 `AID8023/AU/*.plist` 与 `VAD/*` 调音文件齐全，[audio_plugin.c](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 已提供 4 声道 `Codec` 与 2 声道 `Speaker` `pstp` 静默输入读取。
 
 ### 7.2 听筒设备忽略 `mElement` 引发重复无控件扬声器端口（#64）
 
@@ -115,10 +119,10 @@ fastboot -s xnuloader get_staged audio-test.log
 - 修复：在 [audio_plugin.c](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 的 `property()` 入口收紧 `mElement` 校验，仅允许 `OBJECT_RECEIVER` 在输出／全局作用域的音量与静音属性（`'volm'`、`'vmvc'`、`'vold'`、`'vdb#'`、`'mute'`）同时响应 `mElement == 0` 和 `mElement == 3`（`RECEIVER_ELEMENT`），其余全部对象与属性仅响应 `mElement == 0`。
 - 通知与日志配套：修改 `OBJECT_RECEIVER` 音量或静音时同步向元素 `0` 和 `3` 发送 `PropertiesChanged` 通知；`unknown()` 去重键纳入 `mElement`。
 
-### 7.3 离线校验、Wave 2 真机结果与下轮验收范围
+### 7.3 离线校验与真机验证状态
 
-- ✅ 宿主测试：`python3 tools/run-host-tests.py audio-plugin`（[test-audio-plugin.py](../../hackios-xnu-userland/tools/tests/test-audio-plugin.py) 全部 17 项 ASan/UBSan 用例，含 `element_boundaries`、`codec_siri_16k_rate_switch` 与 `diagnostic_visibility`）成功。
-- ✅ 交叉语法检查：`xcrun --sdk iphoneos clang -arch arm64e -mios-version-min=17.0 -O1 -Wall -Wextra -Werror -fsyntax-only` 通过。
-- ✅ Wave 2 真机验收（`#64` 关闭 Siri 场景，`kernel-12377-w2a-w2-r1`）：`sound_test route` 返回 `Speaker`，`sound_test activate route level 0.05 tone 1` 正常发声并排空，无重复 `'pspk'` 端口故障。
-- ❌ Wave 2 真机复测（`#41` 开启 Siri 场景，`kernel-12377-w2a-w2-r1`）：设置 `Assistant Enabled = True` 后仍落回 `0 outputs / 0 devices` 与 `Null_Device`，且未触发 `16000 Hz` 切率日志；改回 `False` 即恢复 `Speaker`。
-- 🔍 下轮真机采集与验收：打包带 `UNKNOWN_TOLD=256` 与 `SetPropertyData` 拒绝日志的 `AnnibaleAudio.driver`，在开启 `OSLOG="com.apple.audiomxd"`（匹配 `EXCEPTION|Route change|vspd|Borealis|SpeechDetection|Aggregate|failed|error|Codec`）的真机轮中切换 `Assistant Enabled = True` 采集完整错误行以定因 `#41`；同时复核关闭 Siri 下的语音备忘录超过 10 秒连续录音与蜂窝通话听筒／免提回归。
+- ✅ 宿主测试（HAL）：`python3 tools/run-host-tests.py audio-plugin`（[test-audio-plugin.py](../../hackios-xnu-userland/tools/tests/test-audio-plugin.py) 全部 17 项 ASan/UBSan 用例）成功。
+- ✅ 宿主测试（设备树音频身份）：`python3 tools/run-host-tests.py loader-identity-audio`（[test-loader-identity-audio.py](../../hackios-xnu-kernel/tools/tests/test-loader-identity-audio.py) 覆盖 `mkidentity.py`、`identity_v57.h` 固件还原、loader DT 生成与 `GenericARMPE::publishAudioProperties()` ASan/UBSan 用例）成功。
+- ✅ 交叉编译检查：XNU 12377 `arm64` `GenericARMPE.cpp` 语法检查、iPhoneOS `arm64e` `audio_plugin.c` 语法检查与 UEFI loader AArch64 构建校验通过。
+- ✅ 真机验收（`#64` 关闭 Siri 场景）：Wave 2（`kernel-12377-w2a-w2-r1`）与 Wave 5 均确认关闭 Siri 下 `sound_test route` 返回 `1 output Speaker` 且无重复 `'pspk'` 故障。
+- 🔍 待真机复核（`#41` 开启 Siri 静默验证）：刷入含 `publishAudioProperties()` 的 Wave 5B 内核后，开启 `Assistant Enabled = true` 并重启 `audiomxd`，静默执行 `sound_test --deadline 15 route` 与 `OSLOG="com.apple.audiomxd"` 采集，确认返回 `1 output Speaker`、`1 device` 且无 `beam_mic_voice_recognition` `'fiid'` 异常。

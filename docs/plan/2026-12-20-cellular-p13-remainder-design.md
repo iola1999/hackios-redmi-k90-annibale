@@ -48,7 +48,7 @@ IPA 与 Modem 跨编译单元新增四个函数，保持 `annibale_ipa_return_sa
 | 双卡 UIM／NAS／激活内核改造 | ✅ 通过/已完成（代码已入库） | 6 个文件已合入 `42c4e94f`，后续补 `0x50/0x51=3`（`ec1eecce`）与 PDS GNSS（`edd11d44`）；双物理卡同时驻网真机待测。 |
 | 无卡待机持续搜索（GH `#5`） | ✅ 通过/已完成 | TZ waitq 争用导致 `PAS_AUTH_AND_RESET` 失败，已由 `annibale_scm_waitq.inc` 修复（P13 §9.26），GH `#5` 已于 12 月 24 日关闭。 |
 | RPMB 248 帧与联通单卡（GH `#20`） | ✅ 通过/已完成 | `c8102945`（v0.3.4）与 `ec1eecce` 修复，GH `#20` 与 `#18` 已于 12 月 24 日关闭。 |
-| IPA Q6 EE1 停机与 MPSS SSR | ⚠️ 有风险/需注意（R2 硬复位二分中） | 2026-12-27 `12377-w2a` R2 执行 `modem_ssr_force=1` 在 0～3 秒触发 `PS_HOLD@RESET HARD_RESET`（无复位前日志）；已补齐 `SMP2P_MPSS_STOP_ACK` 等待、停机后二次 HOLB 与 `modem_ssr_force=1/2` 两级二分，待 `boot_a` 升至 S35 后先验 `1` 级，见 [Wave 3 基带复盘](../analysis/2026-12-27-wave3-cellular-p66-ipa-audit.md#6-62-日志风暴节流与-wave-2-r2-modem_ssr_force-硬复位复盘)。 |
+| IPA Q6 EE1 停机与 MPSS SSR | ⚠️ 有风险/需注意（停机已过，二次拉起复位） | Wave 3/4 `r2b` 已通过 `modem_ssr_force=1` 仅停机验收（`STOP_ACK` 300 ms、`PAS_SHUTDOWN(4/38)=(0,0)`、Q6 9 通道停机成功且无复位）；Wave 5 `r3b`（`llcc=0`）实测二次 `PAS_AUTH_AND_RESET(38/4)` 后约 1.3 s 触发 `PS_HOLD HARD_RESET`。原厂反汇编已定位 `DSM1`/`DSM2` 停机未归还与 IPA 5.5 停机时序错位两项差异，当前维持 `ipa_q6_halt=0`，详见 [Wave 5 r3b 复盘](../analysis/2026-12-27-wave3-cellular-p66-ipa-audit.md#7-wave-5-r3b-实测复盘llcc0-断言与二次拉起复位分析)。 |
 | 设置「4G」开关无效（GH `#7` 项 1） | ✅ 通过/已完成（代码已入库，实卡待复测） | `a3147b27` 已合入分订阅 `TLV 0xa5 -> 0x11+0x2e` 与 bit 6 掩码并通过 24 项 mutation 宿主测试，待实卡复测，见 §7.1。 |
 | 状态栏 LTE 与 4G 标签（GH `#7` 项 2） | 🔍 未验证/待确认 | 23G90 `CommCenter` 与四大国行 CarrierBundle 已确认原生读 `DataIndicatorOverrideForLTE=4G`，待 LTE 驻网实测确认，见 §7.2。 |
 | `libannibale-bb.dylib` 项 3（`SMS/TransportFallback`） | ✅ 通过/已完成（代码已入库） | `b5b64c4` 已移除 CommCenter 从未读取的 `IMSConfig/SMS/TransportFallback` 并同步 P13 §9.27，见 §8。 |
@@ -238,7 +238,9 @@ ipa_q6_halt_one(uint8_t ch, uint32_t *last_status_out)
 7. 清理 `smp2p_prev` 的旧 `READY` 位，调用 `modem_bringup_sequence()` 重新装载、鉴权并拉起 MPSS。
 8. MPSS 重新发出 `SMP2P_MPSS_READY` 与 QRTR 服务公告后，恢复 `AnnibaleBaseband`、`QMI_IPA` 握手、AP GSI 通道重建、`pdp_ip0`/`pdp_ip1` 数据面与 IMS 注册。
 
-后备路径：若首轮真机 `ipa_q6_halt=1` 仍出现 Q6 停机成功但重启后卡死，再补 `ipa3_q6_pre_shutdown_cleanup` 中的 IPA 5.5 过滤／路由缓存冲刷（`fltrt_cache_flush`／`fltrt_hash_flush`）。
+2026-12-27 真机复盘：`r2b`（`modem_ssr_force=1` 仅停机）已验证第 1～5 步成功且无复位，`r3b` 在第 7 步二次 `PAS_AUTH_AND_RESET(38/4)` 后约 1.3 s 触发整机 `PS_HOLD HARD_RESET`。
+
+对照原厂 `qcom_q6v5_pas.ko` 与 `ipam.ko`，后续先在 `ipa_data=0` 下补齐 `DSM1`/`DSM2` 停机归还与重启重分配及 `RESTART_DONE` 清 `smp2p_prev`，再将第 5 步 `annibale_ipa_q6_halt_all()` 前移至第 4 步 `PAS_SHUTDOWN(4)` 之前并补齐 Q6 过滤／路由表清理与 Q6 PROD 挂起，详见 [Wave 5 r3b 复盘](../analysis/2026-12-27-wave3-cellular-p66-ipa-audit.md#7-wave-5-r3b-实测复盘llcc0-断言与二次拉起复位分析)。
 
 ## 7. 5G/4G 开关与 LTE 制式标签（#7）
 

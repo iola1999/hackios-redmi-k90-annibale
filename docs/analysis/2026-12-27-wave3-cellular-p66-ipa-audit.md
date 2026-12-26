@@ -51,3 +51,45 @@
   1. `annibale_modem_ssr.inc` 原受控停机仅盲等 50 ms 未等待 `SMP2P_MPSS_STOP_ACK`（`annibale.dts.gz:13514` `stop-ack` bit 3），现改为按 `qcom_q6v5_request_stop()` 轮询等待 `STOP_ACK`（上限 5000 ms）并输出分阶段日志标记。
   2. `annibale_ipa_q6.inc` 在 `annibale_ipa_q6_halt_all()` 入口补齐停机后二次 `HOL_BLOCK_EN(18..22) = 1` 双写，对齐原厂 `ipam.ko` `ipa3_q6_post_shutdown_cleanup`（`0x5eb8` → `0x5d00` → `0x60f8`）。
   3. 将 `kern.annibale.modem_ssr_force` 拆为两级二分：`1` 仅执行停机、`STOP_ACK`、`PAS_SHUTDOWN(4/38)` 与 Q6 9 通道停机并保持离线（不调用二次 `modem_start()`），用于安全确认 Q6 停机日志；`2` 再执行含二次 `modem_start()` 的完整 SSR（须先更新 `boot_a` 至 S35 并通过 `1` 级验收）。`ipa_q6_halt` 默认值维持 `0`。
+
+## 7. Wave 5 `r3b` 实测复盘：`llcc=0` 断言与二次拉起复位分析
+
+Wave 5 真机对比轮 `r3b`（内核 `12377-w5a`，启动参数含 `modem=3 ipa_data=1 ipa_q6_halt=1 llcc=0`）在开机后约 23 秒触发 MPSS `servreg_monitor.c:537` 断言并进入自动 SSR。停机阶段 `PAS_SHUTDOWN(4/38)` 与 Q6 9 通道停机全部成功，二次 `PAS_AUTH_AND_RESET(38/4)` 也均返回 `(0, 0)`，随后约 1.3 秒触发整机 `PS_HOLD HARD_RESET`。对照同版本 `llcc=2` 对照轮 `r1b`、Wave 3/4 仅停机轮 `r2b` 及 K90 原厂 `qcom_q6v5_pas.ko`、`ipam.ko` 与 `smp2p.ko` 反汇编，本次事件拆分为两个独立问题。
+
+### 7.1 `llcc=0` 触发 `servreg_monitor.c:537` 超时的机制与 `llcc=1` 建议
+
+- **未配置 32 项 LLCC 切片表**：`annibale_llcc_init()`（`annibale_llcc.c:267`）在 `llcc=0` 时跳过 `llcc_configure_locked()`，导致全部 32 项 `sun_data` 切片均未写入。受影响的协处理器切片包含 ADSP 孤岛模式使用的 `ISLAND1`（SCID 12，7936 KB），以及 MPSS 使用的 5 项切片（SCID 24/25/26/27/29，对应 `MDMHPFX`/`MDMHPGRW`/`MODHW`/`MDMPNG`/`MODPE`）。
+- **ADSP 孤岛失联机制**：[1.28 s 内存变慢分析 §8.1](2026-12-22-display-clock-and-scroll-power.md#81-现象与原因)已实测确认，在播放图空闲停止机制启用后，`llcc=0` 会使 ADSP 在首次进入孤岛模式时失去响应，表现为 GLINK 读指针停住且 SMP2P 不置致命位。
+- **ADSP 订阅 `oem_pd` 与 `servreg` 通知超时**：`r1b` 与 `r3b` 日志均显示，ADSP（`ipcc` client 3）在 MPSS 启动前连续 5 次向 APPS `servreg_loc`（`0x40`）查询 `svc=tms/servreg`，取得包含 `msm/modem/oem_pd`（实例 `180`）在内的全部 7 个服务域（`annibale_modem_svc.inc:231-242`）。高通 TMS 状态 `0x1fffffff` 对应 `SERVREG_SERVICE_STATE_UP`；MPSS 启动完成后，`msm/modem/oem_pd` 转入 `UP` 并经 ADSP 与 MPSS 间直连链路等待监听方回 ACK（`annibale_qrtr.c` 不在节点 0 与节点 5 间转发）。
+- **`r1b` 与 `r3b` 时序对照**：同内核 `r1b`（`llcc=2`）在 `STOP SG_PLAY` 与 `STOP SG_SPEAKER` 之后，ADSP 持续上报电量通知，MPSS 稳定运行至 `tick=19097` 且无崩溃。`r3b`（`llcc=0`）中 MPSS 在 `L8482` 应答最后一条 QMI 请求，于 `L8522`（`tick=468`）把 `SMP2P slave-kernel` 由 `0x6` 置为 `0x106`（停机准备位 bit 8），再于 `L9219`（`tick=654`）置 `FATAL` 位（`0x107`）并记录 `SMEM 421: servreg_monitor.c:537:Servreg ack timedout:msm/modem/oem_pd/tms/servreg:State:0x1fffffff`。
+- **过滤日志验证边界（🔍 未验证/待确认）**：`r3b` 节选日志未保留 `aadsp:` 与 `battery:` 行，未配置的 MPSS 5 项切片是否同步参与 `oem_pd` 超时仍须由 `annibale_adsp=0 llcc=0` 对照区分。
+- **GPU／DRX 对照参数建议**：在同时启用 ADSP 与 MPSS 的测试轮中禁用 `llcc=0`。后续需要关闭 AP／GPU LLCC 切片以排查 1.280 s 窗口时，应改用 `llcc=1`（`annibale_llcc.c:8`），写入全部 32 项切片表以保障 ADSP 与 MPSS 启停，同时不激活 `CPUSS`、`GPU` 与 `GPUHTW` 等主机侧切片。
+
+### 7.2 `SMP2P val=0x107 at 0 ms` 行为核对与 `RESTART_DONE` 缺陷
+
+- **`0 ms` 打印属于旧态快照，未触发误判 `READY`**：`annibale_modem_boot.inc:978-979` 在二次 `PAS_AUTH_AND_RESET(4)` 前先读入 `smp2p_prev = 0x107`，随后在 50 ms 轮询循环中仅凭上升沿 `rose = val & ~smp2p_prev` 判别 `FATAL` 或 `READY`。`L9646` 的 `val=0x107 flags=0 at 0 ms` 仅因首次采样标记未置位而打印初始快照，此时 `rose == 0`，函数仍留在 8000 ms 等待循环内。Boot 1 到达 `READY` 耗时 `650 ms`（`L2835`），USB `oem log` 周期拉取仅捕获了 `0..650 ms` 早期窗口的 `L9646`，后续约 1.3 秒的输出随 `PS_HOLD HARD_RESET` 丢失。
+- **已确认的潜在 SMP2P 丢沿缺陷**：对照 K90 原厂 `smp2p.ko`（`qcom_smp2p_intr` `0x7c0..0x7d4`、`0xa84..0xad0`），重启后的 MPSS 先翻转 `SMP2P_FLAG_RESTART_DONE`（`flags` bit 0）并清零条目，再置位 `READY | HANDOVER`（`0x6`）。现有 `smp2p_mpss_read_slave()`（`annibale_modem_boot.inc:560-570`）收到 `RESTART_DONE` 翻转时会回翻 `SMP2P_FLAG_RESTART_ACK`，但未同步清零 `smp2p_prev`。若 MPSS 在单个 50 ms 轮询间隔内完成 `0x107 -> 0x0 -> 0x6`，`rose = 0x6 & ~0x107 = 0` 会漏掉 `READY` 上升沿并引发 8 秒超时，应在后续 SSR 补丁中同步修复。
+
+### 7.3 五轮真机二分与 K90 原厂 `qcom_q6v5_pas.ko`／`ipam.ko` 差异
+
+综合近五轮真机记录，整机 `PS_HOLD HARD_RESET` 仅发生在二次 `PAS_AUTH_AND_RESET(38/4)` 拉起阶段，在仅停机路径与 `llcc=2` 条件下均已排除单因素假说。
+
+| 真机轮次 | 参数组合 | 停机与 Q6 停机 | 二次 `modem_start()` | 结果 |
+|---|---|---|---|---|
+| `r2b`（Wave 3/4） | `llcc=2 ipa_data=1 ipa_q6_halt=1 modem_ssr_force=1` | `STOP_ACK` 300 ms、`PAS_SHUTDOWN(4/38)=(0,0)`、Q6 9 通道 `[1,1,1,2,2,2,2,2,1]` | 未执行（停机诊断） | ✅ 通过/已完成（无复位，留桌面） |
+| `P14`（历史轮） | `ipa_data=0 ipa_q6_halt=0` | `PAS_SHUTDOWN(4/38)=(0,0)`（IPA 未上电） | 已执行 | ❌ 失败/不可行（无 READY，整机 `HARD_RESET`） |
+| `p13-ipa21-ssr1` | `ipa_data=1 ipa_q6_halt=0` | `PAS_SHUTDOWN(4/38)=(0,0)` | 已执行 | ❌ 失败/不可行（整机 `HARD_RESET`） |
+| `12377-w2a` R2 | `llcc=2 ipa_data=1 ipa_q6_halt=1 modem_ssr_force=1`（旧全重启） | 已触发 | 已执行 | ❌ 失败/不可行（0～3 s `PS_HOLD HARD_RESET`） |
+| `r3b`（Wave 5） | `llcc=0 ipa_data=1 ipa_q6_halt=1` | `PAS_SHUTDOWN(4/38)=(0,0)`、Q6 9 通道 `[1,1,1,2,2,2,2,2,1]` | 已执行（`pas=38/4` 均 `(0,0)`） | ❌ 失败/不可行（约 1.3 s `PS_HOLD HARD_RESET`） |
+
+反汇编 K90 原厂 `qcom_q6v5_pas.ko` 与 `ipam.ko`，确认三项与本仓现行 SSR 实现的差异。
+
+- **差异 A（与 IPA 无关：`DSM1`／`DSM2` 停机归还与重启重分配）**
+  - 本仓现状：`annibale_modem_boot.inc:944-959` 假设 `qcom_q6v5_pas.c` 仅在 probe 分配一次，二次启动因 `mpss_dsm_assigned` 为真跳过 `HYP_ASSIGN`（`r3b` 启动 1 在 `L2049` 打印 `HYP_ASSIGN(excl) dsm1=(0,0) dsm2=(0,0)`，启动 2 缺失）。`annibale_tz_assign_mem_perms()`（`annibale_ipa.c:1126`）也写死了 `src_vmid = QCOM_VMID_HLOS`。
+  - 原厂实现：`qcom_q6v5_pas.ko` 中 `adsp_probe`（`0x924`）不调用 `qcom_scm_assign_mem`。对 `sun_mpss_resource`（`0x5158`，`region_assign_idx=3`、`count=2`、`vmid=0xf`、`shared=0`），`adsp_stop()`（`0x24a8..0x254c`）每次调用 `adsp_unassign_memory_region()`（`0x2d20`）把 `DSM1`（`0x84a00000/0x4900000`）与 `DSM2`（`0x89300000/0xa80000`）由 `VMID_MSS_MSA (15)` 归还 `VMID_HLOS (3, RW=6)`，`adsp_start()`（`0x1bbc..0x1ce8`）每次重启再由 `HLOS` 分配回 `MSA`。
+- **差异 B（`ipa_data=1`：原厂 IPA 5.5 在 `PAS_SHUTDOWN(4)` 之前停 Q6 通道并清理过滤／路由表）**
+  - 原厂实现：`ipam.ko` 的 `ipa3_lcl_mdm_ssr_notifier_cb`（`0xec718`，跳转表 `.rodata+0x8e808`）在 `BEFORE_SHUTDOWN`（`case 2`，早于 `PAS_SHUTDOWN(4)`）先运行 `ipa3_q6_pre_shutdown_cleanup()`（`0x4960`，含 `gsi_flow_control_ee`、`ipa3_q6_avoid_holb`、Q6 过滤与路由 SRAM 表清理、对 Q6 PROD 端点写 `IPA_ENDP_INIT_CTRL_n = 0x100`），随后在 `0xecabc..0xecac8` 对 `ipa_hw_type >= 0xe`（IPA 5.5 为 `0x18`）于 **`PAS_SHUTDOWN(4)` 之前**直接调用 `ipa3_q6_post_shutdown_cleanup()`（`0x5e68` → `ipa3_halt_q6_gsi_channels(1)`）。
+  - 后续阶段与本仓差异：`AFTER_SHUTDOWN`（`case 3`，`0xecdcc..0xecdd4`）对 IPA 5.5 跳过该调用，只按标志位运行 `ipa3_client_prod_post_shutdown_cleanup()`（`0x651c`），`BEFORE_POWERUP`（`case 0`）运行 `ipa3_q6_pre_powerup_cleanup()`（`0x6450`）。本仓 `annibale_modem_ssr.inc` 将 `annibale_ipa_q6_halt_all()` 放在 `PAS_SHUTDOWN(4/38)` 之后，且尚未清理 Q6 过滤／路由表及挂起 Q6 PROD 端点。
+- **差异 C（与 IPA 无关：待核查的 18 MiB 堆尾与 PIL／看门狗项，🔍 未验证/待确认）**：`annibale_ipa_mdt.inc:84-90,195` 将 `setup_size = 0xf600000` 传入 `PAS_MEM_SETUP(4)` 而 `span = highest_off = 0xe400000`，二次装载不会清零 Boot 1 写脏的 18 MiB 尾区 `[0x99e00000..0x9b000000)`（Linux `qcom_mdt_load_no_init` 同样只清零各段 `p_memsz - p_filesz`，TZ 或 MPSS 是否容忍脏尾区待单变量验证）。原厂 `qcom_q6v5_pas.ko` 在 `PAS_AUTH_AND_RESET` 后还会调用 `qcom_pil_info_store`（`0x2150`）与 `qcom_scm_pas_metadata_release`（`0x221c`/`0x1afc`）并监听 `modem_pas` `wdog` 中断（SPI 264），本仓尚未接入。
+
+`v0.3.6` 维持 `ipa_q6_halt=0` 默认值不变（`p13-ipa24-final` 与 `r2b` 已验证崩溃停机无整机复位）。发版后按先剥离 IPA、再对齐 IPA 5.5 时序的顺序分步二分：第一步在 `ipa_data=0` 下补齐差异 A（`DSM1`/`DSM2` 停机归还与重启重分配）及 `RESTART_DONE` 清 `smp2p_prev`，核对与 `P14` 同条件的无 IPA 二次拉起能否消除 `HARD_RESET`（必要时单变量补充差异 C 尾区清零）；第二步在无 IPA 二次拉起通过后，按差异 B 将 `annibale_ipa_q6_halt_all()` 移至 `PAS_SHUTDOWN(4)` 之前并补齐 Q6 过滤／路由表清理与 Q6 PROD 端点挂起，复测 `ipa_data=1 ipa_q6_halt=1 modem_ssr_force=2`。
