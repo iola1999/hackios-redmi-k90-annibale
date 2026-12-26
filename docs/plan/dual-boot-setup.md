@@ -104,6 +104,8 @@ python3 hackios-xnu-kernel/tools/userdata-dual-carve.py out/gpt-nvram --split-nv
 
 转换后只能启动支持 APFS 数据卷的内核。旧内核的 ramfs 拒绝挂载这个分区，init 停在 launchd 之前；需要换回旧内核时先执行 `--rollback`。回退只适合在转换后不久使用：APFS 下删除文件释放的块可能被之后的写入复用，回退后 ANNFS 中原来使用这些块的文件内容会损坏。
 
+启用 S35 共享 extent 写时复制（内核 `175179f7` 及之后版本）后，`darwin_var` 会包含引用计数 `>= 2` 的共享块，禁止再用 `v0.3.5`（`7e4c7dcd`）及更早的无 S35 内核读写挂载该分区；升级或切回旧内核前的兼容规则见[可写 APFS §5.3](../analysis/2026-11-16-apfs-write-path.md#53-s35-与旧内核的兼容性不变量及防混挂约束2026-12-27)。
+
 ## 5. 刷入双启动 loader 与切换系统
 
 REDMI K90 采用 A/B 双槽位设计，当前正在运行的 Android 可能位于 `a` 槽或 `b` 槽。独立双系统引导镜像（[开发指南](../development.md) §8 的 `boot-a-ios.img`，或 Release 用户合成的 `boot-ios.img`，含已链接 `ath12k.o` 的内核、带 Wi-Fi 固件的 `root.apfs` 与 `loader-phone.efi`）应刷入与当前 Android 相对的**闲置槽位**（若 Android 在 `b` 槽则刷入 `boot_a`；若 Android 在 `a` 槽则刷入 `boot_b`）：
@@ -112,9 +114,9 @@ REDMI K90 采用 A/B 双槽位设计，当前正在运行的 Android 可能位�
 adb -s "$ANDROID_SERIAL" reboot bootloader
 fastboot -s "$ANDROID_SERIAL" getvar current-slot   # 查看当前 Android 所在槽位（a 或 b）
 
-# 以当前 Android 在 b 槽、将 loader 刷入闲置的 a 槽为例（若 Android 在 a 槽则改为 boot_b 与 set_active b）：
-fastboot -s "$ANDROID_SERIAL" flash boot_a "$LOADER_IMG"
-fastboot -s "$ANDROID_SERIAL" set_active a
+# 将 <loader_slot> 替换为与当前 Android 相对的闲置槽位（例如 Android 在 b 槽则取 a，Android 在 a 槽则取 b）：
+fastboot -s "$ANDROID_SERIAL" flash "boot_<loader_slot>" "$LOADER_IMG"
+fastboot -s "$ANDROID_SERIAL" set_active "<loader_slot>"
 fastboot -s "$ANDROID_SERIAL" reboot
 ```
 
@@ -122,7 +124,8 @@ fastboot -s "$ANDROID_SERIAL" reboot
 
 - **日常开机进 iOS 26**：按电源键开机，`xnuloader` 自动维护自身槽位的 `slot-retry-count`，显示启动菜单并倒计时 5 秒；倒计时结束后自动加载内核、挂载 `darwin` 与 `darwin_var` 进入 iOS 26 桌面。
 - **从开机菜单切回 Android 或调试模式**：在 5 秒倒计时内按音量上／下键移动光标，按电源键确认，可选「Boot iOS 26」、「Boot Android」（自动将活动槽位切换到另一侧的 `android_slot` 并重启）或「USB Fastboot Debug Mode」。
-- **从 Android 切回 iOS 26**：在 Android 的 root 终端 App 或 `adb shell` 中将活动槽位切到 `xnuloader` 所在槽位（`0` 对应 `a` 槽，`1` 对应 `b` 槽）并重启，例如 `su -c 'bootctl set-active-boot-slot 0 && reboot'`；若 HyperOS 4 / Android 17 上 `bootctl` 报 `Error getting bootctrl v1.0 module.`，改用 AIDL 接口 `su -c 'service call android.hardware.boot.IBootControl/default 9 i32 <槽位编号> && reboot'`，或在 FASTBOOT 模式下执行 `fastboot -s "$ANDROID_SERIAL" set_active <loader槽位> && fastboot -s "$ANDROID_SERIAL" reboot`。
+- **从 Android 切回 iOS 26**：可安装无 Gradle 的 Android Root 双系统伴侣（[tools/android-companion/README.md](../../tools/android-companion/README.md)），自动探测 `xnuloader` 槽位并在确认后执行切槽与重启；发布包准备也可配合单文件纯 Go 工具 [tools/k90prep/README.md](../../tools/k90prep/README.md)。
+- **命令行切槽回 iOS 26**：也可在 Android root 终端或 `adb shell` 中手动将活动槽位切到 `xnuloader` 所在槽位（`0` 对应 `a` 槽，`1` 对应 `b` 槽）并重启，例如 `su -c 'bootctl set-active-boot-slot 0 && reboot'`；若 HyperOS 4 / Android 17 上 `bootctl` 报 `Error getting bootctrl v1.0 module.`，改用 `su -c 'service call android.hardware.boot.IBootControl/default 9 i32 <槽位编号> && reboot'`，或在 FASTBOOT 模式下执行 `fastboot -s "$ANDROID_SERIAL" set_active <loader槽位> && fastboot -s "$ANDROID_SERIAL" reboot`。
 
 ## 6. Android 系统内更新（OTA）与槽位轮换
 
@@ -131,10 +134,10 @@ Android 的 Virtual A/B 系统更新（`update_engine`）在后台将新版本�
 - **iOS 分区与用户数据完全保留**：系统内 OTA（`update_engine`）只更新 A/B 槽位固件分区（`boot_a/b`、`init_boot_a/b`、`vendor_boot_a/b`、`dtbo_a/b`、`vbmeta_a/b` 等）与 `super` 动态分区（快照 COW 文件暂存在 `/data/gsi/ota`），不会刷写 `gpt_both0.bin`。重启时 Android `fs_mgr` 的 `resize.f2fs` 仅按当前 GPT 表中 `userdata`（`sda34`）的起止块数对齐文件系统，因此 UFS LUN 0 上的 `darwin`（`sda35`）、`darwin_var`（`sda36`）与 `darwin_nvram`（`sda37`）分区及 iOS 26 持久化数据不受影响。
 - **增量 OTA 更新**：`update_engine` 会校验源槽位（当前 Android 槽位，若已刷入 Magisk／KernelSU 则 `boot` 或 `init_boot` 哈希已变）及部分目标槽位分区的原厂哈希，校验不通过会拒绝安装。若要安装增量 OTA，需先恢复原厂未修改的 `boot`／`init_boot` 镜像；日常升级建议直接在系统更新中下载并安装**完整包 OTA（Full ROM）**。
 - **完整包 OTA 更新与恢复双启动步骤**：
-  1. `update_engine` 会直接把新版本 Android 的 `boot`、`init_boot`、`vendor_boot`、`super` 等写入原先存放 `xnuloader` 的闲置槽位（例如原 Android 在 B 槽、loader 在 A 槽，完整 OTA 会把新 Android 写进 A 槽，覆盖 `boot_a` 中的 `xnuloader`）。
+  1. `update_engine` 会直接把新版本 Android 的 `boot`、`init_boot`、`vendor_boot`、`super` 等写入原先存放 `xnuloader` 的闲置槽位（例如原 Android 在 B 槽、HackiOS 在 A 槽时，完整 OTA 会把新 Android 写进 A 槽并覆盖 `boot_a` 中的 `xnuloader`；两侧互换时同理）。
   2. 若当前 Android 已 Root 且希望更新后保留 Root，在系统更新提示「立即重启」前，先打开 Magisk／KernelSU 选择「安装到未使用的槽位（OTA 后）」。
-  3. 重启进入新版本 Android（此时活动槽位已轮换到新槽位，如 A 槽，原 B 槽退为闲置槽位），等待系统后台完成 Virtual A/B 快照合并（`update_engine` 状态回到 idle）。
-  4. 将 `xnuloader` 镜像刷入退下来的新闲置槽位（如 `fastboot -s "$ANDROID_SERIAL" flash boot_b "$LOADER_IMG"`）并切槽（`fastboot -s "$ANDROID_SERIAL" set_active b`），即可恢复双启动。
+  3. 重启进入新版本 Android（此时活动槽位已轮换到新槽位，原 Android 槽位退为闲置槽位），等待系统后台完成 Virtual A/B 快照合并（`update_engine` 状态回到 idle）。
+  4. 查询 `getvar current-slot` 确认退下来的新闲置槽位 `<new_loader_slot>`，将 `xnuloader` 镜像刷入 `boot_<new_loader_slot>` 并切槽（`fastboot -s "$ANDROID_SERIAL" flash "boot_<new_loader_slot>" "$LOADER_IMG" && fastboot -s "$ANDROID_SERIAL" set_active "<new_loader_slot>"`），即可恢复双启动。
 - **原厂 Fastboot 线刷包（`flash_all.sh`）**：原厂线刷脚本会刷写 `gpt_both0.bin` 重建 LUN 0 分区表并执行 `fastboot erase userdata`，这会抹除 `darwin`、`darwin_var` 与 `darwin_nvram` 分区。日常升级不要执行未裁剪 `gpt_both0.bin` 的 `flash_all.sh`。
 
 ## 7. 恢复原厂分区表

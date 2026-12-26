@@ -615,3 +615,27 @@ iPhone 17 的设备树在 `/arm-io/disp0` 上有 `supports-apt = 1`，MobileGest
 ### 17.3 截图副本
 
 loader 的截图读取内核复制的一份画面。画面以 120 帧/秒连续更新时，复制总被下一帧打断，截图会停在旧画面。这只影响截图，不影响面板显示。连续动画停止或低于 120 帧/秒后恢复。
+
+## 18. Wave 3/4 120 Hz 真机归因与 GPU／Metal 优化（2026-12-27）
+
+### 18.1 真机 A/B 基线与三类主因
+
+在 K90 真机上以 `ui-fps.py` 120 Hz 四场景对比 `pperf-r1-gov0`（`adreno8_governor=0, fb_relbuf=0, fb_overlay=1`）与 `pperf-r2a-gov1`（`adreno8_governor=1, fb_relbuf=1, fb_overlay=2`）。原始切片日志揭示了三类直接影响帧率与尾延迟的根因：
+
+- **性能浮层导致零拷贝直出回退**：`MiniFramebufferPacing.inc` 的 `showDirect()` 在 `fOverlay.enabled` 为真时返回 `false`，导致两轮 8 份采集全部回退至 CPU `showLayers()` 缩放与搬运。
+  - 实测 `tl: v` 搬运耗时（`done - shown`）：桌面中位 `3.22～4.15 ms`（p95 `5.36～5.55 ms`）、资源库中位 `4.92～5.24 ms`（p95 `11.08～11.87 ms`，最大 `27.80～28.20 ms`）、通知中心中位 `4.99～5.77 ms`、控制中心中位 `3.01～3.21 ms`（最大 `18.44 ms`）。
+  - 该开销将桌面跟手帧率压至 `107.4～107.8 fps`、资源库压至 `72.4～73.6 fps`；Wave 5 性能对照须关闭浮层（`fb_overlay=0`），浮层另行迁移至 DPU 硬件叠加平面承载。
+- **周期 `1.280 s` 的 `15～19 ms` GPU 停顿窗口**：两轮日志均已启用 `llcc=2`（32 个切片配置完成）并执行 `STOP SG_PLAY`/`STOP SG_SPEAKER`，但仍出现与基带 QMI 信号指示（`annibale-bb: qmi modem ch 1 svc 0x3 cid 1 type 4 msg 0x51`）精确同相的 `1.280 s` 周期停顿。
+  - R1 桌面全部 7 次 `tl: f >= 9 ms` 落在 `t mod 1280 ms ∈ [190, 210] ms`（同轮 QMI 指示在 `190～192 ms`）；R2A 资源库 9 次中有 6 次、控制中心 12 次中有 8 次落在 `t mod 1280 ms ∈ [495, 519] ms`（同轮 QMI 指示在 `496～498 ms`）。
+  - 停顿期间 CPU 侧触摸轮询（4 ms 间隔，69～257 µs）与显示锁存保持正常，仅 GPU 侧 EOP 推进暂停约 `15～19 ms`，对应基带 DRX 唤醒窗口与内存／子系统路径交互，需基带与电源侧后续专项排查。
+- **GPU 调频持锁排空与 Metal 管线热路径日志**：`adreno8_speed_apply()` 在升频、旧模式主动降频及 `adreno8_speed_idle_tick()` 降频时持有 `gGPULock` 调用长达 `20 ms` 的 `adreno8_context_drained()`，阻塞 `MiniIOSurfaceDrawn()` 与 `kMsmWaitFence`；日志中 `fence 4670/5651/6171/35680/37566` 在新提交释放 `gGPULock` 后 `9～111 µs` 即返回。
+  - `adreno8_speed_tick()` 仅在当前档位为 1 时才执行触摸立即提频，从 `342 MHz`（档 3）触发触摸仍需等待最多 `100 ms`，且退出带宽休眠时连续发两次同步 HFI 30 投票。
+  - 用户态 `annibalemetal` 在控制中心首帧（`swap 3789`，`58.33 ms`）内因管线复用、顶点描述符与混合状态输出 36 行同步日志，桌面采集内 `cameracaptured`/`iconservicesagent` 因无条件递归转储 `stitch:` 属性图输出逾 2,900 行日志。
+
+### 18.2 改动内容与验证
+
+针对归属 GPU 与 Metal 驱动的根因，Wave 5 落地以下收敛改动（不新增启动参数与 sysctl，保留全部温控与电池上限）：
+
+- **无锁预排空与调频收敛**：新增 `adreno8_context_pending_fence()`、`adreno8_speed_prepare()` 与 `annibale_gpu_speed_prepare()`。`AnnibaleGPUUserClient::submit()` 在命令校验前若存在待执行的非主动降频切档，先通过释放 `gGPULock` 的 `gpuWait()` 等待在途栅栏（最多 `20 ms`），避免持锁排空阻塞显示与栅栏等待线程，切档阶段持锁排空上限收紧至 `500 µs`；触摸／交互立即提频放宽至当前档位低于目标档位（同时尊重温控与电池上限）；退出 `adreno8_bus_resting` 时将恢复带宽与升频合并为单次 HFI 30 投票；旧模式主动降频与空闲非温控降频统一使用 `500 µs` 排空。
+- **Metal 管线热路径日志按开关收敛**：将 `annibalemetal_stitch.inc` 的 `rw_stitch_dump_begin()` 递归属性图转储，以及 `annibalemetal_device.inc` 的顶点描述符摘要、管线复用行（`reused`）和混合配置摘要收敛至 `ANNIBALE_METAL_LOG_VERBOSE=1`；新编译（`ok`）与拒绝（`refused`）日志保持默认输出以兼容既有故障归因工具。
+- **验证状态**：`run-host-tests.py` 17 项 GPU 与 Metal 宿主测试（ASan+UBSan，含 `adreno8-governor`、`adreno8-hfi` 变异、`annibale-gpu-dispatch` 无锁预排空与 `metal-console-pacing`）全部成功；XNU 12377 `arm64` 对 4 个改动内核编译单元的 `clang -fsyntax-only` 以及 iPhoneOS `arm64e` 对 `annibalemetal.m` 的语法检查均通过且无新增告警。真机复测待 Wave 5 统一构建在 `fb_overlay=0` 条件下验收。

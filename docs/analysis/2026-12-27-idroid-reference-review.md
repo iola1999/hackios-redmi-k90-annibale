@@ -105,7 +105,7 @@ K90 本身保留已 root 的原厂 Android 双系统，具备两条渐进路线�
 
 ### 4.2 一键导出脱敏诊断包与 IPA 静态预检
 
-- **一键脱敏诊断包**：`iDroid` 通过应用内「Share logs」菜单一键打包脱敏诊断 ZIP，并要求 bug 报告必须附带日志。本项目正在推进 [AnnibaleControl.app 设计](../plan/2026-12-27-ios-control-app-design.md)，建议在应用内增加同类入口，汇总版本哈希、`annibale-settingsd` 配置、内核 `dmesg`/panic 摘要与关键 `sysctl` 读数，并按[隐私提交约束](../../AGENTS.md#3-隐私信息提交约束必须遵守)自动剔除序列号、IMEI、Wi-Fi 名称与内网地址。
+- **一键脱敏诊断包**：`iDroid` 通过应用内「Share logs」菜单一键打包脱敏诊断 ZIP，并要求 bug 报告必须附带日志。本项目正在推进 [AnnibaleControl.app 设计](../plan/2026-12-27-ios-control-app-design.md)，建议在应用内增加同类入口，汇总版本哈希、`annibale-settingsd` 配置、内核 `dmesg`/panic 摘要与关键 `sysctl` 读数，并按[隐私提交约束](../../AGENTS.md#3-隐私信息提交约束)自动剔除序列号、IMEI、Wi-Fi 名称与内网地址。
 - **IPA 静态预检**：`iDroid` 的 `scripts/ipa-preflight.py` 在安装前静态检查 ZIP 成员名 NUL 注入、符号链接逃逸、Mach-O arm64 切片与 `LC_ENCRYPTION_INFO(_64)` 加密标志。将该检查逻辑引入本项目安装工具或辅助排障流程，可提前拦截加密包与损坏包，减少 `UX-15` 等无效排障。
 - **双系统文件互通与官网自动化**：`iDroid` 的 `guest/share/Folder.m` 通过 `NSFileProviderExtension` 将共享目录原生接入 iOS「文件」App，后续若在 K90 双系统间增加 UFS 共享交换区或只读挂载 Android 媒体目录，可采用相同前端形态。其 `site/` 与 `scripts/build-site.py` 从 GitHub Releases 自动生成双语主页与更新说明的做法也可供后续参考。
 
@@ -125,7 +125,7 @@ K90 本身保留已 root 的原厂 Android 双系统，具备两条渐进路线�
 以下内容因底层路径不同或与本项目约束冲突，明确不采用。
 
 - **GPU 转译路径与高通闭源 Vulkan 编译器绕过**：`iDroid` 针对高通闭源 Vulkan 编译器与驱动编写的绕过（`adreno-narrow-unsigned-to-float.md`、`adreno-negative-int64-product.md`、`adreno-integer-words.md` 与 FlexRender 双 subpass 绕过）不适用于本项目的 Mesa `ir3` 后端。
-- **`dyld_shared_cache` 大规模机器码补丁与用户态方法交换**：`iDroid` 在 `tools/fwprep/cache.go` 中对共享缓存打入多处机器码补丁，并在 `guest/panel/StatusBar.m`、`guest/panel/Motion.m` 中以 ObjC 方法交换适配状态栏与传感器。本项目持有真 XNU 内核与硬件控制权，且 [AGENTS.md](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守) 严禁表象绕过，只吸收其注释中揭示的苹果框架底层行为，不采用其绕过手段。
+- **`dyld_shared_cache` 大规模机器码补丁与用户态方法交换**：`iDroid` 在 `tools/fwprep/cache.go` 中对共享缓存打入多处机器码补丁，并在 `guest/panel/StatusBar.m`、`guest/panel/Motion.m` 中以 ObjC 方法交换适配状态栏与传感器。本项目持有真 XNU 内核与硬件控制权，且 [AGENTS.md](../../AGENTS.md#6-根因定位与原生对齐约定) 严禁表象绕过，只吸收其注释中揭示的苹果框架底层行为，不采用其绕过手段。
 - **蜂窝状态栏假覆盖、模拟定位与音频插件替身**：本项目的 5G 真基带（`P13`）、卫星定位（`P14`）与硬件音频／触觉驱动已走原生硬件路径，能力超过 `iDroid` 的桥接替身，无需参考其替代实现。
 
 ## 7. 建议落地顺序

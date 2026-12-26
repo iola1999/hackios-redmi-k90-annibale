@@ -6,7 +6,7 @@
 
 | 方向与目标 | 判断 | 依据 |
 |---|---|---|
-| 方向一：双击侧键调起原生 Apple Wallet 展示门禁卡 | ❌ 不可行 | 需同时伪造苹果 `stockholm` 设备树节点、绕过 `PassKitCore` 增强 Passbook 证书校验（或伪造 `passes23.sqlite`）并重写三套私有 `nfcd` NSXPC 服务，与[原生对齐约定](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守)冲突，且无法驱动 SN220U MIFARE Classic eSE（第 2 节） |
+| 方向一：双击侧键调起原生 Apple Wallet 展示门禁卡 | ❌ 不可行 | 需同时伪造苹果 `stockholm` 设备树节点、绕过 `PassKitCore` 增强 Passbook 证书校验（或伪造 `passes23.sqlite`）并重写三套私有 `nfcd` NSXPC 服务，与[原生对齐约定](../../AGENTS.md#6-根因定位与原生对齐约定)冲突，且无法驱动 SN220U MIFARE Classic eSE（第 2 节） |
 | 方向二（路径 A）：独立 iOS App 写入、复制或删除 SN220U eSE 门禁卡 | ❌ 不可行 | SN220U JCOP eSE 的虚拟卡创建、扇区个性化与删除强制要求 SCP03／SEMS／M4M 双向认证，密钥仅存于小米远程 TSM 服务器（第 3.2 节） |
 | 方向二（路径 A）：独立 iOS App 查看并切换 Android 已开通的 eSE 卡片 | ⚠️ 部分可能，🔍 未实测 | GlobalPlatform CRS（`A00000015143525300`）列表查询与切卡无需 SCP 认证，但仅返回原始 AID（无钱包名称），且依赖 K90 `eSE2` 通道可达性与小米虚拟卡 CRS 策略（第 3.2 节） |
 | 方向二（路径 B）：独立 iOS App 通过 NFCC／DH HCE 管理门禁卡 | ⚠️ 仅限特定卡型 | 纯 UID 卡与无密钥或已知密钥的 ISO-DEP Type 4A 卡支持 ✅ 本地增删改查；未加密（默认密钥 `FF..FF`）与加密 MIFARE Classic 均 ❌ 不可行，监听模式 Crypto1 与加密 9 位奇偶校验无法发往 DH（第 3.3 节） |
@@ -64,7 +64,7 @@ K90 现有启动配置下，`SecureElement` 与 `NFCRadio` 均返回假。
 
 `PKPassFooterView` 的 SE 路径（`0x1c0c53f0c`）与 VAS 路径（`0x1c0c5436c`）均经 `_startContactlessInterfaceSessionWithContext:`（`0x1c0c52b38`）向 `com.apple.nfcd.hwmanager` 申请 `NFLoyaltyAndPaymentSession`。会话启动失败后，两条路径（`0x1c0c542b0`、`0x1c0c54630`）会立刻切到 `_messageForUnavailableState`（`0x1c0c55b24`）并显示 `PAYMENT_DEVICE_UNAVAILABLE_TITLE`。
 
-自研 `nfcd` 必须重写三套未公开 NSXPC 服务：`com.apple.nfcd.wallet.presentation`、`com.apple.passd.nf-events` 与 `com.apple.nfcd.hwmanager`（含 `NFHardwareManagerInterface`、`NFLoyaltyAndPaymentSession` 及全套双向回调）。对照[原生对齐约定](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守)，跑通原生钱包需要叠加以下五项高风险改动。
+自研 `nfcd` 必须重写三套未公开 NSXPC 服务：`com.apple.nfcd.wallet.presentation`、`com.apple.passd.nf-events` 与 `com.apple.nfcd.hwmanager`（含 `NFHardwareManagerInterface`、`NFLoyaltyAndPaymentSession` 及全套双向回调）。对照[原生对齐约定](../../AGENTS.md#6-根因定位与原生对齐约定)，跑通原生钱包需要叠加以下五项高风险改动。
 
 1. 在 `xnuloader` 伪造苹果 `stockholm` 设备树节点，使 MobileGestalt `SecureElement` 与 `NFCRadio` 翻转为真。
 2. 修补 `PassKitCore` OID `1.2.840.113635.100.6.1.26` 校验，或直接伪造 `passes23.sqlite` 与卡片目录。

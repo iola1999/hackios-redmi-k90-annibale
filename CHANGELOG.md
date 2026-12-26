@@ -19,7 +19,7 @@
 
 ### [v0.3.5](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.5)（2026-12-25）
 
-[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.4...v0.3.5) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel/compare/v0.3.4...v0.3.5) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland/compare/v0.3.4...v0.3.5)
+[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.4...v0.3.5) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.4...v0.3.5) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.4...v0.3.5)
 
 沿用 iOS 26.6.2（23G90）。从 v0.3.4 或测试包 v0.3.5-g48.1 升级，只需重新合成并刷入引导镜像。其他版本见[升级说明](#1-升级说明)。
 
@@ -73,7 +73,7 @@
 
 ### [v0.3.4](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.4)（2026-12-20）
 
-[构建与真机验证记录](docs/progress/2026-12-20-release-v0.3.4.md) · [主仓 13 个提交](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.3...v0.3.4) · [内核 11 个提交](https://github.com/iola1999/hackios-xnu-kernel/compare/v0.3.3...v0.3.4) · [用户态 11 个提交](https://github.com/iola1999/hackios-xnu-userland/compare/v0.3.3...v0.3.4)
+[构建与真机验证记录](docs/progress/2026-12-20-release-v0.3.4.md) · [主仓 13 个提交](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.3...v0.3.4) · [内核 11 个提交](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.3...v0.3.4) · [用户态 11 个提交](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.3...v0.3.4)
 
 沿用 iOS 26.6.2（23G90）。从 v0.3.3 或 v0.3.4-rpmb.1 升级，只需重新合成并刷入引导镜像。其他版本见[升级说明](#1-升级说明)。
 

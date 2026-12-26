@@ -38,8 +38,8 @@ IPA 与 Modem 跨编译单元新增四个函数，保持 `annibale_ipa_return_sa
 
 ### 2.3 策略与代码规模约束
 
-- **运行时替换边界**：遵守 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守) 与 [P13 §9.27](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#927-commcenter-注入库的运行时替换项)，`libannibale-bb.dylib` 只保留登记表内的已授权替换项；`BB_LAND_MASK` 默认保持 `0`，不新增未登记的 dyld 缓存函数改写。
-- **单文件行数**：遵守 [AGENTS.md §2](../../AGENTS.md#2-代码行数约定必须遵守)，`annibale_ipa.c`（1175 行）、`annibale_ipa_data.inc`（1158 行）、`annibale_modem.c`（1107 行）、`AnnibaleBaseband.cpp`（1160 行）、`annibale_bb_qmux.h`（1142 行）和 `inject_bb.c`（1200 行）均临近或达到 1200 行上限。Q6 停机主逻辑独立放进 `annibale_ipa_q6.inc`，`inject_bb.c` 任何净增行前先移除无用代码或拆分文件。
+- **运行时替换边界**：遵守 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定) 与 [P13 §9.27](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#927-commcenter-注入库的运行时替换项)，`libannibale-bb.dylib` 只保留登记表内的已授权替换项；`BB_LAND_MASK` 默认保持 `0`，不新增未登记的 dyld 缓存函数改写。
+- **单文件行数**：遵守 [AGENTS.md §2](../../AGENTS.md#2-代码行数约定)，`annibale_ipa.c`（1175 行）、`annibale_ipa_data.inc`（1158 行）、`annibale_modem.c`（1107 行）、`AnnibaleBaseband.cpp`（1160 行）、`annibale_bb_qmux.h`（1142 行）和 `inject_bb.c`（1200 行）均临近或达到 1200 行上限。Q6 停机主逻辑独立放进 `annibale_ipa_q6.inc`，`inject_bb.c` 任何净增行前先移除无用代码或拆分文件。
 
 ## 3. 当前状态与剩余项
 

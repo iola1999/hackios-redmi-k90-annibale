@@ -61,7 +61,7 @@ bash xnu-build.sh -j8 BUILD_DSYM=0 KEXT_CREATE_SYMBOL_SET=/bin/true
 
 ```sh
 cd hackios-xnu-kernel
-USERLAND_URL=https://github.com/iola1999/hackios-xnu-userland.git USERLAND_REF=k90-port common/setup.sh
+USERLAND_URL=https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale.git USERLAND_REF=k90-port common/setup.sh
 common/ugit rev-parse HEAD
 git -C ../hackios-xnu-userland rev-parse HEAD
 ```

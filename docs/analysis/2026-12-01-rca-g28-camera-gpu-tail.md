@@ -85,7 +85,7 @@ g28v2 验收轮（2026-12-02，kernel-12377-x4f5-g28v2）对方向 D 的既有�
 ## 8. 轮次与产物
 
 - 轮 A 使用当前默认参数，轮 B 只追加 `adreno8_preempt=1`；固定明亮场景后摄 30 fps，预热一张后连拍三张。
-- 采集 `tl:l`、`tl:Q`/fence 起止、相机与 backboardd 按 fence 配对、pace 逐帧。系统相机使用日常快门提示音，设备操作遵循[真机测试约定](../../AGENTS.md#5-真机无人值守约束必须遵守)。
+- 采集 `tl:l`、`tl:Q`/fence 起止、相机与 backboardd 按 fence 配对、pace 逐帧。系统相机使用日常快门提示音，设备操作遵循[真机测试约定](../../AGENTS.md#5-真机无人值守约束)。
 - 静态初查记录为 `out/rca-2026-12-01/g28/notes.md` G28 节与本文档。
 - 复核记录：`adreno8.c:73` 注释「default 0: single RB0 context」逐字核对一致；`camera_device_stream.inc:513-520` 的 still 不入 worker 注释核对一致。
 

@@ -171,7 +171,7 @@ Annibale UEFI 的 `ClockDxe` 和 `ICBDxe` 分别有两处和一处 PE 重定位�
 - 厂商 `gsi_register_device()` 在硬件 `enabled` 为假时仍可完成注册。[GSI 注册](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/gsi/gsi.c#L1738-L1764)
 - 已验证的只读入口仍缺当前 AP EE 启用状态及通道与事件环的关联。`gsi_status_enabled()` 直接读取硬件。验收仍需把同次启动的 AP EE、实际通道和对应事件环关联到完成通知。[GSI 状态读取](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/dataipa/drivers/platform/msm/gsi/gsi.c#L3200-L3213)
 - 独立 `modem=3`、`bb` 未启用时，内核缓存 WDS 返回的 IPv4 参数并更新 MTU 和链路标志，尚未给 `pdp_ip0` 安装 BSD 地址或路由。`SIOCSIFADDR` 回调只更新接口标志，`ANNIBALE_MODEM_IOC_DATA_CALL` 只控制 WDS 请求。[WDS 参数处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L374) · [接口回调](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa.c#L325) · [数据呼叫 ioctl](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c)
-- 用户态蜂窝状态注入读取内核状态，现有 DHCP 示例配置 `en0`。所查生产入口尚无负责安装和撤销 `pdp_ip0` 地址及路由的调用方。[蜂窝状态读取](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/userland/src/inject/inject_cellular.inc#L35) · [DHCP 示例](../../hackios-xnu-userland/userland/jobs/rc.jobs.net#L5)
+- 用户态蜂窝状态注入读取内核状态，现有 DHCP 示例配置 `en0`。所查生产入口尚无负责安装和撤销 `pdp_ip0` 地址及路由的调用方。[蜂窝状态读取](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/blob/ba09261/userland/src/inject/inject_cellular.inc#L35) · [DHCP 示例](../../hackios-xnu-userland/userland/jobs/rc.jobs.net#L5)
 - 受控 IPv4 生命周期终版候选已通过宿主检查。接口作用域路由只覆盖指定目的地址的 `/32`，归属以实际安装的 `pdp_ip0` 地址对象为准，源地址选择优先使用常规 IPv4 地址。测试路由限独立模式下获专门授权的控制面使用，默认路由及全局 DNS 仍由常规网络配置管理。
 - 宿主检查覆盖 Stop、WDS 端点丢失和 MPSS SSR 后撤销该会话创建的对象，也覆盖参数变化和会话失效后拒绝迟到配置。真机仍须核对实际新增和撤销的蜂窝侧路由及受控对端双向收发。
 - 数据路径可用、同一 MPSS 会话内确认 USIM `READY` 和 NAS 已注册，并取得移动数据业务授权后，再验收 WDS Start、当前网络参数、双向收发及 Stop 清理。双向流量须用 `pdp_ip0` 的接口捕获与受控对端记录核对同一测试流的请求和应答。接口计数和目的地址的路由查询只作旁证。[同会话注册判据](#9-插卡状态nas-解析与后续验收)
@@ -309,7 +309,7 @@ K90 的 `baseline-bb0` 和 `final-check29` 均未开启 `ipa_data`。四个接�
 - QMUX 的普通异步读在结束时释放唤醒端口引用，入队前返回错误的请求由 MIG 清理。正常完成、取消、关闭、完成发送失败和重入已通过宿主回归及 ARM64 链接。WMS 真机目前只验了独立客户端的注册应答，QMUX 宿主夹具只交付过通知元数据。原版短信先核对原版客户端取得当前 WMS CID、收到匹配的 `SET_EVENT_REPORT` 成功应答，再确认同一通道读到 `0x0001` 通知。正文、按 transfer 标志所需的 ACK 和系统「信息」交付仍待验收。[异步读回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-read.py) · [完成处理](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp#L481)
 - Raw Read 和按 transfer 应答标志发送所需 ACK 都缺获授权的生产消费者。现设备节点也供只读状态消费者使用。待确定授权消费者后，验收单条短信正文读取和所需 ACK。
 - iOS 26.6.2（23G90）的 `SMSServiceSession` 按 `CTMessage` ID 调用 `acknowledgeIncomingMessageWithId:`，确认 CoreTelephony 交付。WMS `Send Ack`（`0x0037`）使用 transfer 的事务 ID，由当前 WMS 客户端按通知要求向基带确认。验收同一条获准的测试短信时，核对当前 CID 的通知和正文来源（transfer PDU 或匹配的 `Raw Read` 应答）。若通知要求 ACK，核对匹配应答，再确认「信息」显示正文。记录只留脱敏结果。[QMI WMS 消息定义](https://chromium.googlesource.com/chromiumos/third_party/libqmi/+/refs/tags/1.34.0/data/qmi-service-wms.json)
-- 现有用户态注入代码读取内核状态以供部分 CoreTelephony 和 SystemStatus 调用。它没有接替 CommCenter 的基带启动、呼叫或短信会话。独立 QMI 接口可以验证 MPSS 的能力，原版拨号和短信应用仍依赖 CommCenter 的兼容传输。[蜂窝状态注入](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/userland/src/inject/inject_cellular.inc)
+- 现有用户态注入代码读取内核状态以供部分 CoreTelephony 和 SystemStatus 调用。它没有接替 CommCenter 的基带启动、呼叫或短信会话。独立 QMI 接口可以验证 MPSS 的能力，原版拨号和短信应用仍依赖 CommCenter 的兼容传输。[蜂窝状态注入](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/blob/ba09261/userland/src/inject/inject_cellular.inc)
 
 - P13 语音与短信的首个宿主阶段覆盖选定 VOICE 端点撤销或更换时清除 `call_state`，以及 VOICE 和 WMS 接收只接受当前在线端点。短信计数仍累计。顶层 `5bc08a5` 记录当时的宿主回归及含 WLAN 的隔离 ARM64 整核链接。后续 Raw Send 宿主回归覆盖重复应答，也确认 WMS 端点撤销并以同一地址重新公告后，迟到的旧应答不计数。K90 上的端点同址重用、真实通话和短信交付仍待验收。[VOICE/WMS 宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-voice-wms.py)
 
@@ -368,7 +368,7 @@ K90 的 `baseline-bb0` 和 `final-check29` 均未开启 `ipa_data`。四个接�
 - 选定 NAS 端点撤销或更换后，立即清除并发布注册、运营商、制式及信号缓存。宿主对照复现了新端点省略可选字段时继续显示旧运营商和制式的问题。有效的非注册状态会退出 `REGISTERED`；此改动不终止已连接的数据会话。SSR 同时清除运营商代码。NAS、SSR、UIM 和 WDS 宿主回归通过，未重复采集真机状态。
 - 所选 UIM 端点撤销或更换时清除只读快照中的旧 SIM 状态。接收路径拒绝来自离线端点的迟到应答和通知。同端点重复公告保留 SIM 状态及在途查询，端点变化和 SSR 后的查询见 §9.7。[UIM 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-uim.py) · [UIM 查询时序](#97-dms-上线后的-uim-重查)
 - 独立 MPSS 注册诊断可在启动前显式设置 `modem=3 modem_no_wds=1`，不传 `bb=1`。该选项禁止独立 WDS 客户端发出启动、停止或运行参数请求，保留原有 NAS 查询。未设置时，WDS 默认行为和通用 `poll` 语义不变。宿主对照确认启用后通用 `poll` 仍查询 NAS，但不发送 WDS；原始 QRTR 客户端、原版基带桥及固件内动作不受此选项约束。12 月 4 日的 `p13-pin-verify` 已使用该诊断选项启动。[候选真机记录](#94-12-月-4-日的实体卡与注册读数)
-- 独立模式的 SystemStatus 服务显示不再把 QMI 服务上线当作有服务。它复用两秒刷新窗口内的只读快照；取不到有效快照，或快照报告归属无法确认的 `OFF`，则调用系统原方法。宿主回归覆盖缓存过期后收到网络拒绝或 SSR 后状态的情况。该显示只用于界面，不用于验收同会话注册。[用户态回归](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/tools/tests/test-cellular-service-state.py)
+- 独立模式的 SystemStatus 服务显示不再把 QMI 服务上线当作有服务。它复用两秒刷新窗口内的只读快照；取不到有效快照，或快照报告归属无法确认的 `OFF`，则调用系统原方法。宿主回归覆盖缓存过期后收到网络拒绝或 SSR 后状态的情况。该显示只用于界面，不用于验收同会话注册。[用户态回归](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/blob/ba09261/tools/tests/test-cellular-service-state.py)
 - 基带桥限制当前打开者提交读请求，关闭或中止时同锁取消旧读。已取出帧的回调继续完成，队列中残留的帧仍可交给新打开者。与原版 close、abort 和 flush 的对照待做。宿主回归通过，尚未在真机验证 BBUpdater 或 CommCenter 接管。[读取生命周期回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-read.py)
 - C4 开启轮和 C4 关闭的 P14 诊断轮均提前返回启动菜单，末次快照都记录 MPSS `dlw_open failed`。P14 轮的第九次 PAS_SHUTDOWN 成功，第二次 DTB 和 modem PAS 成功，之后未见新的 FATAL 上升沿、READY 或 GLINK 重新接入。两轮都缺本次复位原因。先在已验证的静默基线观察自然事件，再决定是否需要单独关闭 modem 做对照。
 - 原版接管的阶段判据：先在 `sahara` 的 selector 3 路径看到真实端点交付 Hello，再确认主机响应、BBUpdater 结束、QMUX 客户端创建和节点 0 QMI 往返。旧记录里的 0 B 无法验收该链路。静默 A/B 仅切换 `bb=1` 后，候选观察到 16 次成功打开后关闭，探针未收到 selector 3；受理、拒绝、完成及通知均未覆盖。两臂 MPSS 和 GLINK 均上线，未观测到 `execenv=1` 或 BBUpdater 启动。基带桥设备端实现后，Hello 由桥在通道打开时投递，链路改按 bb=1 modem=3 轮验证清单核对。
@@ -416,8 +416,8 @@ macOS 宿主用原生 Mach 队列和 IOKit 分发验证三个用例。完成类�
 - `inject.conf` 包含一条将该库注入 `systemstatusd` 的规则。辅助盘内的 launchd 缓存有该作业。
 - K90 真机载入轮采用 `7c947233` 对应构建，在 MPSS 关闭的静默条件下运行。读回辅助盘 747 个条目，只有目标库的内容及压缩属性变化，原注入配置一致。
 - 真机上唯一的 `systemstatusd` 进程映射了 `/annibale/lib/libannibale-app.dylib`。从映射指向的路径读回 88,000 字节，SHA-256 为 `d55f6bd226f78ab69deb665d9d4d4159b1b8ef4de3fa489c05c9f13583fa5a1a`，与 `01028a4` 的发布库逐字节一致，ad hoc 签名核验通过。设备保持健康桌面。
-- 后续宿主复现了运营商缓存问题。sysctl 读取失败或先读到旧值时，旧实现忽略有效二进制快照中的空 `operator_name`，继续显示上一运营商。修复后空字段也更新缓存，`CTCarrier.carrierName` 回退到系统原方法。宿主回归和隔离 arm64e 链接通过。[运营商缓存回归](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/tools/tests/test-cellular-service-state.py)
-- 两秒缓存到期后，宿主复现了设备与 sysctl 读取失败时仍显示旧信号格的问题。候选每次刷新只使用本轮读到的值，缺失字段回退到系统原方法。宿主覆盖两秒内复用、有效 sysctl 降级和信号格为零，标准 arm64e 构建通过。显示恢复仍待真机验证。[显示回退回归](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/tools/tests/test-cellular-service-state.py)
+- 后续宿主复现了运营商缓存问题。sysctl 读取失败或先读到旧值时，旧实现忽略有效二进制快照中的空 `operator_name`，继续显示上一运营商。修复后空字段也更新缓存，`CTCarrier.carrierName` 回退到系统原方法。宿主回归和隔离 arm64e 链接通过。[运营商缓存回归](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/blob/ba09261/tools/tests/test-cellular-service-state.py)
+- 两秒缓存到期后，宿主复现了设备与 sysctl 读取失败时仍显示旧信号格的问题。候选每次刷新只使用本轮读到的值，缺失字段回退到系统原方法。宿主覆盖两秒内复用、有效 sysctl 降级和信号格为零，标准 arm64e 构建通过。显示恢复仍待真机验证。[显示回退回归](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/blob/ba09261/tools/tests/test-cellular-service-state.py)
 - 真机使用 `aee5369` 辅助盘留机 99.7 秒。唯一 `systemstatusd` 进程映射候选库，读回摘要一致，严格签名检查通过。同次 Wi-Fi 扫描、`en0` IPv4 和默认路由均通过。主 GW 已选、USIM 为 `PIN_REQUIRED`，PIN1 剩余 3 次。NAS 仍在搜索，未建立 `READY` 区间。过期刷新读失败后的显示回退由宿主验证。
 - 同一开机检查原生 PIN 界面时，第一种办法在返回主屏并唤醒后超时，未完成唤醒后的截图采样。第二种办法未确认原版设置图标的位置，也未取得设置进入前台的记录。后续恢复轮的设置前台复核见 [§3.1](#31-设置中的蜂窝网络入口)。
 - 用 `SHARE=1` 离线合成 `c8f0b97` 的本地试验发布版本 `v0.0.0`。发布归档与辅助盘读回的 arm64e 库均为 88,000 字节，SHA-256 为 `f542a7bf72c3c51b5a6f9f7da29747df20190a3fe52d8d2d6bc09d60f699677e`。两份读回与隔离构建逐字节一致，ad hoc 签名、`systemstatusd` 作业和注入规则均已核对。
@@ -553,7 +553,7 @@ HackiOS 首轮 `p13-pin-verify` 启动时禁用独立 WDS 请求（`modem_no_wds
 
 本次快照由 `ANNIBALE_MODEM_IOC_OBSERVATION` 在真机读回，探针退出为 0。宿主的 arm64e 探针通过严格签名检查，设备读回的 SHA-256 与宿主产物一致。临时文件清理通过，设备在同一次开机继续运行。[只读 ABI](../../hackios-xnu-kernel/xnu/files/bsd/sys/annibale_modem_observation.h)
 
-当前独立模式的原版设置与桌面留存未观察到原生 SIM PIN 输入入口。CoreTelephony 和 SystemStatus 注入路径读取状态，原版 CommCenter 接管仍待验收。现有 `anntouch` 通过命令行参数接收动作。原生 PIN 验证仍待确认对应界面及私密输入路径。[蜂窝状态读取](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/userland/src/inject/inject_cellular.inc) · [触摸命令入口](../../hackios-xnu-userland/userland/src/apps/anntouch.c)
+当前独立模式的原版设置与桌面留存未观察到原生 SIM PIN 输入入口。CoreTelephony 和 SystemStatus 注入路径读取状态，原版 CommCenter 接管仍待验收。现有 `anntouch` 通过命令行参数接收动作。原生 PIN 验证仍待确认对应界面及私密输入路径。[蜂窝状态读取](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/blob/ba09261/userland/src/inject/inject_cellular.inc) · [触摸命令入口](../../hackios-xnu-userland/userland/src/apps/anntouch.c)
 
 后续 `ipa-ap-smr` 轮在 700 毫秒记录 MPSS `READY`。日志先记录 `10004003`，随后 `backboardd` 中止。第二个 SpringBoard 出现后，健康检查在 14.2 秒结束本轮，软件恢复后读到 `xnuloader`、`idle` 及空常驻区。本轮未取得运行态 Wi-Fi 读数。
 
@@ -810,10 +810,10 @@ GLINK 接收修订版让 QRTR 在同步回调期间直接读取 worker 的重组
 ### 9.8 NAS 制式与 CoreTelephony 显示
 
 - 旧内核会把未知制式映射为 LTE，Signal Info 也能覆盖 Serving System 的制式。修复后，内核仅从通过校验的 Serving System 应答或通知发布制式，分别记录 `Unknown` 和 `None`。信号消息继续独立更新测量值和格数。[NAS 接收路径](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_nas.inc)
-- 旧 CoreTelephony 路径在基带仍搜索时即可返回 NR。仅当同一内核快照确认 USIM 为 `READY`、网络已注册且制式可映射时，适配才提供项目制式值。[用户态回归](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/tools/tests/test-cellular-service-state.py)
+- 旧 CoreTelephony 路径在基带仍搜索时即可返回 NR。仅当同一内核快照确认 USIM 为 `READY`、网络已注册且制式可映射时，适配才提供项目制式值。[用户态回归](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/blob/ba09261/tools/tests/test-cellular-service-state.py)
   - `currentRadioAccessTechnology` 优先采用快照中的合格制式，取不到时调用系统原方法。
   - `serviceCurrentRadioAccessTechnology` 优先返回系统原方法的非 `nil` 字典。原值为 `nil` 时才尝试用合格快照生成字典。
-- `CTCarrier.allowsVOIP` 描述运营商是否允许在其网络使用 VoIP，用户态修订保留系统原 getter。主 USIM 已选、等待 PIN1、QMI 就绪且 NAS 搜索的宿主回放确认原方法的 `false` 和 `true` 均可读回。宿主回归及隔离 arm64e 库构建和严格签名检查通过。真机尚待只更换该库复核载入和 getter 返回。普通电话仍按 §7 的 QMI、受控对端和双向音频判据验收。[用户态实现](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/userland/src/inject/inject_cellular.inc) · [宿主回归](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/tools/tests/test-cellular-service-state.py)
+- `CTCarrier.allowsVOIP` 描述运营商是否允许在其网络使用 VoIP，用户态修订保留系统原 getter。主 USIM 已选、等待 PIN1、QMI 就绪且 NAS 搜索的宿主回放确认原方法的 `false` 和 `true` 均可读回。宿主回归及隔离 arm64e 库构建和严格签名检查通过。真机尚待只更换该库复核载入和 getter 返回。普通电话仍按 §7 的 QMI、受控对端和双向音频判据验收。[用户态实现](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/blob/ba09261/userland/src/inject/inject_cellular.inc) · [宿主回归](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/blob/ba09261/tools/tests/test-cellular-service-state.py)
 - 10 项宿主检查、91 项 QMI 检查和 ARM64 整核链接均通过。用户态候选为 arm64e，ad hoc 签名通过。以 `c8f0b97` 发布辅助盘为基线，比对除卷根目录外的 738 个条目，只有 `libannibale-app.dylib` 被替换。
 - `189d036` 的真机载入轮只更换辅助盘。同次开机的唯一 `systemstatusd` 进程已映射该库。读回映射路径指向的文件，其 SHA-256 与候选一致，严格签名检查通过。
 - 该载入轮早期读到主、辅 GW 均未分配，NAS 为 `reg=2`。实机 CoreTelephony 方法返回值仍待验证，设备保持在健康的 iOS 桌面。
@@ -1444,7 +1444,7 @@ WDS 全程关闭，未取得逐订阅 NAS 或 DSD 读数。`cmcc-slot-one-late-r
 
 ### 9.27 CommCenter 注入库的运行时替换项
 
-`libannibale-bb.dylib` 由内核的 `exec_inject` 列表载入 CommCenter，随 `BB_INJECT=1` 默认启用。12 月 25 日用户授权把必需的部分写入[基带接管例外](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守)，允许范围以下表为准。源码为 [inject_bb.c](../../hackios-xnu-userland/userland/src/inject/inject_bb.c) 与 [inject_bb_cxx.cpp](../../hackios-xnu-userland/userland/src/inject/inject_bb_cxx.cpp)。
+`libannibale-bb.dylib` 由内核的 `exec_inject` 列表载入 CommCenter，随 `BB_INJECT=1` 默认启用。12 月 25 日用户授权把必需的部分写入[基带接管例外](../../AGENTS.md#6-根因定位与原生对齐约定)，允许范围以下表为准。源码为 [inject_bb.c](../../hackios-xnu-userland/userland/src/inject/inject_bb.c) 与 [inject_bb_cxx.cpp](../../hackios-xnu-userland/userland/src/inject/inject_bb_cxx.cpp)。
 
 **为什么需要。** iPhone 的蜂窝语音默认由基带处理音频，CommCenter 通过 QMI 服务与基带绑定媒体会话。K90 的 MPSS 不应答这类绑定请求，VoNR 的 RTP 由应用处理器上的 `avconferenced` 收发。
 

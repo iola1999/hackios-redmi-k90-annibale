@@ -28,8 +28,6 @@
 
 ✅ 支持　🟡 部分支持　❌ 暂不支持 / 不列入目标
 
-下表反映 `main` 分支当前进度。`v0.3.5` 之后合入的「K90 控制」应用、屏下指纹、红外遥控、NFC、天气本机签名与 APFS 写时复制可从源码构建体验，后续随新版本发布。
-
 ### 系统、存储与安全
 
 | 状态 | 功能 | 说明 |
@@ -121,9 +119,9 @@
 | 仓库 | 内容 | 分支 |
 |---|---|---|
 | [hackios-redmi-k90-annibale](https://github.com/iola1999/hackios-redmi-k90-annibale) | 本仓库：文档、脚本，以及三个子模块的版本 | `main` |
-| [hackios-xnu-kernel](https://github.com/iola1999/hackios-xnu-kernel) | XNU、loader、Metal 驱动 | `k90-port` |
-| [hackios-xnu-userland](https://github.com/iola1999/hackios-xnu-userland) | 用户态适配、镜像与图形工具 | `k90-port` |
-| [TrollStore](https://github.com/iola1999/TrollStore) | TrollStore 应用安装器与 `trollstorehelper`（iOS 26 / K90 移植分支） | `k90-port` |
+| [hackios-xnu-kernel-redmi-k90-annibale](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale) | XNU、loader、Metal 驱动（本地子模块目录 `hackios-xnu-kernel/`） | `k90-port` |
+| [hackios-xnu-userland-redmi-k90-annibale](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale) | 用户态适配、镜像与图形工具（本地子模块目录 `hackios-xnu-userland/`） | `k90-port` |
+| [TrollStore-redmi-k90-annibale](https://github.com/iola1999/TrollStore-redmi-k90-annibale) | TrollStore 应用安装器与 `trollstorehelper`（本地子模块目录 `TrollStore/`） | `k90-port` |
 | [hackios-mu-silicium](https://github.com/iola1999/hackios-mu-silicium) | loader 镜像里的 annibale UEFI（Mu-Silicium 副本，单独克隆） | `k90-port` |
 
 本项目基于 [OOSEX GANG](https://github.com/oosexgang) 的 HackiOS 内核与用户态仓库，感谢原作者开放 XNU 移植、loader、用户态适配和图形工具；UEFI 基于 [Project Silicium](https://github.com/Project-Silicium) 的 Mu-Silicium，原有许可证和版权声明保留在各仓库中。

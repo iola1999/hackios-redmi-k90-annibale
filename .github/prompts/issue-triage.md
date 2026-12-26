@@ -12,8 +12,8 @@
 
 ## 2. 检索与隐私红线
 
-- **严禁全仓递归检索**：遵守 [AGENTS.md §8](../../AGENTS.md#8-检索与大目录访问禁令必须遵守)，禁止在工作区根目录或 `out/`、`docs/progress/evidence/`、`docs/analysis/local/` 等大目录运行递归 `grep`/`rg`。查阅跟踪源码与文档只使用 `git -C <repo> grep -n '<literal>' -- <subdir>` 或定向读取单文件。
-- **隐私脱敏**：遵守 [AGENTS.md §3](../../AGENTS.md#3-隐私信息提交约束必须遵守)。若反馈正文或日志意外包含本机绝对路径、设备序列号、IMEI、IMSI、ICCID、MAC 地址、Wi-Fi 名称或认证凭据，回复中严禁原样复述，并在 `comment` 中提醒反馈者及时脱敏或删除原附件。
+- **严禁全仓递归检索**：遵守 [AGENTS.md §8](../../AGENTS.md#8-检索与大目录访问禁令)，禁止在工作区根目录或 `out/`、`docs/progress/evidence/`、`docs/analysis/local/` 等大目录运行递归 `grep`/`rg`。查阅跟踪源码与文档只使用 `git -C <repo> grep -n '<literal>' -- <subdir>` 或定向读取单文件。
+- **隐私脱敏**：遵守 [AGENTS.md §3](../../AGENTS.md#3-隐私信息提交约束)。若反馈正文或日志意外包含本机绝对路径、设备序列号、IMEI、IMSI、ICCID、MAC 地址、Wi-Fi 名称或认证凭据，回复中严禁原样复述，并在 `comment` 中提醒反馈者及时脱敏或删除原附件。
 
 ## 3. 上下文加载与核查入口
 

@@ -53,7 +53,7 @@ iOS 27.2.1（`24B156`）与 26.6.2 均仅提供 `arm64e` 共享缓存且保持 6
 
 ## 4. K90 未来升级的原生适配原则
 
-若后续正式启动 iOS 27 移植，必须严格遵守 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守)，不得将 `tiann/iDroid` 在 `cache.go` 中的 `dyld_shared_cache` 机器码补丁搬入 K90：
+若后续正式启动 iOS 27 移植，必须严格遵守 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定)，不得将 `tiann/iDroid` 在 `cache.go` 中的 `dyld_shared_cache` 机器码补丁搬入 K90：
 
 1. **内核 ABI 归位 XNU**：`_posix_spawnattr`、`SHARED_REGION_SIZE_ARM64`、8 个 BSD syscall、4 个 MIG 与 `lockdown_mode_state_public` 均在 XNU 内核补齐（或等待苹果公开 27 系列内核源码后整基线迁移）。
 2. **编解码能力归位原生硬件栈**：HEIF/HEVC 壁纸编码、60 fps `AverageNonDroppableFrameRate` 与 AirPlay 编码码控全部通过 Iris 硬件编码器与原生 VideoToolbox 插件（`/System/Library/VideoEncoders/`）满足，不通过补丁强改上层格式常量。

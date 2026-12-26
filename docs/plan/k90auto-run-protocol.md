@@ -97,7 +97,7 @@
 
 不需要停下的情形：
 
-- 启动测试轮前处于运行态、收尾态或复位后落到 B 槽 Android：`cycle.py` 与 `run-queue.sh` 自动通过 `oem stop`、`reboot` 加 `oem recovery` 或 `recover-loader.py`（在 40 秒内等 adb，确认唯一一台 B 槽 annibale 后经 LK `set_active a`）收敛回 loader 的 `idle` 状态。
+- 启动测试轮前处于运行态、收尾态或复位后落到对侧 Android 槽位：`cycle.py` 与 `run-queue.sh` 自动通过 `oem stop`、`reboot` 加 `oem recovery` 或 `recover-loader.py`（在 40 秒内等 adb，确认唯一一台 annibale 后经 LK 切回 HackiOS 所在槽位，脚本默认 B 槽回 A 槽 `set_active a`）收敛回 loader 的 `idle` 状态。
 - 开机约一秒就 panic 返回（early startup 的 UBSAN trap，或 `ml_get_max_cpu_number()` 断言）：`round-run.py` 把上次的 `run/` 移到 `run-attempt-<n>/` 重跑，`K90_PANIC_RETRY` 默认 3 次。
 - 快照缺一两份而收尾正常，本轮有效。单条 `getvar`／`oem log` 超时一次，可手动重试该命令，最多 2 次。
 

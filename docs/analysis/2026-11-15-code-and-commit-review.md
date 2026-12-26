@@ -58,13 +58,13 @@
 
 ## 5. 用户态注入、系统服务与原生契约问题（更早提交回溯）
 
-回溯审计用户态提交（`ab4123b`、`daf4d65`、`134708e`、`5fe5a43`、`01ccb72`）发现两类内存泄漏／文件竞争缺陷，以及若干尚未按 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守) 下线的存量方法交换代码。
+回溯审计用户态提交（`ab4123b`、`daf4d65`、`134708e`、`5fe5a43`、`01ccb72`）发现两类内存泄漏／文件竞争缺陷，以及若干尚未按 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定) 下线的存量方法交换代码。
 
 | 编号 | 类别 | 源码位置与提交 | 缺陷事实与收敛安排 | 状态 |
 |---|---|---|---|---|
 | UL-01 | 内存泄漏、并发写坏配置与废钩子 | [inject_sb26.c](../../hackios-xnu-userland/userland/src/inject/inject_sb26.c)、[inject_sb26_loc.inc](../../hackios-xnu-userland/userland/src/inject/inject_sb26_loc.inc)、[inject_posterboard.c](../../hackios-xnu-userland/userland/src/inject/inject_posterboard.c)（`ab4123b`、`01ccb72`） | `CFDataCreateWithBytesNoCopy` 返回 `NULL` 时泄漏 `malloc` 缓冲 `buf`；`sb26_ensure_chinese_preferences` 在 `SpringBoard`、`Preferences`、`lsd`、`wifid` 四进程构造函数中并发执行 `open(..., O_TRUNC)` 直写 `.GlobalPreferences.plist`，存在截断竞争导致既有配置丢失（须改用临时文件写入加 `rename` 原子替换并限定单进程初始化）；`inject_posterboard.c` 残留空操作 `mercury_cmdbuf_commit` 钩子 | 已修复（已随 Wave 1 批次提交） |
 | UL-02 | CoreFoundation／HID 资源泄漏 | [inject_touch.inc](../../hackios-xnu-userland/userland/src/inject/inject_touch.inc)、[input26_service.c](../../hackios-xnu-userland/userland/src/services/input26_service.c)（`134708e`、`daf4d65`） | `make_service` 与 `make_service_ext` 创建 `pair`、`pairs`、`name`、`CFNumber` 后未释放本地 `+1` 引用；重试失败或提前返回 `NULL` 时泄漏 `struct service`、`properties` 字典及失败轮次的 `IOHIDEventSystemClient` 与 `dispatch_queue` | 已修复（已随 Wave 1 批次提交） |
-| UL-03 | 存量方法交换与单应用环境变量 | [inject_sb26_airdrop.inc](../../hackios-xnu-userland/userland/src/inject/inject_sb26_airdrop.inc)、[inject_cellular.inc](https://github.com/iola1999/hackios-xnu-userland/blob/ba09261/userland/src/inject/inject_cellular.inc)、[inject_sb26_loc.inc](../../hackios-xnu-userland/userland/src/inject/inject_sb26_loc.inc)、[inject_app.c](../../hackios-xnu-userland/userland/src/inject/inject_app.c)（`ab4123b`、`daf4d65`、`5fe5a43`） | 存量代码对 `SFAirDropDiscoveryController`／`MRUMirroringController`／`AVOutputContext`（10 处）、`CTCarrier`／`CTTelephonyNetworkInfo`／`STTelephonyStatusDomainSIMInfo`（8 处）、`SBApplication`／`LSApplicationRecord` 图标标题（8 处）与 `-[WKPreferences init]` 使用方法交换，并在 `inject_app.c` 读取 `/annibale/etc/env/<progname>` 注入单应用环境变量；须分别随 `sharingd`／`mediaremoted`、`CommCenter`／`systemstatusd` 与 LaunchServices 原生契约补齐后逐项移除 | 归入 [ENG-07](../backlog/engineering.md)、[P13](../backlog/platform.md)、[P17](../backlog/platform.md) |
+| UL-03 | 存量方法交换与单应用环境变量 | [inject_sb26_airdrop.inc](../../hackios-xnu-userland/userland/src/inject/inject_sb26_airdrop.inc)、[inject_cellular.inc](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/blob/ba09261/userland/src/inject/inject_cellular.inc)、[inject_sb26_loc.inc](../../hackios-xnu-userland/userland/src/inject/inject_sb26_loc.inc)、[inject_app.c](../../hackios-xnu-userland/userland/src/inject/inject_app.c)（`ab4123b`、`daf4d65`、`5fe5a43`） | 存量代码对 `SFAirDropDiscoveryController`／`MRUMirroringController`／`AVOutputContext`（10 处）、`CTCarrier`／`CTTelephonyNetworkInfo`／`STTelephonyStatusDomainSIMInfo`（8 处）、`SBApplication`／`LSApplicationRecord` 图标标题（8 处）与 `-[WKPreferences init]` 使用方法交换，并在 `inject_app.c` 读取 `/annibale/etc/env/<progname>` 注入单应用环境变量；须分别随 `sharingd`／`mediaremoted`、`CommCenter`／`systemstatusd` 与 LaunchServices 原生契约补齐后逐项移除 | 归入 [ENG-07](../backlog/engineering.md)、[P13](../backlog/platform.md)、[P17](../backlog/platform.md) |
 
 ## 6. 构建编排、自动化脚本与无效单测问题
 
@@ -95,4 +95,4 @@
 - 构建工具与注入钩子下线事项归入 [ENG-07](../backlog/engineering.md)（剩余注入钩子原生化）与 [ENG-22](../backlog/engineering.md)（用户态等价检查覆盖 `root/` 中的签名副本）。
 - `wave1-r4` 系列新发现的图形问题归入 [G18](../backlog/graphics.md)（打开设置时约 1 秒的半屏黑色窗口）与 [G19](../backlog/graphics.md)（MapKit 快照服务的渲染目标用途与重叠拷贝）。
 
-按 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守) 执行后续批次提交前审查时，主负责人固定核对四项硬指标：全量 `git diff` 无空壳桩函数与公开标志位污染、内核函数单次栈帧远低于 16 KiB 且共享内存输入具备 64 位无符号防回绕校验、增量构建脚本在修改任一 `.h`／`.inc` 后实测触发重新编译、新增测试实际编译链接被测实现且真机验收后保持在 iOS 桌面运行态。
+按 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定) 执行后续批次提交前审查时，主负责人固定核对四项硬指标：全量 `git diff` 无空壳桩函数与公开标志位污染、内核函数单次栈帧远低于 16 KiB 且共享内存输入具备 64 位无符号防回绕校验、增量构建脚本在修改任一 `.h`／`.inc` 后实测触发重新编译、新增测试实际编译链接被测实现且真机验收后保持在 iOS 桌面运行态。

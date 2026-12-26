@@ -2,7 +2,7 @@
 
 本文件给出 K90 上三种引导目标之间切换的固定命令与成功判据，耗时取自 2026-10-28 至 10-29 的实测。设备序列号通过环境变量 `ANDROID_SERIAL` 提供，loader 固定用 `xnuloader`；同一设备的命令串行执行。
 
-槽位假设：本项目的脚本按「Android 在 B 槽、loader 写在 A 槽的 boot 分区」编写。`tools/k90auto/cycle.py`、`tools/k90auto/reboot-lk.py`、`tools/k90auto/recover-loader.py` 固定执行 `set_active a`，`recover-loader.py` 还断言 Android 的 `ro.boot.slot_suffix` 为 `_b`。下文命令按这个布局写；Android 在 A 槽的设备需要对调命令里的 a／b，并修改这些脚本。
+槽位说明：HackiOS（`<hackios_slot>`）与 Android（`<android_slot>`）可位于 A／B 任一槽位。当前自动化脚本（`tools/k90auto/cycle.py`、`reboot-lk.py`、`recover-loader.py`）默认按「HackiOS 在 A 槽、Android 在 B 槽」编写（固定执行 `set_active a`，`recover-loader.py` 断言 Android `ro.boot.slot_suffix` 为 `_b`）；下文中具体 `a`／`b` 示例以此布局为例，Android 在 A 槽时对调 `a`／`b` 并同步调整脚本。
 
 ## 1. 先判当前身份
 
@@ -22,13 +22,13 @@
 | 起点 → 目标 | 命令 | 成功判据 | 实测耗时 |
 |---|---|---|---|
 | Android → LK | `adb -s "${ANDROID_SERIAL}" reboot bootloader` | `fastboot devices` 出现该序列号，`getvar product` 返回 `annibale` | 8～11 秒 |
-| LK → Android | `fastboot -s "${ANDROID_SERIAL}" set_active b`，再 `reboot` | USB 断开后重新枚举，`adb -s "${ANDROID_SERIAL}" get-state` 返回 `device`；`sys.boot_completed=1` | 15～19 秒 |
-| LK → loader | `set_active a`，再 `reboot` | `fastboot devices` 出现 `xnuloader`，`getvar result` 返回 `idle`，`getvar ramdisk-state` 返回 `idle 0 0 0` | 17 秒 |
+| LK → Android | `fastboot -s "${ANDROID_SERIAL}" set_active <android_slot>`，再 `reboot` | USB 断开后重新枚举，`adb -s "${ANDROID_SERIAL}" get-state` 返回 `device`；`sys.boot_completed=1` | 15～19 秒 |
+| LK → loader | `set_active <hackios_slot>`，再 `reboot` | `fastboot devices` 出现 `xnuloader`，`getvar result` 返回 `idle`，`getvar ramdisk-state` 返回 `idle 0 0 0` | 17 秒 |
 | loader → LK | `python3 tools/k90auto/reboot-lk.py <新目录> --payload hackios-xnu-kernel/out/ios26-resume/reboot-lk-prepare/annibale-reboot-lk-prepare.bin --sha256 6b81e800ae789cf30adbaaa9c98768012e264c66a4e56110c6449cecf93fb7d7 --serial "${ANDROID_SERIAL}"` | 工具输出 `LK FASTBOOT verified on slot <a\|b>`，`result.json` 的 `lk_entered` 为真 | 8 秒 |
 | loader 复位（PSCI） | `fastboot -s xnuloader reboot` | 先断开约 10 秒，再重新枚举为 `xnuloader`，`result` 返回 `idle`，`ramdisk-state` 返回 `idle 0 0 0` | 11 秒 |
 
 - 在 LK 中使用 `set_active` 选择目标槽，再执行 `reboot`。LK 的 `set_active` 同步更新 GPT 活动槽和 UFS Boot LUN。
-- 切到 A 槽前先核对 B 槽可用：`slot-successful:b=yes`、`slot-unbootable:b=no`。`reboot-lk.py --return-loader` 会自动检查这两个量，手工切槽时须自行核对。
+- 切到 `<hackios_slot>` 前先核对对侧 Android 槽位可用：`slot-successful:<android_slot>=yes`、`slot-unbootable:<android_slot>=no`。`reboot-lk.py --return-loader` 会自动检查这两个量（脚本默认 `b`），手工切槽时须自行核对。
 - 从 loader 回 Android，使用开机菜单的「Boot Android」，或在 loader 处于空闲状态且常驻区为空后执行 `fastboot -s xnuloader oem android`。内核提交 `c755e776` 起，这两个入口共用切槽逻辑。loader 更新 LUN 4 和 LUN 0 的 GPT，再写入并回读目标 UFS Boot LUN。写入或校验失败时留在 loader Fastboot。
 - 旧版 loader 切槽只更新 GPT。2026-11-20 真机复现活动槽已变为 B，LK 仍报告 `LoadImageAndAuth Fail`。已进入 LK 的设备可以用 `set_active b` 同步 Boot LUN，再 `reboot` 恢复 Android。修正版从 A 槽启动后以 `oem android` 通过验证，Android 启动完成且 UFS Boot LUN 为 2。
 - 从运行中的 iOS 退回驻留 loader：除主机执行 `fastboot -s xnuloader oem stop` 外，也可在触摸屏五指同时按住 1.5 秒（`annibale_input.c` 的 `EXIT_FINGERS=5`、`EXIT_HOLD_MS=1500`），内核依次调用 `annibale_var_save_on_return()` 同步 `/private/var`、`annibale_wifi_stop()` 停止 Wi-Fi，再经 `loader_return_by_gesture()` 退回 `xnuloader`（`getvar result` 返回 `returned ...`）。内核 `3cf5f17f` 起，五指只在 USB 链路连着电脑时生效（DWC3 `DCTL.RUN_STOP` 置位且 `DSTS` 链路状态为 0），否则忽略；开机后再插的线不会建立链路，见[开机后插线无法连接](../analysis/2026-12-11-usb-hotplug-after-boot.md)。
@@ -38,7 +38,7 @@
 
 ## 3. 一次进 loader 的最短序列
 
-从 Android 出发，四条命令、约 30 秒：
+从 Android 出发，四条命令、约 30 秒（下面以 HackiOS 在 `a` 槽、Android 在 `b` 槽为例，反向布局请替换为 `set_active b`）：
 
 ```sh
 adb -s "${ANDROID_SERIAL}" reboot bootloader
@@ -52,12 +52,12 @@ fastboot -s "${ANDROID_SERIAL}" reboot
 ## 4. 常见问题与注意事项（均为实测）
 
 1. LK `fastboot boot <handoff payload>` 无法启动 loader。2026-10-28 两次实测命令均返回 `Booting OKAY`，之后 80 与 90 秒内 `xnuloader` 从未枚举，`result`／`build-id`／`ramdisk-state` 均返回 `GetVar Variable not found`。命令返回 OKAY 不能说明 loader 已驻留，判别只看 `fastboot devices` 与这三个变量。
-   - 完整的 loader 镜像（BootShim、FD、XNUP、DTB）可以 `fastboot boot`：2026-10-31 实测 18 秒后 `xnuloader` 枚举，不刷 `boot_a`，也不扣 `slot-retry-count:a`，见[开机次序与性能记录](../progress/2026-10-31-boot-order-and-performance.md) §5。`cycle.py` 的检查点经 `recover-loader.py` 读取 `LOADER_IMAGE`，设置该变量时临时启动指定的完整镜像，未设置时重启进入 A 槽镜像，参数见[真机调试手册 §1](device-test-playbook.md#1-槽位假设与当前启动方式)。
+   - 完整的 loader 镜像（BootShim、FD、XNUP、DTB）可以 `fastboot boot`：2026-10-31 实测 18 秒后 `xnuloader` 枚举，不刷 `boot_<hackios_slot>`，也不扣槽位重试计数，见[开机次序与性能记录](../progress/2026-10-31-boot-order-and-performance.md) §5。`cycle.py` 的检查点经 `recover-loader.py` 读取 `LOADER_IMAGE`，设置该变量时临时启动指定的完整镜像，未设置时重启进入 HackiOS 所在槽位镜像，参数见[真机调试手册 §1](device-test-playbook.md#1-槽位假设与当前启动方式)。
 2. 对未枚举的序列号发送 `fastboot -s xnuloader getvar …` 会挂住。该客户端进入 `< waiting for xnuloader>` 并可能成为后台作业，与其他 fastboot 客户端并发时会把 USB 命令通道阻塞。枚举一律用 `fastboot devices`。
 3. LK 的 `reboot` 在目标槽被标为不可引导时无效。实测 `slot-unbootable:b=yes` 时 `reboot` 返回 `OKAY` 而设备仍停在 LK；`set_active b` 会清除这个标志（读回 `slot-unbootable:b=no`），`set_active a` 同样清除 A 槽。判断是否真的复位看 USB 是否断开：`ioreg` 250 毫秒采样能看到设备消失再重现，仅靠命令返回值判断不出来。
-4. 早期 loader 的 `slot-retry-count:a` 每执行一轮扣 2 次，约三轮后归 0，LK 随即把 A 槽标成不可引导并回退 B 槽 Android。该版本经 loader 启动 iOS 不写成功引导记录，`slot-successful:a` 始终是 `no`，计数器持续递减，与 panic 无关。`set_active a` 把计数重置为 7 并把 `slot-unbootable:a` 清回 `no`。
-   - 当前启动测试轮前由 [`cycle.py`](../../tools/k90auto/cycle.py) 的 `slot_preflight()` 读取重试次数，低于 3 时经 `reboot-lk.py` 和 `recover-loader.py` 进入 LK，执行 `set_active a` 并读回 7；`round-run.py` 只在设备处于 LK 时读这个计数，低于 3 时重置。
-   - 显式指定 `LOADER_IMAGE` 或设置 `CYCLE_CHECKPOINT=1` 也会执行检查点，需要 `ANDROID_SERIAL`。手工操作先读取实际重试次数，低于 3 时在 LK 执行 `set_active a`。
+4. 早期 loader 的 `slot-retry-count:<hackios_slot>` 每执行一轮扣 2 次，约三轮后归 0，LK 随即把该槽标成不可引导并回退对侧 Android 槽位。该版本经 loader 启动 iOS 不写成功引导记录，`slot-successful:<hackios_slot>` 始终是 `no`，计数器持续递减，与 panic 无关。`set_active <hackios_slot>` 把计数重置为 7 并把 `slot-unbootable:<hackios_slot>` 清回 `no`。
+   - 当前启动测试轮前由 [`cycle.py`](../../tools/k90auto/cycle.py) 的 `slot_preflight()` 读取重试次数，低于 3 时经 `reboot-lk.py` 和 `recover-loader.py` 进入 LK，执行 `set_active <hackios_slot>`（脚本默认 `a`）并读回 7；`round-run.py` 只在设备处于 LK 时读这个计数，低于 3 时重置。
+   - 显式指定 `LOADER_IMAGE` 或设置 `CYCLE_CHECKPOINT=1` 也会执行检查点，需要 `ANDROID_SERIAL`。手工操作先读取实际重试次数，低于 3 时在 LK 执行 `set_active <hackios_slot>`。
 5. 安卓侧点屏不能用 `input keyevent`。adb shell 缺 `INJECT_EVENTS`，会抛 `SecurityException`；用 `svc power stayon usb` 能把屏幕点亮。`screencap` 全黑先看 `mWakefulness` 与 `Display State`，两者都是 OFF 时黑屏来自休眠，与面板无关。
 6. `reboot-lk.py` 的 `--payload` 必须是 prepare 载荷。误传轮次载荷时，工具 `stage` 后把内核重新启动了一次并停在 `hung-held`，报 `Probe return timed out; reboot not sent`；那次引导的日志是 `Process 1 exec of /sbin/launchd failed, errno 2`（历史启动路径缺少常驻系统盘）。
 7. `boot_a` 分区尾部残留 `AVBf` 页脚且偏移 `0x022b9000` 的 `AVB0` 块被覆盖时，LK 执行 `set_active a && reboot` 会在第 1 次引导立即将 `boot_a` 标为 `unbootable` 并回退 B 槽 Android：
@@ -86,7 +86,7 @@ fastboot -s "${ANDROID_SERIAL}" reboot
 
 - 命令：`fastboot -s xnuloader reboot`。annibale 上 loader 的 `reboot` 分支一律调用 `psci_reset_attempt()`（`xnuloader/loader_06_usb_entry.inc`），该调用返回时 `result` 记为 `reset-failed`。
 - 判据：`fastboot devices` 先变空、随后重新列出 `xnuloader`，再读 `getvar result` 得 `idle`、`getvar ramdisk-state` 得 `idle 0 0 0`。`run-auto.py` 的 `reboot.json` 记 `off_seen: true`、`mode: loader`，实测断开到重新可用 16.9～17.8 秒。
-- 适用：一轮跑完或内核停住后，把设备带回可再用的 loader。`run-auto.py` 每轮收尾做的就是这一种，复位后启动的是 A 槽 `boot_a` 里刷着的 loader。
+- 适用：一轮跑完或内核停住后，把设备带回可再用的 loader。`run-auto.py` 每轮收尾做的就是这一种，复位后启动的是 HackiOS 所在槽位（`boot_<hackios_slot>`）里刷着的 loader。
 
 ### 5.2 宿主冷复位
 
@@ -96,18 +96,18 @@ fastboot -s "${ANDROID_SERIAL}" reboot
 
 ### 5.3 走 LK 的整轮重启
 
-- 命令：安卓侧 `adb reboot bootloader` → LK 侧 `fastboot -s "${ANDROID_SERIAL}" set_active a` → `fastboot -s "${ANDROID_SERIAL}" reboot`（或 `fastboot boot <完整 loader 镜像>`）；从 loader 出发时先用 `tools/k90auto/reboot-lk.py` 进入 LK。
+- 命令：安卓侧 `adb reboot bootloader` → LK 侧 `fastboot -s "${ANDROID_SERIAL}" set_active <hackios_slot>` → `fastboot -s "${ANDROID_SERIAL}" reboot`（或 `fastboot boot <完整 loader 镜像>`）；从 loader 出发时先用 `tools/k90auto/reboot-lk.py` 进入 LK。
 - 判据：LK 侧 `getvar product` 得 `annibale`、`current-slot` 与切换后一致；进入 loader 后 `result: idle` 加 `ramdisk-state: idle 0 0 0`；回到安卓后 `adb` 出现 `device`、`sys.boot_completed=1`。
 - 实测耗时：安卓到 LK 8～11 秒、LK 到 loader 17 秒、loader 到 LK 8 秒、LK 到安卓 15～19 秒。
-- 适用：恢复 A 槽重试次数（§4 第 4 条），以及启动一个没有刷进 `boot_a` 的 loader（§4 第 1 条）。`cycle.py` 的检查点就是这一种。
+- 适用：恢复 HackiOS 所在槽位重试次数（§4 第 4 条），以及启动一个没有刷进 `boot_<hackios_slot>` 的 loader（§4 第 1 条）。`cycle.py` 的检查点就是这一种。
 
 ## 6. 连续启动测试轮
 
-无人值守的硬约束见 [AGENTS.md](../../AGENTS.md) 第 5 节：启动测试轮与收尾均收敛到 `getvar product` 为 `xnuloader` 且 `getvar result` 为 `idle`，序列号必须能原样读出，A 槽重试有预算，一个批次最多 3 轮。设备从 USB 整个消失的形态与处置见 [USB 恢复经验](../analysis/2026-10-25-usb-recovery-lessons.md) 第 4 节。
+无人值守的硬约束见 [AGENTS.md](../../AGENTS.md) 第 5 节：启动测试轮与收尾均收敛到 `getvar product` 为 `xnuloader` 且 `getvar result` 为 `idle`，序列号必须能原样读出，HackiOS 所在槽位重试有预算，一个批次最多 3 轮。设备从 USB 整个消失的形态与处置见 [USB 恢复经验](../analysis/2026-10-25-usb-recovery-lessons.md) 第 4 节。
 
 `cycle.py` 已把启动测试轮前后的收敛与核对写进脚本：
 
-- 启动测试轮前由 `ensure_loader_idle()` 调用 `recover-loader.py`。共享入口保存运行态停止后的终态日志，并按 `LOADER_IMAGE` 选择经 LK 或 B 槽 Android 返回完整调试镜像；收尾态保留原常驻 RAM。重新枚举后执行 `oem recovery`，最终要求精确列出一个 `xnuloader`、`product=xnuloader`、`result` 完整返回 `idle` 或 `idle 0 0`，且 `ramdisk-state=idle 0 0 <window>`。已确认 idle 的 loader 可清除尚未使用的常驻启动卷，随后重新核验。
+- 启动测试轮前由 `ensure_loader_idle()` 调用 `recover-loader.py`。共享入口保存运行态停止后的终态日志，并按 `LOADER_IMAGE` 选择经 LK 或对侧 Android 槽位返回完整调试镜像；收尾态保留原常驻 RAM。重新枚举后执行 `oem recovery`，最终要求精确列出一个 `xnuloader`、`product=xnuloader`、`result` 完整返回 `idle` 或 `idle 0 0`，且 `ramdisk-state=idle 0 0 <window>`。已确认 idle 的 loader 可清除尚未使用的常驻启动卷，随后重新核验。
 - 显式指定 `LOADER_IMAGE` 或设置 `CYCLE_CHECKPOINT=1`（配合 `ANDROID_SERIAL`）时执行检查点（§5.3）。
 - 载荷、辅助盘、启动卷的身份由 `make-payload.py`、`run-auto.py` 按 `manifest.json` 的 SHA-256 核对，不符就拒跑。实际载荷参数固定包含 `rootdev=md0 root_apfs=ufs_darwin ufs=2 ufs_native=1`。上传顺序为 payload、`oem ramdisk`、启动卷；运行前核对接收长度与内存窗口。
 - 轮次结束后再经 `ensure_loader_idle()` 收敛并核对 loader 状态，软件恢复失败以非零退出。

@@ -70,7 +70,7 @@
 - 周期采样配合区间峰值和状态转换计数；频率请求、协议应答、软件档位和实际时钟分别报告。统计脚本先用已知日志核对字段与单位，零个异常只在有效样本存在时有意义。
 - 地址分析用本轮实际运行的二进制。短暂故障在运行期间保存快照并记主机单调时间，一次请求超时只说明该请求未在限时内完成。`sort -u` 后是文本序，带时间语义的序列按 `tl:` 等锚点重建时间轴。
 - 一行日志先读产生它的代码再推断含义：`NOT_RUNNING hung-held` 只在 `getvar result` 不为 `running` 时打印，`hung-held` 是 loader 那一刻的应答，据字面推断「启动测试轮时设备停在 hung-held」是错的。转述别人的结论时标明推断部分。
-- 枚举类命令输出不截断：`adb devices | tail -2` 会漏掉第二台设备。搜索遵守 [AGENTS.md §8](../../AGENTS.md#8-检索与大目录访问禁令必须遵守) 的检索约束，实测见[运行规则 §4](k90auto-run-protocol.md#4-轮次目录与固定收尾)。
+- 枚举类命令输出不截断：`adb devices | tail -2` 会漏掉第二台设备。搜索遵守 [AGENTS.md §8](../../AGENTS.md#8-检索与大目录访问禁令) 的检索约束，实测见[运行规则 §4](k90auto-run-protocol.md#4-轮次目录与固定收尾)。
 
 ## 5. 用状态和资源归属理解设备行为
 
@@ -91,7 +91,7 @@ Android、LK fastboot、fastbootd、驻留 loader 和 XNU 是不同的执行环�
 ### 缓冲和镜像都有生命周期
 
 - `oem log`、`oem screenshot` 准备数据，`get_staged` 读最近一次准备的内容，要成对、串行执行。内核正常返回后先取 `result` 再读已合并日志，额外调 `oem log` 会重新生成内容。
-- 启动卷 `flashboot.apfs` 用作 `md0`，本轮构建为 4 MiB；辅助盘 `root.apfs` 用作 `md1` 挂到 `/annibale`。`init` 从 UFS `darwin` 挂载系统卷并切根。自动流程依次上传 payload、执行 `oem ramdisk`、上传启动卷，再核对长度与内存窗口。该路径已通过真机临时启动、写入 `boot_a` 和正常重启验证，见[根文件系统说明](../analysis/rootfs-strategy.md)。
+- 启动卷 `flashboot.apfs` 用作 `md0`，本轮构建为 4 MiB；辅助盘 `root.apfs` 用作 `md1` 挂到 `/annibale`。`init` 从 UFS `darwin` 挂载系统卷并切根。自动流程依次上传 payload、执行 `oem ramdisk`、上传启动卷，再核对长度与内存窗口。该路径已通过真机临时启动、写入 HackiOS 所在槽位 `boot` 分区和正常重启验证，见[根文件系统说明](../analysis/rootfs-strategy.md)。
 - 主机超时后设备端 USB DMA 请求可能还没结束，只有匹配的终止通知才能解除缓冲归属，见 [USB 恢复经验](../analysis/2026-10-25-usb-recovery-lessons.md)。
 - 电源投票值先分清是本方请求、聚合状态还是实际供给（ARC 读数只描述 DRV2 的请求）；读完只清理本轮新增的控制位。
 
@@ -106,7 +106,7 @@ Android、LK fastboot、fastbootd、驻留 loader 和 XNU 是不同的执行环�
 
 ## 6. 存储安全取决于所有权和时间
 
-- `boot_a` 用于实验，B 槽保留 Android，两槽共用 userdata。原始块写入绕过文件系统分配，剩余容量、尾部全零或 Android 能开机都不能确认某段空间可写；写入前核对区段所有权、逻辑块大小、起始偏移和长度。
+- 一侧槽位的 `boot` 分区用于 HackiOS（loader），对侧槽位保留 Android，两槽共用 userdata。原始块写入绕过文件系统分配，剩余容量、尾部全零或 Android 能开机都不能确认某段空间可写；写入前核对区段所有权、逻辑块大小、起始偏移和长度。
 - 备份只覆盖采集时刻和指定范围：既有分区备份不含 `super`、`userdata`。备份数据说明在本地的 `annibale-backup/`。
 - 系统卷位于 UFS `darwin` 分区，`root_apfs=ufs_darwin ufs=2 ufs_native=1` 请求内核按需读取；部署前核对分区与镜像，见[根文件系统说明](../analysis/rootfs-strategy.md)。`oem logwrite` 在缺少日志分区时会覆盖 `boot_a` 开头，诊断入口与常规读操作分别审阅。
 
@@ -148,7 +148,7 @@ Android、LK fastboot、fastbootd、驻留 loader 和 XNU 是不同的执行环�
 - 派出子任务时写清实际输入、最后通过的步骤、首个失败动作、允许改的文件和交付要求；交付包含源码位置、实际修改、验证范围和未确认项。整合时统一选定文件版本、构建和上机，再查跨模块的单位、布局和生命周期。
 - 历史记录与当前脚本冲突，先核对时间和实际行为。前提被推翻时，建立在它上面的建议一并撤回，并逐处标明已按它写下的产物。
 - 子任务基于静态分析给出的「推断」必须带上机判据，真机读数推翻时立即回退。2026-11-29 后摄马达按「上电位置非 0 会撞止点」的推断改为先写 0，结果这颗双向驱动芯片的 0 是反向满电流，咔嗒反而更重；之后改为先读回寄存器、按读数决定走法。
-- loader 改动先经 LK 临时启动验证，通过后重新封装并刷入 `boot_a`：读出手机现有 `boot_a`，只替换 XNUP 容器里的 `loader.efi`，其余条目逐字节核对一致。内核和用户态继续每轮经 USB 启动，不刷写。只靠临时启动时，任何一次经 `boot_a` 的复位都会换回旧 loader，曾因此丢失触觉需要的设备树参数而误判。
+- loader 改动先经 LK 临时启动验证，通过后重新封装并刷入 HackiOS 所在槽位的 `boot` 分区（`boot_<slot>`）：读出手机现有对应分区，只替换 XNUP 容器里的 `loader.efi`，其余条目逐字节核对一致。内核和用户态继续每轮经 USB 启动，不刷写。只靠临时启动时，任何一次经该槽位的复位都会换回旧 loader，曾因此丢失触觉需要的设备树参数而误判。
 - 重写远端可达历史（force push、删除远端分支或标签、改写已推送的提交）前停下等用户确认，说明将覆盖什么、内容保全怎么验证、误覆盖后的恢复路径。
 - **子 Agent 与团队成员模型选择**：派发复杂排查、反汇编分析、内核／驱动编码或团队成员任务时，指定使用高能力模型（`inherit`／Gemini 4 Argon 或 `pro`）。Claude Code 会话按难度选模型：`fable` 只用于极难问题的根因排查（固件协议、跨原生框架契约推断），每批至多一到两个任务并限定范围与交付物；`opus` 用于单服务反汇编定因、驱动修复与方案实现；`sonnet` 用于简单代码编写、批量文档整理与按固定脚本执行的设备操作（设备操作仍由唯一 `device` 成员串行执行）。
 
@@ -172,7 +172,7 @@ Android、LK fastboot、fastbootd、驻留 loader 和 XNU 是不同的执行环�
 | AIR 前端与 Mesa 补丁 | `hackios-xnu-userland/tools/air/check.sh`；库用 `tools/k90auto/build-air.py` 编译，它在源码与构建树不一致时拒绝编译 |
 | 用户态启动、注入库与服务 | `python3 tools/run-host-tests.py hackios-xnu-userland` |
 | 发布脚本 | `python3 tools/release/test-localfiles.py` |
-| 改名与路径 | 用 `git ls-files` 取得文件清单后逐个扫描，遵守 [AGENTS.md §8](../../AGENTS.md#8-检索与大目录访问禁令必须遵守) 禁止目录递归检索的约定 |
+| 改名与路径 | 用 `git ls-files` 取得文件清单后逐个扫描，遵守 [AGENTS.md §8](../../AGENTS.md#8-检索与大目录访问禁令) 禁止目录递归检索的约定 |
 
 新增或修改的主机测试遵守下列约定。
 

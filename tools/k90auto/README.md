@@ -2,12 +2,12 @@
 
 这组脚本在没有人操作手机的情况下完成一轮桌面测试：启动带 GPU 加速的 iOS 26，自动解锁、执行一段固定的点按和滑动，截图并拉取日志，结束后复位回 loader，再汇总帧率、温度、CPU 档位和渲染错误。日常入口是 `cycle.py`（第 8 节）；第 3 节是按目录排队的方式。设备操作的约束见 [AGENTS.md](../../AGENTS.md) 第 5 节，命令细节见[真机调试手册](../../docs/plan/device-test-playbook.md)。
 
-槽位假设：这些脚本按「Android 在 B 槽、loader 写在 A 槽的 boot 分区」编写。`cycle.py`、`reboot-lk.py`、`recover-loader.py` 固定执行 `set_active a`，`recover-loader.py` 还断言 Android 的 `ro.boot.slot_suffix` 为 `_b`。Android 在 A 槽的设备需要对调命令里的 a／b，并修改这些脚本。
+槽位说明：HackiOS 与 Android 可位于 A／B 任一槽位；本组脚本目前默认按「HackiOS（loader）在 A 槽、Android 在 B 槽」编写（`cycle.py`、`reboot-lk.py`、`recover-loader.py` 默认执行 `set_active a`，`recover-loader.py` 断言 Android `ro.boot.slot_suffix` 为 `_b`）。Android 在 A 槽的设备需对调命令里的 `a`／`b`，并同步调整这些脚本。
 
 ## 1. 前提与产物位置
 
-- 设备通过 USB 连接主机；`cycle.py` 自动将独立运行态、收尾态或 B 槽 Android 收敛到驻留 loader 的 `idle` 状态（`fastboot -s xnuloader getvar result` 输出 `result: idle`）。同一设备一次只跑一个队列。
-- 驻留双启动 loader 位于 `boot_a`（`hackios-xnu-kernel/out/boot-a-ios.img`），构建见 [annibale UEFI 与 loader 镜像构建](../../docs/analysis/annibale-uefi-build.md)，刷写见[真机调试手册 §3](../../docs/plan/device-test-playbook.md#3-安装驻留-loader)。
+- 设备通过 USB 连接主机；`cycle.py` 自动将独立运行态、收尾态或对侧 Android 槽位收敛到驻留 loader 的 `idle` 状态（`fastboot -s xnuloader getvar result` 输出 `result: idle`）。同一设备一次只跑一个队列。
+- 驻留双启动 loader 刷写在 HackiOS 所在槽位的 `boot` 分区（本地默认产物 `hackios-xnu-kernel/out/boot-a-ios.img`），构建见 [annibale UEFI 与 loader 镜像构建](../../docs/analysis/annibale-uefi-build.md)，刷写见[真机调试手册 §3](../../docs/plan/device-test-playbook.md#3-安装驻留-loader)。
 - 主机需要 Python 3.12 或更新版本、`adb`、`fastboot`；截图转换需要 `ffmpeg`，截图统计需要 NumPy。
 - 输出目录默认是 `docs/progress/evidence/k90auto`（Git 忽略），可用 `K90_EVIDENCE` 改。一轮的目录是 `kernel-<内核名>-<标签>/`，含 `manifest.json` 和 `run/`（`s###.log` 日志快照、截图、`commands.jsonl`、`reboot.json`、`tour.json`）。
 - `run-auto.py` 按 `manifest.json` 校验载荷、辅助盘与启动卷的大小和 SHA-256，核对载荷实际启动参数；要求 loader 报告 `ramdisk-protocol: 1` 且常驻区为空。这里的常驻启动区只接收不超过 64 MiB 的 `flashboot.apfs` 引导卷，系统卷和可变数据都不放入该区域。`EXPECT_PAYLOAD_SHA256`、`EXPECT_ROOT_SHA256`、`EXPECT_BOOT_SHA256` 可再指定期望值，build-id 记入 `reboot.json`。
@@ -17,7 +17,7 @@
 
 - 系统盘 `hackios-xnu-userland/userland/system26.apfs`：构建见[开发指南](../../docs/development.md) §6，磁盘部署见[双系统分区与持久化部署手册](../../docs/plan/dual-boot-setup.md)。
 - 启动卷 `hackios-xnu-userland/userland/flashboot.apfs`：在 `hackios-xnu-userland/userland/` 执行 `FLASHBOOT=1 FLASHBOOT_ONLY=1 CRYPTEXES=flash bash build.sh`，只编译 `stage0` 并生成小型 APFS 启动卷。系统卷从 UFS 挂载，切根路径与待完成的真机验收见[根文件系统说明](../../docs/analysis/rootfs-strategy.md)。
-- iOS 26 内核（12377 线）从头构建按[内核仓库说明](../../hackios-xnu-kernel/README.md)（[GitHub](https://github.com/iola1999/hackios-xnu-kernel/blob/k90-port/README.md)）§2，构建完执行 `python3 tools/k90auto/register-kernel.py 12377-<名字>`：内核复制为 `hackios-xnu-kernel/out/xnu12377-<名字>.bin`，记录写进 `kernel-12377-<名字>/kernel.json`，`cycle.py --kernel 12377-<名字>` 和 `make-payload.py` 从这份记录取内核并核对哈希。默认内核记录名见 [`cycle.py`](cycle.py) 的 `KERNEL`，新环境先登记本地构建，再用 `--kernel` 指定。
+- iOS 26 内核（12377 线）从头构建按[内核仓库说明](../../hackios-xnu-kernel/README.md)（[GitHub](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/blob/k90-port/README.md)）§2，构建完执行 `python3 tools/k90auto/register-kernel.py 12377-<名字>`：内核复制为 `hackios-xnu-kernel/out/xnu12377-<名字>.bin`，记录写进 `kernel-12377-<名字>/kernel.json`，`cycle.py --kernel 12377-<名字>` 和 `make-payload.py` 从这份记录取内核并核对哈希。默认内核记录名见 [`cycle.py`](cycle.py) 的 `KERNEL`，新环境先登记本地构建，再用 `--kernel` 指定。
 - iOS 26 内核在 Mac 上增量构建：在 `hackios-xnu-kernel/` 下按上一版 `kernel-12377-<名字>/kernel.json` 里 `build.command` 记录的命令执行 `xnu26/build-macos.sh`（`KERNEL_UUID` 换新值）。实际构建树由 [`xnu26/env-macos.sh`](../../hackios-xnu-kernel/xnu26/env-macos.sh) 的 `XNU26_SRC` 选择，`build-macos.sh` 自动同步 `xnu/files/` 的改动。完成后用 `register-kernel.py 12377-<名字> <实际构建树>` 复制产物并登记新的 `kernel.path`、`kernel.bytes`、`kernel.sha256`，`make-payload.py` 从这份记录取内核并核对哈希。
 - AIR 库：`build-air.py` 是唯一的构建入口，先把 `hackios-xnu-userland/tools/mesa/air/` 的源码复制进 arm64e 构建树再编译、签名，记录写在 `out/ios26-resume/mesa-arm64e/air-build-record.json`；`--check` 只核对。构建树由 `setup-mesa-arm64e.py` 建立，步骤见 [arm64e 用户态构建 §6](../../docs/analysis/2026-10-28-arm64e-userland-build-path.md#6-构建树从仓库重建)。
 - 根盘、Metal 驱动与注入库：`package.py`（第 7 节）。
@@ -84,11 +84,11 @@ K90_FREEZE_OFF=1 python3 tools/k90auto/run-auto.py ROUND_DIR 0 0,0,5
 - 留机运行：`run/leave-running` 出现时取最后一份日志后结束，内核继续运行，`reboot.json` 的 `left` 记为 `running-held`；下一轮启动前由 `cycle.py` 的 `ensure_loader_idle()` 收敛到空闲 loader。
 - 收尾：`oem stop` 后按秒轮询状态（`K90_STOP_WAIT`，默认 70 秒），离开 running 后先 `get_staged` 保存 loader 持有的快照，再取串口日志。自动复位仅接受 `returned`、`returned-held`、`hung`、`hung-held` 及其完整零错误状态；未知状态、格式错误或复位命令失败会停止队列。内核始终不应答时不复位，保存 `running.log` 并以非零退出。`reboot.json` 的 `left` 记复位前的状态，完成条件是 loader 重新应答 idle 且启动卷常驻区为空。源码与实测见[无人值守收尾](../../docs/analysis/2026-10-28-unattended-teardown.md)。
 - `returned-held` 表示设备或内存未完成交接。复位成功时 `ready_for_next_run` 仍可为真，但本轮以非零退出；`reboot.json` 的 `failed` 保留失败状态。
-- 开机菜单：倒计时期间 `getvar result` 同样回答 `idle`，倒计时结束后菜单自动启动 `boot_a` 的载荷。`getvar boot-menu` 在倒计时期间回答 `active`，其余时间回答 `off`；判据见 [USB 恢复经验 §6.7](../../docs/analysis/2026-10-25-usb-recovery-lessons.md#67-刚开机的菜单与-fastboot-空闲)。
+- 开机菜单：倒计时期间 `getvar result` 同样回答 `idle`，倒计时结束后菜单自动启动 HackiOS 所在槽位（`boot_<hackios_slot>`）的载荷。`getvar boot-menu` 在倒计时期间回答 `active`，其余时间回答 `off`；判据见 [USB 恢复经验 §6.7](../../docs/analysis/2026-10-25-usb-recovery-lessons.md#67-刚开机的菜单与-fastboot-空闲)。
 - `run-auto.py` 在上传前和收尾读到 `idle` 时都查询 `boot-menu`，为 `active` 就发 `oem recovery` 锁定 Fastboot 空闲态；上传前锁定失败则拒绝上传。旧 loader 回答空值或错误时按原逻辑处理。
 - 收尾时菜单仍在倒计时，说明设备曾复位后重新开机：输出 `RESTARTED` 一行，`reboot.json` 的 `restarted` 记为 `true`，本轮以失败结束（`failed.state` 为 `idle` 或 `restarted`）。其余情况 `restarted` 为 `false`。
 
-`round-run.py ROUND_DIR [SECONDS] [TIMING]` 是 `cycle.py` 的测试轮启动入口，在 `run-auto.py` 外面加两项：一轮 5 秒内以 `returned` 结束且日志有 `PANIC caller` 时视为早期启动 panic，最多重试 `K90_PANIC_RETRY`（默认 3）次，全部 panic 时以 3 退出；设备处于 LK 时检查 `slot-retry-count:a`，低于 3 先 `set_active a`。
+`round-run.py ROUND_DIR [SECONDS] [TIMING]` 是 `cycle.py` 的测试轮启动入口，在 `run-auto.py` 外面加两项：一轮 5 秒内以 `returned` 结束且日志有 `PANIC caller` 时视为早期启动 panic，最多重试 `K90_PANIC_RETRY`（默认 3）次，全部 panic 时以 3 退出；设备处于 LK 时检查 HackiOS 所在槽位重试计数（默认 `slot-retry-count:a`），低于 3 先执行 `set_active` 重置。
 
 ### 3.1 向手机推送目录
 
@@ -169,7 +169,7 @@ python3 tools/k90auto/reboot-lk.py docs/progress/evidence/k90auto/reboot-lk-RUN 
 - `--serial` 缺省时读 `ANDROID_SERIAL`。输出目录必须尚未存在。载荷变更后重新核对完整哈希。
 - `--payload` 必须是这份准备载荷；误传轮次载荷时内核会再起一次并停在 `hung-held`，工具报 `Probe return timed out; reboot not sent`。
 - 每条命令的 stdout、stderr、退出码、时限和耗时写入 `commands.jsonl`，准备日志与最终状态写入 `prepared.log`、`result.json`。哈希、状态或 prepared 校验失败时不发送 reboot；复位应答丢失后仍有界检查枚举，成功条件是实际读到 LK。
-- `--return-loader` 往返回到 loader，用于恢复 A 槽重试次数：在 LK 要求 `slot-successful:b=yes`、`slot-unbootable:b=no`，执行 `set_active a`，读回 `slot-retry-count:a=7`、`slot-unbootable:a=no` 才发回程 reboot；回程要求重新读到同一 build-id 的 xnuloader、`result=idle`、空的启动卷常驻区、协议 1 和下载窗口 `0x08000000`（旧 loader 构建为 `0x03700000`）。任一条件不满足就停下并保留现场。只改活动槽位与启动元数据，不刷写镜像，实测往返约 26 秒。
+- `--return-loader` 往返回到 loader，用于恢复 HackiOS 所在槽位重试次数（当前脚本默认 HackiOS 在 `a`、Android 在 `b`）：在 LK 要求对侧 Android 槽位 `slot-successful:<android_slot>=yes`、`slot-unbootable:<android_slot>=no`，执行 `set_active <hackios_slot>`，读回 `slot-retry-count:<hackios_slot>=7`、`slot-unbootable:<hackios_slot>=no` 才发回程 reboot；回程要求重新读到同一 build-id 的 xnuloader、`result=idle`、空的启动卷常驻区、协议 1 和下载窗口 `0x08000000`（旧 loader 构建为 `0x03700000`）。任一条件不满足就停下并保留现场。只改活动槽位与启动元数据，不刷写镜像，实测往返约 26 秒。
 
 离线检查为 `python3 tools/k90auto/test-reboot-lk.py`，用 fastboot 替身跑 19 项测试，不操作设备。
 
@@ -339,7 +339,7 @@ python3 tools/k90auto/respin.py docs/progress/evidence/k90auto/kernel-NAME-LABEL
 - 如果 MPSS 公告 DSD 服务，接着读 `DSD current DDS` 对照当前数据订阅。该行的 `subscription` 从 1 开始，`-1` 表示没有返回该字段。轮次不发送 DSD 切换命令。
 - 支持 PDC 查询的内核另在日志中以 `PDC primary` 和 `PDC secondary` 报告运营商软件配置。`active` 和 `pending` 分别表示是否返回活动配置和待切换配置；两项订阅都返回活动配置时，`matches_primary` 记录其是否相同。查询只读取配置，不打印配置 ID，也不切换订阅。
 - `PDC … info` 记录活动配置的版本。`cmcc=1` 表示配置说明中找到中国移动标识，`0` 表示说明存在但没有该标识，`-1` 表示说明缺省。
-- 启动测试轮前由 `ensure_loader_idle()` 将运行态（`oem stop` 后 `reboot` 加 `oem recovery`）、收尾态或 B 槽 Android（`recover-loader.py`）收敛到已枚举的 `xnuloader` 且 `result` 为 `idle`、启动卷常驻区为空，`boot-menu` 为 `active` 时视为未就绪。`recover-loader.py` 读到菜单仍在倒计时时输出 `RESTARTED` 一行，`cycle.py` 原样打印。显式指定 `LOADER_IMAGE` 或设置 `CYCLE_CHECKPOINT=1`（配合 `ANDROID_SERIAL`）时经 `reboot-lk.py` 进 LK、`set_active a` 并读回 `slot-retry-count:a: 7`，再启动对应镜像。
+- 启动测试轮前由 `ensure_loader_idle()` 将运行态（`oem stop` 后 `reboot` 加 `oem recovery`）、收尾态或对侧 Android 槽位（`recover-loader.py`）收敛到已枚举的 `xnuloader` 且 `result` 为 `idle`、启动卷常驻区为空，`boot-menu` 为 `active` 时视为未就绪。`recover-loader.py` 读到菜单仍在倒计时时输出 `RESTARTED` 一行，`cycle.py` 原样打印。显式指定 `LOADER_IMAGE` 或设置 `CYCLE_CHECKPOINT=1`（配合 `ANDROID_SERIAL`）时经 `reboot-lk.py` 进 LK、重置 HackiOS 所在槽位重试计数（脚本默认 `set_active a` 并读回 `slot-retry-count:a: 7`），再启动对应镜像。
 - `--hold` 在操作截图并写出 `render-report.txt` 后不结束这一轮，运行满 `--seconds` 或收到 `respin.py --stop` 才结束。期间用 `respin.py` 改驱动设置、重启进程，不必重新打包和上传辅助盘；需要 12377-cmd14 起的内核和带 `setenv`、`addenv`、`restart` 的 annsh。SpringBoard 被结束后停在 backboardd 的转圈界面，所以修改 SpringBoard 的设置仍须重新启动测试轮。
   - `--env` 把 `kern.annibale.env` 设为给出的词（`进程名:变量=值` 或 `进程名:-变量`），超过 119 字符时拆成一条 `setenv` 和若干条 `addenv`；不带词时清空。
   - `--restart` 向同名进程发 SIGKILL，由 launchd 重新启动；驱动在进程加载时把本进程名下的设置写进环境变量，覆盖 plist 里的同名变量，每条打印 `kern.annibale.env: 词`。

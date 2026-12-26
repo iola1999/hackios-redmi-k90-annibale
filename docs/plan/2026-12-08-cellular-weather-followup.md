@@ -4,7 +4,7 @@
 
 ## 1. 当前接入方式
 
-原版 CommCenter、BBUpdater 都没有改写。[AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守) 授权的「改写系统二进制副本」做法至今没有用到，[P13 分析](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md)里也没有改写记录。现在的做法是由内核基带桥扮演 Apple 基带，把标准 QMI 转给真实的高通 MPSS。
+原版 CommCenter、BBUpdater 都没有改写。[AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定) 授权的「改写系统二进制副本」做法至今没有用到，[P13 分析](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md)里也没有改写记录。现在的做法是由内核基带桥扮演 Apple 基带，把标准 QMI 转给真实的高通 MPSS。
 
 基带这一层的「已激活」由桥模拟：
 
@@ -15,7 +15,7 @@
 
 设备这一层的激活不是真实结果：
 
-- SpringBoard 的 `SBLockdownManager _setupActivationState` 由既有注入库改为已激活（[`inject_sb26.c`](../../hackios-xnu-userland/userland/src/inject/inject_sb26.c)，早于本批次）。这是一处方法交换，属于 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守) 要求逐步移除的类型。
+- SpringBoard 的 `SBLockdownManager _setupActivationState` 由既有注入库改为已激活（[`inject_sb26.c`](../../hackios-xnu-userland/userland/src/inject/inject_sb26.c)，早于本批次）。这是一处方法交换，属于 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定) 要求逐步移除的类型。
 - `mobileactivationd` 报 `Unbrick failed`，CommCenter 的数据设置记录 `kDataNotSupported{ActivationStatus failed in DataSettings}`，移动数据在激活检查处被拦下（[P13 9.22.3](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#9223-bsp-最小应答与实体基带接入)）。
 
 ## 2. 蜂窝网络
@@ -96,7 +96,7 @@
 
 ### 3.2 Mescal 签名转发 ✅
 
-- 2026-12-25 用户授权：在 `Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice` 进程内就地改写 `WDSJWTMescalSigner.sign` 入口（`0x1b857b70c`，Swift 直连），计算 20 字节 `SHA-1` 摘要后转发到本机 `sapd`（合成标识 `020000000001`），失败回原函数。方案、实测路径与改写登记见 [S12 设计 §11](2026-12-20-s12-mescal-forwarding-design.md#11-天气签名本机化方案已定进程内就地改写)，例外正文已写入 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守)。
+- 2026-12-25 用户授权：在 `Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice` 进程内就地改写 `WDSJWTMescalSigner.sign` 入口（`0x1b857b70c`，Swift 直连），计算 20 字节 `SHA-1` 摘要后转发到本机 `sapd`（合成标识 `020000000001`），失败回原函数。方案、实测路径与改写登记见 [S12 设计 §11](2026-12-20-s12-mescal-forwarding-design.md#11-天气签名本机化方案已定进程内就地改写)，例外正文已写入 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定)。
 - 2026-12-25 `mescal3`、`mescal4` 轮与交互复测端到端通过：`WeatherWidget`、`Weather` 与 `com.apple.weatherkit.authservice` 全部从 `https://weatherkit.apple.com/v3/token` 取得 `HTTP 200` JWT，组件冷启动自动拉回 `airQuality`、`weatherAlerts`、`weatherChange` 等全部产品并渲染出实时温度与天气现象；主程序 17 个实时预报请求全部 `HTTP 200`，搜索新城市立即返回结果。打包开关 `MESCAL=1` 已默认启用（可设 `MESCAL=0` 关闭）。
 
 ## 4. 功耗

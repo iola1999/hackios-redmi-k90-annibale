@@ -28,7 +28,7 @@ git clone --recurse-submodules https://github.com/iola1999/hackios-redmi-k90-ann
 cd hackios-redmi-k90-annibale
 ```
 
-顶层工作区包含 `hackios-xnu-kernel/` 与 `hackios-xnu-userland/` 两个子模块，见[内核仓库说明](../hackios-xnu-kernel/README.md)（[GitHub](https://github.com/iola1999/hackios-xnu-kernel/blob/k90-port/README.md)）§1。构建产物放在 Git 忽略的目录里，主要是 `hackios-xnu-kernel/out/`。
+顶层工作区包含 `hackios-xnu-kernel/`、`hackios-xnu-userland/` 与 `TrollStore/` 三个子模块，见[内核仓库说明](../hackios-xnu-kernel/README.md)（[GitHub](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/blob/k90-port/README.md)）§1。构建产物放在 Git 忽略的目录里，主要是 `hackios-xnu-kernel/out/`。
 
 ## 3. 下载并解密 IPSW
 
@@ -59,11 +59,11 @@ adb -s "$ANDROID_SERIAL" pull /odm/lib64/camera/com.qti.sensormodule.annibale_su
 adb -s "$ANDROID_SERIAL" pull /odm/lib64/camera/com.qti.sensormodule.annibale_aac_ovx8000_wide_i.bin hackios-xnu-userland/fw-camera/
 ```
 
-- GPU 固件：`userland/build.sh` 直接使用仓库里 `hackios-xnu-userland/firmware-gen8/` 的三个固件，签名固件 `gen80000_zap.mbn` 从 `fw-gpu/` 取，见 [Adreno 830 固件说明](../hackios-xnu-userland/firmware-gen8/README.md)（[GitHub](https://github.com/iola1999/hackios-xnu-userland/blob/k90-port/firmware-gen8/README.md)）。
+- GPU 固件：`userland/build.sh` 直接使用仓库里 `hackios-xnu-userland/firmware-gen8/` 的三个固件，签名固件 `gen80000_zap.mbn` 从 `fw-gpu/` 取，见 [Adreno 830 固件说明](../hackios-xnu-userland/firmware-gen8/README.md)（[GitHub](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/blob/k90-port/firmware-gen8/README.md)）。
 - 相机传感器模块：`userland/build.sh` 用 `hackios-xnu-kernel/tools/camsensor.py` 从这两个文件生成前摄与主摄的寄存器表，缺少时停止构建。
 - Iris 视频固件：按[体验说明 §5](user-guide.md#5-读取手机固件)找到并读出 `vpu35_4v.mbn`，放进 `hackios-xnu-kernel/out/fw-iris/`，`package.py` 把它合并进根盘的 `fw/`。
-- Wi-Fi 固件（WCN7850）：从手机读出 `modem_a` 分区，执行 `python3 hackios-xnu-kernel/tools/mk-fw-wifi.py extract modem_a.img.gz hackios-xnu-kernel/out/fw-wifi`。`package.py` 把其中 `amss20.bin`、`regdb.bin`、`bd_p11.elf`、`phy_ucode20.elf` 4 个文件合并进根盘的 `fw/`。
-- 蓝牙固件（WCN7850，可选）：从手机读出 `bluetooth_a` 分区，执行 `python3 hackios-xnu-kernel/tools/mk-fw-bt.py extract bluetooth_a.img.gz hackios-xnu-kernel/out/fw-bt`，得到 `hmtbtfw20.tlv`、`hmtbtfw20.ver`、`hmtnv20.bin`。
+- Wi-Fi 固件（WCN7850）：从手机读出 Android 所在槽位的 `modem_<slot>` 分区（以 `modem_a` 为例），执行 `python3 hackios-xnu-kernel/tools/mk-fw-wifi.py extract modem_a.img.gz hackios-xnu-kernel/out/fw-wifi`。`package.py` 把其中 `amss20.bin`、`regdb.bin`、`bd_p11.elf`、`phy_ucode20.elf` 4 个文件合并进根盘的 `fw/`。
+- 蓝牙固件（WCN7850，可选）：从手机读出 Android 所在槽位的 `bluetooth_<slot>` 分区（以 `bluetooth_a` 为例），执行 `python3 hackios-xnu-kernel/tools/mk-fw-bt.py extract bluetooth_a.img.gz hackios-xnu-kernel/out/fw-bt`，得到 `hmtbtfw20.tlv`、`hmtbtfw20.ver`、`hmtnv20.bin`。
 
 ## 5. 构建内核
 

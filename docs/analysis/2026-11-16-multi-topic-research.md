@@ -59,7 +59,7 @@ libsandbox 导出的修饰位常量（23G90 `0x2a536e5f0` 起）：DEFAULT 0、C
 - 其余位继续返回 `ENOTSUP`，并打印 `minisandbox: extension issue from <进程>[<pid>] not supported: type … flags … pid …`，最多 16 行。
 - 宿主夹具 `tools/tests/minisandbox-extension.fixture.c` 新增无目标 `0x20`、`0x30`、`0x46` 与 generic `0x10` 的签发和消费、带目标 `0x30032`、`0x30004`、未知位与缺目标位的拒绝用例；`test-minisandbox-issue.py` 331 项检查通过。
 
-不采用的做法：恢复监听下载目录自动安装，或让 TrollStore 直接扫描「下载」目录。两者都绕过 FileProvider 与沙盒扩展契约，违反 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定必须遵守)。
+不采用的做法：恢复监听下载目录自动安装，或让 TrollStore 直接扫描「下载」目录。两者都绕过 FileProvider 与沙盒扩展契约，违反 [AGENTS.md §6](../../AGENTS.md#6-根因定位与原生对齐约定)。
 
 ### 2.5 验证与遗留
 

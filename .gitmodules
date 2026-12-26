@@ -1,12 +1,12 @@
 [submodule "hackios-xnu-kernel"]
 	path = hackios-xnu-kernel
-	url = https://github.com/iola1999/hackios-xnu-kernel.git
+	url = https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale.git
 	branch = k90-port
 [submodule "hackios-xnu-userland"]
 	path = hackios-xnu-userland
-	url = https://github.com/iola1999/hackios-xnu-userland.git
+	url = https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale.git
 	branch = k90-port
 [submodule "TrollStore"]
 	path = TrollStore
-	url = https://github.com/iola1999/TrollStore.git
+	url = https://github.com/iola1999/TrollStore-redmi-k90-annibale.git
 	branch = k90-port

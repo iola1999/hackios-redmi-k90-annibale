@@ -4,31 +4,31 @@
 
 ## 1. 槽位假设与当前启动方式
 
-本项目的脚本按「Android 在 B 槽、loader 写在 A 槽的 boot 分区」编写。`tools/k90auto/cycle.py`、`tools/k90auto/reboot-lk.py`、`tools/k90auto/recover-loader.py` 固定执行 `set_active a`，`recover-loader.py` 还断言 Android 的 `ro.boot.slot_suffix` 为 `_b`。下文命令按这个布局写；Android 在 A 槽的设备需要对调命令里的 a／b，并修改这些脚本。
+本项目的 `xnuloader` 与双系统架构不限定槽位，HackiOS（`<hackios_slot>`）与 Android（`<android_slot>`）可位于 A／B 任一槽位。当前自动化脚本（`tools/k90auto/cycle.py`、`reboot-lk.py`、`recover-loader.py`）默认按「HackiOS 在 A 槽、Android 在 B 槽」编写（固定执行 `set_active a`，`recover-loader.py` 断言 Android `ro.boot.slot_suffix` 为 `_b`）；Android 在 A 槽的设备需对调命令里的 `a`／`b`，并同步调整上述脚本。
 
 各产物按以下方式选择并确定来源。
 
-- loader：以设备实际 `getvar build-id` 和本轮镜像构建记录核对。`cycle.py` 通过 [`recover-loader.py`](../../tools/k90auto/recover-loader.py) 进入已枚举的空闲 loader；显式指定 `LOADER_IMAGE=FILE` 或设置 `CYCLE_CHECKPOINT=1` 时，经 LK 执行检查点，需要 `ANDROID_SERIAL`。`LOADER_IMAGE` 指定完整调试镜像，未指定时从 A 槽启动；具体步骤见 [k90auto 说明 §8](../../tools/k90auto/README.md#8-渲染问题的无人值守检查)。Wi-Fi 需要 loader 在 4 GB 以下为 Wi-Fi 卡保留 128 MB 内存，v16 起提供这一内存区域。
+- loader：以设备实际 `getvar build-id` 和本轮镜像构建记录核对。`cycle.py` 通过 [`recover-loader.py`](../../tools/k90auto/recover-loader.py) 进入已枚举的空闲 loader；显式指定 `LOADER_IMAGE=FILE` 或设置 `CYCLE_CHECKPOINT=1` 时，经 LK 执行检查点，需要 `ANDROID_SERIAL`。`LOADER_IMAGE` 指定完整调试镜像，未指定时从 HackiOS 所在槽位启动；具体步骤见 [k90auto 说明 §8](../../tools/k90auto/README.md#8-渲染问题的无人值守检查)。Wi-Fi 需要 loader 在 4 GB 以下为 Wi-Fi 卡保留 128 MB 内存，v16 起提供这一内存区域。
 - 内核：构建后用 `register-kernel.py` 登记，再用 `cycle.py --kernel <内核名>` 选择；缺省值由 [`cycle.py`](../../tools/k90auto/cycle.py) 的 `KERNEL` 定义，新环境需先登记本地构建。`make-payload.py` 从 `kernel.json` 取内核并核对哈希，再与辅助盘打包成载荷，构建与登记见 [k90auto 说明 §1](../../tools/k90auto/README.md#1-前提与产物位置)。
 - 系统卷：部署在 UFS `darwin` 分区，由内核 APFS 驱动按需读取。`userland/flashboot.apfs` 是本轮构建为 4 MiB 的启动卷，用作 `md0`；`root.apfs` 是辅助盘 `md1`，挂载到 `/annibale`。部署见[双系统分区与持久化部署手册](dual-boot-setup.md)。
 - 启动参数：已完成功能的参数是内核默认值，见 [`annibale_boot_defaults.h`](../../hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h)；命令行上的桌面配置由 [`boot_profile.py`](../../tools/k90auto/boot_profile.py) 定义，见第 8 节。需要复用上一轮的内核和启动卷时用 `cycle.py --reuse`。
 
-每轮收尾的 PSCI 复位会重新启动 `boot_a` 里的镜像，重新枚举后执行 `oem recovery` 进入 Fastboot 空闲态，开机菜单的判读见第 6 节。`cycle.py` 每轮检查 `slot-retry-count:a`，低于 3 时经 LK 重置重试次数。启动测试轮与收尾均需核验 `product=xnuloader`、`result=idle` 和空的启动卷常驻区，恢复要求见第 6 节。
+每轮收尾的 PSCI 复位会重新启动 HackiOS 所在槽位（`boot_<hackios_slot>`）里的镜像，重新枚举后执行 `oem recovery` 进入 Fastboot 空闲态，开机菜单的判读见第 6 节。`cycle.py` 每轮检查 `slot-retry-count:<hackios_slot>`（脚本默认 `a`），低于 3 时经 LK 重置重试次数。启动测试轮与收尾均需核验 `product=xnuloader`、`result=idle` 和空的启动卷常驻区，恢复要求见第 6 节。
 
 ## 2. 操作前检查
 
 1. 确认本轮内核、loader、载荷、辅助盘和启动卷的文件大小与 SHA-256；修改源码后重新构建对应产物。`cycle.py`／`run-auto.py` 按 `manifest.json` 自动核对，手工运行时自己核对。
 2. 先看 `adb devices -l` 和 `fastboot devices`，把目标 Android／LK 序列号设为环境变量 `ANDROID_SERIAL`；驻留 loader 使用 `xnuloader`。每次切换后重新确认身份，判别方法见 [SOP §1](device-boot-target-sop.md#1-先判当前身份)。
-3. 确认当前槽位和 A 槽重试次数。写启动镜像只用 `boot_a`。连续实验会耗尽 A 槽重试次数，LK 随后回退到 B 槽 Android；这时经 ADB 回到 LK 执行 `set_active a` 即可恢复已有 loader，无需重写镜像，见 [SOP §4](device-boot-target-sop.md#4-常见问题与注意事项均为实测) 第 4 条。
+3. 确认当前槽位与 HackiOS 所在槽位的重试次数（`slot-retry-count:<hackios_slot>`）。写启动镜像只刷 HackiOS 所在槽位的 `boot_<hackios_slot>`，不覆盖对侧 Android 槽位。连续实验耗尽重试次数后 LK 会回退到对侧 Android 槽位，经 ADB 回到 LK 执行 `set_active <hackios_slot>` 即可恢复已有 loader，无需重写镜像，见 [SOP §4](device-boot-target-sop.md#4-常见问题与注意事项均为实测) 第 4 条。
 4. 无人值守测试轮遵守 [AGENTS.md](../../AGENTS.md) 第 5 节。
 
 ## 3. 安装驻留 loader
 
 loader 镜像是 Git 忽略的本地构建产物，构建步骤见 [annibale UEFI 与 loader 镜像构建](../analysis/annibale-uefi-build.md#3-装配-loader-镜像)。将本轮完整 loader 镜像路径设为 `LOADER_IMAGE`，核对文件大小、SHA-256 与构建记录后再操作。其中的 UEFI 源码在 [iola1999/hackios-mu-silicium](https://github.com/iola1999/hackios-mu-silicium) 的 `k90-port` 分支；历史 v17 镜像沿用 v16 的 loader，替换了 UEFI，标签 `loader-v17` 对应其中的 FD。
 
-镜像可以先不刷写：在 LK 执行 `fastboot -s "${ANDROID_SERIAL}" boot "$LOADER_IMAGE"`，2026-10-31 实测 loader 约 18 秒后枚举，不改 `boot_a`，也不扣 A 槽重试次数（[SOP §4](device-boot-target-sop.md#4-常见问题与注意事项均为实测) 第 1 条）。`cycle.py` 用环境变量 `LOADER_IMAGE=FILE` 指定检查点要启动的镜像。
+镜像可以先不刷写：在 LK 执行 `fastboot -s "${ANDROID_SERIAL}" boot "$LOADER_IMAGE"`，2026-10-31 实测 loader 约 18 秒后枚举，不改 `boot_<hackios_slot>`，也不扣槽位重试次数（[SOP §4](device-boot-target-sop.md#4-常见问题与注意事项均为实测) 第 1 条）。`cycle.py` 用环境变量 `LOADER_IMAGE=FILE` 指定检查点要启动的镜像。
 
-刷写前先进入 LK：Android 可连接时用 `adb -s "${ANDROID_SERIAL}" reboot bootloader`；loader 驻留时用 `reboot-lk.py`（[SOP §2](device-boot-target-sop.md#2-五条切换路径)）；软件入口都不可用时请用户长按电源键和音量下进入 FASTBOOT（[USB 恢复经验 §4](../analysis/2026-10-25-usb-recovery-lessons.md#4-按当前环境选择恢复方式)）。
+刷写前先进入 LK：Android 可连接时用 `adb -s "${ANDROID_SERIAL}" reboot bootloader`；loader 驻留时用 `reboot-lk.py`（[SOP §2](device-boot-target-sop.md#2-五条切换路径)）；软件入口都不可用时请用户长按电源键和音量下进入 FASTBOOT（[USB 恢复经验 §4](../analysis/2026-10-25-usb-recovery-lessons.md#4-按当前环境选择恢复方式)）。下面命令以 HackiOS 在 `a` 槽、Android 在 `b` 槽为例（Android 在 `a` 槽时改用 `boot_b` 与 `set_active b`）：
 
 ```sh
 fastboot -s "${ANDROID_SERIAL}" getvar product
@@ -45,7 +45,7 @@ fastboot -s xnuloader getvar screen
 
 ## 4. 启动测试轮
 
-日常测试和无人值守轮统一用 `cycle.py`。它在切换设备前准备载荷，自动收敛到空闲 loader，核对 A 槽余量、启动卷和内存窗口。联机测试加 `--require-wifi`；检查通过前不开始后续操作。
+日常测试和无人值守轮统一用 `cycle.py`。它在切换设备前准备载荷，自动收敛到空闲 loader，核对 HackiOS 所在槽位重试余量、启动卷和内存窗口。联机测试加 `--require-wifi`；检查通过前不开始后续操作。
 
 ```sh
 python3 tools/k90auto/cycle.py weather-check --kernel "$KERNEL_NAME" --require-wifi --tour 'home@2*1'
@@ -170,11 +170,11 @@ fastboot -s xnuloader get_staged /tmp/hackios-screen.raw
 - `result: returned ...` 或 `checkpoint ...`：先保存终态与日志。下一轮必须重新进入已枚举的 loader，独立核验 `product=xnuloader`、`result=idle` 和空的启动卷常驻区。
 - `result: returned ...`、`oem stop` 成功和 annsh 退出码 0 只说明对应调用结束。one-shot loader 在内核返回后会进入 recovery 界面；启动测试轮前检查 `result`、`ramdisk-state`、UFS 在途请求和 GPU 日志。出现 `retained until cold reset` 时，保留原内核内存与映射，保存返回快照后执行共享恢复入口。终态硬校验失败即停止后续轮次。
 - recovery 界面的 `getvar screen` 可能返回空值。空的可选显示字段不得阻塞已授权的测试；K90 原始帧按已验证的 1156×2510、每行 4624 字节解码，并保留实际字节数校验。
-- standalone 复位后可能直接运行 `boot_a`，读到 `result: running 0 0`。更换候选使用 `tools/k90auto/recover-loader.py <新恢复目录>`，通过 `ANDROID_SERIAL` 和 `LOADER_IMAGE` 选择已识别的设备与完整 loader-only 镜像。工具先停止运行中的内核并保存终态日志，再经 LK 或 B 槽 Android 返回空闲 loader；原停止现场保留常驻 RAM。
+- standalone 复位后可能直接运行 HackiOS 所在槽位（`boot_<hackios_slot>`），读到 `result: running 0 0`。更换候选使用 `tools/k90auto/recover-loader.py <新恢复目录>`，通过 `ANDROID_SERIAL` 和 `LOADER_IMAGE` 选择已识别的设备与完整 loader-only 镜像。工具先停止运行中的内核并保存终态日志，再经 LK 或对侧 Android 槽位返回空闲 loader；原停止现场保留常驻 RAM。
 - `result: hung ...`：先保存可读日志，核对资源保留状态，再复位。
 - `result: hung-held ...`、`returned-held ...` 或带 fault：设备可能仍在访问原内核的内存和映射。loader 拒绝 `oem ramdisk`、`download:`、`oem run` 等会改写资源的命令（完整列表见 `xnuloader/loader_01_base_log_dt.inc` 的 `lc_blocked_cmd`），查询、日志、截图和 `reboot` 保留；没有运行中的内核可通知时，`oem stop` 返回 `FAIL`。先按第 5 节保存日志，再执行共享恢复入口；确认 USB 重新枚举与三项终态硬校验后，按第 4 节上传载荷与启动卷。
 - 带 GPU 的内核在普通退出与 panic 返回时都检查 `adreno8_reset_required` 和 `adreno8_memory_retained()`，ACK 成功、失败或分配中途失败都可能要求保留资源；需要保留时内核停在 `adreno8_quiesce()` 不返回，只能复位后再上传下一份内核，源码链见[无人值守收尾 §2](../analysis/2026-10-28-unattended-teardown.md#2-判断依据源码链)。
-- 开机菜单倒计时（插着 USB 时 15 秒，否则 5 秒）期间，`getvar`、`oem log`、`get_staged`、截图等查询不打断启动，屏幕保持菜单，倒计时结束后自动启动 `boot_a` 的载荷。`download`、`oem ramdisk`、`oem run`、`flash` 等运行中会被拒绝的命令先结束菜单再执行。以上为 2026-11-29 的 loader 源码改动，尚未上机验证。
+- 开机菜单倒计时（插着 USB 时 15 秒，否则 5 秒）期间，`getvar`、`oem log`、`get_staged`、截图等查询不打断启动，屏幕保持菜单，倒计时结束后自动启动 `boot_<hackios_slot>` 里的载荷。`download`、`oem ramdisk`、`oem run`、`flash` 等运行中会被拒绝的命令先结束菜单再执行。
 - 倒计时期间 `result` 同样回答 `idle`，用 `getvar boot-menu` 区分：`active` 表示菜单仍在倒计时，`off` 表示不在菜单。v0.2.5 及之前的 loader 不认识这个变量，回答空值。判据见 [USB 恢复经验 §6.7](../analysis/2026-10-25-usb-recovery-lessons.md#67-刚开机的菜单与-fastboot-空闲)。
 - 复位后重新枚举且 `result: idle`：loader 已重新启动。`boot-menu` 为 `active` 时先发 `oem recovery` 锁定 Fastboot 空闲态，再按第 4 节重新上传载荷与启动卷。`run-auto.py` 收尾遇到这种状态时在 `reboot.json` 记 `restarted: true`，见 [k90auto 说明 §3](../../tools/k90auto/README.md#3-排队方式运行测试轮)。
 - `result: reset-failed`：PSCI 复位调用返回，直接读取日志中的返回值；loader 保留 USB 命令循环。

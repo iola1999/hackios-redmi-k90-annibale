@@ -47,7 +47,7 @@ APP、iPadn 的设备侧授权要求及 NX789J Wave 43 的软件后端见 [12 �
 | AltStore PAL | 欧盟区替代应用市场，要求欧盟区 Apple 账户，安装经系统 MarketplaceKit | Apple 账户登录受 §2 第 2 行的条件阻塞 | ❌ 不可行 |
 | SideStore | 设备自行完成 AltServer 的工作：LocalDevVPN 把流量回环到本机，用电脑生成的配对文件建立 lockdown 会话，再经 `installation_proxy` 与 `misagent` 安装应用和描述文件；Apple ID 登录使用远程 anisette 服务，iOS 26.4 起改用 Remote Pairing（`SideStore/SideStore` 发布 `0.6.3`、issue `#1222`／`#1720`） | 配对文件需电脑经 USB 生成；lockdownd 未注册；NetworkExtension VPN 未验证；需把 K90 的设备标识登记到 Apple 开发者账号 | ❌ 不引入。打通后得到的苹果开发证书签名对 MiniAMFI 没有作用，还要受未付费 Apple ID 的限制：同时最多 3 个应用，7 天过期需续签（AltStore FAQ） |
 | TrollApps | 读取与 AltStore 兼容的 JSON 应用源，下载 IPA 后调用 TrollStore 包内的 `trollstorehelper install`（`TheResonanceTeam/TrollApps` 的 `Managers/InstallManager.swift`），GPL-3.0 | 依赖项在 K90 上齐备；最新版本 `2.3` 发布于 2024-08-27，仓库 2025-03 后无提交，iOS 26 下的运行情况未知 | ⚠️ 候选，🔍 待上机 |
-| 自研应用源页 | 在 `iola1999/TrollStore` 分支增加读取 AltStore 格式源的页面，或用网页目录经 `apple-magnifier://install?url=` 调起 TrollStore 安装 | K90 构建的 `TrollStore/TrollStore/Resources/Info.plist` 已声明 `apple-magnifier`，从 Safari 或其他应用调起安装没有实测记录 | 🔍 TrollApps 不可用时的备选 |
+| 自研应用源页 | 在 `iola1999/TrollStore-redmi-k90-annibale` 分支增加读取 AltStore 格式源的页面，或用网页目录经 `apple-magnifier://install?url=` 调起 TrollStore 安装 | K90 构建的 `TrollStore/TrollStore/Resources/Info.plist` 已声明 `apple-magnifier`，从 Safari 或其他应用调起安装没有实测记录 | 🔍 TrollApps 不可用时的备选 |
 
 ### 3.3 应用来源的边界
 
