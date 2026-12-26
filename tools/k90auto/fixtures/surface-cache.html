@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>G31 Surface Cache &amp; Partial Tile Repaint Fixture</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font: 14px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #14171c;
+    color: #eef2f7;
+    padding: 12px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  button {
+    padding: 6px 12px;
+    border: 1px solid #4c566a;
+    border-radius: 6px;
+    background: #242a35;
+    color: #eef2f7;
+    font: inherit;
+  }
+  .grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 11px;
+    margin-bottom: 16px;
+  }
+  /* Non-square, non-64-aligned composited tiles to surface row-pitch / tile-alignment drift */
+  .tile {
+    position: relative;
+    overflow: hidden;
+    border: 2px solid #f59e0b;
+    will-change: transform;
+    background:
+      repeating-linear-gradient(
+        45deg,
+        #1e293b 0px,
+        #1e293b 7px,
+        #0f172a 7px,
+        #0f172a 14px
+      );
+  }
+  .tile.t1 { width: 201px; height: 137px; }
+  .tile.t2 { width: 313px; height: 179px; }
+  .tile.t3 { width: 257px; height: 229px; }
+  .tile .corner {
+    position: absolute;
+    width: 17px;
+    height: 17px;
+  }
+  .tl { top: 0; left: 0; background: #ef4444; }
+  .tr { top: 0; right: 0; background: #22c55e; }
+  .bl { bottom: 0; left: 0; background: #3b82f6; }
+  .br { bottom: 0; right: 0; background: #eab308; }
+  .label {
+    position: absolute;
+    inset: 24px 12px auto 12px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    font-family: ui-monospace, Menlo, monospace;
+    font-size: 12px;
+  }
+  .scroll-box {
+    height: 460px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    border: 2px solid #38bdf8;
+    background: #0b1017;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 67px;
+    padding: 0 14px;
+    border-bottom: 1px solid #1e293b;
+    font-family: ui-monospace, Menlo, monospace;
+  }
+  .row:nth-child(odd) { background: #111827; }
+  .row:nth-child(even) { background: #182234; }
+  .swatch {
+    width: 43px;
+    height: 29px;
+    border: 1px solid #ffffff;
+  }
+</style>
+</head>
+<body>
+<header>
+  <button id="toggleAnim" type="button">Pause Dirty-Rect Repaint</button>
+  <button id="stepOnce" type="button">Step +1</button>
+  <span id="status">tick=0</span>
+</header>
+<section class="grid">
+  <div class="tile t1">
+    <div class="corner tl"></div><div class="corner tr"></div>
+    <div class="corner bl"></div><div class="corner br"></div>
+    <div class="label" id="lbl1">201x137 #0</div>
+  </div>
+  <div class="tile t2">
+    <div class="corner tl"></div><div class="corner tr"></div>
+    <div class="corner bl"></div><div class="corner br"></div>
+    <div class="label" id="lbl2">313x179 #0</div>
+  </div>
+  <div class="tile t3">
+    <div class="corner tl"></div><div class="corner tr"></div>
+    <div class="corner bl"></div><div class="corner br"></div>
+    <div class="label" id="lbl3">257x229 #0</div>
+  </div>
+</section>
+<section class="scroll-box" id="scrollBox" aria-label="Scrollable tile rows"></section>
+<script>
+(function () {
+  var box = document.getElementById("scrollBox");
+  var palette = ["#ef4444", "#22c55e", "#3b82f6", "#eab308", "#a855f7", "#06b6d4"];
+  for (var i = 0; i < 48; i++) {
+    var row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML =
+      "<span>ROW-" + String(i).padStart(2, "0") + " [67px odd stride]</span>" +
+      '<span class="swatch" style="background:' + palette[i % palette.length] + '"></span>';
+    box.appendChild(row);
+  }
+  var tick = 0;
+  var running = true;
+  var statusEl = document.getElementById("status");
+  var l1 = document.getElementById("lbl1");
+  var l2 = document.getElementById("lbl2");
+  var l3 = document.getElementById("lbl3");
+  function paint() {
+    tick++;
+    statusEl.textContent = "tick=" + tick;
+    l1.textContent = "201x137 #" + tick;
+    l2.textContent = "313x179 #" + tick;
+    l3.textContent = "257x229 #" + tick;
+  }
+  function loop() {
+    if (running) paint();
+    requestAnimationFrame(loop);
+  }
+  document.getElementById("toggleAnim").addEventListener("click", function (ev) {
+    running = !running;
+    ev.target.textContent = running ? "Pause Dirty-Rect Repaint" : "Resume Dirty-Rect Repaint";
+  });
+  document.getElementById("stepOnce").addEventListener("click", paint);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>

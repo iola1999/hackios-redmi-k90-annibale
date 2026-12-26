@@ -96,6 +96,7 @@
 
 - [内核帧缓冲性能悬浮窗（2026-12-19）](analysis/2026-12-19-framebuffer-performance-overlay.md)：面板锁存 FPS 口径、方向链路、合成开销和真机验收。
 - [Wave 5 Track I1：Metal 管线预热加固与收窄 NIR 缓存失效键（2026-12-27）](analysis/2026-12-27-wave5-i1-pipeline-prewarm-hardening.md)：内容寻址 blob 去重、两级崩溃隔离、`flock` 分阶段 LRU 清理、前台让出与按编译器哈希收窄缓存键。
+- [Wave 5 Track I2：Metal、AIR 与 OpenGL ES 底层契约对齐与 120 Hz 显示链路静态审计（2026-12-27）](analysis/2026-12-27-wave5-metal-air-gles-contracts.md)：`threadgroup` 共享内存并行归零、`DontCare` 帧缓冲自读归零与 `0039` 兼容、分离深度/模板同步、延迟 MSAA 跨格式解析、VFX 不透明指针反射、`CA_VIBRANT_CLAMP_LIMIT` 静态核实与 A830 GMEM 局部重绘审计。
 - [刷新时钟对齐与滚动功率（2026-12-22）](analysis/2026-12-22-display-clock-and-scroll-power.md)：QuartzCore 显示时钟、零拷贝扫描输出、面板与 Wi-Fi 芯片休眠、GPU 帧间断电、大核停用，以及与原厂 Android 的电量计对照。
 - [息屏待机功耗与芯片级睡眠（2026-12-23）](analysis/2026-12-23-soc-sleep-standby.md)：晶振与内存在普通空闲中停下的条件、各模块的阻止原因与修复、唤醒引脚、蓝牙带内睡眠，以及与原厂的电池供电对照。
 - [P23 第二阶段研究计划（2026-12-14，待评审）](plan/2026-12-14-p23-power-and-frame-pacing.md)：同机息屏与亮屏静置功耗、后摄附近温升、两页主屏横滑的帧间隔和跟手延迟。

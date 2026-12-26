@@ -38,6 +38,7 @@ TARGET = "src/gallium/drivers/freedreno/libannibaleair.dylib"
 # what fixes the refused fragment pipeline: any file the build reads from this directory that is not
 # listed would be copied by hand and silently left out of the library.
 FILES = ["air_metal.c", "air_metal.h", "air_metal_render.h", "air_clear_plan.h", "air_metal_clear.inc",
+         "air_zero_shared.h", "air_render_area.h",
          "air_to_nir.c", "air_globals.inc", "air_instruction.inc", "air_entry.inc", "air_private.h",
          "air_cfg.inc", "air_interface.inc", "air_ops.inc", "air_sampler.inc",
          "air_bitcode.c", "air_bitcode.h", "air_layout.c", "air_metallib.c",
@@ -111,6 +112,7 @@ NIR_COMPILER_FILES = (
     "air_stitch.inc",
     "air_texture.inc",
     "air_to_nir.c",
+    "air_zero_shared.h",
     "nir_air.h",
 )
 
