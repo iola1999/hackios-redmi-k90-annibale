@@ -35,7 +35,7 @@ import subprocess
 import sys
 import zlib
 
-import package_bluetooth, package_touchid, package_video
+import package_bluetooth, package_control, package_touchid, package_video
 from package_diagnostics import enabled_probes, extension_environment
 
 HERE = Path(__file__).resolve().parent        # tools/k90auto/
@@ -250,7 +250,7 @@ EXTRA_JOBS = ["com.apple.chronod.plist", "com.apple.PosterBoard.plist",
               "com.apple.biomed.plist", "com.apple.ReportCrash.plist", "com.apple.linkd.plist",
               "com.apple.contextstored.plist", "com.apple.dasd.plist",
               "com.apple.appprotectiond.plist",
-              *([package_touchid.JOB] if package_touchid.ENABLED else []), ORIENTD_JOB]
+              *([package_touchid.JOB] if package_touchid.ENABLED else []), ORIENTD_JOB, package_control.JOB]
 # Keep Apple's on-demand MachService/ExceptionServer triggers without forcing RunAtLoad (biomed,
 # ReportCrash, linkd, contextstored, dasd, appprotectiond, biometrickitd.mesa); com.apple.biomesyncd is omitted.
 ON_DEMAND_JOBS = {"com.apple.biomed.plist", "com.apple.ReportCrash.plist", "com.apple.linkd.plist",
@@ -647,7 +647,7 @@ def add_extra_jobs(root):
         # that cannot run in this boot is seen dead once in the log rather than restarted for the
         # length of the run. The jobs in LATE_JOBS are the exception: their first start is put off
         # by StartInterval instead, so it lands after pluginkit has registered the extensions.
-        if name not in ON_DEMAND_JOBS and name != ORIENTD_JOB:
+        if name not in ON_DEMAND_JOBS and name not in (ORIENTD_JOB, package_control.JOB):
             job["RunAtLoad"] = True
             job["KeepAlive"] = False
         user = JOB_USERS.get(name)
@@ -709,7 +709,7 @@ def main():
     reflection_test = OUT / "metal_reflection_test"
     app = OUT / "libannibale-app.dylib"
     input26 = OUT / "input26-obj/input26-service"
-    annsh, orientd = input26.with_name("annsh"), input26.with_name("orientd")
+    annsh, orientd, settingsd = input26.with_name("annsh"), input26.with_name("orientd"), input26.with_name("annibale-settingsd")
     assert air.is_file(), (f"{air} is missing; tools/k90auto/build-air.py writes it and signs it, "
                            "and ninja alone does not")
     assert AIR_RECORD.is_file(), "AIR build record is missing; run tools/k90auto/build-air.py"
@@ -749,12 +749,13 @@ def main():
                 "metal_reflection_test": build(REFLECTION_TEST_SOURCES, "", REFLECTION_TEST_FLAGS, reflection_test, dynamic=False),
                 "app": build(APP_SOURCES, "/annibale/lib/libannibale-app.dylib", APP_FLAGS, app)}
     encode_test = input26.with_name("video_encode_test")
-    for target, binary in (("input26", input26), ("annsh", annsh), ("orientd", orientd), ("video_encode_test", encode_test)):
+    for target, binary in (("input26", input26), ("annsh", annsh), ("orientd", orientd), ("settingsd", settingsd), ("video_encode_test", encode_test)):
         commands[target] = [sys.executable, str(SRC_ROOT / "userland/compile_targets.py"),
                             "--obj-dir", str(binary.parent), "--target", binary.name]
         with (OUT / f"{target}.build.log").open("w") as log:
             subprocess.run(commands[target], stdout=log, stderr=log, check=True, cwd=SRC_ROOT)
         binary.chmod(0o755)
+    control_ipa, commands["annibale_control"] = package_control.build_control_ipa(SRC_ROOT, input26.parent, OUT)
     for probe_config in LOG_PROBES:
         commands[probe_config.name] = build([probe_config.source], "/annibale/lib/" + probe_config.filename,
                                             probe_config.flags, OUT / probe_config.filename)
@@ -808,7 +809,7 @@ def main():
                             "userland/src/services/camera_device_native.inc",
                             "userland/src/services/camera_device_stream.inc", "userland/src/services/camera_pdaf.inc",
                             "userland/src/services/camera_isp.c",
-                            "userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/apps/orientd.c", "userland/com.annibale.orientd.plist", "userland/src/tests/video_encode_test.m",
+                            "userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/apps/orientd.c", "userland/com.annibale.orientd.plist", *package_control.SOURCES, "userland/src/tests/video_encode_test.m",
                             "userland/src/services/input26_service.c",
                             "userland/src/services/annibale_input.h", "userland/src/services/input26_touch.inc",
                             "userland/src/services/input26_service.entitlements",
@@ -920,7 +921,7 @@ def main():
     if (SRC_ROOT / "out/av-test-4s.mp4").is_file(): shutil.copy2(SRC_ROOT / "out/av-test-4s.mp4", dest / "share/av-test-4s.mp4")
     shutil.copy2(reflection_test, dest / "bin/metal_reflection_test")
     shutil.copy2(app, dest / "lib/libannibale-app.dylib")
-    for binary in (input26, annsh, orientd, encode_test):
+    for binary in (input26, annsh, orientd, settingsd, encode_test):
         shutil.copy2(binary, dest / "bin" / binary.name)
     assert sha(dest / "lib/libannibale.dylib") == sha(userland), \
         "libannibale.dylib in the image is not the one this pack built"
@@ -1018,14 +1019,14 @@ def main():
     for name, product in (("/lib/libannibale.dylib", userland), ("/lib/libannibale-vt.dylib", vt),
                           ("/bin/video_encode_test", encode_test),
                           ("/lib/libannibalemetal.dylib", driver),
-                          ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd),
+                          ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd), ("/bin/annibale-settingsd", settingsd),
                           ("/lib/libannibale-app.dylib", app),
                           *([("/lib/libBKDM1.dylib", bkdm1), ("/bin/fptool", fptool)] if package_touchid.ENABLED else ()),
                           *([("/lib/libannibale-mescal.dylib", mescal)] if MESCAL else ())):
         assert after[name]["sha256"] == sha(product), \
             f"{name} in root.apfs is not what this pack built"
     added = (added_job_paths(before)
-             | ({"/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/video_encode_test"} - set(before)) | ({"/bin/lsprobe"} if PROBE and "/bin/lsprobe" not in before else set())
+             | ({"/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/video_encode_test"} - set(before)) | ({"/bin/lsprobe"} if PROBE and "/bin/lsprobe" not in before else set())
              | ({"/bin/bluetool", "/bin/bluetoothd"} - set(before) if BLUETOOTH else set()) | ({"/lib/CommCenter"} - set(before) if BB_PATCH_COMM_CENTER else set())
              | ({"/lib/libBKDM1.dylib", "/bin/fptool"} - set(before) if package_touchid.ENABLED else set())
              | (({"/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test", "/bin/metal_reflection_test"} | ({"/share/av-test-4s.mp4"} if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else set())) - set(before))
@@ -1053,7 +1054,7 @@ def main():
                 "/lib/AnnibaleMetal.bundle/AnnibaleMetal",
                 "/lib/libannibaleair.dylib", "/lib/libannibale.dylib", "/lib/libannibale-sb26.dylib",
                 "/lib/libannibale-media.dylib", "/lib/libannibale-vt.dylib", "/lib/libannibale-app.dylib",
-                "/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/video_encode_test", "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
+                "/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/video_encode_test", "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
                 "/bin/metal_reflection_test", *(["/share", "/share/av-test-4s.mp4"] if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else []),
                 *("/lib/" + p.filename for p in LOG_PROBES),
                 *(["/lib", "/lib/libannibale-ax.dylib"] if AX_PROCESSES else []), *(["/lib", "/lib/libannibale-statusbar.dylib"] if STATUSBAR_PROCESSES else []),
@@ -1110,7 +1111,7 @@ def main():
             assert "RunAtLoad" not in extra and extra["EnablePressuredExit"] is (name != package_touchid.JOB), name
             assert extra["MachServices"], name
             continue
-        assert extra["KeepAlive"] is (name == ORIENTD_JOB), name
+        assert extra["KeepAlive"] is (name in (ORIENTD_JOB, package_control.JOB)), name
         if name in LATE_JOBS:
             assert extra["RunAtLoad"] is False and extra["StartInterval"] == 120, name
         else:
@@ -1147,7 +1148,7 @@ def main():
         "package_script_sha256": sha(Path(__file__).resolve()),
         "app_dylib_sha256": after["/lib/libannibale-app.dylib"]["sha256"],
         "input26_sha256": after["/bin/input26-service"]["sha256"],
-        "annsh_sha256": after["/bin/annsh"]["sha256"], "orientd_sha256": after["/bin/orientd"]["sha256"],
+        "annsh_sha256": after["/bin/annsh"]["sha256"], "orientd_sha256": after["/bin/orientd"]["sha256"], "settingsd_sha256": after["/bin/annibale-settingsd"]["sha256"], "control_ipa_sha256": sha(control_ipa),
         "inject_conf_sha256": after["/etc/inject.conf"]["sha256"],
         "jobs_sha256": hashlib.sha256(jobs).hexdigest(), "probe": PROBE,
         "skeleton_appended": appended, "jobs_dropped": sorted(JOBS_DROP), "job_env": [f"{n}:{k}={v}" for n, k, v in JOB_ENV],

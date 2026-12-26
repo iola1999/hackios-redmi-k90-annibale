@@ -181,26 +181,42 @@ def firmware(args, recipes, work):
     return files
 
 
-def export_wifi_mac(serial, output):
+def _parse_permanent_wifi_mac(stdout):
     from wifi_mac import normalize_factory_mac
 
+    line = stdout.decode("ascii").strip()
+    prefix = "Permanent address: "
+    if not line.startswith(prefix) or len(line.splitlines()) != 1:
+        raise ValueError
+    return normalize_factory_mac(line[len(prefix):])
+
+
+def export_wifi_mac(serial, output):
     if not serial.strip():
         raise SystemExit("an Android device serial is required")
-    try:
-        result = subprocess.run(["adb", "-s", serial, "shell", "ethtool", "-P", "wlan0"],
-                                capture_output=True, timeout=20, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        raise SystemExit("could not query the selected Android device with adb") from None
-    if result.returncode:
-        raise SystemExit("could not read the permanent wlan0 address from the selected Android device")
-    try:
-        line = result.stdout.decode("ascii").strip()
-        prefix = "Permanent address: "
-        if not line.startswith(prefix) or len(line.splitlines()) != 1:
-            raise ValueError
-        address = normalize_factory_mac(line[len(prefix):])
-    except ValueError:
-        raise SystemExit("Android did not return one valid permanent wlan0 address") from None
+    commands = [
+        ["adb", "-s", serial, "shell", "ethtool", "-P", "wlan0"],
+        ["adb", "-s", serial, "shell", "su -c 'ethtool -P wlan0'"],
+    ]
+    address = None
+    any_zero = False
+    for command in commands:
+        try:
+            result = subprocess.run(command, capture_output=True, timeout=20, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            raise SystemExit("could not query the selected Android device with adb") from None
+        if result.returncode:
+            continue
+        any_zero = True
+        try:
+            address = _parse_permanent_wifi_mac(result.stdout)
+            break
+        except ValueError:
+            continue
+    if address is None:
+        if not any_zero:
+            raise SystemExit("could not read the permanent wlan0 address from the selected Android device")
+        raise SystemExit("Android did not return one valid permanent wlan0 address")
 
     temporary = None
     try:

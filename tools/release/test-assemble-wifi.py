@@ -43,6 +43,38 @@ class AssembleWifiTest(unittest.TestCase):
         self.assertEqual(self.address.read_text(), self.example + "\n")
         self.assertEqual(self.address.stat().st_mode & 0o777, 0o600)
 
+    def test_export_falls_back_to_su_when_unprivileged_fails_or_masks(self):
+        good = subprocess.CompletedProcess([], 0, stdout=f"Permanent address: {self.example.upper()}\n".encode())
+        for first in [
+            subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"Cannot get permanent address: Operation not permitted\n"),
+            subprocess.CompletedProcess([], 0, stdout=b"Permanent address: 00:00:00:00:00:00\n"),
+            subprocess.CompletedProcess([], 0, stdout=b""),
+        ]:
+            with self.subTest(first_rc=first.returncode, first_out=first.stdout):
+                if self.address.exists():
+                    self.address.unlink()
+                with patch.object(assemble.subprocess, "run", side_effect=[first, good]) as adb:
+                    with contextlib.redirect_stdout(io.StringIO()) as output:
+                        assemble.export_wifi_mac(self.serial, self.address)
+                self.assertEqual(adb.call_count, 2)
+                self.assertEqual(adb.call_args_list[0].args[0],
+                                 ["adb", "-s", self.serial, "shell", "ethtool", "-P", "wlan0"])
+                self.assertEqual(adb.call_args_list[1].args[0],
+                                 ["adb", "-s", self.serial, "shell", "su -c 'ethtool -P wlan0'"])
+                self.assertNotIn(self.example, output.getvalue())
+                self.assertNotIn(self.serial, output.getvalue())
+                self.assertEqual(self.address.read_text(), self.example + "\n")
+                self.assertEqual(self.address.stat().st_mode & 0o777, 0o600)
+
+    def test_export_timeout_on_su_fallback_preserves_existing_file(self):
+        self.address.write_text("original")
+        denied = subprocess.CompletedProcess([], 1, stdout=b"", stderr=self.serial.encode())
+        with patch.object(assemble.subprocess, "run", side_effect=[denied, subprocess.TimeoutExpired("adb", 20)]):
+            with self.assertRaises(SystemExit) as error:
+                assemble.export_wifi_mac(self.serial, self.address)
+        self.assertNotIn(self.serial, str(error.exception))
+        self.assertEqual(self.address.read_text(), "original")
+
     def test_bad_export_preserves_existing_file(self):
         self.address.write_text("original")
         one = f"Permanent address: {self.example}"

@@ -41,4 +41,13 @@
 - 通过顺序锁无锁快照 `annibale_battery_power_hud()` 与无锁 `annibale_cpufreq_hud_state()` 接入电池电量、电池净功率、USB 输入功率、充电协议／母线电压、热限频状态与大核停驻状态，显示呈现路径零互斥锁、零 I2C／ADSP 调用。
 - 严格区分整机放电测量与外电保持：仅纯电池供电或 `INPUT_SUSPEND=1` 稳定生效（`battery_only=1`／硬件隔离）后显示负向放电瓦数；充电态并排显示电池净功率（`+X.XW`）与 USB 输入功率／协议／电压（`IN<W> <TYPE> <V>V`）；弱充亏电（`LOW`）、满充（`FULL`）与停充保持（`HOLD`）隐藏负向电池功率并保留输入功率读数。
 - 同步补充 CPU／GPU／电池分传感器温度着色、热限频 `CAP` 前缀、大核停驻 `/P` 与内存已用／总量显示。
-- 验证状态：`test-framebuffer-overlay.py`（ASan + UBSan）覆盖全部 10 种供电状态、门控规则、过期边界、防抖跳变与字符宽度／字形边界全部成功；XNU 12377 arm64 `MiniIOMobileFramebuffer.cpp` 语法编译检查通过（0 新增告警）；真机视觉截屏与 `battery_only` 切换验收待下一批真机轮次完成。
+- 验证状态：`test-framebuffer-overlay.py`（ASan + UBSan）覆盖全部 10 种供电状态、门控规则、过期边界、防抖跳变与字符宽度／字形边界全部成功；XNU 12377 arm64 `MiniIOMobileFramebuffer.cpp` 语法编译检查通过（0 新增告警）；Wave 2 真机轮次 `12377-w2a`（内核 `a4483556`，顶层 `f24139c`）验证通过，截屏确认 USB 负载态 `LOW 100% -- IN4.9W SDP 5V`、`battery_only=1` 稳定态青色 `NOCG 100% -1.0W -254MA 4.44V`（含 `384M/P` 与 `5.4/13.0G`）以及 `fb_overlay=0` 零残留擦除。
+
+## 6. Wave 3 紧凑模式、`P99`／卡顿与休眠驻留扩展（2026-12-27）
+
+在 Wave 2 基础上新增三项零锁日常观测能力，并在 `MiniFramebufferSysctls.inc` 将 `kern.annibale.fb_overlay` 扩展为 `0`（关闭）、`1`（440×180 完整卡片）、`2`（440×36 单行紧凑条）：
+
+- **单行紧凑模式（`fb_overlay=2`，440×36）**：紧贴灵动岛下缘的单行状态条，复用已分配缓冲，支持竖屏与左右横屏旋转及 `0`/`1`/`2` 无残留热切换；显示 FPS（按帧率与 1 秒卡顿数着色）、沿用完整门控规则的充放电功率／协议摘要与右对齐分传感器温度／热限频 `CAP`。
+- **`P99` 与 1 秒卡顿指示 `J<n>`**：工作耗时环扩至 120 帧以计算 `P99`，每帧以 `work_us > budget_us` 统计近 1 秒卡顿次数（上限 99，超过 1 秒自动归零隐藏，30／60 fps 稳定游戏不误报），补充 5×7 字形 `'J'`。
+- **无锁息屏休眠驻留率**：通过 `annibale_rest.c` 导出的 32 字节顺序锁接口 `annibale_soc_sleep_hud()` 读取最近一次 >= 3 s 息屏会话的驻留率，完整卡片右上角展示 `AOSD <pct>% <dur>`、`SS3 <pct>% <dur>`、红色 `SLP 0% <dur>` 或 `SLP --`。
+- 验证状态：`test-framebuffer-overlay.py`（ASan + UBSan）覆盖 120 帧 `P99`／卡顿窗口与过期、`fb_overlay_sleep_eval()` 全部状态、440×36 竖横屏几何与旋转映射、全部 10 种供电模式紧凑宽度防重叠与字形校验，全部成功；XNU 12377 arm64 `MiniIOMobileFramebuffer.cpp` 语法检查通过（0 新增告警）；真机 `fb_overlay=1`／`2` 截屏与息屏驻留实测待 Wave 3 构建轮次完成。

@@ -33,3 +33,14 @@
 ## 8. 轮次与产物
 
 不建议排真机轮；notes：`out/rca-2026-12-01/s19/notes.md`。用户决定：按评估完成结项 vs 保留量化待办（建议结项，已列 needs-user 候选）。
+
+## 9. 2026-12-27 补充：EL0 `CNTFRQ_EL0`／`CNTVCT_EL0` 权限放行（GH `#8`）
+
+在 `USER_TIMEBASE_NONE` 保持不变的前提下，原先 `42-osfmk%arm64%machine_routines.c.patch` 在 `_enable_timebase_event_stream()` 中同时清除 `CNTKCTL_EL1.PL0PCTEN` 与 `CNTKCTL_EL1.PL0VCTEN`，导致 Go 1.26 等第三方运行时在 EL0 直接执行 `MRS CNTFRQ_EL0` 或 `MRS CNTVCT_EL0`（例如 `runtime.procyieldAsm`）时陷入 EL1 并触发 `SIGILL`。
+
+对 iOS 26.6.2（23G90）dyld 共享缓存 25 个核心系统框架、`dyld` 与系统守护进程的静态扫描表明：
+
+- 所有苹果系统组件均未执行 `MRS CNTFRQ_EL0` 或 `MRS CNTPCT_EL0`。
+- `libsystem_kernel`、`libsystem_platform` 与 `dyld` 中的全部 `MRS CNTVCT_EL0` 分支均受 commpage 标志（`_COMM_PAGE_USER_TIMEBASE`、`_COMM_PAGE_CONT_HWCLOCK`）门控，在 `USER_TIMEBASE_NONE` 下保持为 `0`，苹果系统调用继续走 24 MHz 5/4 SVC 快路径。
+
+实现改动：`hackios-xnu-kernel/xnu/files/osfmk/arm64/arm64_el0_cntkctl_policy.h` 定义 `arm64_cntkctl_apply_el0_policy()`，已接入 `hackios-xnu-kernel/xnu26/patches/42-osfmk%arm64%machine_routines.c.patch` 的 `_enable_timebase_event_stream()`：在 `USER_TIMEBASE_NONE` 下置位 `CNTKCTL_EL1_PL0VCTEN`（允许 EL0 读取 `CNTVCT_EL0` 与 `CNTFRQ_EL0`，频率统一为 19.2 MHz）并保持 `CNTKCTL_EL1_PL0PCTEN` 清零。详细分析见 [Wave 3 专题记录](2026-12-27-wave3-sys-apfs-touchid-s19-bt.md)。
