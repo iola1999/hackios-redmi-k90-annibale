@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -327,11 +328,49 @@ def loader_version(loader_efi):
     return match.group(1).decode() if match else None
 
 
+def verify_bundled_ipa(ipa_path, app_name):
+    """Verify a bundled IPA carries Info.plist, its executable, and every icon declared in CFBundleIcons."""
+    prefix = f"Payload/{app_name}.app/"
+    try:
+        with zipfile.ZipFile(ipa_path) as zf:
+            names = set(zf.namelist())
+            info_entry = prefix + "Info.plist"
+            if info_entry not in names:
+                raise SystemExit(f"{ipa_path}: missing {info_entry}")
+            info = plistlib.loads(zf.read(info_entry))
+            executable = info.get("CFBundleExecutable")
+            if not isinstance(executable, str) or not executable or (prefix + executable) not in names:
+                raise SystemExit(f"{ipa_path}: missing executable {prefix}{executable}")
+            icon_files = (
+                info.get("CFBundleIcons", {})
+                .get("CFBundlePrimaryIcon", {})
+                .get("CFBundleIconFiles")
+            )
+            if not isinstance(icon_files, list) or not icon_files:
+                raise SystemExit(f"{ipa_path}: CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconFiles is missing or empty")
+            for base in icon_files:
+                if not isinstance(base, str) or not base:
+                    raise SystemExit(f"{ipa_path}: invalid icon name {base!r} in CFBundleIcons")
+                for scale in (2, 3):
+                    icon_entry = f"{prefix}{base}@{scale}x.png"
+                    if icon_entry not in names:
+                        raise SystemExit(f"{ipa_path}: missing declared icon asset {icon_entry}")
+                    if not zf.read(icon_entry).startswith(b"\x89PNG\r\n\x1a\n"):
+                        raise SystemExit(f"{ipa_path}: {icon_entry} is not a valid PNG")
+    except (OSError, ValueError, zipfile.BadZipFile, plistlib.InvalidFileException) as exc:
+        raise SystemExit(f"{ipa_path}: unreadable bundled IPA: {exc}") from exc
+
+
 def verify_release_root(root):
-    """Refuse test-only libannibale-ax.dylib or an oversized etc/inject.conf in a release root."""
+    """Refuse test-only files, invalid bundled app icons, or an oversized etc/inject.conf in a release root."""
     if (root / "lib/libannibale-ax.dylib").exists():
         raise SystemExit(f"{root / 'lib/libannibale-ax.dylib'}: test-only ax library must be stripped "
                          "(run tools/k90auto/package.py with AX='')")
+    if (root / "share/av-test-4s.mp4").exists():
+        raise SystemExit(f"{root / 'share/av-test-4s.mp4'}: test-only media fixture must not be shipped in a release")
+    control_ipa = root / "share/AnnibaleControl.ipa"
+    if control_ipa.is_file():
+        verify_bundled_ipa(control_ipa, "AnnibaleControl")
     inject = root / "etc/inject.conf"
     if inject.is_file():
         raw = inject.read_bytes()
@@ -341,7 +380,28 @@ def verify_release_root(root):
             raise SystemExit(f"{inject}: references test-only libannibale-ax.dylib (pack with AX='')")
 
 
-def verify_app_pack(packed, source_root):
+def flashboot_file_bytes(flashboot, member_path):
+    """Read one regular file out of a packed flashboot.apfs container, or None if absent."""
+    apfs_dir = str(REPO / "hackios-xnu-userland/tools/apfs")
+    if apfs_dir not in sys.path:
+        sys.path.insert(0, apfs_dir)
+    import apfs
+
+    container = apfs.Container(str(flashboot))
+    try:
+        volume = apfs.pick_volume(container, None)
+        found = volume.lookup(member_path)
+        if not found:
+            return None
+        fid, kind = found
+        if kind != 8:
+            return None
+        return volume.inode(fid).contents()
+    finally:
+        container.close()
+
+
+def verify_app_pack(packed, source_root, flashboot=None):
     """Bind the released app library, injection list and helper executables to the pack inputs."""
     manifest = packed / "manifest.json"
     rebuild = "rerun tools/release/build-all.sh package"
@@ -372,10 +432,31 @@ def verify_app_pack(packed, source_root):
         require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
     require(packed / "root/bin/input26-service", record, "input26_sha256")
     require(packed / "root/bin/annsh", record, "annsh_sha256")
-    if record.get("settingsd_sha256"):
+    if record.get("settingsd_sha256") or (packed / "root/bin/annibale-settingsd").is_file():
         require(packed / "root/bin/annibale-settingsd", record, "settingsd_sha256")
-    if record.get("control_ipa_sha256"):
+    if record.get("control_ipa_sha256") or (packed / "root/share/AnnibaleControl.ipa").is_file():
         require(packed / "root/share/AnnibaleControl.ipa", record, "control_ipa_sha256")
+        if "userland/src/apps/control_app_main.m" in record["sources"]:
+            for rel in ("userland/com.annibale.settingsd.plist", "userland/src/apps/annibale_settingsd.c",
+                        "userland/src/apps/annibale_builtin_app.c", "userland/src/apps/control_app_main.m",
+                        "userland/src/apps/control_app.plist"):
+                require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
+    if (packed / "root/lib/VideoEncoders/H264H7.videoencoder").is_file():
+        for rel in ("userland/src/inject/h264h7_plugin.c", "userland/src/inject/videotoolbox_avc.mm"):
+            require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
+    if (packed / "root/lib/libBKDM1.dylib").is_file():
+        for rel in ("userland/src/services/bkdm1_mesa.m", "userland/src/apps/fptool.c"):
+            require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
+    jetsam_files = record.get("jetsam_properties")
+    if jetsam_files is not None:
+        if not isinstance(jetsam_files, list) or not all(
+            isinstance(n, str) and n.startswith(localfiles.JETSAM_PROPERTIES_PREFIX) and n.endswith(".plist")
+            for n in jetsam_files
+        ):
+            raise SystemExit(f"{manifest}: invalid jetsam_properties list; {rebuild}")
+        for name in jetsam_files:
+            if not (packed / "root/LaunchDaemons" / name).is_file():
+                raise SystemExit(f"{packed / 'root/LaunchDaemons' / name}: listed in jetsam_properties but missing; {rebuild}")
     for rel in ("userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/services/input26_service.c",
                 "userland/src/services/input26_service.entitlements"):
         require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
@@ -389,6 +470,14 @@ def verify_app_pack(packed, source_root):
                     "userland/src/inject/mescal_sapd.h", "userland/src/sapd/main.go",
                     "userland/src/sapd/build.sh", "userland/src/sapd/sapd.entitlements"):
             require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
+        if flashboot is not None:
+            sapd_bytes = flashboot_file_bytes(flashboot, "/bin/sapd")
+            if sapd_bytes is None:
+                raise SystemExit(f"{flashboot}: missing /bin/sapd required by mescal; rebuild flashboot.apfs")
+            if localfiles.sha256(sapd_bytes) != expected_sapd:
+                raise SystemExit(f"{flashboot}: /bin/sapd differs from sapd_sha256 in {manifest}; {rebuild}")
+            if str(Path.home()).encode() in sapd_bytes:
+                raise SystemExit(f"{flashboot}: /bin/sapd carries this machine's home directory path")
 
 
 def private(bundle):
@@ -401,8 +490,14 @@ def private(bundle):
     for path in bundle.rglob("*"):
         if ".ssh" in path.parts or path.name.startswith("ssh_host_"):
             raise SystemExit(f"{path}: an ssh key; build the userland with SHARE=1")
-        if path.is_file() and not path.is_symlink() and home in path.read_bytes():
-            raise SystemExit(f"{path}: carries this machine's home directory path")
+        if path.is_file() and not path.is_symlink():
+            if home in path.read_bytes():
+                raise SystemExit(f"{path}: carries this machine's home directory path")
+            if path.suffix == ".ipa":
+                with zipfile.ZipFile(path) as zf:
+                    for member in zf.namelist():
+                        if not member.endswith("/") and home in zf.read(member):
+                            raise SystemExit(f"{path}!{member}: carries this machine's home directory path")
 
 
 def write_tar(bundle, archive):
@@ -442,7 +537,7 @@ def main():
                          f"RELEASE_VERSION={args.version} tools/release/build-all.sh loader")
     volume = volume_name()
     verify_release_root(root)
-    verify_app_pack(PACKED, REPO)
+    verify_app_pack(PACKED, REPO, flashboot=flashboot)
     system = plistlib.loads((IOS_VOLUMES["os"] / "System/Library/CoreServices/SystemVersion.plist").read_bytes())
 
     print("build-release: splitting the root tree")

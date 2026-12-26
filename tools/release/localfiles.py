@@ -30,6 +30,7 @@ from pathlib import Path
 FORMAT = 4
 CACHE_JOB_PREFIX = "/System/Library/LaunchDaemons/"
 CACHE_ANGEL_PREFIX = "/System/Library/LaunchAngels/"
+JETSAM_PROPERTIES_PREFIX = "com.apple.jetsamproperties."
 # recipe kind -> (script, function): the function takes the iOS program's bytes and returns the patched
 # bytes and a record of the change
 PATCHERS = {"commcenter": ("hackios-xnu-userland/userland/mkcommcenter.py", "patch_commcenter_bytes"),
@@ -107,11 +108,12 @@ def cache_base(apple_cache, jobs):
     """iOS's launchd cache with the jobs of the image. A job keeps the directory iOS's cache files it
     under: launchd treats a job as a launch angel only under /System/Library/LaunchAngels/ (package.py
     cache_key), and every other job is under /System/Library/LaunchDaemons/ as userland/mkcache.py
-    puts it."""
+    puts it. Target jetsamproperties plists are config databases, not launchd jobs."""
     cache = plistlib.loads(apple_cache)
     angels = {key[len(CACHE_ANGEL_PREFIX):] for key in cache["LaunchDaemons"] if key.startswith(CACHE_ANGEL_PREFIX)}
     cache["LaunchDaemons"] = {(CACHE_ANGEL_PREFIX if name in angels else CACHE_JOB_PREFIX) + name: plistlib.loads(data)
-                              for name, data in sorted(jobs.items())}
+                              for name, data in sorted(jobs.items())
+                              if not name.startswith(JETSAM_PROPERTIES_PREFIX)}
     return cache
 
 

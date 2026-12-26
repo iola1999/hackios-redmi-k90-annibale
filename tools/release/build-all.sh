@@ -57,6 +57,11 @@ userland() (
 mesa() {
 	docker run --rm -v "$R":/work -w /work/hackios-xnu-userland hackios-dev:latest bash -c \
 		'PREPARE=1 VERSION=26.2.5 SHA256=794b3d1729075dae7ebd47c7283b7ca0cdb5dec668f7f11cc0a5d82f6138a0a5 REBASE=26 tools/mk-mesa.sh'
+	if [ -z "${AIR_VENV:-}" ] && [ ! -x /tmp/mesa-rebase/venv/bin/meson ]; then
+		local meson_bin
+		meson_bin=$(command -v meson 2>/dev/null || true)
+		[ -n "$meson_bin" ] && export AIR_VENV=$(dirname "$meson_bin")
+	fi
 	[ -d "$K/out/ios26-resume/mesa-arm64e" ] || python3 tools/k90auto/setup-mesa-arm64e.py
 	python3 tools/k90auto/build-air.py
 }
@@ -96,7 +101,10 @@ fi
 missing=
 for f in "$K"/out/ipsw/v57/26/{os,systemos,appos}.dmg "$U/fw-gpu/gen80000_zap.mbn" \
 	"$U"/fw-camera/com.qti.sensormodule.annibale_{sunny_ov20b40_front,aac_ovx8000_wide}_i.bin \
-	"$K/out/fw-wifi/amss20.bin" "$K/out/fw-bt/hmtbtfw20.tlv" "$K/out/fw-iris/vpu35_4v.mbn" "$LOADER_IMAGE"; do
+	"$U"/fw-camera/com.qti.tuned.annibale_{sunny_ov20b40_front,aac_ovx8000_wide}_i.bin \
+	"$K"/out/fw-wifi/{amss20.bin,regdb.bin,bd_p11.elf,phy_ucode20.elf} \
+	"$K"/out/fw-bt/{hmtbtfw20.tlv,hmtbtfw20.ver,hmtnv20.bin} \
+	"$K/out/fw-iris/vpu35_4v.mbn" "$LOADER_IMAGE"; do
 	[ -f "$f" ] || missing="$missing $f"
 done
 [ -z "$missing" ] || { echo "build-all.sh: missing inputs (docs/development.md §3, §4):$missing" >&2; exit 1; }

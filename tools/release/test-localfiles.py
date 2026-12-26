@@ -78,8 +78,10 @@ class TestMake(unittest.TestCase):
                                                          "/System/Library/LaunchAngels/angel.plist": {}},
                                        "VersionNumber": 1})
         jobs = {"new.plist": localfiles.dump_plist({"Label": "new"}),
-                "angel.plist": localfiles.dump_plist({"Label": "angel"})}
-        # an angel stays under LaunchAngels/, or RunningBoard refuses to start it
+                "angel.plist": localfiles.dump_plist({"Label": "angel"}),
+                "com.apple.jetsamproperties.V57.plist": localfiles.dump_plist({"Version4": {"System": {}}})}
+        # an angel stays under LaunchAngels/, or RunningBoard refuses to start it;
+        # target jetsamproperties plists are config databases, not launchd jobs
         wanted = {"LaunchDaemons": {"/System/Library/LaunchDaemons/new.plist": {"Label": "new"},
                                     "/System/Library/LaunchAngels/angel.plist": {"Label": "angel"}},
                   "VersionNumber": 1}

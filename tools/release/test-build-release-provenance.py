@@ -3,10 +3,14 @@
 import importlib.util
 import json
 from pathlib import Path
+import plistlib
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
+import zipfile
 
 HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("build_release", HERE / "build-release.py")
@@ -202,29 +206,183 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             annsh = fixture(packed / "root/bin/annsh", b"annsh")
             settingsd = fixture(packed / "root/bin/annibale-settingsd", b"settingsd")
             control_ipa = fixture(packed / "root/share/AnnibaleControl.ipa", b"PK\x03\x04ipa")
+            h264h7 = fixture(packed / "root/lib/VideoEncoders/H264H7.videoencoder", b"h264h7")
+            bkdm1 = fixture(packed / "root/lib/libBKDM1.dylib", b"bkdm1")
+            jetsam = fixture(packed / "root/LaunchDaemons/com.apple.jetsamproperties.V57.plist", b"jetsam")
             package = fixture(checkout / "tools/k90auto/package.py", b"package")
             video = fixture(checkout / "tools/k90auto/package_video.py", b"video")
             rels = ("userland/src/inject/inject_app.c", "userland/src/inject/inject_app_network.inc",
                     "userland/compile_targets.py", "userland/src/apps/annsh.c",
-                    "userland/src/services/input26_service.c", "userland/src/services/input26_service.entitlements")
+                    "userland/src/services/input26_service.c", "userland/src/services/input26_service.entitlements",
+                    "userland/com.annibale.settingsd.plist", "userland/src/apps/annibale_settingsd.c",
+                    "userland/src/apps/annibale_builtin_app.c", "userland/src/apps/control_app_main.m",
+                    "userland/src/apps/control_app.plist",
+                    "userland/src/inject/h264h7_plugin.c", "userland/src/inject/videotoolbox_avc.mm",
+                    "userland/src/services/bkdm1_mesa.m", "userland/src/apps/fptool.c")
             sources = {rel: fixture(checkout / "hackios-xnu-userland" / rel, rel.encode()) for rel in rels}
             manifest = packed / "manifest.json"
-            manifest.write_text(json.dumps({
+            base_doc = {
                 "root_sha256": BR.digest(image),
                 "app_dylib_sha256": BR.digest(app),
                 "input26_sha256": BR.digest(input26),
                 "annsh_sha256": BR.digest(annsh),
                 "settingsd_sha256": BR.digest(settingsd),
                 "control_ipa_sha256": BR.digest(control_ipa),
+                "jetsam_properties": [jetsam.name],
                 "inject_conf_sha256": BR.digest(config),
                 "package_script_sha256": BR.digest(package),
                 "package_video_sha256": BR.digest(video),
                 "sources": {name: BR.digest(path) for name, path in sources.items()},
-            }))
+            }
+            manifest.write_text(json.dumps(base_doc))
             BR.verify_app_pack(packed, checkout)
-            control_ipa.write_bytes(b"stale ipa")
-            with self.assertRaisesRegex(SystemExit, "AnnibaleControl.ipa"):
+
+            # Stale artifacts or sources for Wave 3/5 components must fail verification.
+            for target_path, pattern in (
+                (control_ipa, "AnnibaleControl.ipa"),
+                (sources["userland/src/apps/control_app.plist"], "control_app.plist"),
+                (sources["userland/src/inject/h264h7_plugin.c"], "h264h7_plugin.c"),
+                (sources["userland/src/services/bkdm1_mesa.m"], "bkdm1_mesa.m"),
+            ):
+                orig = target_path.read_bytes()
+                target_path.write_bytes(b"stale")
+                with self.assertRaisesRegex(SystemExit, pattern):
+                    BR.verify_app_pack(packed, checkout)
+                target_path.write_bytes(orig)
+
+            # Missing settingsd_sha256 or control_ipa_sha256 when the binary/IPA is staged must fail.
+            for omit in ("settingsd_sha256", "control_ipa_sha256"):
+                doc = dict(base_doc)
+                doc.pop(omit)
+                manifest.write_text(json.dumps(doc))
+                with self.assertRaisesRegex(SystemExit, omit):
+                    BR.verify_app_pack(packed, checkout)
+            manifest.write_text(json.dumps(base_doc))
+
+            # Missing jetsamproperties plist listed in manifest must fail.
+            jetsam.unlink()
+            with self.assertRaisesRegex(SystemExit, "jetsamproperties.V57.plist"):
                 BR.verify_app_pack(packed, checkout)
+            self.assertTrue(h264h7.is_file() and bkdm1.is_file())
+
+    def test_app_pack_verifies_flashboot_sapd_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp)
+            packed = checkout / "packed"
+
+            def fixture(path, body):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(body)
+                return path
+
+            sapd_body = b"\xcf\xfa\xed\xfe" + b"sapd-fixture-bytes" * 4
+            fb_dir = checkout / "fb"
+            fixture(fb_dir / "bin/sapd", sapd_body)
+            flashboot = checkout / "flashboot.apfs"
+            subprocess.run(
+                [sys.executable, str(BR.REPO / "hackios-xnu-userland/tools/apfs/mkapfs.py"),
+                 "-o", str(flashboot), f"Boot={fb_dir}"],
+                check=True, stdout=subprocess.DEVNULL,
+            )
+
+            app = fixture(packed / "root/lib/libannibale-app.dylib", b"app")
+            mescal = fixture(packed / "root/lib/libannibale-mescal.dylib", b"mescal")
+            config = fixture(packed / "root/etc/inject.conf", b"inject")
+            image = fixture(packed / "root.apfs", b"root")
+            input26 = fixture(packed / "root/bin/input26-service", b"input26")
+            annsh = fixture(packed / "root/bin/annsh", b"annsh")
+            package = fixture(checkout / "tools/k90auto/package.py", b"package")
+            video = fixture(checkout / "tools/k90auto/package_video.py", b"video")
+            rels = ("userland/src/inject/inject_app.c", "userland/src/inject/inject_app_network.inc",
+                    "userland/compile_targets.py", "userland/src/apps/annsh.c",
+                    "userland/src/services/input26_service.c", "userland/src/services/input26_service.entitlements",
+                    "userland/src/inject/inject_mescal.m", "userland/src/inject/mescal_patch.c",
+                    "userland/src/inject/mescal_patch.h", "userland/src/inject/mescal_sapd.c",
+                    "userland/src/inject/mescal_sapd.h", "userland/src/sapd/main.go",
+                    "userland/src/sapd/build.sh", "userland/src/sapd/sapd.entitlements")
+            sources = {rel: fixture(checkout / "hackios-xnu-userland" / rel, rel.encode()) for rel in rels}
+            manifest = packed / "manifest.json"
+            doc = {
+                "mescal": True,
+                "root_sha256": BR.digest(image),
+                "app_dylib_sha256": BR.digest(app),
+                "mescal_dylib_sha256": BR.digest(mescal),
+                "sapd_sha256": BR.localfiles.sha256(sapd_body),
+                "input26_sha256": BR.digest(input26),
+                "annsh_sha256": BR.digest(annsh),
+                "inject_conf_sha256": BR.digest(config),
+                "package_script_sha256": BR.digest(package),
+                "package_video_sha256": BR.digest(video),
+                "sources": {name: BR.digest(path) for name, path in sources.items()},
+            }
+            manifest.write_text(json.dumps(doc))
+            BR.verify_app_pack(packed, checkout, flashboot=flashboot)
+
+            doc["sapd_sha256"] = "b" * 64
+            manifest.write_text(json.dumps(doc))
+            with self.assertRaisesRegex(SystemExit, "/bin/sapd differs"):
+                BR.verify_app_pack(packed, checkout, flashboot=flashboot)
+
+    def test_verify_release_root_checks_control_ipa_icons_test_video_and_private_zip(self):
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+        good_info = plistlib.dumps({
+            "CFBundleExecutable": "AnnibaleControl",
+            "CFBundleIdentifier": "com.annibale.control",
+            "CFBundleIcons": {"CFBundlePrimaryIcon": {"CFBundleIconFiles": ["AppIcon60x60"]}},
+        })
+
+        def write_ipa(path, members):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for name, body in members.items():
+                    zf.writestr(name, body)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            root = bundle / "root"
+            root.mkdir()
+            ipa = root / "share/AnnibaleControl.ipa"
+            valid_members = {
+                "Payload/AnnibaleControl.app/Info.plist": good_info,
+                "Payload/AnnibaleControl.app/AnnibaleControl": b"bin",
+                "Payload/AnnibaleControl.app/AppIcon60x60@2x.png": png,
+                "Payload/AnnibaleControl.app/AppIcon60x60@3x.png": png,
+            }
+            write_ipa(ipa, valid_members)
+            BR.verify_release_root(root)
+            BR.private(bundle)
+
+            # Missing @3x icon or CFBundleIcons must fail.
+            bad_missing = dict(valid_members)
+            del bad_missing["Payload/AnnibaleControl.app/AppIcon60x60@3x.png"]
+            write_ipa(ipa, bad_missing)
+            with self.assertRaisesRegex(SystemExit, "AppIcon60x60@3x.png"):
+                BR.verify_release_root(root)
+
+            bad_no_icons = dict(valid_members)
+            bad_no_icons["Payload/AnnibaleControl.app/Info.plist"] = plistlib.dumps({"CFBundleExecutable": "AnnibaleControl"})
+            write_ipa(ipa, bad_no_icons)
+            with self.assertRaisesRegex(SystemExit, "CFBundleIcons"):
+                BR.verify_release_root(root)
+
+            # Compressed host home path inside an IPA member must be caught by private().
+            leaked = dict(valid_members)
+            leaked["Payload/AnnibaleControl.app/AnnibaleControl"] = str(Path.home()).encode() + b"/secret"
+            write_ipa(ipa, leaked)
+            with self.assertRaisesRegex(SystemExit, "home directory path"):
+                BR.private(bundle)
+
+            write_ipa(ipa, valid_members)
+            (root / "share/av-test-4s.mp4").write_bytes(b"mp4")
+            with self.assertRaisesRegex(SystemExit, "av-test-4s.mp4"):
+                BR.verify_release_root(root)
+
+    def test_usb_inject_gate_matches_ipsw_members(self):
+        if "kernelcache" in BR.IPSW_SOURCE["members"]:
+            self.assertIn("hackios-xnu-kernel/tools/usb_inject.py", BR.BUNDLED_TOOLS)
+            self.assertIn("hackios-xnu-kernel/tools/usb_macho.py", BR.BUNDLED_TOOLS)
+        else:
+            self.assertNotIn("hackios-xnu-kernel/tools/usb_inject.py", BR.BUNDLED_TOOLS)
 
     def test_verify_release_root_strips_ax_and_keeps_statusbar(self):
         with tempfile.TemporaryDirectory() as tmp:
