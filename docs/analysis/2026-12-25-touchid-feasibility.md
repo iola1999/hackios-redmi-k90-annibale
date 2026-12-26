@@ -2,7 +2,7 @@
 
 [P15 外设待办](../backlog/platform.md) · [Touch ID 分阶段设计](../plan/2026-12-20-touchid-fingerprint-design.md) · [S33 软件锁屏密码](2026-12-19-s33-passcode-ratchet.md) · [NFC 可行性（共用 QTEE 通道）](2026-12-25-nfc-access-card-feasibility.md)
 
-本文第 1～9 节在 [2026-12-20 设计](../plan/2026-12-20-touchid-fingerprint-design.md) 只读分析的基础上，补齐同版原厂分区、高通 `devcfg`/`keymaster64`/TA 与 iOS 26.6.2 锁屏解锁及 `BiometricSupport` 反编译核对；第 10 节记录 2026-12-25 至 12-26 的内核／用户态落地与五批真机实测结果。
+本文第 1～9 节在 [2026-12-20 设计](../plan/2026-12-20-touchid-fingerprint-design.md) 只读分析的基础上，补齐同版原厂分区、高通 `devcfg`/`keymaster64`/TA 与 iOS 26.6.2 锁屏解锁及 `BiometricSupport` 的反编译核对。第 10 节记录 2026-12-25 至 12-26 的真机结果。
 
 ## 1. 结论
 
@@ -12,10 +12,10 @@ K90 的屏下指纹是高通超声波方案，采集、特征提取、比对与�
 |---|---|---|
 | 沿用 Apple 原生 Mesa 传感器与 SEP | ❌ 不可行 | K90 无 Apple Mesa 传感器、无 SEP、无 Apple 签名指纹固件 |
 | 超声波硬件 bring-up（上电、IRQ/IPC、屏下提示区） | ✅ 真机已验证 | `ldob16`（3300 mV）+ GPIO164（1.8 V）+ GPIO85 下降沿 IPC + Goodix `0xd2`（`GOODIX_CMD_FOD_ATTN`）驱动 `TIC`/`INTR2` 引脚；`fpapp` 读回 `chip_id = 0x2400100`，`fingerpr_ann` 握手 `QFP Sensor:100x110` 正常 |
-| `BiometricKit` 识别设备、录入、比对（Level 1A） | 🔍 栈已落地并完成裸玻璃 BGE 校准，待人工手指完成全流程录入 | 已落地 `loadFromRegion` 分段 MBN 加载、`lid 0x0a` + `lid 0x7000` APFS 持久化、`PANEL_ID="P11"` 分阶段初始化、裸玻璃 20 基向量 BGE 自动校准、`libBKDM1.dylib` 与 `/arm-io/mesa` 节点 |
-| 设置页录入 + 应用 `LAContext` 生物识别（Level 1B） | 🔍 令牌链已真机闭环，待人工手指复测录入与鉴权 | `keymaster64` 两步共享 HMAC 协商 + QCBOR `uid = 501` Gatekeeper 80 字节 `verify_auth_token` 已在真机通过 `fingerpr_ann` 验签；`MiniACM` 生物识别凭据校验已通过宿主单测 |
-| 锁屏指纹解锁（Level 2，已定目标） | 🔍 内核与服务链路已就绪，待人工手指录入后实测 | `MiniAppleKeyStore` `sls = 7`（`BioUnlocked`）两段式空口令解锁与冷启动 BFU 密码拦截已落地，待录入模板后实测锁屏一触即解 |
-| 钥匙串生物识别 ACL（Level 2 后续） | 🔍 内核策略已落地，待随录入模板一并实测 | `MiniACM` `VerifyAclConstraint*` 已按 `biometryCurrentSet`/`biometryAny` 与集合哈希校验，宿主单测成功 |
+| `BiometricKit` 识别设备、录入、比对（Level 1A） | ✅ 已完成两阶段录入，设置页可识别 | 已落地 `loadFromRegion` 分段 MBN 加载、`lid 0x0a` + `lid 0x7000` APFS 持久化、`PANEL_ID="P11"` 分阶段初始化、裸玻璃 20 基向量 BGE 自动校准、`libBKDM1.dylib` 与 `/arm-io/mesa` 节点 |
+| 设置页录入 + 应用 `LAContext` 生物识别（Level 1B） | 🔍 设置录入成功，应用认证待验 | `keymaster64` 两步共享 HMAC 协商 + QCBOR `uid = 501` Gatekeeper 80 字节 `verify_auth_token` 已在真机通过 `fingerpr_ann` 验签；`MiniACM` 生物识别凭据校验已通过宿主单测 |
+| 锁屏指纹解锁（Level 2，已定目标） | ✅ 首次密码解锁后连续 4 次首触解锁成功 | 记录见[锁屏复测](#106-fp-b9r2-首触解锁复测)。首次密码要求依然生效 |
+| 钥匙串生物识别 ACL（Level 2 后续） | 🔍 待在应用中实测访问控制 | `MiniACM` `VerifyAclConstraint*` 已按 `biometryCurrentSet`/`biometryAny` 与集合哈希校验，宿主单测成功 |
 
 **2026-12-25 已定目标：做到锁屏指纹解锁。** 用户确认不追求绝对安全，接受本机无法实现 Apple SEP、解锁凭据由软件信任产生、安全等级低于原生 iPhone 的前提。Apple Pay、硬件证明与 SEP 绑定密钥不在范围，钥匙串生物识别 ACL 作为 Level 2 的后续部分。落地路径与软件信任边界见第 9 节。
 
@@ -193,7 +193,210 @@ K90 的屏下指纹是高通超声波方案，采集、特征提取、比对与�
 - **Goodix `0xd2` FOD 按压联动与 `nodevis.c` v3 单调节点契约**：QFS4008 配置 `intr2-side-config = "TIC"`，手指落入 `TEAV` 超声波采样窗 `(479, 1817)–(675, 1999)` 时，`annibale_goodix.c` 下发 `0xd2`（`GOODIX_CMD_FOD_ATTN`）拉动硬件 `TIC`/`INTR2` 线并保留真实触点坐标，`fp-b4r1` 实测首次完成超声波特征入库并触发设置页录入震动（`cap = 2, pct = 6%, rem = 14/16`）。随后定位设置闪退来自 `BiometricKit` 的 `nodevis.c`（`sub_1CB07A5CC`）要求每次 `pullAlignmentData` 的 `num_nodes` 严格单调递增 `+1`（`new_node_idx == num_nodes - 1`），`bkdm1_alignment.h` 改为逐次递增 1 个节点后闪退消除。
 - **出厂 13 基向量 BGE 矩阵被删根因**：`fp-b5r2` 追踪确认连续报 `cap = -2`（「完全覆盖主屏幕按钮」）的原因是出厂 UFS `persist` 分区的 4 份超声波背景回波减除矩阵 `bge_00000{0,1,2,3}00.dat`（各 `152,392` 字节，`OS3.0.24.0` 产线标定）采用 13 基向量，而 `OS3.0.303.0` 版 `fingerpr_ann.elf` 将小米策略 `0x23b`（`SCAN_POLICY_BGE_CALIB_NUM_BASIS_VECTORS`）固定为 20，在 `load_bge_bins`（`cmd 384`）校验 `13 != 20` 时将 4 份旧文件全部删除，导致内存无裸玻璃背景减除矩阵。
 - **`fp-b5r3` 分阶段 `PANEL_ID="P11"` 与裸玻璃校准实测闭环**：
-  - `annibale_fp_km.inc` 改用分阶段 `open_framework_ver`（`cmd 379` v2），在 Stage 1 初始化配置表后、Stage 2 `Ontario_Initialize` 读取面板参数前经 `set_config_value_ver`（`cmd 303` v1）写入 `PANEL_ID="P11"`，消除 `overwrite_apply_emi_workaround` 报错（`ta_diag[init] errs=0`）。
+  - `annibale_fp_km.inc` 改用分阶段 `open_framework_ver`（`cmd 379` v2），在 Stage 1 初始化配置表后、Stage 2 `Ontario_Initialize` 读取面板参数前经 `set_config_value_ver`（`cmd 303` v1）写入 `PANEL_ID="P11"`。`fp-b5r3` 初始化诊断返回 `bytes=0 pkts=0`，该轮无法据此判断固件内部报错是否消失。
   - 检测到 `bge_00000{0,1,2,3}00.dat` 缺失且无手指按压（`fod_down == 0`）时，驱动自动调用 `exec_calib_and_test_ver`（`cmd 335` v1，`test_id = 0` 与 `test_id = 16` `bge_engine_calibration`，`buf_ver = 11`，长度 268 字节）。
   - `fp-b5r3` 真机首次 `fptool probe` 经 16 轮裸玻璃采样生成 4 份 20 基向量 BGE 矩阵（单文件 `234,376` 字节，`persist_a.bin` 共 `939,757` 字节落盘 APFS）并以 `iters=4` 载入内存；第二次 `fptool probe` 耗时 `938 ms`，直接以 `load_bge_bins st=0 prog=1000 iters=4 has_bins=1` 载入全部矩阵且零 `unlink`，探针结束后传感器断电回归 `powered=0`。
-- **剩余人工手指验收项**：设备已留机在 iOS 运行态（已设置 6 位锁屏密码，20 基向量 BGE 矩阵已持久化），待人工手指按压屏下感应区完成设置页 16 步录入与二阶段握姿扩展、锁屏一触指纹解锁（`sls = 7`）、`LAContext` 应用生物识别、重启后模板恢复及切回 B 槽 Android 双系统互不影响实测。
+- **`fp-b6r1..3` 屏下定位指示器与按压引导**
+  - `fp-b6r2` 首次接入屏下指纹标，启动报告结束后出现 SpringBoard 重启。`fp-b6r3` 在第一阶段实测图层中心为 `(201, 664) pt`。`inject_sb26_fod.c` 使用 `CALayer` 绘制，由 `com.annibale.fp.hud` 通知控制隐藏、待按压和按压高亮。
+  - 预置 `com.apple.biometrickitui.plist` 的 `hideEnrollTapScreenMessage = true`，关闭无实体 Home 键机型误触非感应区时的 `TOUCH_AND_COVER` 弹窗。
+- **`fp-b7r1..3` 第一阶段采集与第二阶段无响应**
+  - 扩展 QTEE 消息缓冲区至 `131072` B，打通 `cmd 367` v3（`max_pay = 65300`）与 `debug_lite` `0x05` CSI 帧解析（`kern.annibale.fp_log`）以及 `cmds 362..365`、`cmd 358` 抬指钩子。
+  - `fp-b7r1` 第一阶段完成时记录 `pct=100 rem=0/16 done=1`，随后查到 1 个身份。该轮在进入第二阶段后无图标，切回 iOS 时身份数已变为 0，删除发生的时刻和调用方待确认。
+  - `aline_mlut_write_persist_buff` 写入 `/data/vendor/fpdump/qfs4008/aline_mlut/aline_bin.dat` 时被目录规则拦截并报 `0x90003`。`annibale_qtee_fs.inc` 将该子路径映射到 `/persist/fingerprint/aline_mlut`，纳入 `persist_{a,b}.bin`。`fp-b7r2` 已完成第一阶段，日志中可按时间戳去重的 12 次成功采样质量值为 `303323..568805`。
+  - 从 `BiometricKit`（`0x1cb08aa90`、`0x1cb08ade8`）、`BiometricSupport`（`0x229506b6c`、`0x22950755c`、`0x2294f4b10`）与 `BiometricKitUI`（`0x248a630f4`、`0x248a63374`、`0x248a63b8c`）可定位扩展录入和失败处理分支。`fp-b7r1` 缺少服务端实测，无法确认是否因 `currentAccountUserID` 返回 `0` 而以 `0x105` 中止。
+  - `initMatchOperation:filter:options:client:` 含客户端权限检查（`0x229506f84`）。`selectedIdentitiesBlob`（`0x229506c70`）前 4 字节是 `uint32_t count`，后接每项 20 字节的身份数组。`fp-b7r2` 未取得设置发起的扩展请求返回码。
+  - `fp-b7r3` 已修正身份数组偏移并调整扩展录入参数。第一阶段完成时记录 `pct=100 rem=0/15 done=1`。随后查询时 `identities=1 active_op=0 powered=0`。独立探针运行时身份列表已空，无法复现此前设置发起请求时的条件。
+- `fp-b8r2` 已完成设置页录入，`fp-b9r1` 和 `fp-b9r2` 已验证跨重启保持。锁屏复测见第 10.6 节。应用认证和双系统隔离待验。
+
+### 10.1 第二阶段录入诊断
+
+`fp-b7r1..3` 均缺少服务端收到扩展录入请求后的返回记录。23G90 的 `enrollOperation:finishedWithIdentity:` 在显示教程后检查 `bkDevice` 并尝试启动扩展录入。采集记录需覆盖第一阶段结束到教程出现的时段。点击「继续」时能看到录入页，仍需确认扩展请求是否送达服务端。
+
+`fp-b8r1` 复用 `12377-touchid19` 和 `fp-b7r3` 的启动参数，仅在打包时指定 `TOUCHID_TRACE=1`。两份辅助盘的 776 个条目中只有 `/lib/libBKDM1.dylib` 不同。关闭诊断后编译的插件与 `fp-b7r3` 的 SHA-256 相同。
+
+- 按 `bkdm1.log` 的进程号、开机时间和操作序号，对照录入完成回调、请求返回、队列、身份计数、预热、图标通知及取消顺序。若记录中缺少 `server.ready`，先确认诊断插件已载入及日志可读。
+- 若只见入队，核对前一操作结束后的队列切换。若进入 `match.command`，区分 `match.list` 查询失败、空列表、预热失败与操作取消。`match.hud.ready` 只记录通知结果，图标显示另由用户确认。
+- 轮次记录在 `docs/progress/evidence/k90auto/kernel-12377-touchid19-fp-b8r1/`。界面取消后的自然断电单独复核，手工收尾前先读传感器状态。
+- 两次启动都记录了 `server.ready identities=0`，见 `bkdm1-startup.log`。第二次启动留在首次密码锁屏，传感器待机时 `powered=0 fw_open=0`。
+
+### 10.2 fp-b8r1 真人录入与第二阶段失败
+
+2026-12-26，用户多次尝试后完成第一阶段，第二阶段无图标，按压无响应。以下时间均为开机后的毫秒数。原始记录在本轮 `phase2/`。
+
+| 时刻 | 现场记录 | 结论 |
+|---|---|---|
+| 352433～352436 | `fp-log.txt` 的 `done=1` 和 `bkdm1.log` 第 18 行的 `committed=1` | 驱动已提交第一阶段结果 |
+| 352436 | `enroll.catalog properties=0x105 save=0 identities=0` | 更新身份属性失败。保存调用返回成功，完成后服务端身份数仍为 0 |
+| 352437 | `enroll.callback.sent`、`queue.switched running=0 queued=0`、`cancel.reply rc=0` | 已向客户端发送结果，第一阶段退出，传感器断电 |
+| 352461 | `match.init.result rc=0`、`match.start identities=0`、`match.started rc=0x101`、`match.reply rc=0x101` | 扩展录入请求已到达并通过初始化，在进入驱动前退出。未进入等待触摸或发送图标通知的步骤 |
+
+`status.json` 中驱动仍有 1 条身份，`powered=0 fw_open=0 active_op=0`。本次失败时队列为空，取消请求已在扩展请求到达前结束。无需在该页面继续按压。
+
+- **第一次错误**。23G90 的 `updatePropertiesOfIdentities` 在身份数为零时直接成功。内置传感器分支查找配件失败返回 `0x105`。该轮插件从内核同步身份前未调用基类的 `cacheAccessories`。
+- **保存后计数归零**。`saveCatacomb` 会重读用户组件状态。`readCatacombState` 清除没有对应组件的内存身份。该轮插件依赖已有文件名包含十进制用户编号，原生文件名用 `user_%08x.cat`。`catalog-check.json` 显示采样时目录尚未建立。首条身份保存前依赖已有文件会遗漏该用户。
+- **第二阶段**。`startMatchOperation:` 的身份检查早于 `performMatchCommand:`。`0x101` 与零身份相符。仅凭 `save=0` 无法确认保存了该用户的记录。
+- **第一阶段**。环形日志保留的最后 21 条 `enroll_step` 中有 20 条返回负值，14 条的 `sub=-25`。`fp-b7r3` 可见的 17 条中有 4 条返回负值，没有 `-25`。本次从图标就绪到提交约 97.6 秒，前段采样已被覆盖。
+- **同次按住时的重采**。`fp-rejects.txt` 中共有 48 条 `sub=-25`，其中 38 条发生在重采。驱动把大部分负值交给同一条重采逻辑，用户态按覆盖不足显示这类提示。`-25` 的含义仍需核对，无法据此确定是覆盖不足或图像质量问题。
+- **退出后的记录**。`phase2/bkdm1-after.log` 中，熄屏后收到 `remove.request`，驱动返回 `errno=0`，服务端返回 `rc=0`，身份计数归零。此前的身份数差异出现在这次删除请求之前。
+
+### 10.3 fp-b8r2 身份登记与首条记录保存
+
+23G90 的 `saveCatacombForIdentity:` 为指定身份选择用户组件。`getCatacombSaveListForComponents:list:` 对显式组件追加主组件，对未指定组件的保存先调用 `readCatacombState`。`catacombFileNameForComponent:` 为两者生成 `user_%08x.cat` 和 `master.cat`。
+
+- 启动先调用 `cacheAccessories`，再从驱动同步身份。同步只更新内存，查询错误返回调用方。录入时先更新属性，再按身份保存，核实两个文件及对应身份可读后才发出完成通知。
+- 扩展录入要求请求携带指定身份和扩展标志。锁屏与应用认证沿用系统的失败计数策略。新增 `enroll.step` 日志按上层采集请求记录返回值和剩余步数，便于对照驱动环形日志。
+- 对照 `fp-b8r1`，内核、启动参数和启动卷一致。辅助盘 776 个条目中只改变 `libBKDM1.dylib`。7 组宿主测试成功，含 [Catacomb 元数据回归](../../hackios-xnu-userland/tools/tests/test-bkdm1-catalog.py)。宿主桩只验证插件调用与错误处理，原生归档和真实录入仍需上机验证。
+- 轮次目录为 `docs/progress/evidence/k90auto/kernel-12377-touchid19-fp-b8r2/`。检查 `catalog.accessories`、`enroll.properties` 和 `enroll.save` 的返回值，确认 `enroll.catalog` 与 `match.start` 的身份数一致。进入 `match.command` 后，继续核对传感器预热、图标通知和实际按压。
+- 启动后 `catalog.accessories rc=0`、`server.ready identities=0`，与上一轮退出后的驱动计数一致。启动检查时传感器断电，SpringBoard、cameracaptured 和 biometrickitd 的进程号稳定。
+- 真人复测时，`phase2/bkdm1-delta.log` 记录第一阶段 36 次采集返回，其中 `cap=-25` 21 次。从首次图标就绪到提交用时约 80 秒。用户在第二阶段看到中心区域已填满，能继续按压。
+- 属性更新和保存均返回 0，`phase2/catalog-check.json` 确认主组件和用户组件均已写入。扩展录入开始时身份数保持 1，`match.command extend=1`、`match.warm errno=0` 和 `match.hud.ready rc=0` 均已记录。
+- `phase2/bkdm1-delta-window.log` 显示扩展录入已收尾，传感器在 305473 ms 断电。设置页保留并能识别该指纹。此次已验证设置端的阶段切换，锁屏认证单独验收。
+
+### 10.4 设置可识别，锁屏仍提示输入密码
+
+用户输入密码后再次锁屏，按压指纹仍提示需要密码。`fp-b8r2/lock-observation/` 中的 `lock-windows.json` 按操作起止时间区分了 7 个锁屏请求。每次都查到 1 条身份且预热成功。驱动在这些窗口内没有匹配结果和采集诊断记录，无法由请求数推算按压次数。
+
+同一段 `fp-ring.json` 在设置页普通匹配期间记录 3 次命中、1 次未命中。系统日志中的 `BeforeFirstUnlock` 来自蓝牙进程，不能用来判定锁屏要求密码的原因。
+
+改密后再次出现密码提示和震动。`lock-observation/after-change/` 中，上一次普通匹配命中在 516241 ms，后续两次锁屏请求分别起于 524728、526224 ms。两次均预热成功并发出图标通知，随后被取消。驱动在这两个时段内均未记录匹配结果。
+
+`system-event-meaning.json` 中的 `touchIDs` 是 `backboardd` 触控统计。触觉相关日志来自 [boost_enable](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_haptic.c) 的电源操作，无法确认触发震动的具体事件。
+
+第 8 批包含 `fp-b8r1` 的两次启动和 `fp-b8r2` 的一次启动。第 9 批复用相同的内核、认证策略和采集参数，仅增加等待触摸结束、操作取消、驱动返回及锁定状态的脱敏诊断。关闭诊断时插件与上一轮常规构建逐字节相同。
+
+- `match.contact` 代表驱动报告手指到位，`match.fingerOn` 是发送给客户端的触摸通知。二者均发生在最终结果回调之前。
+- 按同一进程和操作序号核对 `match.submit` 与 `match.return`。若操作已取消，需对照返回与取消顺序。若驱动返回错误，先核实该错误的来源。
+- `match.callback` 记录交付给客户端的结果类别。锁屏实际状态单独验收，冷启动首次解锁始终由用户输入密码。
+
+### 10.5 fp-b9r1 首次触摸弹出密码页
+
+`docs/progress/evidence/k90auto/kernel-12377-touchid19-fp-b9r1/lock-observation/` 保存本轮操作序号、锁屏事件和时钟换算。`clock-anchors.json` 用 17 个驱动事件与系统时间对齐。18:22:29 之前部分系统日志缺失，操作顺序按 `bkdm1-latest.log` 和 `fp-events-latest.json` 核对。
+
+- 重启后服务与驱动都保留了 1 条身份。用户首次用密码解锁后，系统已报告本次启动成功解锁过，失败次数未达上限。首次重新点亮后约 1.89 秒，服务才发出指纹图标通知。用户没有看到该次图标，图层是否实际显示待核对。
+- 从设置返回后的首次触摸约在 18:22:05.91。服务先上报手指到位，10 ms 后收到取消，驱动返回 `ECANCELED`。后续请求约在 18:22:12.27 收到按压，18:22:13.79 匹配成功，18:22:13.93 系统报告已解锁。分开统计接触后取消和命中后收尾。
+- 对照 23G90 的 `BKDevice` 状态转换、`_SBUIBiometricKitInterface` 的接触事件处理和 `SBDashBoardMesaUnlockBehavior` 的反馈分支，旧插件在满足生物识别条件时返回了空的设备状态。客户端把它解释为生物识别会话过期，在指纹结果返回前要求密码。
+- `fp-b9r2` 只修正服务端状态转换。读取系统密码状态和剩余等待期，分别处理首次密码解锁前、失败锁定、等待期、配置关闭和查询失败。真实匹配和解锁仍由原有驱动与系统验证。复测结果见第 10.6 节。
+
+### 10.6 fp-b9r2 首触解锁复测
+
+`fp-b9r2` 与 `fp-b9r1` 的内核、启动卷和启动参数一致，辅助盘只有 `libBKDM1.dylib` 不同。7 组宿主测试成功，覆盖首次密码解锁前、锁定、等待期、功能关闭和状态查询失败。
+
+- 重启后，驱动和服务端都保留 1 条身份。首次输入密码前，传感器匹配成功，系统仍保持锁定，未发放解锁或应用凭据。
+- 首次输入密码后，连续 4 次锁屏的第一次触摸均匹配成功，系统均转为已解锁。4 次取消都在驱动命中之后，未再出现首次触摸后 6～10 ms 即取消的现象。
+- `docs/progress/evidence/k90auto/kernel-12377-touchid19-fp-b9r2/lock-observation/windows.json` 按操作序号记录时刻。图标通知耗时从 `display on=1` 算起，解锁耗时从驱动报告手指到位算起。图标实际可见时刻和键盘是否出现仍需界面观察。
+
+| 操作序号 | 亮屏至发出图标通知 | 手指到位至服务首次读到已解锁 |
+|---|---:|---:|
+| 5 | 1569 ms | 1595 ms |
+| 8 | 1264 ms | 2027 ms |
+| 11 | 1145 ms | 1047 ms |
+| 14 | 803 ms | 836 ms |
+
+### 10.7 取消录入后应用认证未启动
+
+`fp-b9r2` 的 `app-auth-observation/` 记录一次录入被取消后的请求时序。`clock-anchors.json` 以 104 个设备时钟样本对齐本地时间，以下时刻为估算值。系统日志从 18:54:16 起连续，服务端记录覆盖此前的录入退出。
+
+| 本地时间 | `bkdm1.log` 与系统记录 | 判读 |
+|---|---|---|
+| 18:41:17 | 取消录入，`queue.switched running=1 queued=0`，随后普通匹配入队未启动 | 驱动已断电，服务仍将录入列作当前操作 |
+| 18:54:52、18:55:03 | 匹配初始化返回 0，`status=3 started=0 queued=2`，分别在 2、13 ms 后收到取消 | 两次均未进入 `match.command` |
+| 18:56:18 附近 | 有锁定状态查询和系统认证界面活动，未见新的匹配请求 | 应用报告指纹异常的直接原因未记录 |
+| 18:57:18、18:57:36 | 重新开启指纹支付时有状态查询，后续匹配入队 6 ms 后收到取消 | 仍被同一录入操作阻塞。系统记录未包含应用内部取消原因 |
+
+`BiometricSupport` 在 `startBioOperation:` 中先把新操作追加到活动列表，再调用插件。`switchToNextBioOperation:` 每次取出最早的活动操作，列表清空后才释放当前操作。旧插件更新操作序号后，旧任务停止回调，但未逐次完成交接。`bkdm1.log` 中从首次开机至本次取消共有 24 次启动和 15 次切换，差额用于复核交接，实际列表长度待新日志确认。
+
+### 10.8 第十批延迟与录入反馈对照
+
+`fp-b10r1` 复用 `fp-b9r2` 辅助盘和启动参数。内核只在指纹服务初始化和采集期间向原调频器提交临时请求，结束即撤回，最长 2 秒。调频器仍执行电池和温度限制。用 `work op` 结束频率、上电到 `TEAV`、背景矩阵加载和匹配结果分别核验。
+
+- `fp-b10r1` 两次只亮屏的对照中，发出图标通知分别用时 868、834 ms。正常首次密码解锁后前两次锁屏中，通知耗时 681、746 ms。计入未命中和重试，第一次接触到解锁分别用时 3707、3021 ms，单看最后一次接触会低估耗时。
+- 操作 21 的预热开始后收到取消，传感器在取消后的第 11 ms 上电，直到屏幕熄灭才断电，多余通电 22482 ms。`fp-b10r2` 将服务端操作替换与驱动预热取消作为同一项生命周期修复，登记 `activeBioOpsQueue` 长度，在释放硬件操作前复核取消序号。
+- `fp-b10r2` 的 `cancel-test/bkdm1.log` 中，397033 ms 收到取消录入，397034 ms 活动、运行和等待操作均归零，397044 ms 开始普通匹配。402706 ms 成功命中并回调，用户确认设置页已高亮原指纹。该轮验证了取消录入后恢复普通匹配。第三方应用认证仍待单独复测。
+
+### 10.9 录入重采和定位标时序
+
+同版 OTA 的 `/lib64/libqc_hal.so`（odm 分区）将 `-3` 标作 LowCoverage，`-5` 标作 LowQuality，`-16` 标作 HoldFingerOnSensor。该状态表没有 `-25` 的独立名称。现有驱动没有可调的图像质量或指纹匹配门槛，成功和提交均取决于固件的实际返回。
+
+- 驱动控制的是接触稳定时间和同一次按住的重采。录入等待接触满 140 ms 且相邻采样间触点变化不超过 8 像素，等待上限 240 ms。匹配用 125 ms 和 220 ms。录入每次按住最多尝试 4 次，重采前等待 40 ms。420 ms 只用于短按错误分类。
+- `fp-b8r1` 和 `fp-b8r2` 分别保留 34 和 37 次紧接 `-25` 的同次按住重采，全部仍为 `-25`。前者额外耗时合计 2291 ms，后者 2511 ms。仅统计日志中可配对的相邻记录。
+- 离线候选 `fp-b10r3` 遇到该返回值就保留本次结果并等待重新放置手指。覆盖不足和图像质量低仍可在按住期间重采。单独的剩余步数或质量读数不能决定录入成功。该候选未上机。
+
+### 10.10 fp-b10r2 第二枚指纹进入扩展录入时读到空目录
+
+`fp-b10r2/second-finger/bkdm1-delta.log` 覆盖从第一阶段提交到用户退出后的删除。用户观察到第二阶段中圈没有填红、定位标缺失，返回列表仍有 `Finger 1`。本次故障点与第 10.2 节不同。
+
+| 开机后毫秒 | 服务端与驱动记录 | 判读 |
+|---|---|---|
+| 692354～709111 | 初始 1 条，`enroll.done committed=1`，属性更新、保存、目录回读均成功，身份共 2 条 | 第一阶段采集已完成，队列正常清空 |
+| 709132～709135 | 用户目录查询先返回 2，`match.init.result rc=0`，`match.start identities=0`，启动返回 `0x101`，随后又查到 2 条 | 扩展录入在驱动调用前退出。`fp-events.json` 显示 709089 ms 关闭的传感器直至删除时才重新上电。未取得界面绘制记录 |
+| 764368～765106 | 收到删除请求，驱动返回成功，`remove.reply rc=0 identities=1` | `status.json` 中驱动也只剩 1 条。记录不含指纹身份，无法从显示名称确认保留的是哪一枚 |
+| 765108 起 | 同一进程多次查询得到 1、2、1，普通匹配从驱动读到 1 条 | 需要区分系统归档和驱动实际计数。服务日志在 786673 ms 达到容量上限 |
+
+23G90 的 `checkCatacombForUser:` 在用户组件存在但尚未装载时重新读取归档。`loadCatacombForComponent:` 会先清空该用户的内存列表。旧插件始终只报告文件存在，未传达已载入与删除后待保存的状态。`getCatacombSaveListForComponents:list:` 在常规删除后的保存中依赖待保存标志。反复装载旧归档可以解释计数波动，原轮未直接记录各次装载的起止。
+
+`fp-b10r3-catalog` 是未上机的离线候选，复用 `fp-b10r2` 内核，仅更新辅助盘中的 `libBKDM1.dylib`。该版用系统目录锁保护读取，按加载、移除与保存结果更新用户组件状态。诊断日志达到容量上限后保留上一份并继续写入。出现下述计数归零后暂停切换。
+
+### 10.11 追加指纹后原指纹消失
+
+用户确认 `Finger 1` 是未完成第二阶段的新指纹。第一次重进时这枚新指纹消失。再次添加时中圈仍未填红，退出后只见新指纹，再次进入列表为空。以下读数都来自 `fp-b10r2`，期间没有换载荷。
+
+| 时间或记录 | 已确认的事实 | 尚缺的信息 |
+|---|---|---|
+| 开机后 689581 ms | 追加前设置页匹配成功，服务回调含身份 | 只确认当时原指纹可识别 |
+| 764368～765106 ms | `remove.request`、`catalog.check rc=0`、`remove.command`、`remove.driver errno=0`、`remove.reply rc=0 identities=1` 依次出现 | 这次由客户端删除入口发起。日志没有记录目标，无法确认涉及哪一枚。系统界面取消录入也可能发出请求 |
+| 19:48:51 左右 | `second-finger/late/fp-events.json` 中另一轮采集达到 `pct=100 rem=0/15 done=1`，约 3.8 秒后传感器再次上电，759 ms 后断电 | §10.10 的服务日志已满。没有本次的目录保存、删除和固件枚举返回值，不能靠通电时长判定操作类型 |
+| 19:49、19:51:07 | 驱动报告 0 条。后一次 `powered=0 fw_open=0 active_op=0`。状态查询只读内存计数 | 未重新打开固件。身份索引、两份 SFS 和两个系统归档文件均存在，只查了文件大小，无法判断原模板是否仍在 |
+
+23G90 的 `syncTemplateListForUser:`（`0x22950cc64`）会要求驱动删除系统目录里找不到的身份，也会移除驱动列表里缺失的系统身份。这个分支直接调用 `performRemoveIdentityCommand:`。第 10.10 节有记录的删除发生在 `catalog.check` 返回后，不能据此认定自动同步执行了删除。
+
+上机版 `fp_sync_ta_enrollee` 在固件枚举返回非零状态时会清空并保存驱动索引。列表不完整时也会删除缺项，并为未关联的槽位分配新 UUID。`fp_ioctl_delete` 仅按 UUID 选择记录，未核对所属用户，固件报错后仍会移除索引。上述行为都能造成两端记录不一致。现有日志无法确定哪条路径导致本次归零。
+
+该轮已保留现场。后续测试从重新录入首枚开始。复测时须核对第二枚录入前后首枚仍可识别，取消第二枚后退出重进、重启均只保留首枚，完成两阶段后两枚可分别识别。目录与固件不一致时停止操作，保留原始数据。
+
+### 10.12 指纹索引保护与离线对照
+
+从内核 `bcc35904` 提取旧版 `fp_sync_ta_enrollee`，使用两条模拟身份和相同的固件回复，与工作树中的 `fp_verify_enrollee` 对照。结果保存在 `fp-b10r2/second-finger/offline/compare-ids.log`。实验只验证索引处理，未访问手机。
+
+| 模拟的枚举结果 | 旧版返回值、剩余记录、保存次数 | 修改后返回值、剩余记录、保存次数 |
+|---|---|---|
+| 固件状态为 -1 | 0、0 条、1 次 | `EIO`、2 条、0 次 |
+| 枚举成功但为空 | 0、0 条、1 次 | `ESTALE`、2 条、0 次 |
+| 仅返回第二个槽位 | 0、1 条、1 次 | `ESTALE`、2 条、0 次 |
+
+这三项实验能复现驱动索引丢失。真机最后一轮缺少枚举返回值，原模板的去向仍未确认。
+
+- [驱动索引](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_fp_ids.inc)在读取时检查校验值、用户、槽位和 UUID。列举只返回已提交的索引。启动采集前比对完整槽位集合，缺项、多项、重复项或无效响应均返回错误。
+- 按 UUID 删除时同时核对用户。录入和删除在固件确认、SFS 写回和预期槽位集合核对成功后才保存新索引。固件已变更但索引写入失败时，仍需处理两端差异，不能承诺跨存储原子提交。
+- [指纹服务](../../hackios-xnu-userland/userland/src/services/bkdm1_catacomb.inc)通过原生目录锁保护加载、读取和发布。启动时读取系统归档，再逐项核对驱动记录。数量或身份不一致时停止同步和采集。发布失败时保留既有数据，停止自动删除。未完成发布的固件记录可能需要另行处理。
+- 诊断版只记录删除目标是否为本次服务启动后最近发布的身份。诊断日志达到上限后保留前一份。常规构建关闭这些记录。
+
+8 组宿主测试成功。[驱动测试](../../hackios-xnu-kernel/tools/tests/test-annibale-fp.py)覆盖枚举报错、槽位缺失、跨用户请求、删除失败、写入失败和重载。[服务测试](../../hackios-xnu-userland/tools/tests/test-bkdm1-catalog.py)覆盖第二枚取消后保留原身份、同数量不同身份、重载时并发读取、归档保存失败与重试。
+
+隔离编译的内核沿用 `fp-b10r2` 的采集重试参数。常规和诊断插件均编译成功。独立打包时另外三个程序重新编译，逐项核对后复用本轮基线程序，重新生成辅助盘。776 个条目中只剩 `/lib/libBKDM1.dylib` 有差异。构建摘要见 `second-finger/offline/offline-ids.json`。本次未上机，未恢复或清除任何真实指纹。
+
+`second-finger/offline/` 保留本轮辅助盘和采集参数、索引保护候选内核及辅助盘，用于复核单项差异。`guide.patch` 单独保留提前显示定位标的试验改动。完成追加录入与取消回归、确认可复现后可清理这些本地输入。
+
+### 10.13 第十一批指纹目录启动验证
+
+`fp-b11r1` 使用第 10.12 节的候选内核，正常打包后核对辅助盘，776 个条目的内容与元数据均和离线候选一致。该轮指纹服务初始化失败，20:23:54 至 20:26:02 产生 13 份崩溃报告。已退回空闲 loader，启动卷常驻区为空。
+
+- 抽查两份报告，均为 `EXC_BREAKPOINT / SIGTRAP`，调用栈为 `biometrickitd+0x16e0` 和 `+0x1378`。23G90 的 `+0x16d8` 加载 `Failed to initialize biometrickitd`，随后调用 `__os_crash`。该分支在没有模块初始化成功时触发。
+- 插件初始化遇到目录错误时返回空对象，唯一模块随之退出。异步日志只写入 `catalog.accessories rc=0`，本轮具体的目录返回值未留存。旧日志已正常轮转至 `bkdm1.log.1`。
+- `fp-b11r2` 只更新指纹插件的启动处理。仅在服务初始列表为空、系统解档出身份且驱动成功返回空索引时，调用 23G90 的 `clearTemplateListForUser:`（`0x22950c05c`）释放刚载入的内存对象。该方法只操作服务内存，不写归档或删除固件模板。新录入前驱动仍会核对固件槽位集合。
+- 索引读取失败或非空身份不匹配时，服务保留具体错误，拒绝使用未核对的身份并保留监听进程。8 组宿主测试成功。诊断记录只保留状态、计数和返回值。
+
+`fp-b11r2/bkdm1-startup.log` 首次记录到 `catalog.unbound archived=1 driver=0`。系统归档仍有一条记录，驱动索引为空。单靠这条记录无法确定原指纹的归属或固件中还有多少模板。
+
+| 设备毫秒时间戳 | 服务端状态 |
+|---|---|
+| 278217 | 加载、同步和目录检查均返回 0，`server.ready identities=0` |
+| 299547 | 首次出现 `locked=0 firstUnlockDone=1` |
+| 299579、299639、305336 | 重载带回一条旧记录，三次均为 `catalog.verify rc=0x46 local=1 driver=0`。`0x46` 对应 `ESTALE` |
+
+23G90 的 `loadCatacomb`（`0x229511770`）按组件存在标志调用 `loadCatacombForUser:`。即使之前已设置加载标志，首次解锁仍可触发完整重载。第 2 轮只处理了服务启动时加载旧归档的情形。20:31:46 至 20:32:10 的三次采样中，指纹服务及系统进程均保持运行。
+
+`fp-b11r3` 改在每次加载时核对加载前的内存列表与驱动读取结果。两者均为空时才释放刚从旧归档解出的对象。已有活动身份时先核对驱动，结果不符就停止重载。首次解锁重载的宿主用例在前版失败，修改后成功。
+
+`fp-b11r3/bkdm1-startup.log` 中，25659 ms 启动时记录 `server.ready identities=0`。48656 ms 首次解锁后，48683 ms 再次读到 `archived=1 driver=0`，随后 `catalog.load rc=0 flags=0x2 count=0` 和 `catalog.sync rc=0`。48729 ms 两次查询均为 0 条。20:35:42 至 20:36:07 的三次采样中，指纹服务、SpringBoard、backboardd 和 cameracaptured 的进程号不变，未见 GPU 停转。
+
+111654 ms 再次检查目录时 `catalog.check rc=0`，见 `fp-b11r3/enrollment/bkdm1.log`。后续人工试用反馈未再报告异常。现有采样未覆盖第二枚完整录入和取消后的逐枚识别，两种情形仍需分别验收。

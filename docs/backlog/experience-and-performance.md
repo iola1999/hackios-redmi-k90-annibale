@@ -120,7 +120,7 @@
 | [P23](platform.md) | 息屏正常待机 15 分钟平均 0.26～0.35 W，合计 0.29 W，静置约 1.1 W，翻页约 3.1～3.3 W，均高于原厂；见[息屏待机](../analysis/2026-12-23-soc-sleep-standby.md)与[滚动功率](../analysis/2026-12-22-display-clock-and-scroll-power.md)。后摄附近温升待复测 | 待验收 |
 | [P4](platform.md) | 单台 K90 跨两轮地址、关联和路由已验；仅余两台同网对照 | 条件待办 |
 | [P6](platform.md) | 已修复启动线程创建失败后的等待及控制连接状态。两份载荷均在首次查询 ROM 版本时发送超时，三个采样点均读到 CTS=0。复位后的 CTS 变化、会话拆除与 IBS 唤醒待查 | 待验收 |
-| [P15](platform.md) | K90 屏下指纹与 Touch ID 客户端接入。Apple 原生硬件路线受限，厂商服务和系统授权仍待核对 | [静态复核与分阶段验收](../plan/2026-12-20-touchid-fingerprint-design.md) |
+| [P15](platform.md) | 追加第二枚后曾丢失已有指纹。目录重载已修复，待验证取消追加后仍能识别首枚，再复核图标时延、录入重试与应用认证。 | [追加指纹故障](../analysis/2026-12-25-touchid-feasibility.md#1011-追加指纹后原指纹消失)、[锁屏复测](../analysis/2026-12-25-touchid-feasibility.md#106-fp-b9r2-首触解锁复测) |
 | [P24](platform.md) | 自动锁定与空闲定时器；真机空闲熄屏及连续交互通过 | 已归档 |
 | [P21](platform.md) | Wi-Fi 主动关联成功，断开后约 6 秒自动重连 | 已归档 |
 | [P33](platform.md) | 拔线后亮屏操作中黑屏，随后卡死重启；[现象与记录](../plan/2026-12-25-ir-remote-app-design.md#71-待查测试期间的黑屏与重启) | 待定因 |

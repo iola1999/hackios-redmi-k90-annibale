@@ -339,7 +339,7 @@ DRIVER_INCLUDES = driver_include_closure()
 # library is injected into PosterBoard, where only inject_posterboard.c's constructor acts: it logs
 # the errors behind the data store PosterBoard cannot create, which is why the wallpaper is empty.
 SB26_SOURCES = ["userland/src/inject/inject_sb26.c", "userland/src/inject/inject_sb26_layers.c",
-                "userland/src/inject/inject_sb26_rate.c", "userland/src/inject/inject_posterboard.c"]
+                "userland/src/inject/inject_sb26_rate.c", "userland/src/inject/inject_sb26_fod.c", "userland/src/inject/inject_posterboard.c"]
 SB26_FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror", "-framework", "CoreFoundation", "-framework", "Metal",
               "-lMobileGestalt"]
 AX_SOURCES = ["userland/src/inject/ax.m"]
