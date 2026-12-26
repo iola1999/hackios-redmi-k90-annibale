@@ -182,7 +182,7 @@ INJECT = (
     # Mirroring creates its compression session inside airplayd. Camera video recording encodes
     # inside cameracaptured. AVAssetWriter checks encoder availability in the caller and uses
     # mediaplaybackd for its remote writer; ReplayKit runs in replayd.
-    "/annibale/lib/libannibale-vt.dylib videocodecd mediaserverd cameracaptured com.apple.WebKit.GPU video_decode_test video_player_test airplayd mediaplaybackd replayd\n" +
+    "/annibale/lib/libannibale-vt.dylib videocodecd mediaserverd cameracaptured Camera com.apple.WebKit.GPU video_decode_test video_player_test airplayd mediaplaybackd replayd\n" +
     "/annibale/lib/libannibale-app.dylib Calculator MobileNotes Reminders MobileCal Preferences MobileSMS systemstatusd Weather weatherd Maps geod MobileSafari com.apple.WebKit.Networking com.apple.WebKit.WebContent nsurlsessiond chronod" +
     (" com.apple.WebKit.GPU" if "com.apple.WebKit.GPU" in EXT_ENV else "") +
     # EXT_ENV is the only reason to put the application library into a game: its constructor
@@ -804,7 +804,7 @@ def main():
                             "userland/src/inject/inject_sb26_loc.inc", "userland/src/inject/inject_sb26_layers_extra.inc",
                             "userland/src/inject/sb_metal_registration_sequence.inc",
                             "userland/src/inject/sb_metal_compression_policy.inc",
-                            "userland/src/inject/inject_media.c",
+                            "userland/src/inject/inject_media.c", "userland/src/inject/media_video_caps.inc",
                             "userland/src/services/camera_device.c",
                             "userland/src/services/camera_device_native.inc",
                             "userland/src/services/camera_device_stream.inc", "userland/src/services/camera_pdaf.inc",

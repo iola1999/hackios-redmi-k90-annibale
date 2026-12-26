@@ -1,0 +1,125 @@
+# Wave 3 相机录像（#34）与实况照片（Live Photo）23G90 根因分析
+
+本文基于 iOS 26.6.2（23G90，`iPhone18,3`／`V57`）dyld 共享缓存反汇编与当前工作区代码，记录相机录像不可用（GH `#34`）的三段叠加根因与修复实现，以及实况照片（Live Photo）在 23G90 `CMCapture`／`CMPhoto` 路径上的硬件 JPEG 阻塞分析。适用基线为 `hackios-xnu-userland` `k90-port` 与顶层仓 `main`（2026-12-27），相关编码契约背景见[视频编码契约](2026-11-30-ro-video-encode-contract.md)与[M10 视频编码分析](2026-12-01-rca-m10-video-encode.md)。
+
+## 1. 结论摘要
+
+- **相机录像（GH `#34`）**：Wave 2 实机录得的 `IMG_0385.MOV` 以 `4032x3024` `hvc1` 落入 CPU `VCPHEVC`（约 `0.03 fps`），导致 `293` 块表面积压（`3402 MB`）并触发 `MiniIOSurface: no memory`。该现象由三个独立环节叠加造成：`AVFCapture` `AVGestalt` 静态 V57 表声明 HDR 10-bit 录像使格式匹配落空而滞留 `12MP`、`CMCapture` 在无硬件 HEVC 编码器时仍对视频源声明 `HEVC=YES`、以及 `BWVideoCompressorNode` 对 `avc1` 私有／扩展压缩属性返回 `-12900` 即直接中止会话。三处根因均已按原生能力对齐方式完成实现与宿主／`arm64e` 验证，待 K90 `darwin_var` 恢复并构建 Wave 3 镜像后执行 5 秒真机录像验收。
+- **实况照片（Live Photo）**：23G90 `CMCapture` 的视频轨编码与运动裁剪逻辑本身可在 `avc1` 与空运动采样条件下通过，但中转缓存管线 `FigCaptureMovieFileSinkHeadPipeline` 无条件启用 `BWIntermediateJPEGCompressor` 并向 `CMPhoto` 传入 `kCMPhotoCompressionOption_RequireHardwareCodec = @YES`。由于当前内核与用户态均未实现 `AppleJPEGDriver` IOKit 服务或 `VTParavirtualizedJPEGSession`，`CMPhotoUnifiedJPEGEncoder` 对每帧返回 `-16994`（`-0x4262`），导致实况缓存队列为空且静态拍照快门停滞。需在原生驱动层补齐硬件／准虚拟化 JPEG 会话后再开启实况照片。
+
+## 2. 相机录像（#34）23G90 根因链
+
+### 2.1 AVGestalt V57 静态能力导致录像滞留在 4032x3024
+
+23G90 `AVFCapture` 的 `AVGestalt`（初始化位于 `0x1aaf79458` -> `0x1aaf79e58`）在运行时直接按机型代号 `V57` 查找编译期能力表（`0x1e6d3e010` 第 18 项，结构体位于 `0x1e6d40230`），无视实际相机管线与 VideoToolbox 编码器列表，直接写入 `AVGQHEVCEncodingCapability = 1`（`+0x58`）、`AVGQCameraHDR10BitVideoCaptureMaxFPS = 60`（`+0xd0`）以及后置／前置／广角 4K 60 fps 能力（`+0x128`、`+0x170`、`+0x1b0`）。`AVFCapture` 镜像本身不含任何静态构造器（`__mod_init_func`／`__init_offsets` 计数为 `0`）。
+
+在该静态表驱动下，原生相机应用在切换到视频模式时沿以下链路丢失 `1080p30` 格式切换：
+
+1. `-[CAMCaptureCapabilities initWithHostProcess:]`（`0x1a51cd8c8..0x1a51cd90c`）在 `AVGQCameraHDR10BitVideoCaptureMaxFPS > 0` 且 `_HEVCEncodingSupported` 为真时，将 `_HDR10BitVideoSupported`（`+0x24`）置为 `YES`。
+2. `CAMUserPreferences`（`0x1a50e5efc..0x1a50e5f7c`）在用户未显式关闭 HDR 录像时默认开启 `HDR10BitVideoEnabled = YES`，使 `colorSpaceForMode:1`（`0x1a50e7c3c`）返回 `2`（`HLG_BT2020`）。
+3. `-[AVCaptureDevice(CAMDebugging) cameraVideoFormat:orPreset:]`（`0x1a5161f0c`）调用 `cam_supportsFrameRate:width:1920 height:1080 colorSpace:2`（`0x1a5262170`，格式表 `"v024v024024x224x"`），要求 10-bit `'x420'` 像素格式。由于 K90 相机管线仅输出 8-bit SDR（Wave 2 已在 `mkcameraresources.py` 移除 `'x420'` 10-bit `Variants` 以解决 `#39` 的 `MTLPixelFormat 546` 崩溃），匹配结果为 `0`，返回 `(nil, nil)`。
+4. `CAMModeAndDeviceCommand`（`0x1a503c554..0x1a503c5ec`）收到空格式后仅将 session preset 切为 `AVCaptureSessionPresetInputPriority`，未调用 `setActiveFormat:`，使设备停留在拍照模式的 `4032x3024`（`12MP`）。
+
+即使保留 `'x420'`，`+[AVCaptureOutput availableVideoCodecTypesForSourceDevice:...]`（`0x1aafad654`）也会对 10-bit 格式禁用 `'avc1'`。将 `AVGQCameraHDR10BitVideoCaptureMaxFPS` 对齐为 `0` 后，`colorSpaceForMode:1` 返回 `1`（`P3_D65`），`cameraVideoFormat:orPreset:` 选出 `AVCaptureSessionPresetHigh`（`1920x1080` `'420v'` `30 fps`）。同时在仅存在 1080p 上限的 Iris AVC 硬件编码器时将三项 4K MaxFPS 对齐为 `0`（`0x1a51cc808..0x1a51cc864`），可隐藏超出硬件编码分辨率的 4K 选项并保留 `1080p60` 与 `720p60`。
+
+### 2.2 CMCapture 视频源无硬件 HEVC 时仍广播 HEVC=YES
+
+在 `4032x3024 @ 30 fps` 下，`availableVideoCodecTypesForSourceDevice:`（`0x1aafad690..0x1aafad6c8`）因像素吞吐超限（`1,428,840 > 1,000,000`）主动剔除 `'avc1'`。即使回到 `1920x1080`，`mkcameraresources.py` 写入的 `HEVCPreferred = False` 仅将 `'hvc1'` 排到 `availableCodecs` 第 2 位（`['avc1', 'hvc1']`）；`+[CAMCaptureEncodingUtilities selectVideoCodecFromAvailableCodecs:withBehavior:]`（`0x1a50b4bc4`）在检测到列表中含 `'hvc1'` 时仍优先选用 `'hvc1'`，仅在列表不含 `'hvc1'` 时于 `0x1a50b4c38` 退回 `availableCodecs[0]`（`'avc1'`）。
+
+反汇编确认视频编码能力与静态照片 HEIF 能力在 `AVFCapture` 中使用两个独立属性键：
+
+- `-[AVCaptureFigVideoDevice isHEVCSupported]`（`0x1aafad90c`，仅由 `availableVideoCodecTypesForSourceDevice:` 调用）检查 `AVGQ` 与源属性 `attributes[@"HEVC"]`。
+- `-[AVCaptureFigVideoDevice isHEIFSupported]`（`0x1aafb47fc`，供 `AVCapturePhotoOutput` 使用）检查独立键 `attributes[@"HEIF"]`。
+- `CMCapture` `FigCaptureSourceBackingsProvider`（`0x1aeb877c8..0x1aeb877f8`）在 `chipID >= 3` 时默认把 `"HEVC"` 和 `"HEIF"` 一并设为 `@YES`，并传入 `-[FigCaptureSourceBacking initWithMediaType:attributes:cachedProperties:formats:missingFormatNames:synchronizedStreamUniqueIDs:unsynchronizedStreamUniqueIDs:]`（`0x1aeb84580`，保留 `attributes` 于偏移 `+0x10`）。
+
+因此在 `VideoToolbox` 无硬件 `'hvc1'` 编码器时将 `attributes[@"HEVC"]` 对齐为 `kCFBooleanFalse` 并保留 `attributes[@"HEIF"] = kCFBooleanTrue`，即可让系统相机与第三方应用在视频路径统一选择硬件 `'avc1'`，同时保持 HEIC 静态照片不受影响；若后续补齐 Iris 硬件 HEVC 编码器，该检测自动放行。
+
+### 2.3 BWVideoCompressorNode 对 avc1 属性的严格校验
+
+`BWVideoCompressorNode`（`0x1aee1be40..0x1aee1bef0`）创建压缩会话后会逐项遍历 `AVVideoCompressionPropertiesKey` 字典并调用 `VTSessionSetProperty`：除 `kVTCompressionPropertyKey_InputPixelFormat` 外，任意键返回 `-12900`（`kVTPropertyNotSupportedErr`）均立即中止会话并返回失败。
+
+23G90 `AVFCapture`（`0x1aaff0500..0x1aaff1224`）与 `BWVideoCompressorNode`（`0x1aee1b500..0x1aee1bdfc`）对 `avc1` 录像写入以下公开与私有 VideoToolbox 属性键，其中多项在 `VideoToolbox` 本体中的直接引用计数为 `0`、由框架原样转发给编码器插件：
+
+| 属性键 | 23G90 VideoToolbox 本体引用数 | 值类型 | 来源与说明 |
+| --- | ---: | --- | --- |
+| `H264EntropyMode` | 4 | `CFString`（`CABAC`／`CAVLC`） | `AVFCapture` 按 `AVH264Settings` 写入，Iris 默认 `CABAC`，OpenH264 仅接受 `CAVLC` |
+| `QuantizationScalingMatrixPreset` | 0 | `CFNumber`（`0..1000`） | `AVFCapture` 在 `UsesQuantizationScalingMatrix_H264_Steep_16_48` 开启时写入 `3` |
+| `Priority` | 0 | `CFNumber`（`0..1000`） | `AVFCapture` `0x1aaff11cc` 写入实时录制优先级（如 `80`） |
+| `FrameRateTargetForAverageBitrate` | 0 | `CFNumber`（`> 0`） | `AVFCapture` `0x1aaff0f5c` 写入目标码率帧率 |
+| `AverageNonDroppableFrameRate` | 0 | `CFNumber`（`>= 0`） | `AVFCapture` 分层帧率属性 |
+| `BaseLayerFrameRate` | 5 | `CFNumber`（`>= 0`） | `AVFCapture` `0x1aaff0c0c` 写入基础层帧率 |
+| `PerceptualQualityOptimization` | 0 | `CFBoolean` | `AVFCapture` 感知质量优化开关 |
+| `MinimizeMemoryUsage` | 0 | `CFBoolean` | `AVFCapture` `0x1aaff0b10` 内存占用控制开关 |
+| `PrepareEncodedSampleBuffersForPaddedWrites` | 5 | `CFBoolean` | `AVFCapture` `0x1aaff1190` 对齐写入缓冲开关 |
+| `AllowOpenGOP` | 5 | `CFBoolean` | `AVFCapture` `0x1aaff0af0` 开放 GOP 开关 |
+| `PrioritizeEncodingSpeedOverQuality` | 4 | `CFBoolean` | `AVFCapture` `0x1aaff0f80` 速度优先开关 |
+| `MaximizePowerEfficiency` | 9 | `CFBoolean` | 低功耗编码开关 |
+| `RelaxAverageBitRateTarget` | 2 | `CFBoolean` | `AVFCapture` `0x1aaff1000` 放宽平均码率上限 |
+| `EnableMCTF` | 0 | `CFBoolean` | `AVFCapture` `0x1aaff0b90`（`TemporalNoiseReduction`） |
+| `MinAllowedFrameQP`／`MaxAllowedFrameQP` | 0／0 | `CFNumber`（`0..100`） | `AVFCapture` `0x1aaff0bac`／`0x1aaff0bc8` 帧量化参数上下限 |
+| `FigThreadPriority` | 4 | `CFNumber`（`0..100`） | `BWVideoCompressorNode` `0x1aee1bd84` 写入 `@(14)` |
+| `MaxFrameDelayCount`／`DataRateLimits` | 公开键 | `CFNumber`（`-1..1000`）／偶数长正数 `CFArray` | 常用帧延迟与码率限制属性 |
+
+此外，V57 `AVH264Settings` 默认启用 `UsesQuantizationScalingMatrix_H264_Steep_16_48`，该预设面向 Apple AVE2 专用量化矩阵，SM8750 Iris 硬件编码器不具备此预设，应在相机资源生成阶段显式关闭。
+
+## 3. 相机录像（#34）实现改动与验证
+
+### 3.1 代码改动清单
+
+- `hackios-xnu-userland/userland/mkcameraresources.py` 与 `hackios-xnu-userland/tools/tests/test-mkcameraresources.py`：在 `ISP_FEATURES` 增加 `UsesQuantizationScalingMatrix_H264_Steep_16_48`（置为 `False`），并在单测中校验合成样本与 V57 资源。
+- `hackios-xnu-userland/userland/src/inject/videotoolbox_avc.mm` 与 `hackios-xnu-userland/tools/tests/test-videotoolbox-avc.py`：在 `supported()`、`get()`、`set()`、`create()`、`finalize()` 补齐 §2.3 全部 23G90 `avc1` 公开与私有属性校验与存储，并新增对应属性回放、边界拒绝、`DataRateLimits` 空指针重置及 ASan 释放校验单测。
+- `hackios-xnu-userland/userland/src/inject/media_video_caps.inc` 与 `hackios-xnu-userland/userland/src/inject/inject_media.c`：在 `cameracaptured` 初始化 `FigCaptureSourceBacking` 时通过 `VTCopyVideoEncoderList` 查询是否存在硬件 `'hvc1'` 编码器；无硬件 HEVC 时仅将 `"HEVC"` 对齐为 `kCFBooleanFalse` 并保留 `"HEIF"`，针对 `__NSDictionaryM` 原地更新，对其余字典类使用可释放可变副本以规避不可变 `__NSCFDictionary` 异常。
+- `hackios-xnu-userland/userland/src/inject/avfcapture_caps.inc` 与 `hackios-xnu-userland/userland/src/inject/videotoolbox_iris.c`：在已加载 `AVFCapture` 且无硬件 HEVC 编码器的进程内，先调用 `AVGestaltGetIntegerAnswer` 完成原生 `dispatch_once`，再严格校验 `AVGestaltGetIntegerAnswer` 的 4 条 ARM64 指令序列（任一操作码不匹配即保持原状）解码 `gAVGQIntDict` 槽位，确认可变字典类（拒绝 `Frozen` 与不可变类）且键存在后，将 `AVGQCameraHDR10BitVideoCaptureMaxFPS` 归零，并在仅注册 1080p 上限 `org.hackios.avc.iris` 时将 3 项 4K MaxFPS 键归零，保持 `1080p60` 与 `720p60` 完整。
+- `hackios-xnu-userland/tools/tests/test-camera-video-caps.py`：以 C11 ASan+UBSan 验证 23G90 `AVGestaltGetIntegerAnswer` 14 条指令精确解码（`-> 0x1ed0b34d0`）、负向 `adrp` 偏移、5 类操作码突变拒绝对齐、`__NSFrozenDictionaryM` 拒绝、硬件 HEVC 存在时无操作、以及 `FigCaptureSourceBacking` 可变／不可变字典对齐与 `HEIF` 保留。
+- `hackios-xnu-userland/userland/build.sh`、`tools/k90auto/package.py`、`tools/k90auto/package_video.py`、`tools/k90auto/tests/test-ui.py`：将 `Camera` 加入 `libannibale-vt.dylib` 注入列表，并在构建与打包清单纳入 `avfcapture_caps.inc` 与 `media_video_caps.inc`。
+
+### 3.2 本地与交叉编译验证
+
+- 宿主单测：`python3 tools/run-host-tests.py mkcameraresources videotoolbox-avc camera-video-caps videotoolbox-replaykit camera-multi-output vcphevc-register test-ui package-control package-bluetooth package-native-containers make-payload` 13 项全部通过（ASan+UBSan，0 跳过，0 失败）；`tools/k90auto/tests/test-package-weatherd-urlsession.py` 通过。
+- 真机目标编译：使用 `xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=26.0 -Wall -Wextra -Werror` 完成 `libannibale-vt.dylib`（含 `videotoolbox_avc.mm` 与 `videotoolbox_replaykit.mm` 的完整打包配置、以及 `compile_targets.py` 独立纯 C 配置）与 `libannibale-media.dylib` 三组构建，全部 `rc=0` 且无警告。
+- 脚本校验：`bash -n hackios-xnu-userland/userland/build.sh` 与 `python3 -m py_compile tools/k90auto/package.py tools/k90auto/package_video.py` 通过。
+
+### 3.3 待真机验收项（受限测试）
+
+待 K90 `darwin_var` 恢复并刷入含 Wave 3 改动的镜像后，执行一次短时有界录像测试（录完即停并退出相机）：
+
+1. 启动 `Camera`，核对日志含 `iris_vt: aligned AVGestalt video caps (updated=4 hdr10=60->0 iris_avc=1)`，确认 `cameracaptured` 日志含 `aligned FigCaptureSourceBacking HEVC=0`。
+2. 切至视频模式并录制约 5 秒后停止，检查新生成的 `IMG_*.MOV` 元数据：视频轨编码为 `avc1`、分辨率 `1920x1080`、平均帧率接近 `30 fps`、可正常播放。
+3. 核对系统日志无 `-12900` 压缩会话失败、无 `MiniIOSurface: no memory`、无 `cameracaptured` 或 `SpringBoard` 重启。
+
+## 4. 实况照片（Live Photo）23G90 可行性与阻塞分析
+
+针对实况照片需求，对 23G90 `CMCapture` 与 `CMPhoto` 完整链路完成静态反汇编，明确排除非阻塞项并定位唯一硬阻塞点。
+
+### 4.1 已排除的非阻塞项
+
+- **Iris 支持标志与 ZSL／VIS 独立**：`isIrisSupported` 不依赖零快门延迟或视频防抖。
+- **运动裁剪器允许空运动队列**：`FigIrisAutoTrimmer`（`0x1aecb520c`、`0x1aecb5590`）在 `_motionSamples` 为空时直接返回 `Emit`（`4`），不会因无陀螺仪运动样本丢弃实况视频。
+- **时钟与原始时间戳已具备**：`camera_device.c` 已统一使用 `CMClockGetHostTimeClock()` 并写入 `OriginalPresentationTimeStamp`。
+- **实况视频轨兼容 H.264**：`AVCapturePhotoOutput` 支持使用 `'avc1'` 或 `'hvc1'` 作为实况照片伴随视频轨编码。
+
+### 4.2 硬阻塞点：中转 JPEG 压缩强制要求硬件编码器
+
+`FigCaptureMovieFileSinkHeadPipeline`（`0x1aeb02cb8..0x1aeb02d04`）在构建实况照片中转缓存管线时，无条件计算 `intermediateJPEGCompressionRate = (outputWidth >= 1441) ? 4.0f : 3.0f`（配置项 `livePhotoJPEGIntermediateCompressionRatioDefaultOverride` 仅在值严格大于 `0.0f` 时覆盖，无法通过设为 `0` 关闭）。
+
+由此触发以下不可绕过的硬件 JPEG 校验链路：
+
+1. `BWIrisStagingNode` 因压缩率大于 `0` 始终将 `_doingJPEGCompression` 设为 `TRUE`，将每帧原始图像送入 `BWIntermediateJPEGCompressor`。
+2. `BWIntermediateJPEGCompressor`（`0x1aed221e4..0x1aed22278`）创建 `CMPhoto` 压缩选项字典时，无条件写入 `kCMPhotoCompressionOption_RequireHardwareCodec = @YES`（`0x1e5d4a538`）。
+3. `CMPhotoUnifiedJPEGEncoder`（`0x1a73e2714..0x1a73e3f5c`）调用 `isHWJPEGAvailable`（`0x1a7367964`），仅认可两种底层实现：
+   - IOKit 服务 `AppleJPEGDriver`（`0x1a73679d4` 通过 `IOServiceGetMatchingService("AppleJPEGDriver")` 查找，编码走单入口 `IOConnectCallStructMethod(conn, selector=1, inBuf, 0x58, outBuf, &outSize)`，位于 `0x1a73d58a8`）。
+   - `VTParavirtualizedJPEGSessionCreate`（`0x19066bc38`）。
+4. K90 当前 XNU 内核与用户态均无上述两项实现，`CMPhotoUnifiedJPEGEncoder` 对每一帧返回 `-16994`（`-0x4262`）。实况缓存队列始终为空，按下快门触发实况抓拍时因等不到中转帧而停滞。
+
+此外，V57 相机资源当前保留 `livePhotoVitalityScoringSupported = True`；后续若正式启用实况照片，需同步核查该项是否拉起缺失的 ANE／CoreML 模型。
+
+## 5. 实况照片后续原生方案选项
+
+按原生契约对齐原则，不在 `CMPhoto`／`CMCapture` 中用方法替换强行剥离 `RequireHardwareCodec`，后续实现实况照片存在两条清晰的原生路径供决策：
+
+| 方案 | 实现位置 | 核心机制 | 优点与约束 |
+| --- | --- | --- | --- |
+| 方案 A：实现 `AppleJPEGDriver` IOKit 服务 | 内核（`IOService` + `IOUserClient`）或配合 SM8750 硬件 JPEG／用户态代理 | 注册 `AppleJPEGDriver` 服务，按 23G90 `0x1a73d58a8` 契约处理 `selector=1` 的 `0x58` 字节编码请求结构体 | 同时满足 `CMPhoto`、ImageIO 与 `BWIntermediateJPEGCompressor` 的原生硬件 JPEG 探测；需完整逆向 `0x58` 字节输入／输出结构体字段及 IOSurface 映射语义 |
+| 方案 B：接入 `VTParavirtualizedJPEGSession` | 用户态 VideoToolbox 插件／服务 | 提供 `VTParavirtualizedJPEGSessionCreate` 对应的准虚拟化 JPEG 编码会话（后端可对接 libjpeg-turbo 或 SM8750 JPEG 引擎） | 无需新增内核 UserClient 结构体逆向；需确认 `CMPhoto` `0x1a7367964` 在 `AppleJPEGDriver` 缺失时启用准虚拟化路径的条件与 sandbox 权限 |
+
+当前阶段先保持 `mkcameraresources.py` 与既有配置不强行开启实况照片，待 `#34` 1080p30 硬件 `avc1` 录像真机验收通过，并由项目负责人确定方案 A 或方案 B 后再立项实施。

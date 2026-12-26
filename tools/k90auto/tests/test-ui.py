@@ -270,6 +270,8 @@ class PackageInjectSplitTests(unittest.TestCase):
         inject = self.eval_inject_config({})["INJECT"]
         self.assertEqual([line.split()[0] for line in inject.splitlines() if "cameracaptured" in line.split()[1:]],
                          ["/annibale/lib/libannibale-media.dylib", "/annibale/lib/libannibale-vt.dylib"])
+        self.assertEqual([line.split()[0] for line in inject.splitlines() if "Camera" in line.split()[1:]],
+                         ["/annibale/lib/libannibale-vt.dylib"])
 
     def test_gpu_app_library_is_limited_to_diagnostic_runs(self):
         def app_targets(env):

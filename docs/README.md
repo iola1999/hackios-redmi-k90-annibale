@@ -210,6 +210,7 @@
 - [亮度属性内核侧只读分析（2026-11-30）](analysis/2026-11-30-ro-backlight-kernel.md)：AppleARMBacklight 发布 IODisplayParameters、`brightness-nits-cap` 两级钳制、V57 背光服务不直接写硬件，以及项目未实现的键。
 - [bluetoothd 配对与初始化契约只读分析（2026-11-30）](analysis/2026-11-30-ro-bluetooth-pairing.md)：初始化命令序列、`0x0c5b` 与 Apple ACI 厂商命令、配对用的 HCI 命令，以及 A2DP 的 UART 吞吐风险。
 - [M10 录像与多摄根因排查](analysis/2026-12-01-rca-m10-video-encode.md)：Iris 硬件编码、`AVAssetWriter` 远程写入链与剩余相机录像范围。
+- [Wave 3 相机录像（#34）与实况照片（Live Photo）23G90 根因分析](analysis/2026-12-27-wave3-camera-video-and-live-photo-audit.md)：`AVGestalt` V57 10-bit 阻塞、`FigCaptureSourceBacking` `HEVC`/`HEIF` 对齐、`BWVideoCompressorNode` `avc1` 属性契约及实况照片 `AppleJPEGDriver` 硬件 JPEG 阻塞分析。
 - [录像硬件编码用户态契约只读分析（2026-11-30）](analysis/2026-11-30-ro-video-encode-contract.md)：AVE 插件注册、`AppleAVE2Driver` user client selector 表与 V57 录像编码基线配置。
 - [AppleAVE2 内核接口只读分析（2026-11-30）](analysis/2026-11-30-ro-appleave2-kernel.md)：selector 1～10 的结构尺寸、Prepare 0x1a0a0 输入结构的分区，以及 Open 的版本串校验。
 - [mediaanalysisd 人脸模型与 ANE 回退只读分析（2026-11-30）](analysis/2026-11-30-ro-mediaanalysis-ane.md)：E5RT 编译期 ANE+CPU 宽限、Espresso 的 `hasANE`／`hv_vmm_present` 平台判断、模型资产状态与人脸链收尾步骤。
