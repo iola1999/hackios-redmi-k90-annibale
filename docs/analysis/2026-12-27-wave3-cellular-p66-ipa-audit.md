@@ -175,6 +175,22 @@ A2 在基带重启前有 71 个客户端，NAS 两条共享端口各有 10、9 �
 
 另一路 `CPMSKernelClientModule::sKernelEventCallback_sync`（`0x2a27636b8` 至 `0x2a2763720`）只处理 `0xe3ff8014` 至 `0xe3ff8018`，未处理基带离线和上线事件 `0xe3ff8004`、`0xe3ff8005`。
 
-**工作树诊断**。`AnnibaleBasebandRadio.inc` 和 `AnnibaleBasebandPolicy.inc` 在 `bb_lock` 下按请求顺序、客户端代次、事务号、消息号和 MPSS 服务代次核对真实应答。`kern.annibale.bb_sahara` 末尾新增三项只读诊断。`dms_ack` 记录本轮最近一次 SET 成功确认的模式，`dms_seen` 记录同轮 GET 成功应答或真实 `0x14` 模式报告，`dms_prev` 仅在停机前两者一致且为 `ONLINE` 或 `LOW_POWER` 时记录。缺少有效值时返回 -1。新请求会撤销上一选择的确认。此路径不发送 SET，继续由 CommCenter 管理无线模式。
+**只读诊断**。`AnnibaleBasebandRadio.inc` 和 `AnnibaleBasebandPolicy.inc` 在 `bb_lock` 下按请求顺序、客户端代次、事务号、消息号和 MPSS 服务代次核对真实应答。`kern.annibale.bb_sahara` 的 `dms_mode` 和 `dms_sets` 记录上层请求的模式和次数。另三项区分请求确认、实际状态和停机前的选择。
 
-`test-annibale-bb-mux.py` 使用生产桥代码核对事件先于应答、旧应答晚到、拒绝、成功 GET、低功耗选择和后续模式变化。32 项相关宿主测试成功，24 组变异均触发测试失败。仍需实机核对上述新增读数和射频恢复条件。
+| 字段 | 更新条件 |
+|---|---|
+| `dms_ack` | 最新一笔 SET（`0x2e`）在超时前收到匹配的成功应答。 |
+| `dms_seen` | 基带桥收到有效的 GET（`0x2d`）成功应答或 DMS 事件报告（消息 `0x01`、TLV `0x14`）。报告可以先于 SET 应答到达。 |
+| `dms_prev` | MPSS 停机时，若同一服务代次的 `dms_ack` 与 `dms_seen` 相同且为 `0`（ONLINE）或 `1`（LOW_POWER），保存该值。其余情况为 `-1`。 |
+
+三项均以 `-1` 表示未确认。停机时清空 `dms_ack` 和 `dms_seen`，下一次 SET 请求会撤销上次确认并清空 `dms_prev`。仅凭 `dms_mode`、`dms_sets` 或 NAS 状态无法确认射频模式。诊断只记录，仍由 CommCenter 管理无线模式。
+
+`test-annibale-bb-mux.py` 使用生产桥代码核对事件先于应答、旧应答晚到、拒绝、成功 GET、低功耗选择和后续模式变化。32 项相关宿主测试成功，24 组变异均触发测试失败。
+
+### 7.10 正常冷启动的 DMS 读数（2026-12-27）
+
+一次正常冷启动后单独读取 `kern.annibale.bb_sahara`，得到 `dms_ack=0 dms_seen=0 dms_prev=-1 mpss_stops=0 dms_sets=1`。该次上层 SET 已获确认，基带桥还观察到 ONLINE。冷启动后 MPSS 未停机，因而没有上轮选择。此记录只覆盖冷启动，SSR 后的射频恢复仍需单独验收。
+
+`kern.annibale.modem_loc_status` 中同名的 `dms_mode` 来自内核独立的 DMS 客户端。`bb=1` 时，`annibale_modem_poll.inc` 在服务公告后发出首次 GET，`annibale_modem_svc.inc` 保存该客户端收到的模式。此后 CommCenter 的 SET 和事件报告由基带桥处理，不会同步刷新该读数。另一次启动留下的较早 GET 无法与本次基带桥的应答配对。
+
+`annibale_modem.c` 的 `bb_sahara` 缓冲区为 768 字节。按现有字段的数值范围估算，含终止符最多 729 字节。宿主用该长度的合成行回放 `tools/k90auto/rsh.py`，末尾三项均完整。现场只需保留上面的五个数字字段，采样摘要缺键时应标记为未采集。

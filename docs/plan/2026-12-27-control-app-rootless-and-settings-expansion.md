@@ -145,6 +145,10 @@ W6E-1 在 K90 上运行 `TestRealDistribution`，使用与上游清单一致的�
 
 设备已有非空的 `/private/var/jb` 实体目录，未发现可识别的软件包数据库和 Sileo 应用。未迁移、替换或删除该目录。正式安装、打开 Sileo、更新软件源以及安装普通包仍需独立的空前缀或用户确认的目录处理方案。
 
+普通构建即使发现本地旧版软件包目录，也不将其复制进镜像。只有显式选用 `jobs/rc.jobs.sileo` 且有对应输入时，完整构建才带入这棵目录树。完整构建仅复用上次成功生成的普通镜像，专用任务或构建失败后会重新生成。启动时遇到已有目录、文件、符号链接或无法确认入口为空时，保留原内容。旧版临时卷挂载或链接失败即停止处理该目录。
+
+新导入器在写入文件前创建版本标记，临时 IPA 也放在本次导入目录内。清理中断安装前核对目录与标记的归属、权限和版本，遇到同名的外部文件或未识别链接时保留。宿主回归覆盖[镜像选择与挂载](../../hackios-xnu-userland/tools/tests/test-init-data-mount.py)、[目录清理](../../hackios-xnu-userland/userland/src/bootstrap/install_test.go)和[启动时的链接检查](../../hackios-xnu-userland/tools/tests/test-annibale-safemode.py)。这些检查未对真机原有目录执行安装或卸载。
+
 ### 7.3 iAuth 兼容性评估
 
 [iAuth 0.6.0](https://iauth.cc/zh/) 的适用环境是高于 0.12.0 版本的 iDroid 与 iPhone 版 iOS 27.2.1。K90 使用 XNU 12377 与 iOS 26.6.2，缺少前述 Android 宿主。上游在小米 17 上的验收只覆盖其列出的环境。

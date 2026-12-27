@@ -103,6 +103,64 @@ def test_log_only_layer_updates():
         assert rows[0]["tl"]["submit"]["proc"] == "backboardd" and rows[2]["tl"]["drew"] == 0
 
 
+def test_geometry_and_latches():
+    # Reuse actual recorder output. Only the hardware observations are synthetic.
+    producer = ROOT / "hackios-xnu-kernel/tools/tests/test-fb-swap-layers.py"
+    with tempfile.TemporaryDirectory() as tmp:
+        td = Path(tmp)
+        subprocess.run([sys.executable, str(producer), "--out-dir", str(td)], check=True)
+
+        def analyze(name, lines, with_frames=True):
+            log = td / "trace.log"
+            log.write_text("\n".join(lines) + "\n")
+            args = ["--recording", str(td / f"{name}.bin")] if with_frames else []
+            subprocess.run([sys.executable, str(TOOL), *args, "--log", str(log), "--out-dir", str(td)], check=True)
+            return json.loads((td / "report.json").read_text())
+
+        raw = (td / "swap.log").read_text().splitlines()
+        logs = ["MiniIOMobileFramebuffer: swap #702: surfaces in layers 0x1 now (0x2 before): 5 0 0 0"
+                " swap_id=699 set=0x1 clr=0x0 direct=1 drew=1 black=0"]
+        for i, line in enumerate(raw):
+            fields = line.split()
+            swap, us = int(fields[4]), int(fields[6])
+            logs.append(line)
+            if swap == 707:
+                logs.append(f"tl: l 703 at {us + 40} frame 100 source ctl_flush")
+            at = us - 1 if swap == 708 else us + 100
+            logs.append(f"tl: l {swap} at {at} frame {100 + 2*i} source ctl_flush")
+        report = analyze("swap", logs)
+        assert report["tl_correlated_frames"] == 12 and not report["tl_incomplete_lines"]
+        assert report["layer_changes"][0]["swap_id"] == 699
+        rows = {r["tl"]["swap"]: r for r in report["frame_stats"]}
+        assert rows[702]["slot0"] == "retained" and rows[704]["slot0"] == "cleared"
+        assert rows[706]["tl"]["resolved"] == "0x3"
+        assert rows[706]["tl"]["direct"] == 0 and rows[706]["tl"]["fmt"] == "0x42475241"
+        assert rows[707]["tl"]["named"] == "0x3" and rows[707]["tl"]["resolved"] == "0x2"
+        assert rows[701]["observation_gap_us"] == 16667 and rows[701]["refreshes_to_next"] == 2
+        assert rows[707]["latch_status"] == rows[708]["latch_status"] == "unconfirmed"
+        assert rows[710]["latch_status"] == "not_drawn" and rows[709]["refreshes_to_next"] is None
+        assert rows[711]["latch_status"] == "latched" and rows[712]["refreshes_to_next"] is None
+
+        geo = (td / "geometry.log").read_text().splitlines()
+        report = analyze("geometry", geo)
+        assert all(r["latch_status"] == "unconfirmed" for r in report["frame_stats"])
+        assert [(r["tl"]["en"], r["tl"]["empty_src"], r["tl"]["empty_dst"]) for r in report["frame_stats"]] == [
+            ("0x2", "0x0", "0x0"), ("0x0", "0x0", "0x0"), ("0x2", "0x2", "0x2"),
+            ("0x0", "0x2", "0x2"), ("0x2", "0x2", "0x0"), ("0x2", "0x0", "0x2"),
+        ]
+        # Old recordings contain only the submitted IDs, before layer expansion.
+        legacy = raw[1].split(" resolved=")[0].replace("sids 2,3,", "sids 0,3,")
+        cut = raw[3].split("empty_dst=")[0] + "empty_dst=0x"
+        masks_only = raw[5].split(" direct=")[0]
+        report = analyze("swap", [legacy, cut, masks_only], with_frames=False)
+        assert report["tl_incomplete_lines"] == 1
+        first, incomplete, full = report["frame_stats"]
+        assert first["slot0"] == "omitted" and incomplete["slot0"] == "cleared"
+        assert first["tl"]["resolved"] is None and incomplete["tl"]["empty_src"] is None
+        assert full["tl"]["resolved"] == "0x3"
+        assert full["tl"]["direct"] is None and full["tl"]["fmt"] is None
+
+
 def test_all_four_glitches_and_tl_correlation():
     w, h = 96, 192
     base = np.full((h, w, 3), 140, dtype=np.uint8)
@@ -163,12 +221,12 @@ def test_all_four_glitches_and_tl_correlation():
         assert (out_dir / "filmstrip.png").is_file()
 
 
-def test_usb_split_match():
+def check_split_match(step):
     h, w = 40, 32
     frames = [np.full((h, w, 3), fill, dtype=np.uint8) for fill in (50, 180)]
-    first = np.repeat(np.repeat(frames[0], 3, axis=0), 3, axis=1)
-    last = np.repeat(np.repeat(frames[1], 3, axis=0), 3, axis=1)
-    split_at = 61
+    first = np.repeat(np.repeat(frames[0], step, axis=0), step, axis=1)
+    last = np.repeat(np.repeat(frames[1], step, axis=0), step, axis=1)
+    split_at = step * 20 + 1
     split = np.concatenate((first[:split_at], last[split_at:]))
     with tempfile.TemporaryDirectory() as tmp:
         td = Path(tmp)
@@ -177,24 +235,32 @@ def test_usb_split_match():
         index = []
         for name, rgb in (("still.raw", first), ("mixed.raw", split)):
             raw = td / name
-            bgra = np.zeros((3 * h, 3 * w, 4), dtype=np.uint8)
-            bgra[:, :, :3] = rgb[:, :, ::-1]
+            height, width = step * h + 1, step * w + 2
+            bgra = np.zeros((height, width, 4), dtype=np.uint8)
+            bgra[:step * h, :step * w, :3] = rgb[:, :, ::-1]
             raw.write_bytes(bgra.tobytes())
             Path(f"{raw}.json").write_text(json.dumps(
-                {"width": 3 * w, "height": 3 * h, "stride": 12 * w, "format": "bgra"}))
+                {"width": width, "height": height, "stride": 4 * width, "format": "bgra"}))
             index.append({"ok": True, "file": name})
         (td / "usb-shots.json").write_text(json.dumps(index))
         subprocess.run([sys.executable, str(TOOL), "--recording", str(rec), "--out-dir", str(td)], check=True)
         still, mixed = json.loads((td / "report.json").read_text())["usb_overlap"]
+        assert still["rec_step"] == mixed["rec_step"] == step
         assert still["single_mae"] == still["split_mae"] == 0
         assert mixed["single_mae"] > 50 and mixed["split_mae"] == 0
         assert (mixed["split_y"], mixed["top_frame"], mixed["bottom_frame"], mixed["frame_gap_ms"]) == (
             split_at, 0, 1, 94.5)
 
 
+def test_usb_split_match():
+    for step in (3, 8):
+        check_split_match(step)
+
+
 def main():
     test_clean_and_ring_wrap()
     test_log_only_layer_updates()
+    test_geometry_and_latches()
     test_all_four_glitches_and_tl_correlation()
     test_usb_split_match()
     print("PASS: fb_filmstrip parsing, correlation, anomaly detection, and USB split matching")

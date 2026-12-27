@@ -67,3 +67,23 @@
 | `console_write()` 改为单次持锁 `loader_log_write()` | 🔍 未验证/待确认 | Wave 2 解冻后合入 `loader_return.c` 与 `48-osfmk%console%serial_console.c.patch`，将每行 60 次关中断自旋降为 1 次，保持 panic 路径安全 |
 | `lck_ticket_timeout` 持锁核探测选项 `poke=true` | 🔍 未验证/待确认 | Wave 2 解冻后评估在 `annibale_stuck_cpu_dump` 中启用 `poke=true`，以便区分持锁核处于关中断自旋还是可响应 IPI 的中断嵌套 |
 | 基带异常后 `slot -1` 日志节流 | 🔍 未验证/待确认 | 交由 `@bb-p13-audit` 在 [AnnibaleBaseband.cpp](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp) 对连续 `slot -1` 回复做速率限制或汇总计数 |
+
+## 6. v0.3.6 的 PMIC 复位历史与日志保留
+
+[#62 新评论](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/62#issuecomment-8118235251)报告单卡设备重启后的 7 份日志。按评论列出的顺序，`boot -8` 为 `HARD_RESET`，`warm-count` 为 0。`boot -7` 到 `-5` 及 `-3` 到 `-1` 各有三条 `PS_HOLD WARM_RESET`，计数依次为 1、2、3。`boot -4` 和 `this boot` 均为 `PS_HOLD HARD_RESET`，计数回到 0。所列记录均为 `fault none`。
+
+v0.3.6 的 [PMIC 解码器](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_pon_log.inc)按 `PON_SUCCESS` 分段，最近一次成功上电标为 `this boot`，`warm-count` 直接读取 PMIC 事件 `0x08` 的两字节计数。环形历史可能在不同日志中重复，最早一段也可能已被覆盖。`PS_HOLD` 说明复位触发途径，记录缺少发起进程、墙钟时间和对应的崩溃编号，无法推出每次崩溃都自动重启 4 次。`fault none` 仅说明该段未解出故障标志，缺少同时段的温度和供电读数，仍无法排除过热或电压异常。
+
+评论中的 15 条 `slot -1` 来自本次启动。内核 `dc35de99` 的 [基带桥](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp) 对此类控制消息最多输出 16 条明细，基带桥重置时重新计数，另受总日志预算限制。这 15 条不能用于估计上次复位前的失败次数，也无法关联到 §2 的旧锁超时。
+
+复位后若系统已挂载数据卷，先只读核对 `/private/var/db/panic.log` 的报告头、开机时长和 panic 原因。用户态 `677a3464` 的 [`keep_panic_log()`](../../hackios-xnu-userland/userland/src/boot/init_mount.inc) 在读到待归档记录时覆盖该文件，完整写入并 `fsync` 成功后才标记归档。无新记录时，文件可能仍来自更早的启动。
+
+v0.3.6 的[诊断导出](../../hackios-xnu-userland/userland/src/apps/annibale_diag_export.c)的 `[panic_log]` 最多保留文件末尾 12 KiB，截断时可能缺报告头。若尚未归档，且 UFS 已就绪、`darwin_nvram` 可用，可通过 [`kern.annibale.panic_log`](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_nvram.inc) 只读取得通过头部和正文 CRC 校验的文本。此项为 `CTLTYPE_OPAQUE`，[annsh](../../hackios-xnu-userland/userland/src/apps/annsh.c) 的 `sysctl` 对此类型只显示字节数，写入该节点会改变归档状态。
+
+[内核保存路径](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/loader_return.c)只保留一份记录。复位前未完成写入或记录已归档时，读不到新报告也无法排除 panic。对外只摘录脱敏的原因和相对时间。
+
+当前工作树调整了手动导出的 `[panic_log]`。文件不超过 12 KiB 时全文脱敏，超过时仅读开头 4 KiB 和末尾 8 KiB。前段截至最后一个换行符，后段从第一个换行符之后开始，分别脱敏并以 `...(middle omitted)...` 分隔。跨界的行会被舍弃，超长单行里的原因或末尾细节可能缺失。整份报告仍以 128 KiB 为上限，归档文件和内核接口保持原样。
+
+导出内核消息时也按完整行截取。若 24 KiB 窗口从一行中间开始，跳过该行的残段再执行脱敏，防止字段名或 UTF-8 字符被截断。
+
+[宿主回归](../../hackios-xnu-userland/tools/tests/test-annibale-diag-export.py)用 24 KiB 合成日志复现了旧版报告头丢失。调整后保留了原因、开机时长和尾部记录，跨界字段及两段中的敏感值均未出现在报告中。恰好 12 KiB 的合成日志也保留了中间记录和末行。

@@ -37,3 +37,61 @@ USB 日常启动通过 `oem ramdisk` 单次上传启动卷。运行器接受经�
 USB 与独立启动在结束测试时均记录基带停机未确认，loader 进入 `returned-held`。重置后恢复驻留的 12 GiB 日常系统并核对桌面。退出路径归 [P20](../backlog/platform.md) 跟踪。
 
 旧版 24 GiB zone map 曾在 11 GiB 物理窗口下触发 `kmem_range_init` panic。当前配置已将 zone map 虚拟地址预算缩到 16 GiB，默认压缩池上限为 4 GiB。本轮验证了 13 GiB 下的启动和压缩回收。压缩池达到上限或窗口扩大到 13 GiB 以上时，需要复查内核堆虚拟地址余量。[路线图](../plan/2026-10-26-roadmap.md#3-系统版本升级)
+
+## 4. 1 TB 机型的安装容量和启动窗口（#58，2026-12-27）
+
+[问题 #58](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/58) 中的 1 TB 指整机 UFS 的标称容量。安装时，GPT 划给 `darwin` 和 `darwin_var` 的空间决定 iOS 可用的存储范围。启动时，loader 从 UEFI 的连续可分配内存中为 XNU 选择物理窗口。
+
+本节对照 v0.3.4（内核 `9ff16cf3`、用户态 `9bbdfc09`）和本次核查版本（内核 `dd7886cf`、用户态 `36627b4f`）。宿主实验使用合成内存图、GPT、F2FS 元数据和空 Data 卷。现有资料不足以确认报告设备的实际内存窗口、分区范围、卷根权限或故障原因。
+
+### 4.1 USB 启动与常驻卷位置
+
+[日常 USB 入口](../../tools/k90auto/cycle.py#L276)默认请求 13 GiB。单次上传启动卷后，[运行器](../../tools/k90auto/run-auto.py#L476)从 `ramdisk-state` 的第四项按十六进制读取实际窗口字节数，写入 `staged-payload.json` 的 `actual_window_bytes`。例如 `340000000` 为 13,958,643,712 字节，等于 13 GiB。§3 的 16 GB 样机实测为此值。§2 的 12 GB 样机曾报告 9 GiB。
+
+宿主编译六版 [choose_window](../../hackios-xnu-kernel/xnuloader/loader_05_layout_run_kernel.inc#L80) 和 [plan_layout](../../hackios-xnu-kernel/xnuloader/loader_05_layout_run_kernel.inc#L157)。请求 13 GiB、最大可用连续区间 9 GiB 时得到 9 GiB。请求 14 GiB、可用 13 GiB 时得到 13 GiB。省略 `memsize` 时 loader 取 6 GiB。已分配的窗口会复用，[运行器](../../tools/k90auto/run-auto.py#L411)在上传前会拒绝与本次请求不符的非零空闲窗口。
+
+内核 `e24e8bb3` 调整了常驻启动卷相对 `physBase` 的偏移。实验将内核最高段末端固定在窗口起点后 96 MiB，常驻卷固定为 4 MiB，逐次改变辅助盘大小。表中末端指[按 16 KiB 对齐](../../tools/k90auto/make-payload.py#L180)后的辅助盘末端相对窗口起点的偏移。
+
+| loader 版本 | 常驻卷起点 | 末端 160 MiB | 末端 192 MiB | `topOfKernelData − physBase` |
+| --- | ---: | --- | --- | ---: |
+| v0.3.4、v0.3.4-rpmb.1、v0.3.5、v0.3.5-g48.1 | 128 MiB | 重叠 | 重叠 | `0x08414000`（末端 128 MiB） |
+| v0.3.6、`dd7886cf` | 192 MiB | 通过 | 通过 | `0x0c414000`（末端 128 MiB） |
+
+两版布局都拒绝越过各自起点 1 字节的输入。偏移增加 64 MiB 后，XNU 窗口大小不变。[常驻卷上限](../../hackios-xnu-kernel/xnuloader/loader_01_base_log_dt.inc#L24)仍为 64 MiB，宿主验证 64 MiB 可放入、再加 1 字节即拒绝。[XNUP 容器上限与 UEFI 预留区](../../hackios-xnu-kernel/xnuloader/loader_01_base_log_dt.inc#L61)分别为 128 MiB 和 129 MiB，表中只验证内存布局。
+
+### 4.2 UFS、分区与 APFS 容量
+
+按 1 TB = 10¹² 字节、每块 4096 字节计算，共 244,140,625 块。内核以 [64 位字段](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ufs.c#L59)保存块数和起始 LBA。这个块数低于 [UFS 读写命令](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ufshc_rw.inc#L749)的 `0xffffffff` 边界。挂载 Data 后，[文件系统容量](../../hackios-xnu-kernel/xnu/files/bsd/miscfs/apfs/apfs_vfsops_sync.inc#L32)按 `darwin` 分区字节数与 Data 容器字节数之和上报，剩余空间取自 Data 分配器。
+
+v0.3.4 至本次核查版本，[分区脚本](../../hackios-xnu-kernel/tools/userdata-dual-carve.py#L293)仅扩充了尾段占用时的报错说明，[在线缩容工具](../../hackios-xnu-kernel/tools/android/f2fs-resize.c#L63)仍使用 64 位块数。合成布局让 `userdata` 从 16 GiB 处开始并延伸到最后可用块，F2FS 每段 512 块，系统分区取 16 GiB，末尾单独保留 32 MiB NVRAM。以下为两版一致的计算结果，仅适用于该合成布局。
+
+| `--var-gib` | F2FS 目标块数 | APFS Data 实际块数 | 内部池块数 | 空卷布局末端块偏移 |
+| ---: | ---: | ---: | ---: | ---: |
+| 104 | 208,488,960 | 27,254,348 | 2,517 | 30,494 |
+| 496 | 105,728,512 | 130,014,796 | 12,000 | 39,977 |
+| 864 | 9,259,520 | 226,483,788 | 20,901 | 48,878 |
+
+三组 GPT 主备校验、分区顺序和范围检查均成功。[空卷布局](../../hackios-xnu-userland/tools/apfs/mkapfs.py#L599)的内部池位图均为 1 块，内部池未超过 [32,768 块限制](../../hackios-xnu-kernel/xnu/files/bsd/miscfs/apfs/apfs_wspace.inc#L136)，空卷元数据均落在首 512 MiB 内。尾段含有效块或 `userdata` 后还有分区时，两版均拒绝生成新表。
+
+在同一布局下请求 16 GiB 系统空间和 904 GiB 数据空间时，两版旧脚本均返回成功，主备表 CRC 正确，但 `userdata` 末块早于首块，F2FS 主段数为 −2,396。尚未确认 #58 的报告设备曾使用这组参数。
+
+[分区工具](../../hackios-xnu-kernel/tools/userdata-dual-carve.py)现核对主备表、分区起止顺序和可用范围，拒绝非正容量、耗尽 `userdata` 或 F2FS 主段、元数据越界及分区重叠。上面的 904 GiB 反例现已拒绝，三组合规布局的结果保持一致。另用[合成回归](../../hackios-xnu-kernel/tools/tests/test-userdata-dual-carve.py)核对 10 个无效输入，均在写出两份新表之前退出。未读写设备分区。
+
+如果同时提供 `segment_info-before.txt`，脚本要求提供对应的 F2FS 超级块，并逐段核对待移除区域。以 16＋104 GiB 为例，旧正例只列了尾部 61,440 段中的 3 段。新测试先确认缺行时拒绝生成，再提供完整尾段记录复核合法末块。
+
+本地 23G90 的三个原始容器分别占 2,382,336、1,284,608、3,584 个 4 KiB 块，合计 3,670,528 块，超过 14 GiB 分区 512 块。自定义小分区仍可用于尺寸合适的其他镜像。分区工具只在容量足够时输出这三份镜像的写入示例。
+
+### 4.3 新建 Data 卷的根目录权限
+
+v0.3.4 的空卷根目录会继承宿主 `umask` 影响下的目录权限。用户态 `9b525ef` 在[新建空 Data 卷](../../hackios-xnu-userland/tools/apfs/annfs-to-apfs.py#L167)时显式设置 `0755`。该变更随 v0.3.5 正式版发布，v0.3.5-g48.1 仍使用旧脚本。通用 [mkapfs.py](../../hackios-xnu-userland/tools/apfs/mkapfs.py#L131)只对卷根按位补入 `0755`，保留已有额外权限和子项权限。
+
+用两版程序创建并解析 14 个 8 MiB 合成容器。新建空卷的根 inode 2 均为 UID 0、GID 0，权限读数如下。另用带子目录的树验证，子目录 `0700` 和文件 `0600` 均原样保留。
+
+| 宿主 `umask` | `077` | `027` | `022` | `002` | `000` |
+| --- | --- | --- | --- | --- | --- |
+| v0.3.4 空 Data 根目录 | `0700` | `0750` | `0755` | `0775` | `0777` |
+| `36627b4f` 空 Data 根目录 | `0755` | `0755` | `0755` | `0755` | `0755` |
+
+[转换脚本](../../hackios-xnu-userland/tools/apfs/annfs-to-apfs.py#L146)识别到已有 APFS 且未要求重新格式化时直接返回。[启动初始化](../../hackios-xnu-userland/userland/src/boot/init_mount.inc#L326)只为缺失目录设置权限。升级系统后，存量卷根目录仍可能保留 `0700`，影响其他用户遍历。[旧 ANNFS 迁移](../../hackios-xnu-userland/tools/apfs/cmd_annfs.c#L344)会从源目录恢复权限，需与新建空卷分开判断。以上样本没有经过真实缩容、挂载、刷写和开机。
+
+本地复验脚本及同名读数保存在 `docs/analysis/local/w7-layer-review/`。从工作区根目录用 `python3 -B` 分别运行 `loader-window.py`、`issue58-tail.py` 和 `data-mode.py`，依次复查内存布局、合成分区与空卷权限。

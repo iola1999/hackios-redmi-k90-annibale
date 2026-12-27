@@ -64,13 +64,13 @@ GH `#31` 反馈在 v0.3.3 上接入两副 Type-C 有线耳机时，第一副无�
 
 ### 4.1 v0.3.3 实测日志与硬件隔离复核
 
-GH `#31` 附带的 4 行 console 摘录（`annibale: audio: playing` → `stopped after 0.09 s (0 frames not taken by /dev/annibale-audio)` → `daudio: PCM drained: sent 102280 done 102280 backlog 0 inflight 0 completion_error 0` → `annibale-audio: 0.09 s written, 0.00 s of it sound, peak 0% of full scale`）可直接证伪内核音频卡死和功放掉电假设：
+GH `#31` 附带的 4 行 console 摘录（`annibale: audio: playing` → `stopped after 0.09 s (0 frames not taken by /dev/annibale-audio)` → `daudio: PCM drained: sent 102280 done 102280 backlog 0 inflight 0 completion_error 0` → `annibale-audio: 0.09 s written, 0.00 s of it sound, peak 0% of full scale`）覆盖一次短播放。
 
 - **ADSP AudioReach 与 `/dev/annibale-audio` 未卡死**：`sent == done == 102280`、`backlog 0`、`inflight 0`、`completion_error 0` 说明 ADSP `adsp_apps` GPR 通道及 `SG_PLAY`/`SG_SPEAKER` 排空完好；`annibale_adsp.c` 收到 `PMIC_RTR_ADSP_APPS` 的非电池管理包（UCSI `32779`、Altmode `32782`）后也会立即回复 `GLINK_DONE_REUSE`，不会阻塞 GLINK 接收游标。
-- **静音发生在进入内核之前**：`annibale_audio.c` 的 `audio_play()` 在把样本送给 `reach_audio_sink()` 和 `TFA9866` 之前计算 `stretch_sound` 与 `stretch_peak`。`0.09 s written, 0.00 s of it sound, peak 0% of full scale` 说明用户态 `audiomxd` 仅向 `OBJECT_SPEAKER` 写入了 0.09 秒全零静音并停止；因为所有样本绝对值不超过 8，`annibale_audio_reach.c` 甚至未在该段触发功放上电。
+- **播放电平**。`annibale_audio.c` 的 `audio_play()` 以峰值大于 8 统计有声写入，日志以 48 kHz 换算时长，向下取整到百分之一秒，峰值按整数百分比输出。`0.00 s of it sound` 表示有声写入少于 480 帧，`peak 0%` 只表明峰值小于满量程的 1%。该日志无法确认每个样本均为零，也缺少功放是否上电的记录。另见[内建输出切换失败后的恢复](2026-12-27-wave3-audio-call-teardown-ux12-usbc.md#43-内建听筒与扬声器切换失败后的恢复)。
 - **K90 硬件通路隔离**：`annibale.dts.gz` 中 `wcd939x_i2c@e` 为 `disabled`（第 24831 行），声卡声明 `qcom,wcd-disabled = <0x01>`（第 30870 行）与 `qcom,msm-mbhc-usbc-audio-supported = <0x00>`（第 30883 行）；`fsa4480@42` 位于 `qupv3_se3_i2c`（GPIO44/45），与 `tfa98xx_{1,2}`（`qupv3_hub_i2c0`、GPIO64/65、复位 GPIO108/107、`SPK_SW` GPIO67）无共用总线。
 - **供电与按键隔离**：`eusb2-repeater@fd00` 与 `tfa98xx_{1,2}` 共用 `ldob15`（`<0x299>`，1.8 V），但 `annibale_audio_amp.c` 持有 HLOS RPMh VRM HPM 投票，ADSP 无法关断该电源轨；`annibale_buttons.c` 仅读 PMK8550 PON 与 PM8550 GPIO6，无 USB-C 线控引脚连接。
-- **v0.3.3 音频栈侧的一致诱因**：v0.3.3 内核无任何 USB Host／Device／UAC 驱动，`AnnibaleAudio.driver` 未声明 `'jack'`，`mkjobs.py` 屏蔽了 `com.apple.usbaudiod`。两副耳机表现不同的合理路径为：被动模拟耳机或标准 UAC 耳机在无驱动时不触发 iOS 路由变化（对应第一副继续外放）；而国内常见的 5 V OTG 取电蓝牙型 Type-C 耳机在 ADSP 开启 5 V OTG 升压后经蓝牙连接接管音频路由，v0.3.3 尚无 v0.3.5 `#33` 蓝牙音频卡死修复（以及 Wave 2 `#64`/`#41` Siri 16 kHz 与 `mElement` HAL 修复），导致蓝牙音频无声并使音频路由停滞直至重启。该条尚缺完整 `audiomxd`／`bluetoothd` 日志，列为待实机核验项。
+- **耳机类型待查**。v0.3.3 缺少 USB Host 和 UAC 路径，`AnnibaleAudio.driver` 未声明 `jack`，`mkjobs.py` 屏蔽了 `com.apple.usbaudiod`。应核实两副耳机分别属于模拟、数字 UAC 还是仅经 Type-C 取电的蓝牙设备。若有蓝牙连接，再核对 `audiomxd` 和 `bluetoothd` 的路由日志及 v0.3.5 的 `#33` 修复范围。
 
 ### 4.2 已证实的内核缺陷：OTG 5 V 升压误判外接充电与 Buck 写冲突
 

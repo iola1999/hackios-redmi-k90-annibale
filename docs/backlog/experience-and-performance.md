@@ -19,8 +19,8 @@
 | [G48](graphics.md#1-渲染与资源契约) | OpenGL ES 颜色输出丢失 `yInvert`，导致星露谷、植物大战僵尸横屏画面与网易云自绘歌词层上下镜像；`g48t7` 轮网易云播放页与 GLES 无深度/带深度探针通过，星露谷与植物大战僵尸因未安装待验收 | 待验收 |
 | [G49](graphics.md#1-渲染与资源契约) | 8／16 位整数顶点格式绑定到浮点输入时拒绝创建管线，已按原生 Metal 实测规则修复并通过宿主绘制对照；K90 触发场景未核实 | 待验收 |
 | [G50](graphics.md#1-渲染与资源契约) | 跨线程等待未提交的命令缓冲会丢弃其工作和完成回调，已改为原生的阻塞语义并通过宿主测试；K90 触发场景未核实 | 待验收 |
-| [G51](graphics.md#1-渲染与资源契约) | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70) 半屏视频与控件同时白闪，需同轮录屏确认槽位变化 | 待定位 |
-| [G52](graphics.md#1-渲染与资源契约) | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 通知中心长按进入锁屏编辑器后黑屏，上滑可恢复 | 待定位 |
+| [G51](graphics.md#1-渲染与资源契约) | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70) 已修正差分提交丢层，抖音半屏和全屏复测通过。余红果控件与视频同时消失、正常隐藏及日常场景复验 | 待验收 |
+| [G52](graphics.md#1-渲染与资源契约) | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 通知中心长按后切换器已就绪，显示内容仍为黑色，上滑可恢复 | 待定位 |
 | [G42](graphics.md#3-已解决归档) | 从桌面打开设置或 PiliPlus 后画面变白、上滑手势时变暗：已关闭 EDR 余量修复，`reuse-edroff` 轮桌面与应用帧亮度一致；恢复 EDR 的逐帧同步亮度契约见 P19 | 已归档 |
 | [G40](graphics.md#3-已解决归档) | PiliPlus 播放入口 ES3 context 失败与 media_kit 强解包闪退已修复；`g40p6` 播放、音频计数、暂停恢复和退出通过，无新增 `Runner` 崩溃 | 已归档 |
 | [G39](graphics.md#3-已解决归档) | [PiliPlus 文字与图标空白](../analysis/2026-12-14-rca-g39-impeller-binning.md)已在默认硬件分箱下修复。 | 已归档 |
@@ -65,7 +65,7 @@
 | --- | --- | --- |
 | [M1](multimedia.md) | 应用播放兼容与硬解会话恢复 | 待验收 |
 | [M2](multimedia.md) | 持续流、DMA 和后摄亮度循环已有验收。仅余前摄有效照度阶跃及停流复验 | 待验收 |
-| [M22](multimedia.md#1-当前验证) | [#72](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/72) 相机录像保存后出现色带和大块像素，Iris 码率与时间戳修复已通过真机合成图对照，余实拍与回放 | 待验收 |
+| [M22](multimedia.md#1-当前验证) | [#72](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/72) 录像色带与细节损失。已修正码率、时间戳和 Bayer 采样，后摄 1080p 实录与解码成功，余系统相机音画同步及切摄 | 待验收 |
 | [M18](multimedia.md) | 切换前摄后桌面与相机进程重启 | 待验收 |
 | [M18（相机停止计数）](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启) | 工作线程退出后读取计数，双向切换与重复停止记录均通过 | 已验收 |
 | [M20](multimedia.md#3-已解决归档) | 王者荣耀大厅声音停止、开局卡死。插件 Codec 改为 4 声道后，大厅声音与训练营开局通过 | 已验收 |

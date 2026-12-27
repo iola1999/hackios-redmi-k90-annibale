@@ -1,14 +1,14 @@
 # Wave 3 专题分析：#66 通话音频回收与卡死、UX-12 语音备忘录与 #31 Type-C 路由恢复（2026-12-27）
 
-适用于 REDMI K90（`annibale`、SM8750）、XNU 12377 与 iOS 26.6.2（23G90、V57AP、`acoustic-id` 8023）。本文汇总三项 Wave 3 音频与通话专题的 23G90 静态反汇编核查结果、根因结论与后续改造契约，不改动 Wave 2 冻结文件。
+适用于 REDMI K90（`annibale`、SM8750）、XNU 12377 与 iOS 26.6.2（23G90、V57AP、`acoustic-id` 8023）。本文记录 23G90 的音频会话和路由行为，区分静态分析、宿主回归与故障现场的观测。
 
 ## 1. 结论与分工总览
 
-| 专题 | 静态核查结论 | 后续动作（待 Wave 2 合入解冻或带卡真机条件） |
+| 专题 | 核查结果 | 剩余验证 |
 |---|---|---|
-| `#66` 通话挂断后二通无响应与电话 App 卡死 | 定位 `callservicesd` 全部 4 处无超时 `DispatchSemaphore.wait()`（均在音频／铃声／路由路径）及 `AudioSessionServer`／`VirtualAudio` 退出边界；排除 `VirtualAudio` 停止超时死锁（上限 500 ms）与 `CSDDeviceLockStateObserver` `LaunchEvents` 缺失 | 联合基带侧按第 2.4 节采一次实机线程栈与日志，在 `CommCenter`、`callservicesd` 音频信号量与 `audiomxd` 之间定因 |
+| `#66` 通话挂断后再次来电无响应，电话 App 卡死 | `callservicesd` 的音频、铃声与路由路径中有 4 处无超时的 Swift 信号量等待。`VirtualAudio` 轮询停止完成的上限为 500 ms。麦克风关闭与资源应答已有修复，见 §2.5 | 按 §2.4 同时核对基带状态及通话相关进程的线程栈 |
 | `UX-12` 语音备忘录在 v0.3.5 失效及首开竞态 | v0.3.5 关闭 Siri 外放问题（`#64`）已在 Wave 2 实测解决，开启 Siri（`#41`）仍待 `audiomxd` `OSLOG` 定因；另定位并修复了 [M20 §6](2026-12-08-rca-m20-play-and-record-route.md#6-遗留) 首次打开 `/dev/annibale-mic` 报 `err 0` 的内核启动竞态（`map_handle == 0`） | 已在 `annibale_audio_reach.c` 与 `annibale_mic.c` 合入延迟建图修复及 ASan/UBSan 回归测试，待下一真机轮核验开机零 `mic open refused ... err 0` 与语音备忘录 10 秒以上录音 |
-| `#31` Type-C 耳机拔出后音频路由恢复 | 查明 `VirtualAudio.plugin` `Device_USB_Aspen` 与 `usbaudiodxpc.driver` 的拔出回收契约，以及模拟附件经 `Device_Codec_Aspen` `'jack'` 属性触发路由切换的条件 | 与 USB 侧按第 4.2 节对齐数字 UAC 与模拟 `fsa4480@42` 两条路线的 HAL 通知契约，无需在拔出时引入绕过补丁 |
+| `#31` Type-C 耳机拔出后音频失效 | 核对了 USB 端口销毁和模拟附件通知条件。另在内建听筒、扬声器切换时复现了功放故障后无法恢复原路由的问题，见 §4.3 | 核实两副耳机的接口类型、插拔时的路由变化和外放恢复情况 |
 
 ## 2. #66 通话挂断后二通无响应与电话 App 卡死
 
@@ -43,13 +43,19 @@
 1. **音频／呼叫守护进程卡死**：`callservicesd` 停留在第 2.1 节 4 处无超时信号量之一（或 `audiomxd` `PhoneCall` 停用挂起），导致 `CommCenter` 的 `reportNewIncomingCallWithUUID:` 与 `MobilePhone.app` 的 `callstatecontroller` 同步 XPC 同时阻塞。
 2. **`CommCenter` 事务／媒体停机阻塞**：`CommCenter` 在第一通通话挂断的 `/cc/requests/stop_media`、QMI VOICE 或 `RTPManager` 回收期间卡死主线程或积压 `pending transactions`，导致第二通来电无法上报，且 `MobilePhone.app` 启动时的 `CoreTelephony` XPC 同步查询挂起。
 
-### 2.4 带卡实机单次定因采样清单
+### 2.4 连续来电的现场核对
 
-待取得带卡受控对端测试窗口时，在复现“第一通挂断后打开 `MobilePhone.app` 卡死”或“锁屏首通无响应”的同一现场，一次采集以下只读数据即可闭环定因：
+经授权使用带卡设备和受控对端复现。分别记录亮屏时接听、挂断后打开 `MobilePhone.app`、再次来电和锁屏首次来电的结果。发生卡死时，在同一时间段核对以下只读信息。
 
-- 内核与基带状态：采集 `kern.annibale` 基带／modem 状态（`modem_state`、`mpss_stops`、`nas_reg`）、IMS 注册日志以及 `/dev/annibale-mic` 与 ADSP 启停日志。
-- 四进程现场与栈帧：确认 `CommCenter`、`callservicesd`、`InCallService`、`audiomxd` 的 PID 是否变化及当前线程等待栈，核对是否命中 `0x10006b2b4`、`0x100390bd0`、`0x1003153b4`、`0x10043e844` 或 `CommCenter` 侧 `stop_media`／`CallsChanged`。
-- 关键日志关键字：筛选 `Requested to end playback, stopping alert`、`Playback finished with completion type`、`Starting audio session`、`Did not deactivate audio successfully`、`Error adding running client on a sibling session`、`--->FromCSD(didDeactivateAudioSession)`、`Num of pending transactions`。
+- 读取 `kern.annibale.modem_state` 和 `kern.annibale.bb_sahara` 中的 `mpss_stops`、`nas_reg`，对照 IMS 注册、`/dev/annibale-mic` 与 ADSP 启停日志。
+- 确认 `CommCenter`、`callservicesd`、`InCallService`、`audiomxd` 的 PID 是否变化及当前线程等待栈，核对是否命中 `0x10006b2b4`、`0x100390bd0`、`0x1003153b4`、`0x10043e844` 或 `CommCenter` 侧 `stop_media`／`CallsChanged`。
+- 在日志中筛选 `Requested to end playback, stopping alert`、`Playback finished with completion type`、`Starting audio session`、`Did not deactivate audio successfully`、`Error adding running client on a sibling session`、`--->FromCSD(didDeactivateAudioSession)`、`Num of pending transactions`。
+
+### 2.5 麦克风回收与当前验证范围
+
+[连续来电与麦克风关闭](2026-12-01-rca-p13-baseband-sahara-sbl.md#928-连续来电与麦克风关闭2026-12-26)记录了两轮对照。最后一个麦克风客户端关闭后，独立麦克风节点的读取不再延长采集。内核 `440e8caa` 按专用应答校验 Q6PRM 资源释放。`p33c-cap3` 两次读取各 48000 个样本，共 10 个释放应答均通过，关闭后超过 4 秒未重新启动采集。
+
+本轮复查 `test-annibale-mic.py`、`test-annibale-mic-transport.py`、`test-annibale-audio-transport.py` 和 `test-audio-drain.py`，宿主回归成功，24 项变异均触发预期失败。现有反馈缺少卡死时的等待栈，尚未确认是哪条路径阻塞了第二通来电。§4.3 的功放切换失败也需以同一时段的实际日志核对。
 
 ## 3. UX-12 语音备忘录失效分析与内核首开竞态
 
@@ -72,7 +78,7 @@
 
 ## 4. #31 Type-C 耳机拔出后的音频路由恢复契约
 
-GH `#31` 反馈接入并拔出 Type-C 有线耳机后设备无法识别耳机且系统音频失效直至重启。历史日志（v0.3.3）显示内核 AudioReach 正常排空（`completion_error 0`，写入缓冲为静音），无内核或功放卡死。结合 [Wave 3 USB 与 Type-C 硬件路径分析 §4](2026-12-26-usbc-headset-and-s8-d0-r0.md#4-gh-31-type-c-有线耳机路径与外放无声根因审计)，补齐 iOS 音频栈与 HAL 侧的拔出路由恢复契约。
+`#31` 反馈在 v0.3.3 接入两副 Type-C 耳机后，第一副无反应且扬声器继续外放，第二副接入后耳机和扬声器均无声，重启后恢复。现有 0.09 秒音频记录只覆盖一次短播放，AudioReach 正常排空，功放状态和实际输出路由未知。内核 `60381094` 已合入 OTG 供电保护，硬件前提见 [Type-C 路径分析 §4](2026-12-26-usbc-headset-and-s8-d0-r0.md#4-gh-31-type-c-有线耳机路径与外放无声根因审计)。
 
 ### 4.1 23G90 `VirtualAudio.plugin` 与 `usbaudiodxpc.driver` 拔出回收链
 
@@ -84,3 +90,11 @@ GH `#31` 反馈接入并拔出 Type-C 有线耳机后设备无法识别耳机且
 
 1. **数字 UAC 耳机路线（S8 USB Host 之后）**：若采用原生 xHCI + UAC 暴露至 `AnnibaleAudio.driver`，拔出时须先停止对应 USB 设备的输入输出 I/O，再从 `kAudioPlugInPropertyDeviceList` 移除该 `kAudioDeviceTransportTypeUSB` 对象并发出 `PropertiesChanged`，由 `VirtualAudio` 自动将路由与音量恢复至 `OBJECT_SPEAKER`；若采用苹果原版 `AppleUSBAudio` + `usbaudiodxpc.driver`，需在 `mkjobs.py` 放行 `com.apple.usbaudiod` 并确认无 `Device_USB_Aspen` 端口残留。
 2. **被动模拟附件路线（`fsa4480@42` SE3 只读探测验证通过之后）**：在 `OBJECT_CODEC` 增加受真实 UCSI `AudioAccessory (6)` 与开关状态驱动的 `'jack'` 属性（拔出置 `0`、插入置 `1`）并发出 `PropertiesChanged`，同时确保内核在拔出时恢复功放与 I2S 路由至扬声器。两条路线均不引入任何定时轮询或强制改写应用会话的绕过逻辑。
+
+### 4.3 内建听筒与扬声器切换失败后的恢复
+
+[功放驱动](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_amp.c)在播放中切换路由时，先更新 `amp_route`，再关闭并重新开启功放。若重新上电失败，驱动保留目标和 `amp_route_repower`，`ANNIBALE_AUDIO_SET_ROUTE` 返回 `EIO`。旧 HAL 仍记着上一次成功的路由，还会向未确认的输出写入 PCM。此时若系统切回原输出，HAL 会跳过重新设路，这次恢复请求无法到达内核，功放可能继续处于关闭状态。
+
+[AnnibaleAudio.driver](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 在切换前撤销旧路由确认。切换失败的缓冲区按写入失败计数并向 HAL 返回 `kAudioHardwareUnspecifiedError`，实时线程不重试。下次写入按当前流重新设置输出，成功后应用对应的音量和静音状态。连续写入同一已确认路由仍走原路径。
+
+[宿主回放](../../hackios-xnu-userland/tools/tests/test-audio-plugin.py) 让扬声器正常播放，切听筒时模拟内核更新目标后返回 `EIO`，再停止听筒、设置扬声器静音并切回外放。`receiver_route_failure` 在旧版复现错误，修改后 18 个 HAL 场景均通过 ASan 和 UBSan，iOS arm64e 编译检查成功。此次回放只覆盖内建输出。`#31`、`#66` 的原始记录均未显示同一时段的切路失败，仍需分别复测。

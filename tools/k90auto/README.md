@@ -377,13 +377,31 @@ python3 tools/k90auto/fb_filmstrip.py --recording out/rec-home-longpress/recordi
 python3 tools/k90auto/fb_filmstrip.py --arm 4 --scanout --usb-shots 8 --out-dir out/rec-usb-compare
 ```
 
-- `--arm N` 经 `rsh.py` 写 `sysctl kern.annibale.rec_arm=N`，执行 `--cmd`（省略时静置等待 `N` 秒），再置 `0` 停止录制，经 `fastboot oem stage` 拉回 `recording.bin` 与 `loader.log`；加 `--scanout` 时写 `-N`，直接采样 DPU 当前在屏物理扫描缓冲。
-- 留机后使用 `--scanout --usb-shots N`，由同一脚本在录制窗口内采集最多 N 张 USB 截图。`report.json` 的 `usb_overlap` 给出整张匹配同一帧的误差，以及上下两段分别匹配录制帧的误差和分界行。比较使用同轮录制的全部帧；缓冲写满或两个样本相似时须查看原图与帧时间。
+- `--arm N` 经 `rsh.py` 写 `sysctl kern.annibale.rec_arm=N`，执行 `--cmd`，命令一结束就置 `0` 停止录制。省略命令时等待 `N` 秒。加 `--scanout` 时写 `-N`，合成路径采样刚交给显示控制器的缓冲，直出路径仍可采样源表面。录制完成后拉回 `recording.bin` 与 `loader.log`。
+- 留机后使用 `--scanout --usb-shots N`，由同一脚本在录制窗口内采集最多 N 张 USB 截图。`report.json` 的 `usb_overlap` 按截图与录制尺寸推算步长 2～8，只有唯一匹配才输出 `rec_step`、单帧误差、上下两段分别匹配录制帧的误差和分界行。比较使用同轮录制的全部帧。若只有截图出现拼接，需另查面板和录制帧是否也有闪烁。
 - 自动异常检测覆盖四类规则：整屏瞬态黑闪 `BLACK_FLASH`、中部横向黑带 `HORIZ_BAND`、相邻帧大幅往复跳变 `FLICKER_ALT` 与非全屏边缘暗带 `DARK_FRINGE`，同时收集输入日志中的 `annibalemetal` 与 `adreno8` 分配／提交错误。离线单测见 `python3 tools/k90auto/tests/test-fb-filmstrip.py`。
 
 分析半屏白闪时，给同一段视频分别保存半屏和全屏的 `--scanout` 短录屏及日志。只有日志时运行 `python3 tools/k90auto/fb_filmstrip.py --log loader.log --out-dir out/rec-log`，读取图层变化和最近一次非流式录制的记录。流式录屏不会逐帧输出 `tl: rec`。
 
-`report.json` 的 `frame_stats` 按 `rec_idx` 和时间戳匹配 `tl: rec`。环形缓冲覆盖旧帧后，`rec_idx` 仍按物理位置编号。只用 `tl_match=matched` 的帧对照画面，核查 `drew`、`set`、`clr` 和 `sids`。`slot0` 的 `submitted`、`omitted`、`cleared` 分别表示提交、未提交和明确清除。组合冲突时保留原始字段，不能据此推断白闪原因。
+连续滑动几十秒时，诊断载荷用 `rec_ring=1 rec_step=8 touch_lat=1 rec_secs=0`，每个场景单次 `--arm 45 --scanout`，半屏、全屏各用一个新目录。把滑动持续到结束前几秒。环形缓冲覆盖最旧的帧，45 秒是录制窗口。以 1156×2510 面板、实际分配 96 MiB 为例，步长 8 的 144×313 画面可留 744 帧，每秒写 120 或 60 帧时分别保留末尾约 6.2 或 12.4 秒。默认步长 3 只能留 104 帧。
+
+按 `kern.annibale.rec_info` 第七项实际字节数扣除 32 字节头，再除以 `8 + 宽 × 高 × 3` 并向下取整。运行时复用已分配的缓冲，`rec_secs=0` 时单改 `rec_mb` 不会扩大它。读取扫描缓冲、缩小和写入都在显示锁内，录制可能影响交互时序。日志环独立覆盖，只分析两者都保留的时段。缩略图默认最多展示 48 帧，逐帧核对用完整的 `frame_stats`。
+
+`report.json` 的 `frame_stats` 按 `rec_idx` 和时间戳匹配 `tl: rec`。环形缓冲覆盖旧帧后，`rec_idx` 仍按物理位置编号。对照画面时选 `tl_match=matched` 的帧，检查 `drew`、`set`、`clr` 和 `sids`。
+
+差分提交中，`set` 和 `clr` 保留请求原值，`sids` 列出入队后各槽的表面编号。`slot0` 的 `submitted` 表示本次提交了表面，`retained` 表示沿用上次设置的表面，`omitted` 表示未更新且快照没有表面，`cleared` 表示明确清空。旧驱动仅记录本次提交的 ID。还要核对 `resolved` 和有效矩形，才能确定是否可以绘制。
+
+只需数值时运行 `python3 tools/k90auto/fb_flash_check.py --recording recording.bin --log loader.log --split 0.5`。`--split` 是上区高度占比，按实际评论区分界调整。工具逐帧读取，输出上下区域的短暂近白、近黑、恢复和锁存统计。稳定的亮底不会触发短闪判据。闪烁时若露出的底图既不白也不黑，还需按图层提交状态对比亮度变化。 明确清除图层后很快恢复，也可能出现同样的像素变化。判断故障前需结合 `clr`、锁存间隔和控件的预期行为。
+
+已有脱敏数值时，可用 `python3 tools/k90auto/fb_flash_check.py --metrics metrics.json --report report.json --log tl.log` 复算提交、锁存、区域均值和相邻帧变化。`metrics.json` 按录制顺序逐帧保存 `[rec_idx, ns, video_mean, ui_mean, video_mad, ui_mad]`。后两项为区域内逐通道绝对差的平均值。仅有数值时无法重算像素覆盖率或与更早画面的逐像素差异。
+
+[无声测试应用](../../hackios-xnu-userland/userland/src/tests/inline_movie/Inline.m)另有固定标记和列表。运行 `python3 tools/k90auto/tests/check-inline-movie.py --recording recording.bin --log tl.log --mode half` 核对半屏滚动，改用 `--mode full` 核对全屏。应用未铺满面板时以物理像素指定 `--window X Y W H`。这些位置和颜色只适用于测试应用。
+
+`frame_stats[].tl` 的 `named` 按非零 ID 计算。新日志追加 `resolved`、`en`、`empty_src`、`empty_dst`，分别标记查找成功、启用字段非零、源宽高至少一项非正、目标宽高至少一项非正的槽位。四项按十六进制掩码导出，旧日志为 `null`。后缀截断时保留原始基础字段，四项均置为 `null`，`tl_incomplete_lines` 加一。对照白闪前后图标和视频区域，分别检查未提交、主动清除、查找失败和空矩形，见 [G51 合成对照](../../docs/analysis/2026-10-28-iomfb-selector-names.md#102-合成与锁存的对照)。
+
+现行日志在四项掩码后追加 `direct` 和 `fmt`，分别表示取样时直出是否活跃和录制所读像素的格式。旧记录缺少的字段为 `null`。`0x42475241` 为 BGRA，`0x6c313072` 为 `l10r`。录制按各通道位宽将 10 位颜色转换为 8 位。DPU 缩放复制时按源宽高和行跨度取样。面板亮度、硬件叠层和色彩校正仍需独立核对。
+
+`latch_status=latched` 需要录制帧唯一匹配、`drew=1`，且下一次录制前的首条 `tl: l` 为同一交换编号，时间不早于本次录制。`not_drawn` 表示未重绘，`unconfirmed` 表示缺少对应锁存，`unmatched` 表示录制帧未能唯一匹配日志。只有连续确认的两帧才计算 `observation_gap_us`，硬件帧计数差有效时另给 `refreshes_to_next`。观测时间包含驱动读取延迟。半屏的白闪帧应同时核对视频和控件，再查同一段全屏画面的对照结果。
 
 `layer_changes` 按输入日志的行号列出 `MiniIOMobileFramebuffer: swap #` 记录。只有非零 IOSurface ID 所在的槽位变化时才打印。`layers=0x3` 表示槽 0 和 1 均有 ID，`0x2` 表示只有槽 1 有 ID。后面四个数是各槽的 ID。
 

@@ -11,9 +11,18 @@ ARCHIVE_SHA256 = "5178775c8b440073e70920e97d195efff721c0e56d0a78cc82c919e95d5492
 SOURCES = ["userland/src/inject/videotoolbox_iris.c", "userland/src/inject/videotoolbox_avc.mm",
            "userland/src/inject/videotoolbox_replaykit.mm"]
 H264H7_SOURCES = ["userland/src/inject/h264h7_plugin.c", "userland/src/inject/videotoolbox_avc.mm"]
-ALL_SOURCES = [*SOURCES, "userland/src/inject/h264h7_plugin.c"]
-HEADERS = ["userland/src/inject/avfcapture_caps.inc", "userland/src/inject/annibale_avc_vui.h"] + (
-    [] if ARCHIVE else ["xnu/files/bsd/sys/annibale_iris.h"])
+IRIS_HEADER = "xnu/files/bsd/sys/annibale_iris.h"
+CODEC_INPUTS = [*dict.fromkeys(SOURCES + H264H7_SOURCES), "userland/src/inject/videotoolbox_iris_codec.inc",
+                "userland/src/inject/avfcapture_caps.inc", "userland/src/inject/annibale_avc_vui.h",
+                "userland/src/inject/vcphevc_register.inc"]
+MEDIA_SOURCES = ["userland/src/inject/inject_media.c", "userland/src/services/camera_device.c",
+                 "userland/src/services/camera_isp.c"]
+MEDIA_INPUTS = [*MEDIA_SOURCES, "userland/src/annibale_boot_args.h", "userland/src/inject/media_video_caps.inc",
+                "userland/src/inject/vcphevc_register.inc", *["userland/src/services/" + name for name in (
+                    "annibale_camera.h", "camera_device_focus.inc", "camera_device_native.inc", "camera_device_orient.inc",
+                    "camera_device_stream.inc", "camera_device_worker.inc", "camera_formats_ios26.inc", "camera_pdaf.inc",
+                    "camera_pool_policy.h", "camera_isp.h", "camera_isp_demosaic.inc", "camera_isp_tuning.inc",
+                    "camera_isp_video.inc")]]
 FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror", "-Wno-four-char-constants", "-framework", "CoreFoundation",
          "-framework", "CoreMedia", "-framework", "CoreVideo", "-framework", "VideoToolbox", "-framework", "IOSurface",
          "-framework", "Accelerate", "-framework", "Foundation", "-DANNIBALE_AVC"]

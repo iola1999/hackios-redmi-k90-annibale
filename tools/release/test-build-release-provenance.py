@@ -211,6 +211,8 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             annsh = fixture(packed / "root/bin/annsh", b"annsh")
             settingsd = fixture(packed / "root/bin/annibale-settingsd", b"settingsd")
             importer = fixture(packed / "root/bin/annibale-bootstrap", b"importer")
+            media = fixture(packed / "root/lib/libannibale-media.dylib", b"camera and ISP")
+            vt = fixture(packed / "root/lib/libannibale-vt.dylib", b"VideoToolbox")
             control_ipa = packed / "root/share/AnnibaleControl.ipa"
             control_ipa.parent.mkdir()
             h264h7 = fixture(packed / "root/lib/VideoEncoders/H264H7.videoencoder", b"h264h7")
@@ -222,10 +224,12 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             rels = ("userland/src/inject/inject_app.c", "userland/src/inject/inject_app_network.inc",
                     "userland/compile_targets.py", "userland/src/apps/annsh.c",
                     "userland/src/services/input26_service.c", "userland/src/services/input26_service.entitlements",
-                    *BR.package_control.SOURCES,
-                    "userland/src/inject/h264h7_plugin.c", "userland/src/inject/videotoolbox_avc.mm",
+                    *BR.package_control.SOURCES, *BR.package_video.MEDIA_INPUTS,
+                    *BR.package_video.CODEC_INPUTS,
                     "userland/src/services/bkdm1_mesa.m", "userland/src/apps/fptool.c")
             sources = {rel: fixture(checkout / "hackios-xnu-userland" / rel, rel.encode()) for rel in rels}
+            iris = BR.package_video.IRIS_HEADER
+            sources[iris] = fixture(checkout / "hackios-xnu-kernel" / iris, b"Iris ABI")
 
             def write_ipa(omit=None, stale=None):
                 with zipfile.ZipFile(control_ipa, "w") as archive:
@@ -244,6 +248,9 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
                 "settingsd_sha256": BR.digest(settingsd),
                 "package_control_sha256": BR.digest(control),
                 "bootstrap_sha256": BR.digest(importer),
+                "media_dylib_sha256": BR.digest(media),
+                "vt_dylib_sha256": BR.digest(vt),
+                "h264h7_sha256": BR.digest(h264h7),
                 "control_ipa_sha256": BR.digest(control_ipa),
                 "jetsam_properties": [jetsam.name],
                 "inject_conf_sha256": BR.digest(config),
@@ -260,6 +267,14 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
                 (settingsd, "annibale-settingsd"),
                 (control_ipa, "AnnibaleControl.ipa"),
                 (importer, "annibale-bootstrap"),
+                (media, "libannibale-media.dylib"),
+                (vt, "libannibale-vt.dylib"),
+                (h264h7, "H264H7.videoencoder"),
+                (sources[iris], "annibale_iris.h"),
+                (sources["userland/src/inject/videotoolbox_iris_codec.inc"], "videotoolbox_iris_codec.inc"),
+                (sources["userland/src/inject/videotoolbox_replaykit.mm"], "videotoolbox_replaykit.mm"),
+                (sources["userland/src/services/camera_isp_video.inc"], "camera_isp_video.inc"),
+                (sources["userland/src/services/camera_device_worker.inc"], "camera_device_worker.inc"),
                 (sources["userland/control_ipa.py"], "control_ipa.py"),
                 (sources["userland/src/bootstrap/packages.json"], "packages.json"),
                 (sources["userland/src/apps/control_app.plist"], "control_app.plist"),
@@ -274,7 +289,8 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
                     BR.verify_app_pack(packed, checkout)
                 target_path.write_bytes(orig)
 
-            for omit in ("package_control_sha256", "settingsd_sha256", "control_ipa_sha256", "bootstrap_sha256"):
+            for omit in ("package_control_sha256", "settingsd_sha256", "control_ipa_sha256", "bootstrap_sha256",
+                         "media_dylib_sha256", "vt_dylib_sha256", "h264h7_sha256"):
                 doc = dict(base_doc)
                 doc.pop(omit)
                 manifest.write_text(json.dumps(doc))

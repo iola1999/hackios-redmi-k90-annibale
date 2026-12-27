@@ -275,9 +275,9 @@ class PackageInjectSplitTests(unittest.TestCase):
         self.assertEqual([line.split()[0] for line in inject.splitlines() if "Camera" in line.split()[1:]],
                          ["/annibale/lib/libannibale-vt.dylib"])
         self.assertEqual(package_video.H264H7_PATH, "/lib/VideoEncoders/H264H7.videoencoder")
-        self.assertIn("userland/src/inject/h264h7_plugin.c", package_video.ALL_SOURCES)
-        self.assertIn("userland/src/inject/annibale_avc_vui.h", package_video.HEADERS)
-        self.assertIn("userland/src/inject/avfcapture_caps.inc", package_video.HEADERS)
+        self.assertIn("userland/src/inject/h264h7_plugin.c", package_video.H264H7_SOURCES)
+        self.assertIn("userland/src/inject/annibale_avc_vui.h", package_video.CODEC_INPUTS)
+        self.assertIn("userland/src/inject/avfcapture_caps.inc", package_video.CODEC_INPUTS)
 
     def test_gpu_app_library_is_limited_to_diagnostic_runs(self):
         def app_targets(env):

@@ -45,6 +45,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(REPO / "tools/k90auto"))
 import localfiles  # noqa: E402
 import package_control  # noqa: E402
+import package_video  # noqa: E402
 from localfiles import file_sha256 as digest  # noqa: E402
 
 PACKED = K / "out/ios26-resume/bbmetal-device"
@@ -434,8 +435,22 @@ def verify_app_pack(packed, source_root, flashboot=None):
         require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
     require(packed / "root/bin/input26-service", record, "input26_sha256")
     require(packed / "root/bin/annsh", record, "annsh_sha256")
-    # The app, daemon and importer are built together. A stale pack can lack all three.
     userland = source_root / "hackios-xnu-userland"
+    video_files = {
+        "media_dylib_sha256": packed / "root/lib/libannibale-media.dylib",
+        "vt_dylib_sha256": packed / "root/lib/libannibale-vt.dylib",
+        "h264h7_sha256": packed / "root" / package_video.H264H7_PATH.lstrip("/"),
+    }
+    video_inputs = set(package_video.MEDIA_INPUTS + package_video.CODEC_INPUTS)
+    if (any(key in record or path.is_file() for key, path in video_files.items()) or
+            any(rel in record["sources"] or (userland / rel).is_file() for rel in video_inputs)):
+        for key, path in video_files.items():
+            require(path, record, key)
+        for rel in sorted(video_inputs):
+            require(userland / rel, record["sources"], rel)
+        # Release builds always use Iris, even if the caller has an OpenH264 archive set.
+        require(source_root / "hackios-xnu-kernel" / package_video.IRIS_HEADER, record["sources"], package_video.IRIS_HEADER)
+    # The app, daemon and importer are built together. A stale pack can lack all three.
     control_ipa = packed / "root" / package_control.IPA_PATH.lstrip("/")
     control_files = {
         "package_control_sha256": source_root / "tools/k90auto/package_control.py",
@@ -458,9 +473,6 @@ def verify_app_pack(packed, source_root, flashboot=None):
                         raise SystemExit(f"{control_ipa}: bundled {name} differs from {rel}; {rebuild}")
         except (KeyError, OSError, zipfile.BadZipFile) as exc:
             raise SystemExit(f"{control_ipa}: cannot read bundled resources: {exc}; {rebuild}") from exc
-    if (packed / "root/lib/VideoEncoders/H264H7.videoencoder").is_file():
-        for rel in ("userland/src/inject/h264h7_plugin.c", "userland/src/inject/videotoolbox_avc.mm"):
-            require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
     if (packed / "root/lib/libBKDM1.dylib").is_file():
         for rel in ("userland/src/services/bkdm1_mesa.m", "userland/src/apps/fptool.c"):
             require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)

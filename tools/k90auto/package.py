@@ -358,8 +358,6 @@ SAPD_INPUTS = ["userland/src/sapd/main.go", "userland/src/sapd/build.sh",
                "userland/src/sapd/sapd.entitlements"]
 USERLAND_SOURCES = ["userland/src/inject/inject.c"]
 USERLAND_FLAGS = ["-O1", "-framework", "CoreFoundation", "-framework", "IOKit"]
-MEDIA_SOURCES = ["userland/src/inject/inject_media.c", "userland/src/services/camera_device.c",
-                 "userland/src/services/camera_isp.c"]
 MEDIA_FLAGS = ["-O2", "-framework", "CoreFoundation", "-framework", "CoreMedia", "-framework", "CoreVideo",
                "-framework", "IOSurface", "-lMobileGestalt"]
 BUNDLE_FLAGS = ["-bundle", *DRIVER_FLAGS]
@@ -721,7 +719,7 @@ def main():
                 "driver_bundle": build(DRIVER_SOURCES, "", BUNDLE_FLAGS, driver_bundle, dynamic=False),
                 "sb26": build(SB26_SOURCES, "/annibale/lib/libannibale-sb26.dylib", SB26_FLAGS, sb26),
                 "userland": build(USERLAND_SOURCES, "/annibale/lib/libannibale.dylib", USERLAND_FLAGS, userland),
-                "media": build(MEDIA_SOURCES, "/annibale/lib/libannibale-media.dylib", MEDIA_FLAGS, media),
+                "media": build(package_video.MEDIA_SOURCES, "/annibale/lib/libannibale-media.dylib", MEDIA_FLAGS, media),
                 "vt": package_video.build_vt(build, sha, vt),
                 "h264h7": package_video.build_h264h7(build, sha, h264h7),
                 "video_decode_test": build(VDEC_TEST_SOURCES, "", VDEC_TEST_FLAGS, vdec_test, dynamic=False),
@@ -785,11 +783,7 @@ def main():
                             "userland/src/inject/inject_sb26_loc.inc", "userland/src/inject/inject_sb26_layers_extra.inc",
                             "userland/src/inject/sb_metal_registration_sequence.inc",
                             "userland/src/inject/sb_metal_compression_policy.inc",
-                            "userland/src/inject/inject_media.c", "userland/src/inject/media_video_caps.inc",
-                            "userland/src/services/camera_device.c",
-                            "userland/src/services/camera_device_native.inc",
-                            "userland/src/services/camera_device_stream.inc", "userland/src/services/camera_pdaf.inc", "userland/src/services/camera_pool_policy.h",
-                            "userland/src/services/camera_isp.c",
+                            *package_video.MEDIA_INPUTS,
                             "userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/apps/orientd.c", "userland/com.annibale.orientd.plist", *package_control.SOURCES, "userland/src/tests/video_encode_test.m",
                             "userland/src/services/input26_service.c",
                             "userland/src/services/annibale_input.h", "userland/src/services/input26_touch.inc",
@@ -799,7 +793,8 @@ def main():
                             "userland/src/tests/torch_test.c",
                             "userland/src/tests/sound_test.c",
                             "userland/src/tests/record_test.c",
-                            *package_video.ALL_SOURCES, *package_video.HEADERS, "userland/src/inject/vcphevc_register.inc", *VDEC_TEST_SOURCES,
+                            *package_video.CODEC_INPUTS, *([] if package_video.ARCHIVE else [package_video.IRIS_HEADER]),
+                            *VDEC_TEST_SOURCES,
                             *VPLAY_TEST_SOURCES, *VCOMB_TEST_SOURCES,
                             *REFLECTION_TEST_SOURCES, "tools/mesa/air/air_metal.c", "tools/mesa/air/air_to_nir.c",
                             "tools/mesa/air/air_metal_yuv.h", "tools/mesa/air/air_metal_yuv.inc",
@@ -1005,7 +1000,7 @@ def main():
                           ("/bin/video_encode_test", encode_test), ("/lib/libannibalemetal.dylib", driver),
                           ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd), ("/bin/annibale-settingsd", settingsd), (package_control.IPA_PATH, control_ipa),
                           (package_control.IMPORTER_PATH, OUT / package_control.IMPORTER),
-                          ("/lib/libannibale-app.dylib", app),
+                          ("/lib/libannibale-app.dylib", app), ("/lib/libannibale-media.dylib", media),
                           *([("/lib/libBKDM1.dylib", bkdm1), ("/bin/fptool", fptool)] if package_touchid.ENABLED else ()),
                           *([("/lib/libannibale-mescal.dylib", mescal)] if MESCAL else ())):
         assert after[name]["sha256"] == sha(product), \
@@ -1135,6 +1130,9 @@ def main():
         "inject_conf": INJECT.strip(),
         "package_script_sha256": sha(Path(__file__).resolve()),
         "app_dylib_sha256": after["/lib/libannibale-app.dylib"]["sha256"],
+        "media_dylib_sha256": after["/lib/libannibale-media.dylib"]["sha256"],
+        "vt_dylib_sha256": after["/lib/libannibale-vt.dylib"]["sha256"],
+        "h264h7_sha256": after[package_video.H264H7_PATH]["sha256"],
         "input26_sha256": after["/bin/input26-service"]["sha256"],
         "bootstrap_sha256": after[package_control.IMPORTER_PATH]["sha256"],
         "annsh_sha256": after["/bin/annsh"]["sha256"], "orientd_sha256": after["/bin/orientd"]["sha256"], "settingsd_sha256": after["/bin/annibale-settingsd"]["sha256"], "control_ipa_sha256": sha(control_ipa),

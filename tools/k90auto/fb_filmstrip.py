@@ -32,8 +32,14 @@ RSH = HERE / "rsh.py"
 RE_TL_REC = re.compile(
     r"tl: rec (\d+) swap (\d+) us (\d+) buf (-?\d+) drew (\d+) "
     r"set (0x[0-9a-fA-F]+) clr (0x[0-9a-fA-F]+) sids ([\d,]+) "
-    r"band (-?\d+)\.\.(-?\d+) bseq (\d+)->(\d+) all (\d+)"
+    r"band (-?\d+)\.\.(-?\d+) bseq (\d+)->(\d+) all ([01])\b"
 )
+RE_REC_MASKS = re.compile(
+    r"resolved=(?P<resolved>0x[\da-fA-F]) en=(?P<en>0x[\da-fA-F]) "
+    r"empty_src=(?P<empty_src>0x[\da-fA-F]) empty_dst=(?P<empty_dst>0x[\da-fA-F])"
+    r"(?: direct=(?P<direct>[01]) fmt=(?P<fmt>0x[\da-fA-F]{8}))?"
+)
+RE_LATCH = re.compile(r"tl: l (\d+) at (\d+) frame (\d+) source ctl_flush(?:\s|$)")
 RE_TL_SWAP = re.compile(r"tl: s (\d+) (\d+) (\d+) (\S+) at (\d+)")
 RE_LAYER_CHANGE = re.compile(
     r"\bswap #(?P<shown>\d+): surfaces in layers (?P<layers>0x[0-9a-fA-F]+) now "
@@ -87,7 +93,8 @@ def slot0_state(tl):
         return "incomplete"
     # SwapSetLayer(NULL) marks the slot in both masks. An omitted slot has neither bit.
     state = int(tl["set"], 16) & 1, int(tl["clr"], 16) & 1, int(sids[0]) != 0
-    return {(0, 0, False): "omitted", (1, 1, False): "cleared", (1, 0, True): "submitted"}.get(state, "inconsistent")
+    return {(0, 0, False): "omitted", (0, 0, True): "retained",
+            (1, 1, False): "cleared", (1, 0, True): "submitted"}.get(state, "inconsistent")
 
 
 def parse_logs(lines, latest_only):
@@ -96,6 +103,8 @@ def parse_logs(lines, latest_only):
     layer_changes = []
     gpu_errors = []
     incomplete = 0
+    pending = None
+    latch_index = 0
     for line_num, line in enumerate(lines, 1):
         # Layer transitions have no timestamp or recording index. Preserve log order across sessions.
         if "surfaces in layers" in line and (change := RE_LAYER_CHANGE.search(line)):
@@ -109,9 +118,21 @@ def parse_logs(lines, latest_only):
             layer_changes.append(row)
         if "armed runtime recording" in line:
             swaps.clear()
-        if latest_only and ("armed runtime recording" in line or "recording begins at" in line):
-            rec_meta.clear()
-            incomplete = 0
+        if "armed runtime recording" in line or "recording begins at" in line:
+            pending = None
+            latch_index += 1
+            if latest_only:
+                rec_meta.clear()
+                incomplete = 0
+        # show() records the programmed buffer. The presenter observes CTL_FLUSH
+        # before the next recording. Swap numbers can skip or be reused.
+        if "tl: l " in line:
+            latch_index += 1
+            if pending and (latch := RE_LATCH.search(line)):
+                swap, at, counter = map(int, latch.groups())
+                if swap == pending["swap"] and at >= pending["us"]:
+                    pending["latch"] = {"us": at, "frame": counter, "index": latch_index}
+            pending = None
         ms = RE_TL_SWAP.search(line)
         if ms:
             swaps[int(ms.group(1))] = {
@@ -125,6 +146,7 @@ def parse_logs(lines, latest_only):
             if me:
                 gpu_errors.append(me.group(1).strip())
             continue
+        pending = None
         m = RE_TL_REC.search(line)
         if not m:
             incomplete += 1
@@ -132,7 +154,13 @@ def parse_logs(lines, latest_only):
         idx = int(m.group(1))
         us = int(m.group(3))
         swap_id = int(m.group(2))
-        rec_meta.setdefault(idx, []).append({
+        # All four masks have one bit per slot. A cut suffix cannot prove absence.
+        suffix = line[m.end():].strip()
+        masks = RE_REC_MASKS.fullmatch(suffix)
+        if suffix and not masks:
+            incomplete += 1
+        ids = m.group(8).split(",")
+        row = {
             "swap": swap_id,
             "us": us,
             "buf": int(m.group(4)),
@@ -140,11 +168,19 @@ def parse_logs(lines, latest_only):
             "set": m.group(6),
             "clr": m.group(7),
             "sids": m.group(8),
+            "named": hex(sum(1 << i for i, sid in enumerate(ids) if int(sid))) if len(ids) == 4 and all(ids) else None,
+            **(masks.groupdict() if masks else dict.fromkeys(RE_REC_MASKS.groupindex)),
             "band": [int(m.group(9)), int(m.group(10))],
             "bseq": [int(m.group(11)), int(m.group(12))],
             "all": int(m.group(13)),
             "submit": swaps.pop(swap_id, None),
-        })
+            "latch": None,
+        }
+        if row["direct"] is not None:
+            row["direct"] = int(row["direct"])
+        rec_meta.setdefault(idx, []).append(row)
+        if row["drew"]:
+            pending = row
     return rec_meta, gpu_errors[-20:], incomplete, layer_changes
 
 
@@ -156,6 +192,23 @@ def frame_log(records, frame_us):
     if len(matches) == 1:
         return matches[0], "matched"
     return None, "ambiguous" if matches else "time_mismatch"
+
+
+def latch_stats(rows):
+    """Attach observed hardware timing only to uniquely matched recording frames."""
+    previous = None
+    for i, row in enumerate(rows):
+        tl = row["tl"] if row["tl_match"] == "matched" else None
+        current = tl.get("latch") if tl else None
+        row["latch_status"] = ("unmatched" if not tl else "not_drawn" if not tl["drew"]
+                               else "latched" if current else "unconfirmed")
+        row["refreshes_to_next"] = row["observation_gap_us"] = None
+        if current and previous and current["index"] == previous["index"] + 1 and current["us"] > previous["us"]:
+            rows[i - 1]["observation_gap_us"] = current["us"] - previous["us"]
+            delta = (current["frame"] - previous["frame"]) & 0xffffffff
+            if previous["frame"] and 0 < delta <= 240:  # IOMobileFramebuffer::noteLatch
+                rows[i - 1]["refreshes_to_next"] = delta
+        previous = current
 
 
 def cell_mad(a: np.ndarray, b: np.ndarray, cell: int = 16) -> np.ndarray:
@@ -264,6 +317,8 @@ def analyze_recording(rec: dict, rec_meta: dict = None, cell: int = 16):
             "slot0": slot0_state(tl),
             "flags": [],
         })
+
+    latch_stats(frame_stats)
 
     # 1. BLACK_FLASH: transient near-black frame surrounded by bright content within <= 4 frames
     for i in range(nframes):
@@ -468,7 +523,7 @@ def compare_usb_shots(rec: dict, folder: Path):
     if not index.is_file() or not rec["pics"]:
         return []
     h, w = rec["height"], rec["width"]
-    # Mirror the kernel's 3x downsampling. Skip the status bar and bottom controls.
+    # Skip the status bar and bottom controls.
     y0, y1 = h * 8 // 100, h * 92 // 100
     margin = max(1, (y1 - y0) // 10)
     rows = np.arange(margin, y1 - y0 - margin)
@@ -481,9 +536,12 @@ def compare_usb_shots(rec: dict, folder: Path):
             continue
         path = folder / shot["file"]
         width, height, _, fmt = shotraw.inspect_shot(path)
-        if (height // 3, width // 3, fmt) != (h, w, "bgra"):
+        # RWREC003 stores the floor-divided dimensions, but not rec_step.
+        steps = [s for s in range(2, 9) if (height // s, width // s) == (h, w)]
+        if fmt != "bgra" or len(steps) != 1:
             continue
-        pic = shotraw.decode_shot_rgb(path)[3 * y0 + 1:3 * y1:3, 1:3 * w:12]
+        step = steps[0]
+        pic = shotraw.decode_shot_rgb(path)[step * y0 + 1:step * y1:step, 1:step * w:4 * step]
         row_error = np.abs(refs - pic).mean(axis=(2, 3))
         prefix = row_error.cumsum(axis=1)
         total = prefix[:, -1:]
@@ -493,9 +551,9 @@ def compare_usb_shots(rec: dict, folder: Path):
         cut = int(split_error.argmin())
         first, last = int(top[:, cut].argmin()), int(bottom[:, cut].argmin())
         match = int(total.argmin())
-        results.append({"shot": path.name, "single_frame": match,
+        results.append({"shot": path.name, "rec_step": step, "single_frame": match,
                         "single_mae": round(float(total[match, 0]) / (y1 - y0), 2),
-                        "split_y": int(3 * (y0 + rows[cut]) + 1),
+                        "split_y": int(step * (y0 + rows[cut]) + 1),
                         "top_frame": first, "bottom_frame": last,
                         "frame_gap_ms": round((rec["times_s"][last] - rec["times_s"][first]) * 1000, 2),
                         "split_mae": round(float(split_error[cut]) / (y1 - y0), 2)})

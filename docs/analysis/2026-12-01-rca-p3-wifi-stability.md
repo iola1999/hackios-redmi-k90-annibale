@@ -246,3 +246,13 @@ v0.3.4 之后，`ec1eecce` 与 `d85bb54a` 已默认开启 Block Ack（`wifi_ba=1
 - **宿主回归**：[扫描队列回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-scan-queue.py)（覆盖电源关闭排空、快速开关、上电失败回滚与变异检查）、[LPI 分发回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-lpi.py)与[发送对齐与回滚回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-tx-align.py)（2/2 编译变异拦截）均通过 ASan+UBSan，全部 27 项 Wi-Fi、`ath12k`、`lx` 及蓝牙宿主测试通过。
 - **语法检查**：XNU 12377 `arm64`（`annibale_sta.c`、`annibale_lx.c`、`annibale_net.c`）与 `arm64-apple-ios16.5`（`lx_80211.c`、`lx_join.c`、`lx_pci.c`）语法检查均为 `rc=0`。
 - **真机构建与验收注意**：本次修改包含 `wifi/lx/` 源码，真机打包前需先运行 `hackios-xnu-kernel/tools/mk-ath12k.sh` 重建 `ath12k.o`，再构建内核。真机重点复测设置页扫描期间反复关闭/打开 Wi-Fi、对比 `kern.annibale.wifi_rings` 的 `signal` 与 `irq` 计数及双向 TCP 吞吐，并抽测蓝牙开关连续关闭/重开。
+
+### 18.5 扫描与上电期间的关开竞态（#40-7）
+
+内核 `dd7886cf` 已包含 §18.1 的排队扫描修复。宿主复测发现，扫描出队后关闭 Wi-Fi，扫描回调仍可能写回旧结果。上电期间收到关闭或离开请求，旧回调仍可能安排自动关联。上电失败时，已排队的关联还可能再次启动无线接口。
+
+当前工作树在站点锁内使正在执行的扫描失效，逐项复制时也会检查扫描是否仍然有效。上电或读取已保存网络后，站点线程按最新请求决定是否自动关联。上电失败时撤销尚未开始的关联，按原错误码报告失败。[扫描队列回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-scan-queue.py)用模拟回调执行生产调度分支，验证旧扫描各取消一次、重开后只返回新扫描的结果、正常自动关联仍在完成后上报电源开启。ASan、UBSan 和四项变异检查均成功。
+
+[v0.3.6 发布实测](../progress/2026-12-27-release-v0.3.6.md)确认 K90 接入 5 GHz、80 MHz 信道。W8-3 在装有本次站点线程改动的 K90 上，从系统设置页发起一次关开操作。扫描开始后点按关闭，固件在重新开启前报告正常完成（耗时 1,396 ms）。两次点按相隔约 3.146 秒。
+
+重新开启后自动关联到原接入点，DHCP 租约更新，IPv4、默认路由和 DNS 正常，公网 HTTPS 请求返回 200。重开后记录的 8 次扫描全部完成，固件原因码均为 0。原始脱敏记录见本地 `docs/analysis/local/w8-wifi/switch.json` 和 `wifi.json`。此轮覆盖扫描期间关开和自动回连。固件主动取消、上电失败与双向吞吐另行验证。
