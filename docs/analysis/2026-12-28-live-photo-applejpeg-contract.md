@@ -45,9 +45,10 @@
 
 输出缓冲不足时返回 `kIOReturnNoSpace`（`0xe00002e8`），`CMPhoto`（`0x1a73e7734..0x1a73e7768`）自动逐档降低质量重试。
 
-## 3. 已落地组件与后续接入步骤
+## 3. 已落地组件与上机验收步骤
 
-- **内核 ABI 与校验头**：[annibale_jpeg.h](../../hackios-xnu-kernel/xnu/files/bsd/sys/annibale_jpeg.h) 定义完整 `0x58`/`0x1000` 结构体、`/dev/annibale-jpeg` 桥接 ioctl 与 fail-closed 校验函数。
-- **洁净室基线 JPEG 编码核心**：[annibale_jpeg_codec.inc](../../hackios-xnu-userland/userland/src/services/annibale_jpeg_codec.inc) 以纯整数 Q13 8×8 DCT 与 ITU-T T.81 Annex K 哈夫曼表实现 `'420f'`、`'420v'`、`'BGRA'` 与 `'L008'` 编码，完整支持 selector 3 档位、selector 4 自定义量化表、裁剪原点及 `0xe00002e8` 缓冲溢出保护。
-- **宿主回归**：[test-applejpeg-contract.py](../../hackios-xnu-userland/tools/tests/test-applejpeg-contract.py) 在 ASan+UBSan 下覆盖结构体偏移、异常入参拒绝、`1920x1080` `'420f'`／`'420v'`（含真实 23G90 `0x1a74cf394` 量化表）、`'BGRA'`、`'L008'` 奇数尺寸、裁剪与溢出，并经原生 macOS `ImageIO`（`CGImageSource`）独立解码核对尺寸与 PSNR。
-- **后续上机接入顺序**：1. 在内核新增 `MiniAppleJPEG.cpp`（默认 `apple_jpeg=0` 不发布服务），经 `/dev/annibale-jpeg` 将请求投递给用户态 `annibale-jpegd`；2. `annibale-jpegd` 经 `IOSurfaceLookup` 读取输入／输出表面，编码走 `annibale_jpeg_codec.inc`，解码走共享缓存 `AppleJPEG.framework` `applejpeg_decode_*`；3. 在 `apple_jpeg=1` 启动参数下验证 `Photos`/`ImageIO` 解码、`BWIntermediateJPEGCompressor` 无 `-16994` 及实况照片快门与回放，同时核查 `livePhotoVitalityScoringSupported` 是否触发缺失 ANE 模型。
+- **内核 ABI 与字符桥**：[annibale_jpeg.h](../../hackios-xnu-kernel/xnu/files/bsd/sys/annibale_jpeg.h) 定义 `0x58`/`0x1000` 结构体与校验函数；[annibale_jpeg_dev.inc](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_jpeg_dev.inc) 仅在 `apple_jpeg=1` 时注册 root `0600` 设备 `/dev/annibale-jpeg`（默认 `0` 不建节点、零唤醒）；[MiniAppleJPEG.cpp](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniAppleJPEG.cpp) 仅在 `apple_jpeg=1` 时发布 `AppleJPEGDriver`，持有 `MiniIOSurface` 引用并完成 `Drawn` 同步与 `seed` 递增。
+- **用户态守护与按需退出**：[annibale_jpegd.c](../../hackios-xnu-userland/userland/src/services/annibale_jpegd.c) 与 [com.annibale.jpegd.plist](../../hackios-xnu-userland/userland/com.annibale.jpegd.plist) 在 `apple_jpeg=0` 遇 `ENOENT` 时立即返回 `0` 退出；在 `apple_jpeg=1` 下阻塞等待作业并经 `IOSurfaceLookup` 映射表面。
+- **双工编解码模块**：编码走 [annibale_jpeg_codec.inc](../../hackios-xnu-userland/userland/src/services/annibale_jpeg_codec.inc)（纯整数 Q13 8×8 DCT + ITU-T T.81 Annex K），解码走 [annibale_jpeg_decode.inc](../../hackios-xnu-userland/userland/src/services/annibale_jpeg_decode.inc)（调用 23G90 共享缓存 `AppleJPEG.framework`）。
+- **宿主回归**：[test-annibale-jpeg-dev.py](../../hackios-xnu-kernel/tools/tests/test-annibale-jpeg-dev.py) 验证权限、单工 `EBUSY`、只读统计、超时与断连唤醒；[test-applejpeg-contract.py](../../hackios-xnu-userland/tools/tests/test-applejpeg-contract.py) 校验双仓头文件一致性、入参拒绝与 1080p 编码，并经 `ImageIO` 与 `AppleJPEG.framework` 解码回环核对 PSNR。
+- **上机验收步骤（`apple_jpeg=1`）**：1. 开机确认 `annibale-jpegd --stats` 显示 `apple_jpeg=1 worker=1`（默认 `apple_jpeg=0` 显示 `apple_jpeg=0` 且无常驻进程）；2. 验证 `Photos`/`ImageIO` 解码正常（`dec_err=0`）；3. 开启实况照片拍摄并核对 `BWIntermediateJPEGCompressor` 无 `-16994`、`enc_ok > 0` 与相册回放正常，同时核查 `livePhotoVitalityScoringSupported` 是否触发缺失 ANE 模型。

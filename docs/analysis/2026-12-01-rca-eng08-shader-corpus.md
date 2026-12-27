@@ -78,3 +78,23 @@ A830 IR3 编译器与 GPU 执行环境（外部条件）。
 - **计算着色器 `[[stage_in]]` 发出非法 `load_input`（34/44：`SceneKit` 17/17 与 `VFX` 17/17，如 `skin_LBS`、`skin_var`、`blend_generic`、`copy_indexed_*`）**：`air_interface.inc` 将计算阶段的 `air.location_index` 翻译为 `location=32` 的 `nir_intrinsic_load_input`，而计算阶段在 `ir3` 无顶点输入硬件，后续需在前端按 `MTLStageInputOutputDescriptor` 降级为缓冲读取或在翻译期显式拒绝。
 
 后续在 `tools/mesa/` 解除构建冻结后，可将离线 `air_ir3_compiler.c` 合入仓库并优先修复 `air_interface.inc` 的标量 varying 打包与 32 槽校验（解锁 `MercuryPosterExtension` 10 项壁纸着色器）及计算阶段 `stage_in` 检查。
+
+## 11. 2026-12-28 前端修复与全量 100% ir3 通过复验（`hackios-xnu-userland@96904a3`）
+
+`hackios-xnu-userland@96904a3` 在 `tools/mesa/air/` 与 `tools/air/` 落地了 §10 定位的全部两处前端修复与一处工具正则修正。所有已翻译模块在离线 Mesa 26.2.5 Adreno A830（`0x44050001`）编译器上的 `ir3` 通过率由 `1577/1621`（97.3%）提升至 **`1587/1587`（100.00%）**，`ir3` 失败数归零。
+
+- **32 槽 varying 分量打包（`nir_air.h`、`air_interface.inc`、`air_entry.inc`）**：用户 varying 数量不超过 32 个的阶段维持单槽单变量行为（`component = 0`）；超过 32 个时按 6 位隔离键（`flat`、`no_perspective`、`centroid`、`sample`、整型与浮点区分、16 位与 32 位区分）做首次适配分量打包，同槽共享 `driver_location`，超出 32 个 `vec4` 槽时返回显式错误。
+- **按 `(slot, component)` 链接与缓存序列化（`air_metal_render_create.inc`、`air_metal_nircache.inc`）**：`link_fragment_inputs_by_name()` 支持最多 128 个标量 varying 按名匹配 `(slot, component)`，未匹配片元输入优先分配空槽，槽满后再按 6 位键回退部分空槽，并重排紧凑 `driver_location`。`NIRC_VERSION` 升至 `6u` 并序列化 `air_varying.component`。
+- **计算阶段 `[[stage_in]]` 翻译期拒绝（`air_interface.inc`）**：对非顶点、非片元阶段的有效 `air.stage_in`、`air.vertex_input`、`air.fragment_input` 返回 `air_error(c, "interface: %s in a %s shader", ...)`，`air.arg_unused` 继续返回 `nir_undef`。`SceneKit` 17 项与 `VFX` 17 项共 34 个计算内核改为在翻译期显式拒绝，不再向 `ir3` 传递无效计算阶段 `nir_var_shader_in`。
+- **A830 `ir3` 同步前缀匹配（`tools/air/discardcheck.py`）**：将 `kill`/`demote` 正则更新为接受 `(ss)`、`(sy)` 等可选前缀，实测 `discard_all` 与 `discard_quad` 在 A830 `ir3` 反汇编中均检出 1 条 `(ss)kill p0.x`。
+
+| 库（23G90，`96904a3` 复验） | 模块数 | translate | A830 ir3 成功 | A830 ir3 失败 | 相对 §10 变化 |
+|---|---:|---:|---:|---:|---|
+| `MercuryPosterExtension.appex/default.metallib` | 44 | 33 | 33 | 0 | 10 项 `tori` 着色器全部编译成功（原 23/33） |
+| `SceneKit.framework/default.metallib` | 339 | 306 | 306 | 0 | 17 项计算 `stage_in` 翻译期显式拒绝（原 306/323） |
+| `VFX.framework/default.metallib` | 587 | 499 | 499 | 0 | 17 项计算 `stage_in` 翻译期显式拒绝（原 499/516） |
+| `QuartzCore.framework/default.metallib`（arch0） | 189 | 176 | 176 | 0 | 保持 176/176 |
+| 其余 17 份 AIR 图形/UI/媒体库合计 | 751 | 573 | 573 | 0 | 保持 573/573 |
+| 合计（21 份 AIR + 1 份跳过二进制） | 1910 | 1587 | 1587 | 0 | `ir3` 失败 44 项清零（100.00%） |
+
+新增宿主 ASan+UBSan 测试 [test-air-varying-pack.py](../../hackios-xnu-userland/tools/mesa/tests/test-air-varying-pack.py) 覆盖 40 项（`tori::one` -> 12 槽）与 55 项（`tori::three` -> 16 槽）打包、插值与位宽隔离、32 槽溢出拒绝、非对称打包链接、未匹配输入空槽优先与 16 位隔离、计算 `[[stage_in]]` 拒绝、`NIRC_VERSION >= 6` 序列化以及 `(ss)` 正则匹配。`run-host-tests.py` 8 项 AIR 宿主测试与 iPhoneOS `arm64e` Mesa 26.2.5 `-fsyntax-only`（`air_to_nir.c`、`air_metal.c`）均通过。真机 `libannibaleair.dylib` 重编纳入下一轮打包载荷。

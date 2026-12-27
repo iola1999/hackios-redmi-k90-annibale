@@ -29,6 +29,24 @@ FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror", "-Wno-four-char-constants", "-fra
 H264H7_INSTALL = "/System/Library/VideoEncoders/H264H7.videoencoder"
 H264H7_PATH = "/lib/VideoEncoders/H264H7.videoencoder"
 H264H7_PATHS = {"/lib/VideoEncoders", H264H7_PATH}
+JPEGD_JOB = "com.annibale.jpegd.plist"
+JPEGD_TARGET = "annibale-jpegd"
+JPEGD_INPUTS = [
+    "userland/com.annibale.jpegd.plist",
+    "userland/src/services/annibale_jpeg.h",
+    "userland/src/services/annibale_jpeg_codec.inc",
+    "userland/src/services/annibale_jpeg_decode.inc",
+    "userland/src/services/annibale_jpegd.c",
+]
+JPEG_KERNEL_HEADER = "xnu/files/bsd/sys/annibale_jpeg.h"
+JPEG_USER_HEADER = "userland/src/services/annibale_jpeg.h"
+
+
+def assert_jpeg_header_parity(kernel_root: Path, userland_root: Path) -> None:
+    """Fail packing if kernel and userland annibale_jpeg.h diverge."""
+    k = (kernel_root / JPEG_KERNEL_HEADER).read_bytes()
+    u = (userland_root / JPEG_USER_HEADER).read_bytes()
+    assert k == u, "kernel and userland annibale_jpeg.h differ"
 
 
 def _build_plugin(build, sha, sources, install, extra_flags, out):

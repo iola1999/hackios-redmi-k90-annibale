@@ -200,6 +200,7 @@ apfs_wstats = { type = "PROC", source = "xnu/files/bsd/miscfs/apfs/apfs_vfsops_w
 
 [sysctls.kern_annibale]
 adreno8_governor = { type = "INT", source = "xnu/files/bsd/dev/adreno8/adreno8.c" }
+aks_wrap_stats = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniAppleKeyStore.cpp" }
 als_cct = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_sensors.c" }
 als_lux = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_sensors.c" }
 aop_monitor = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_mmio.c" }
@@ -321,6 +322,7 @@ prox_near = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_senso
 qtee_fs_ops = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
 qtee_gpfs_ops = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
 qtee_hwkm_probe = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_qtee_hwkm_probe.inc" }
+qtee_hwkm_selftest = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_qtee_hwkm_probe.inc" }
 qtee_pfm_calls = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
 qtee_pfm_err = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
 qtee_pfm_ok = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }

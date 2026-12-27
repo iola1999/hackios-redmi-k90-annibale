@@ -250,7 +250,7 @@ EXTRA_JOBS = ["com.apple.chronod.plist", "com.apple.PosterBoard.plist",
               "com.apple.biomed.plist", "com.apple.ReportCrash.plist", "com.apple.linkd.plist",
               "com.apple.contextstored.plist", "com.apple.dasd.plist",
               "com.apple.appprotectiond.plist",
-              *([package_touchid.JOB] if package_touchid.ENABLED else []), ORIENTD_JOB, package_control.JOB]
+              *([package_touchid.JOB] if package_touchid.ENABLED else []), ORIENTD_JOB, package_control.JOB, package_video.JPEGD_JOB]
 # Keep Apple's on-demand MachService/ExceptionServer triggers without forcing RunAtLoad (biomed,
 # ReportCrash, linkd, contextstored, dasd, appprotectiond, biometrickitd.mesa); com.apple.biomesyncd is omitted.
 ON_DEMAND_JOBS = {"com.apple.biomed.plist", "com.apple.ReportCrash.plist", "com.apple.linkd.plist",
@@ -687,7 +687,9 @@ def main():
     reflection_test = OUT / "metal_reflection_test"
     app = OUT / "libannibale-app.dylib"
     input26 = OUT / "input26-obj/input26-service"
-    annsh, orientd, settingsd = input26.with_name("annsh"), input26.with_name("orientd"), input26.with_name("annibale-settingsd")
+    annsh, orientd, settingsd, jpegd = (input26.with_name("annsh"), input26.with_name("orientd"),
+                                        input26.with_name("annibale-settingsd"), input26.with_name(package_video.JPEGD_TARGET))
+    package_video.assert_jpeg_header_parity(SRC_ROOT, USERLAND_DIR if USERLAND_DIR.is_dir() else SRC_ROOT)
     assert air.is_file(), (f"{air} is missing; tools/k90auto/build-air.py writes it and signs it, "
                            "and ninja alone does not")
     assert AIR_RECORD.is_file(), "AIR build record is missing; run tools/k90auto/build-air.py"
@@ -728,7 +730,7 @@ def main():
                 "metal_reflection_test": build(REFLECTION_TEST_SOURCES, "", REFLECTION_TEST_FLAGS, reflection_test, dynamic=False),
                 "app": build(APP_SOURCES, "/annibale/lib/libannibale-app.dylib", APP_FLAGS, app)}
     encode_test = input26.with_name("video_encode_test")
-    for target, binary in (("input26", input26), ("annsh", annsh), ("orientd", orientd), ("settingsd", settingsd), ("video_encode_test", encode_test)):
+    for target, binary in (("input26", input26), ("annsh", annsh), ("orientd", orientd), ("settingsd", settingsd), ("jpegd", jpegd), ("video_encode_test", encode_test)):
         commands[target] = [sys.executable, str(SRC_ROOT / "userland/compile_targets.py"),
                             "--obj-dir", str(binary.parent), "--target", binary.name]
         with (OUT / f"{target}.build.log").open("w") as log:
@@ -784,7 +786,7 @@ def main():
                             "userland/src/inject/sb_metal_registration_sequence.inc",
                             "userland/src/inject/sb_metal_compression_policy.inc",
                             *package_video.MEDIA_INPUTS,
-                            "userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/apps/orientd.c", "userland/com.annibale.orientd.plist", *package_control.SOURCES, "userland/src/tests/video_encode_test.m",
+                            "userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/apps/orientd.c", "userland/com.annibale.orientd.plist", *package_control.SOURCES, *package_video.JPEGD_INPUTS, "userland/src/tests/video_encode_test.m",
                             "userland/src/services/input26_service.c",
                             "userland/src/services/annibale_input.h", "userland/src/services/input26_touch.inc",
                             "userland/src/services/input26_service.entitlements",
@@ -903,7 +905,7 @@ def main():
         raise SystemExit("rebuild userland/root without AV_TEST=1 to remove the test movie")
     shutil.copy2(reflection_test, dest / "bin/metal_reflection_test")
     shutil.copy2(app, dest / "lib/libannibale-app.dylib")
-    for binary in (input26, annsh, orientd, settingsd, encode_test):
+    for binary in (input26, annsh, orientd, settingsd, jpegd, encode_test):
         shutil.copy2(binary, dest / "bin" / binary.name)
     assert sha(dest / "lib/libannibale.dylib") == sha(userland), \
         "libannibale.dylib in the image is not the one this pack built"
@@ -998,7 +1000,7 @@ def main():
     # Verify bytes from the finished image, including the control app's package importer.
     for name, product in (("/lib/libannibale.dylib", userland), ("/lib/libannibale-vt.dylib", vt), (package_video.H264H7_PATH, h264h7),
                           ("/bin/video_encode_test", encode_test), ("/lib/libannibalemetal.dylib", driver),
-                          ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd), ("/bin/annibale-settingsd", settingsd), (package_control.IPA_PATH, control_ipa),
+                          ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd), ("/bin/annibale-settingsd", settingsd), ("/bin/annibale-jpegd", jpegd), (package_control.IPA_PATH, control_ipa),
                           (package_control.IMPORTER_PATH, OUT / package_control.IMPORTER),
                           (package_control.TWEAKS_PATH, OUT / package_control.TWEAKS_TARGET),
                           ("/lib/libannibale-app.dylib", app), ("/lib/libannibale-media.dylib", media),
@@ -1007,7 +1009,7 @@ def main():
         assert after[name]["sha256"] == sha(product), \
             f"{name} in root.apfs is not what this pack built"
     added = (added_job_paths(before)
-             | ({"/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/video_encode_test"} - set(before)) | ({"/bin/lsprobe"} if PROBE and "/bin/lsprobe" not in before else set())
+             | ({"/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/annibale-jpegd", "/bin/video_encode_test"} - set(before)) | ({"/bin/lsprobe"} if PROBE and "/bin/lsprobe" not in before else set())
              | (package_control.IPA_PATHS - set(before))
              | ({"/bin/bluetool", "/bin/bluetoothd"} - set(before) if BLUETOOTH else set()) | ({"/lib/CommCenter"} - set(before) if BB_PATCH_COMM_CENTER else set())
              | ({"/lib/libBKDM1.dylib", "/bin/fptool"} - set(before) if package_touchid.ENABLED else set())
@@ -1036,7 +1038,7 @@ def main():
                 "/lib/AnnibaleMetal.bundle/AnnibaleMetal",
                 "/lib/libannibaleair.dylib", "/lib/libannibale.dylib", "/lib/libannibale-sb26.dylib",
                 "/lib/libannibale-media.dylib", "/lib/libannibale-vt.dylib", *package_video.H264H7_PATHS, "/lib/libannibale-app.dylib",
-                "/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/video_encode_test", "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
+                "/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/annibale-jpegd", "/bin/video_encode_test", "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
                 "/bin/metal_reflection_test", *package_control.IPA_PATHS, *(["/share/av-test-4s.mp4"] if test_media else []),
                 *("/lib/" + p.filename for p in LOG_PROBES),
                 *(["/lib", "/lib/libannibale-ax.dylib"] if AX_PROCESSES else []), *(["/lib", "/lib/libannibale-statusbar.dylib"] if STATUSBAR_PROCESSES else []),
@@ -1136,7 +1138,7 @@ def main():
         "h264h7_sha256": after[package_video.H264H7_PATH]["sha256"],
         "input26_sha256": after["/bin/input26-service"]["sha256"],
         "bootstrap_sha256": after[package_control.IMPORTER_PATH]["sha256"],
-        "annsh_sha256": after["/bin/annsh"]["sha256"], "orientd_sha256": after["/bin/orientd"]["sha256"], "settingsd_sha256": after["/bin/annibale-settingsd"]["sha256"], "control_ipa_sha256": sha(control_ipa),
+        "annsh_sha256": after["/bin/annsh"]["sha256"], "orientd_sha256": after["/bin/orientd"]["sha256"], "settingsd_sha256": after["/bin/annibale-settingsd"]["sha256"], "jpegd_sha256": after["/bin/annibale-jpegd"]["sha256"], "control_ipa_sha256": sha(control_ipa),
         "inject_conf_sha256": after["/etc/inject.conf"]["sha256"],
         "jobs_sha256": hashlib.sha256(jobs).hexdigest(), "probe": PROBE,
         "skeleton_appended": appended, "jobs_dropped": sorted(JOBS_DROP), "job_env": [f"{n}:{k}={v}" for n, k, v in JOB_ENV],
