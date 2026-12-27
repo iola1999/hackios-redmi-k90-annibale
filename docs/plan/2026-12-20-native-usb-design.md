@@ -2,9 +2,9 @@
 
 适用于 REDMI K90（annibale、SM8750）、XNU 12377 与 iOS 26.6.2（23G90、V57AP）。[可行性与门槛](../analysis/2026-12-25-native-usb-feasibility.md)记录判断依据、空间计算和已定决策，[S8 静态分析](../analysis/2026-12-01-rca-s8-native-usb.md)记录镜像版本、地址、反汇编和板级参数。本文给出拟实施的接口与验收顺序，未改代码、未构建候选、未上机。
 
-> 状态：K0（192 MiB 驻留线与 loader 单向 USB 交接锁存）、K1（`usb-bind-23G90.json`、`usb_inject.py`、`assemble.py` 接入、544 KiB 预留段与 `AnnibaleUsbInit` 骨架）及 K2（QEMU 完整类注册与字典发布：`ctors=22 personalities=6 controller=0x430 xdci=0x2638`，默认 `annibale_usb=0`）已通过验证。
+> 状态：K0（192 MiB 驻留线与 loader 单向 USB 交接锁存）、K1（`usb-bind-23G90.json`、`usb_inject.py`、`assemble.py` 接入、544 KiB 预留段与 `AnnibaleUsbInit` 骨架）、K2（QEMU 完整类注册与字典发布：`ctors=22 personalities=6 controller=0x430 xdci=0x2638`）及真机 D0／R1／D1／D2-Full（Wave 15～21，`hackios-xnu-kernel@bd24e0ef`：`480 Mbps` 枚举、Trust 配对、`TLSv1.2`、`AFC` 只读元数据、`DiagnosticsRelay` `4096 B` ZLP TX / `65537 B` 批量 TX / `202,102 B` `IOService` 批量 RX、自动静默回落 `xnuloader idle`）均已通过验证。默认仍保持 `annibale_usb=0`（Fastboot）。
 >
-> D0／R1／D1 运行期接入已完成代码实现、ASan/UBSan 宿主测试与真实 XNU 12377 `arm64` 编译（`AnnibaleUsbInit.o` 含 0 条 `__mod_init_func`），等待真机按 D0 → R1 → D1 顺序单次诊断验收。12 月 20 日版本的 fileset 路线与紧凑布局演算已由预留段填入方式取代，原文见提交 `3aedc11`。
+> Wave 22 已完成 Stage D3 安全持久化可选启用实现与宿主 ASan／UBSan 及 XNU `arm64` 编译校验（闪存引导在 `annibale_usb=1` 且非安全模式下启用无 120 s 自动复位的持久化交接，保持 `annibale_usb=0` 默认值、菜单与安全模式 Fastboot 恢复及关机／重启／`loader_return` 完整静默），待真机在 D3 稳定性、热拔插与功耗回归中验收。12 月 20 日版本的 fileset 路线与紧凑布局演算已由预留段填入方式取代，原文见提交 `3aedc11`。
 
 ## 1. 结论与路线选择
 
@@ -337,7 +337,10 @@ K1 已按下列接口实现并入库（位于 `hackios-xnu-kernel/tools/` 与 `h
 - ✅ 已完成（R1 真机验收与 UCSI 异步复位修复，Wave 16，`hackios-xnu-kernel@b5a209f3`）：合入 `PPM_RESET` 异步写与 20 ms CCI 轮询回退、`ucsi_glink_gen` 同步及 `s8_stop_report` 缓存；K90 `--usb-handoff stop-test`（60 秒）实测 `s8 stage=2 ho=0 own=4 smmu=0/3/81 ucsi=0/0`，`s8-usb-stop-report.py` 校验 `rc=0`（`halted-observed`、`dctl=0x90f00000 -> 0x10f00000`），到期经 `ANNFAST1` 自动回到 `xnuloader idle`（`t=83s`）；同版 `device-hs` 探针确认 UCSI `ver=0x110`、`allow_dev=1`（`ucsi=0/1`、`cable=1`）。
 - ✅ 已完成（D1 高速枚举真机验收，Wave 17，`hackios-xnu-kernel@6ff465d1`）：合入 GICv3 SPI 165 `disableInterrupt`/`enableInterrupt` 掩码、`params[3]=2` HS 最大速度与 SM8750 eUSB2 DWC3 quirks；K90 以 `--usb-handoff device-hs` + `annibale_usb=1 autounlock=0`（120 秒预算）完成 `480 Mbps` 枚举（`SET_ADDRESS 12`、`SET_CONFIGURATION 1`、`AppleUSBDeviceMux` 激活、`irq=8716`）。
 - ✅ 已完成（D2 发现／`QueryType`／`GetValue` 与自动回落，Wave 17，`hackios-xnu-userland@2461816`）：Mac 侧 `usbmuxd` 识别 `ProductID=0x12a8`（`480000000 bps`），经 `62078` 端口 `lockdownd` `QueryType` 返回 `com.apple.mobile.lockdown`，`GetValue` 返回 `iPhone`／`iPhone18,3`／`26.6.2`／`23G90`；到期前 5 秒自动预静默断连（`t=123s`）并回落至 `xnuloader idle`（`t=141s`，`ramdisk-state: idle 0 0 0`）。
-- 🔍 待验证（D2 剩余、D3 与 D4 下一步，在全部通过前维持内核默认 `annibale_usb=0` 以保留 Fastboot 恢复链路）：
-  1. **D2 剩余（人工 Trust／Pair／`StartSession`／AFC）**：在 `autounlock=0` 场景下完成锁屏解锁与用户点击 Trust 配对（含拒绝信任负向核验），随后通过 `usbmuxd` 验收 `StartSession`、AFC 文件访问与经 USB mux 转发的 SSH。
-  2. **D3（稳定性、热拔插与功耗回归）**：执行双向连续大文件传输与摘要校验，覆盖 USB-C 正反插、热拔插重连、总线复位、纯充电（DCP）、锁屏与系统休眠功耗及下轮正常启动。
-  3. **D4（日常可选启用路径）**：D2 剩余与 D3 全部验收通过后，按 §5.1 推进闪存引导镜像的原生 USB 日常启用路径，并保留启动菜单与启动参数切回 Fastboot 的兜底方式。
+- ✅ 已完成（D2-Full 端到端配对、TLS、AFC 与 ZLP／批量传输真机验收，Wave 18B～21，`hackios-xnu-kernel@e446743c`、`bd24e0ef`）：补齐 23G90 `AppleUSBXDCIARM` 拔插电源状态切换、`0x13` 空闲通知轮询与 `state_lock` 串行化；真机运行 `hackios-xnu-kernel/tools/s8-usb-d2-verify.py` 以 `rc=0` 端到端通过（`PID=0x12a8` `480 Mbps` → `QueryType`／`GetValue` → 人工 Trust `Pair` `EscrowBag=32 B` → `TLSv1.2` → `AFC` 元数据与目录 → `DiagnosticsRelay` `4096 B` ZLP TX、`65537 B` 批量 TX、`202,102 B` `IOService` 批量 RX → `Goodbye`／`Unpair` → 自动回落 `xnuloader idle`）。
+- ✅ 已确认（23G90 `libafc.dylib` 未激活写门控，Wave 21）：反汇编 23G90 `/usr/lib/libafc.dylib` 证实 `AFC_OP_FILE_WRITE`（`0x2a39bc1f4` → `0x2a39bd164` → `0x2a39bd02c` → `MAEGetActivationStateWithError`）在未激活设备上返回线缆状态 `1` 属系统激活策略，原生 USB 与 `mini_apfs` 链路无缺陷。
+- ✅ 已完成（D3 安全持久化可选启用宿主与内核实现，Wave 22）：在 `xnuloader` 与 `AnnibaleUsbTakeover.h`／`AnnibaleUsbRuntime.inc` 中扩展 `USB_HANDOFF_FLAG_PERSISTENT`（`1 << 3`、`deadline_ticks=0`），仅在闪存启动且合并命令行显式启用 `annibale_usb=1`（非安全模式、无 `loader_return_after`）时生效，默认保持 `annibale_usb=0`（Fastboot）。
+- ✅ 已完成（D3 静默、关机与电源隔离契约，Wave 22）：在 `loader_return.c`／`annibale_battery.c`／`annibale_input.c`／`annibale_rest.c` 与 `loader_06_usb_entry.inc` 补齐无锁 `annibale_usb_return_quiesce`（`held_device=14`）、关机前 `annibale_usb_graceful_quiesce`、持久化 `LOADER_INTENT_POWEROFF`、电池单一所有者快照、原生模式五指误触隔离，以及活跃主机防深睡／拔线与纯充电允许深睡契约。
+- 🔍 待验证（D3 真机稳定性回归与 D4 默认路径，在全部通过前维持内核默认 `annibale_usb=0`）：
+  1. **D3 真机回归（持久化模式、热拔插与功耗）**：在闪存引导启用 `annibale_usb=1` 验证无 120 s 强制复位、USB-C 正反插与热拔插重连、纯充电（DCP）与拔线深睡功耗、iOS 关机／重启静默回落，以及启动菜单／安全模式切回 Fastboot。
+  2. **D4（闪存镜像默认启用路径）**：D3 真机稳定性与功耗回归全部通过后，再按 §5.1 评估闪存引导镜像默认启用原生 USB 并保留菜单与启动参数切回 Fastboot。

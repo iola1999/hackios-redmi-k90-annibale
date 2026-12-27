@@ -20,9 +20,9 @@
 | [G49](graphics.md#1-渲染与资源契约) | 8／16 位整数顶点格式绑定到浮点输入时拒绝创建管线，已按原生 Metal 实测规则修复并通过宿主绘制对照；K90 触发场景未核实 | 待验收 |
 | [G50](graphics.md#1-渲染与资源契约) | 跨线程等待未提交的命令缓冲会丢弃其工作和完成回调，已改为原生的阻塞语义并通过宿主测试；K90 触发场景未核实 | 待验收 |
 | [G51](graphics.md#1-渲染与资源契约) | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70) 已修正差分提交丢层，抖音半屏和全屏复测通过。余红果控件与视频同时消失、正常隐藏及日常场景复验 | 待验收 |
-| [G52](graphics.md#1-渲染与资源契约) | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 通知中心长按后切换器已就绪，显示内容仍为黑色，上滑可恢复 | 待定位 |
+| [G52](graphics.md#3-已解决归档) | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 顶层 `c0b5d8b` 将 `PosterBoard` 迁至 `LaunchAngels` 消除重复黑色视图，合入 `0ab1744a`/`58e9c59`/`2461816` 视图别名与单面深度／模板掩码；Wave 15 `metal-contracts-probe` 8/8 通过，Wave 21 K90 锁屏编辑器全彩渲染正常（108/120 FPS、零 GPU 故障），GH `#71` 已关闭 | 已归档 |
 | [G53](graphics.md#3-已解决归档) | [#76](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/76) 半屏视频遮挡评论标题。两层 BGRA 组合已在 K90 展开、滚动、收起评论复验 | 已归档 |
-| [G54](graphics.md#1-渲染与资源契约) | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) 实体屏跨应用可见中央竖缝，远程画面正常 | 待定位 |
+| [G54](graphics.md#1-渲染与资源契约) | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) 内核 `df79f460` 修复 QSEED3 S5.15 初相与右侧 `SPLIT_ORDER`，Wave 14 K90 直扫确认 `init=0/0`、`op=80000000/80000010`，待实体屏斜线复核 | 待验收 |
 | [G42](graphics.md#3-已解决归档) | 从桌面打开设置或 PiliPlus 后画面变白、上滑手势时变暗：已关闭 EDR 余量修复，`reuse-edroff` 轮桌面与应用帧亮度一致；恢复 EDR 的逐帧同步亮度契约见 P19 | 已归档 |
 | [G40](graphics.md#3-已解决归档) | PiliPlus 播放入口 ES3 context 失败与 media_kit 强解包闪退已修复；`g40p6` 播放、音频计数、暂停恢复和退出通过，无新增 `Runner` 崩溃 | 已归档 |
 | [G39](graphics.md#3-已解决归档) | [PiliPlus 文字与图标空白](../analysis/2026-12-14-rca-g39-impeller-binning.md)已在默认硬件分箱下修复。 | 已归档 |
@@ -67,18 +67,18 @@
 | --- | --- | --- |
 | [M1](multimedia.md) | 应用播放兼容与硬解会话恢复 | 待验收 |
 | [M2](multimedia.md) | 持续流、DMA 和后摄亮度循环已有验收。仅余前摄有效照度阶跃及停流复验 | 待验收 |
-| [M22](multimedia.md#1-当前验证) | [#72](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/72) 录像色带与细节损失。已修正码率、时间戳和 Bayer 采样，后摄 1080p 实录与解码成功，余系统相机音画同步及切摄 | 待验收 |
-| [M23](multimedia.md#1-当前验证) | [#77](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/77) 部分集数只有控件可见。已修正 10 位图层显示和解码会话误用，仍需复验故障集数 | 待定位 |
+| [M22](multimedia.md#1-当前验证) | [#72](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/72) 用户态 `58e9c59` 修复 Bayer 边界色度与内存不足回退，GH `#72` 已关闭；余系统相机前后摄切换与音画同步复核 | 待验收 |
+| [M23](multimedia.md#3-已解决归档) | [#77](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/77) 用户态 `fc3c675` 补齐 `iris_sps_geometry_ok()` 前置准入与多数组 `hvcC` 解析，Wave 14 K90 `FormatSwitch` 18/18 `W12SW` 通过 `check.py`（`verified=96`），GH `#77` 已关闭 | 已归档 |
 | [M18](multimedia.md) | 切换前摄后桌面与相机进程重启 | 待验收 |
 | [M18（相机停止计数）](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启) | 工作线程退出后读取计数，双向切换与重复停止记录均通过 | 已验收 |
 | [M20](multimedia.md#3-已解决归档) | 王者荣耀大厅声音停止、开局卡死。插件 Codec 改为 4 声道后，大厅声音与训练营开局通过 | 已验收 |
 | [M19](multimedia.md#3-已解决归档) | 奇数尺寸的 10 位相机缓冲区漏写色度边缘。三个格式均已在 K90 按完整色度平面验证 | 已归档 |
-| [M3](multimedia.md) | 扬声器出声与音量控制：[#64](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/64)／[#9](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/9)／[#10](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10)（`ac4c595`／`a3147b27`）与 [#41](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/41) Siri 开启音频路由（`dc35de99`，Wave 5B K90 实测 `1 output Speaker`）均已修复关闭；剩余音量归零静音与声道方向人工听辨 | 待验收 |
+| [M3](multimedia.md) | 扬声器出声与音量控制：[#64](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/64)／[#9](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/9)／[#10](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10) 与 [#41](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/41) 已修复关闭；内核 `21740be0` 与用户态 `f392282` 补齐即时静音唤醒与 HAL 静音控制（Wave 14 K90 `level 0 tone 3` 通过），余人工听辨声道方向与归零静音 | 待验收 |
 | [M21](multimedia.md) | 冷启动进入桌面后音量条偶尔延迟出现 | 待排查 |
 | [M16](multimedia.md) | `s2d` 已验切入、切换无咔嗒。仅余近远点按对焦听感与 OIS 来源 | 待验收 |
 | [M6](multimedia.md) | 相机画质调校（人像模式属外部边界） | 待验收 |
 | [M7](multimedia.md) | 板级核对、条纹及 TFE2 单帧 RAW 已有记录。ISP 持续输出待重建旧诊断输入后验收 | 条件待办 |
-| [M10](multimedia.md) | HEVC 与 H.264 跨进程编码、ReplayKit SDR 录屏及系统相机 1080p 30 fps 录像（[#34](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/34)，`1a5a106`/`ce76982`/`708e25f`/`677a346`，Wave 5C K90 `IMG_0394.MOV` 152 帧 `h264` + 240 帧 `aac` 通过并已关闭）均已验收；剩余 [#121](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/121) 实况照片与多摄扩展 | 已验核心（余项待定） |
+| [M10](multimedia.md) | 系统相机 1080p30 录像（[#34](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/34)）已验收关闭；`#121` 实况照片 `apple_jpeg=1` `MiniAppleJPEG`（`3761a5b8`/`c3765f9f`）与 `annibale-jpegd`（`6ea2885`/`334b7ac`/`0bb8922`）在 Wave 21 K90 两张 `4032x3024` 实拍通过（`enc_ok=12`、`worker=1`、零 Jetsam 杀进程），余实况回放与 `dec_ok` 解码验证 | 已验核心（余项待定） |
 | [M11](multimedia.md) | 当前 SLM 建管线冷／暖耗时已实测，实际派发及历史长等待的归属待验 | 待验收 |
 | [M12](multimedia.md) | H.264 短片像素与客户端 CPU 已核对，Safari 播放 VP9 返回错误 4，零帧 | 待验收 |
 | [M4（Safari 音视频播放）](multimedia.md) | Safari 网页彩色视频和 PCM 音频在 b5r86 通过 | 已归档 |
@@ -105,16 +105,16 @@
 | [P13 RPMB](platform.md) | [#20](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20) `v0.3.4` 修正 UFS RPMB 帧数限制，偶发无服务待原机冷启动日志复核 | 待验收 |
 | [P13 双卡](platform.md) | [#18](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/18)／[#20](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20#issuecomment-7904150476) Wave 4 `856dac6a` 修复 UIM 槽位预配 TLV、热插拔状态清理与 `nas_sub >= 2` 隔离，待实卡双卡并发及换槽验收 | 待验收 |
 | [P5](platform.md) | 3 Mbaud 蓝牙耳机配对与 10 分钟 A2DP 播放、LE bit 40 裁剪、HFP／SCO 重写与 Wave 3 会话交接（`5c932a39`）已落地；余重启自动重连与实卡通话 HFP | 待验收 |
-| [P7](platform.md) | 蓝牙名称与扫描条件 | 待验收 |
-| [P8](platform.md) | SDP 2500／3000 mA 限流、Stage 2 SC8585（`e706989d`）、`'CHLS'`（K90 验证）与 [#31](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/31) OTG 5 V 升压守卫／UCSI／SE3 探测（`60381094`）已合入；余低电量全程充电与外设供电复核 | 待验收 |
-| [S8](platform.md) | 原生 USB 设备模式：Wave 15～17 在 K90 真机端到端通过 D0（`c63f0c02`）、R1（`b5a209f3`）与 D1／D2（`6ff465d1`，`480 Mbps`、`ProductID=0x12a8`、`lockdownd QueryType`/`GetValue`、`irq=8716`、自动静默回落 `xnuloader idle`），当前维持默认 `annibale_usb=0`；余 D2 人工 Trust／Pair／AFC、D3 稳定性／热拔插／功耗回归与 D4 日常可选启用 | 待验收 |
+| [P7](platform.md) | 内核 `db28d4af` 暴露零隐私 P7 HCI 计数（Wave 14 K90 实测通过），余双路径外设可见性对照 | 待验收 |
+| [P8](platform.md) | SDP 2500／3000 mA、Stage 2 SC8585、`'CHLS'`、`#31` OTG 守卫、可选 Stage 3A 9 V PD（`0ab1744a`，默认 `chg_hv=0`）与 SPMI v7 重试（`df79f460`，Wave 14 `pmic_adc5=2` 通过）已合入；余低电量全程与 9 V 适配器验收 | 待验收 |
+| [S8](platform.md) | 原生 USB 设备模式：Wave 15～21 在 K90 端到端通过 D0（`c63f0c02`）、R1（`b5a209f3`）、D1（`6ff465d1`）与 D2-Full（`bd24e0ef` `s8-usb-d2-verify.py` `rc=0`：`Pair`/`TLSv1.2`/`AFC`/`DiagnosticsRelay` 4096 B ZLP + 65537 B TX + 202,102 B RX/`Unpair`/自动回落 `xnuloader idle`），维持默认 `annibale_usb=0`；余 D3 持久可选与热拔插／功耗回归及 D4 | 待验收 |
 | [P9](platform.md) | 面板休眠、整片睡眠与 `syssleep=1`（`d1e68d09`，K90 Round 2B `sys_sleep_arm=1` 零 panic）已落地；余拔线物理按键唤醒与系统休眠长测 | 待验收 |
-| [P10](platform.md) | Wave 3 合入 PMIC ADC5 板温（`2aff30d1`）、`Tarc` HID 分发（`b5b64c4`）与 `THERMALMONITORD=1`（`67dffeb`），余高温原生限频动作与 `TN0n` 存储温源 | 待验收 |
-| [P11](platform.md) | `adreno8_governor=1` + `fb_relbuf=1` K90 A/B 验证卡顿归零，Wave 3／5 合入双簇 `D1c`（`c27e664f`）、`FramePhase`／`launch_boost`（`dabcf576`）与 `cpufreq` rush-hold（`602cd550`），待 `fb_overlay=0` 复测 | 待验收 |
+| [P10](platform.md) | PMIC ADC5 板温（`2aff30d1`/`df79f460`）、`THERMALMONITORD=1` 与 UFS `TN0n` 存储温度（`0ab1744a`/`58e9c59`，Wave 14 K90 `ufs_temp` `52.0 C` 与 `"NAND CH0 temp"` 注册通过）已落地；余高温原生限频动作验收 | 待验收 |
+| [P11](platform.md) | `adreno8_governor=1` + `fb_relbuf=1`、双簇 `D1c`、`cpufreq` rush-hold、`park.irq_anchor`（`0ab1744a`）与 `perfctl_class_is_interactive()`（`c5342adc`）已落地；Wave 14 K90 6 核 `cpu0_evicted=0`、`tl: L >=5 ms = 0` | 待验收 |
 | [P12](platform.md) | TSENS 逐路缓存保护与 Wave 3 T5 GPU ACD／诊断埋点（`c27e664f`）已合入，待交互压力下 ACD 与缺样协同验收 | 待验收 |
-| [P13](platform.md) | 实体 SIM 5G SA／LTE 驻网、IPv4／IPv6 双栈移动数据、VoNR 双向通话、原生短信、QTEE／RPMB 许可校验、[#7](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/7) 4G 切换（`a3147b27`）与 IPA 5.5 Q6 EE 停机（`34c85ad7`，K90 Round 2B `9/9` 停机 `PAS_SHUTDOWN (0,0)` 零 NoC 挂死）均已通过；带 IPA 重启后仍需恢复射频和移动数据，另验、[#66 连续来电](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#928-连续来电与麦克风关闭2026-12-26) 与双卡并发验收 | 待验收 |
-| [P14](platform.md) | SPU 6 轴 `CMDeviceMotion`、自动横屏、室外 GNSS（24 颗卫星）与 Wave 5 Track I4 `cct_front`（`ALSSensorType=9`，`92b04761`／`c7d3246`）已落地；余 `als_cct` 原彩联动、磁力计校准与通话贴耳灭屏 | 待验收 |
-| [P16](platform.md) | Iris VPU 停机与 Wave 3 GBIF／GX／RSCC 恢复路径（`fe075312`）已合入，余 GPU 正常停机全链路释放与再启动 | 待验收 |
+| [P13](platform.md) | 实体 SIM 驻网、数据、VoNR、短信及 Wave 14 带 `ipa_data=1` 完整 MPSS SSR（`0ab1744a`/`d3539463`：Q6 9 通道停机、`HYP_UNASSIGN`、800 ms 重启并自动将 `DMS=5` 恢复至 `ONLINE (0)`、`modem_state=4`、APFS 5,916 次提交零失败）均已通过；余 `#66` 连续来电、双卡并发与弱网切网 | 待验收 |
+| [P14](platform.md) | SPU 6 轴、室外 GNSS、`cct_front` 色温、ADSP `mag_cal` 与 `input26_mag` 球面拟合回退（`db28d4af`/`fe5d140`）及计步器（`21740be0`/`f392282`，Wave 14 K90 均已注册并有读数）均已落地；余原彩联动与通话贴耳灭屏 | 待验收 |
+| [P16](platform.md) | 内核 `d2411558` 完成 `AnnibaleGPUStop()`／`AnnibaleGPURestart()` 全链路停机重启（Wave 14 K90 Round 1/2 退回引导器均干净停机），余系统休眠唤醒循环复测 | 待验收 |
 | [P17](platform.md) | 隔空投送默认启用并验收与 Mac 双向传图，Iris 镜像至 Mac／电视通过，无服务 AWDL 离信道 ROC 清零；余首次超时、大文件直连速度与投屏延迟 | 待验收 |
 | [P18](platform.md) | USB 当次 UTC 与越界年份拦截已验；余无 USB 独立上电、联网 NTP 校时及跨重启保持 | 待验收 |
 | [P19](platform.md) | 背光板温采样（`289163f7`）、`fb_pcc_probe`（`dspp=0x3`）与 Wave 5 Track I4 DPU 12.0 硬件 PCC 矩阵（`92b04761`）已合入；余夜览／原彩实屏复核、HBM 温控限幅与逐帧 EDR 契约 | 待验收 |
@@ -122,7 +122,7 @@
 | [P22](platform.md) | 翻页功耗降至 3.1～3.3 W，Wave 3 合入 TSENS／P22 诊断（`c27e664f`）；余当前日常载荷固定起始温度基线复测 | 待验收 |
 | [P23](platform.md) | 息屏整片睡眠平均 0.29 W，[#37](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/37) 已关闭；Wave 4 `29f6504e` 合入 DDR LDO 休眠（K90 验证 `ddr_sleep_mode=12`）与空闲唤醒收敛，Track I6 `32ac7bdc` 降低麦克风唤醒；余 Wi-Fi 下 DDR 休眠长测与后台唤醒继续收敛 | 待验收 |
 | [P4](platform.md) | 单台 K90 跨两轮地址、关联和路由已验；余两台同网对照 | 条件待办 |
-| [P6](platform.md) | WLAN 加载前独立复位、GENI 竞争与旧 H4 半帧修复已落地；余控制器转储触发、设置同步等待与 IBS 唤醒时序 | 待验收 |
+| [P6](platform.md) | 内核 `db28d4af`/`c5342adc` 补齐转储跳过超时、满环 IBS 解析、pin 唤醒竞态与 `mhi_pcie` 早退清理，用户态 `fe5d140` 将 `bluetool` 等待封顶 25 s（Wave 14 K90 零异常）；余真实转储恢复与长时 IBS 时序 | 待验收 |
 | [P15](platform.md) | 锁屏防误触、熄屏按压解锁与四款指纹样式（`4092f6e`）已通过真机复测；Wave 3 合入 `bkdm1` 目录重载／回滚（`3a2e900`）与 `MiniACM`／`MiniAKSRefKey` 生物认证 ACL（`5c932a39`）；余拔线深睡功耗、取消追加验证与应用内生物认证 | 待验收 |
 | [P24](platform.md#3-已解决归档) | 自动锁定与空闲定时器；真机空闲熄屏及连续交互通过 | 已归档 |
 | [P21](platform.md#3-已解决归档) | Wi-Fi 主动关联成功，断开后约 6 秒自动重连 | 已归档 |
@@ -150,7 +150,7 @@
 | [S11](system.md) | 后台服务剩余尾项：Wave 5 Track I6 合入无 SEP 守护进程屏蔽、非 iOS 变体过滤与 `com.apple.jetsamproperties.V57.plist`（`511afbd`／`611c3e4`／`81862b1`），余 `mediaanalysisd` 与 `bluetoothd` 观察 | 待验收 |
 | [S12](system.md#3-已解决归档) | `input26-service` 属性并发修复加 `libannibale-mescal.dylib` 20 字节 `SHA-1` 摘要转发内置 `sapd`（默认开启），K90 桌面天气小组件冷启动显示与主程序搜新城市即时返回均验收通过，见 [S12 设计](../plan/2026-12-20-s12-mescal-forwarding-design.md#11-天气签名本机化方案已定进程内就地改写) | 已归档 |
 | [S17](system.md) | 已核对 JIT 相关内核行为，等明确需验收的 LiveContainer 版本与应用 | 条件待办 |
-| [S18](system.md) | `/private/var` 已由 APFS 接管。K90 已核对普通删除和替换后的文件内容与链接数。写入代数已实现并通过宿主对照，仍需在新版 K90 上经 VFS 复测，并核对原生行为、E5RT 缓存和回收 | 待验收 |
+| [S18](system.md) | `/private/var` 已由 APFS 接管；内核 `193e2fde` 修复共享映射写入代数与 `mtime`/`ctime`，Wave 14 K90 `s18-iphoneos` 27/27 与 Mac APFS 精确一致（`exit=0 errors=0`），余 E5RT 原位缓存约定与断电抽检 | 待验收 |
 | [S19](system.md) | [#8](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/8) 已关闭：Wave 3 合入 `PL0VCTEN`（`b5e6e17c`）与 `el0_timer` ABI 探针（`de66740`），保留 24 MHz 换算契约 | 条件待办 |
 | [S21](system.md) | 应用商店式安装入口 | 待验收 |
 | [S11（`batteryintelligenced`）](system.md) | `TimeAtHighSoc` 崩溃已修。`b5r85` 跨原崩溃窗口，`b5r86` 回归稳定 | 已归档 |
@@ -180,7 +180,7 @@
 
 | 编号 | 问题与下一项验收 | 来源 | 状态 |
 | --- | --- | --- | --- |
-| [#79](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/79) | 保留原数据升级后，首启读卡正常、指纹录入失败，重启后指纹恢复、蜂窝无信号。按两次启动分开核对服务就绪、读卡和驻网。另比对通知中心与锁屏密码页帧间隔、TrollStore 启动退出、Siri 请求失败及日历和时钟图标短时半透明 | [反馈补充](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/79#issuecomment-8124482519) | 待定位 |
+| [#79](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/79) | 6 子项均已合入并经 Wave 14 K90 验证：`0ab1744a`/`c5342adc`/`d3539463`（6 核 `cpu0_evicted=0`、`tl: L >=5 ms = 0`）、`TrollStore@f7579cc`/`0dc765e` 启动正常、`db28d4af`/`dbeeae4b` 指纹空库容错与冷启预载、`0ab1744a` DMS 恢复、`fe5d140`/`0f4d211` `iconservicesagent` 256 MB 零杀进程与 Siri 服务端边界说明；待下版发布复核 | [反馈补充](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/79#issuecomment-8126352931) | 待验收 |
 | X1 | 充电振动手感，按 P2 保留机械振幅、谐振与用户听感验收 | [RCA 复核](../analysis/2026-12-02-rca-review.md) | 待验收 |
 | NET-APP | Safari 实际测试页初开及两次刷新均返回 HTTP 200 并渲染，原网络故障判断已排除 | [批 N](../progress/2026-12-02-batch-n-results.md#1-safari-实际刷新的页面) | 已归档 |
 | X2 | 小文件归档提速、200 MiB 分段计时、ARM64 硬件 CRC-32 与 Data 卷重启持久化已验；用户态 `707e95f` 与 `rsh.py` 自适应轮询将 `pull` 由 7.230 降至 4.636 s、有效吞吐升至 15.606～15.849 MB/s。`xnuloader` 现运行在 USB 2.0 高速（单 `push` 31.24 MB/s），端到端达 30 MB/s 需 USB 3.0 链路或 `S8` | [批 29 小文件](../progress/2026-11-29-batch29-results.md#128-推送工具与关机原因) · [突发轮询与 USB 2.0 边界](../analysis/2026-12-01-rca-x2-push-throughput.md#10-突发轮询提速与-usb-20-链路边界) | 待验收 |
@@ -200,7 +200,7 @@
 | UX-07 | Resident Evil 4 实际运行与画面兼容，先区分历史着色器记录和现行版本上的可复现故障 | [来源](../../hackios-xnu-userland/docs/air.md) | 待验收 |
 | UX-08 播放 | 红果在当前日常载荷的推荐流中通过播放、暂停和继续播放；此前竖屏正片和清屏也已通过。片源帧率、实际出声及音画同步待查；实际面板是否出现横向接缝待复查 | [当前载荷复测](../analysis/2026-12-01-rca-m12-software-decode.md#日常载荷下的画面与音频复测) | 已完成竖屏复测 |
 | UX-08 全屏 | 红果竖屏清屏模式已验证进入、持续播放和退出。本次安装包仅在 iPad 声明横屏，横向输出需用支持横屏的 iPhone 应用验收 | [横向分配记录](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) | 待验收 |
-| UX-09 | 空分享面板已验收。已启用原地打开。复测分享服务交付前的停顿、实际交付方式和确认框延迟，核对大 IPA 是否重复写入 | [分享面板](../progress/2026-12-02-device-fixes.md#3-当晚新增问题) · [接收副本](../analysis/2026-11-30-ro-freeze-sample-analysis.md#71-打开到确认框ux-09) | 待验收 |
+| UX-09 | 原地打开已合入，`TrollStore@0dc765e` 改为两遍 ZIP 索引降低大 IPA 预览冷开耗时；待 K90 以 `HACKIOS_IPA_OPEN_TIMING=1` 复核 185 MB 确认框延迟 | [分享面板](../progress/2026-12-02-device-fixes.md#3-当晚新增问题) · [接收副本](../analysis/2026-11-30-ro-freeze-sample-analysis.md#71-打开到确认框ux-09) | 待验收 |
 | UX-10 | 知乎单次白屏未伴随崩溃，原轮 Safari 回归通过。等相同导航的新记录再排查 | [原轮记录](../progress/2026-11-27-batch7-user-visible.md#2-b5r18-四判决11-27-下午pre-0024-基线稳定轮-41-分钟) | 条件待办 |
 | U3/U9 | 后摄实际方向与预览延迟、照片缩放前后方向分别验收 | [来源](../progress/2026-11-21-user-test-issues.md) | 待验收 |
 | U18/U20 | 相机暗光、户外、变焦及双向曝光补偿分别按原场景回归 | [来源](../progress/2026-11-21-user-test-issues.md) | 待验收 |
@@ -209,7 +209,7 @@
 | S15 | 键盘选择、Wi-Fi 重连及第一页八个图标的位置已通过同载荷重启对照，通知投递与显示待验 | [现行验收](system.md#2-可选择的后续事项) · [已验文件](system.md#3-已解决归档) | 待验收 |
 | UX-11 | App Store 浏览、账户登录与原生加密包安装分开跟踪 | [来源](../analysis/2026-11-27-fairplay-appstore-feasibility.md) | 待验收 |
 | UX-12 | 语音备忘录启动黑屏退出。M8 已验证麦克风输入，应用仍需冷启动、建立录音会话、保存并重开验证。在隔离环境使用测试内容，播放前征得同意 | [旧故障](../analysis/2026-11-05-app-exits-root-cause-and-fixes.md#5-语音备忘录voicememosapp退出根因与暂缓说明) · [M8](multimedia.md#3-已解决归档) | 待验收 |
-| MISC-9 | 锁屏后重进设置隐私页卡住；另验控制中心蓝牙在服务超时或重启后是否恢复。两条触发分别取主线程栈 | [现场与 H4 修复](../progress/2026-11-18-ui-freeze-bluetoothd.md) | 待验收 |
+| MISC-9 | 用户态 `fe5d140` 屏蔽缺失 Stockholm eSE 的 `com.apple.seserviced`/`com.apple.softposreaderd` 并将 `bluetool` 等待封顶 25 s（低于 `bluetoothd` 31 s 看门狗）；待 K90 锁屏重进隐私页与控制中心蓝牙恢复回归 | [现场与 H4 修复](../progress/2026-11-18-ui-freeze-bluetoothd.md) | 待验收 |
 | UX-13 | 灵动岛物理遮罩与开孔位置：Wave 3 `b65577fb` 合入运行时 `fb_island` 与 `fb_island_rect` 调节并通过 K90 `reuse-w34-r1` 验收；余展开／缩放转场细查 | [批 29](../progress/2026-11-29-batch29-results.md) · [K90 控制应用设计](../plan/2026-12-27-ios-control-app-design.md) | 待验收 |
 | UX-14 | 提醒事项、备忘录、计算器的原应用回归。用测试数据新增提醒和本地备忘录，退出重开并读回；计算器冷启动后验证一次基本运算。旧镜像的临时容器做法不沿用 | [历史退出记录](../analysis/2026-11-05-app-exits-root-cause-and-fixes.md) · [进度表](../plan/2026-10-23-tracking.md) | 待验收 |
 | UX-15 | TrollStore 等待确认后安装返回 166：`e5fbea9`（`3a20766`）启用原地打开并通过 K90 立即／取消／等待 125 s 三组回归（零 166 报错），Wave 5 Track I7 补充 `ipa-preflight.py` 与诊断导出 | [原地打开与确认期间的文件访问](../analysis/2026-11-30-ro-freeze-sample-analysis.md#73-原地打开与确认期间的文件访问) | 已归档 |

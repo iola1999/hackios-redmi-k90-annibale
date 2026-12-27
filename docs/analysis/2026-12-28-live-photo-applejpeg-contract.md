@@ -54,5 +54,35 @@
 - **用户态守护与按需退出**：[annibale_jpegd.c](../../hackios-xnu-userland/userland/src/services/annibale_jpegd.c) 与 [com.annibale.jpegd.plist](../../hackios-xnu-userland/userland/com.annibale.jpegd.plist) 在 `apple_jpeg=0` 遇 `ENOENT` 时立即返回 `0` 退出；在 `apple_jpeg=1` 下阻塞等待作业并经 `IOSurfaceLookup` 映射表面。
 - **双工编解码模块**：编码走 [annibale_jpeg_codec.inc](../../hackios-xnu-userland/userland/src/services/annibale_jpeg_codec.inc)（纯整数 Q13 8×8 DCT + ITU-T T.81 Annex K），解码走 [annibale_jpeg_decode.inc](../../hackios-xnu-userland/userland/src/services/annibale_jpeg_decode.inc)（调用 23G90 共享缓存 `AppleJPEG.framework`）。
 - **宿主回归**：[test-annibale-jpeg-dev.py](../../hackios-xnu-kernel/tools/tests/test-annibale-jpeg-dev.py) 验证权限、单工 `EBUSY`、只读统计、超时与断连唤醒；[test-applejpeg-contract.py](../../hackios-xnu-userland/tools/tests/test-applejpeg-contract.py) 校验双仓头文件一致性、入参拒绝与 1080p 编码，并经 `ImageIO` 与 `AppleJPEG.framework` 解码回环核对 PSNR。
-- **Wave 19–20 真机实测**：Wave 19 实测 `apple_jpeg=0` 默认零常驻进程、`apple_jpeg=1` 桥接上线零崩溃，并捕获 `SpringBoard[30]` 调用 `selector 6`（`0xda0`）；Wave 20 合入 `selector 6`/`7` 后零 `unsupported` 报错，相机取景并拍摄 `4032x3024`（`18.3 MB` `420f` 表面）时 `annibale-jpegd[38]` 触及默认 6 MB 高水位被 `EXC_RESOURCE` 终止。
-- **23G90 `launchd` Jetsam 优先级修复**：反汇编 23G90 `/sbin/launchd`（`0x10000df54..0x10000dfd4`）确认 `Version4.Daemon.Override[label]` 优先于 `Override.Global`（6 MB），而 `Override.Global` 又优先于任务自身 plist；已在 `package_jetsam.py` 与 `build.sh` 为 `com.annibale.jpegd` 写入 `256 MB`／`JetsamPriority=140` 覆盖项供 Wave 21 复测。
+- **Wave 19–21 真机实测**：Wave 19 实测 `apple_jpeg=0` 默认零常驻进程、`apple_jpeg=1` 桥接上线零崩溃并捕获 `SpringBoard[30]` 调用 `selector 6`（`0xda0`）；Wave 20 合入 `selector 6`/`7` 后零 `unsupported` 报错，相机拍摄 `4032x3024` 时 `annibale-jpegd[38]` 触及默认 6 MB 高水位被终止；Wave 21 在 `package_jetsam.py` 与 `build.sh` 将 `com.annibale.jpegd` 写入 `Version4.Daemon.Override`（`256 MB`、`JetsamPriority=140`，匹配 23G90 `/sbin/launchd` `0x10000df54..0x10000dfd4` 覆盖优先级），实测开机后 `enc_ok=2`、两张 `4032x3024` 拍照后升至 `enc_ok=12`、`worker=1`、零错误、零超时、零 Jetsam 终止。
+
+## 4. Wave 22 实况照片全链路审计与真机验收
+
+核查 Wave 21 诊断日志确认相机仅启用了 `VideoOutputsEnabled = { PrimaryScaler = 1; StillImage = 1; }`，`enc_ok=2 -> 12` 属于常规静态拍照的缩略图与预览编码，实况管线尚未激活，原因及 23G90 `CMCapture` 完整闭环如下：
+
+- **V57 `IrisSupported` 恢复**：`mkcameraresources.py` 原先静态禁用 `IrisSupported`，使 `AVCapturePhotoOutput.isLivePhotoCaptureSupported` 返回 `NO`；现已在 V57 恢复 `IrisSupported = True`，同时继续关闭 `ZeroShutterLagSupported` 与 `IrisVideoStabilizationSupported`。
+- **禁用 `livePhotoVitalityScoringSupported`**：V57 `AVCaptureDeviceCommonSettings` 默认启用该项，会在 `FigCaptureMovieFileSinkTailPipeline`（`0x1aed3f860..0x1aed3f8a4`）拉起 `motionAnalysisInferenceNode`（`BWVideoProcessingInferenceAdapter` `0x1aea06150` -> `MediaAnalysis.framework` `VCPCaptureAnalysisSession`）；已在 `mkcameraresources.py` 将其置为 `False`。
+- **按 `AppleJPEGDriver` 运行时门控**：为保证默认 `apple_jpeg=0` 下不触发 `BWIntermediateJPEGCompressor` `-16994` 导致静态快门停滞，[media_video_caps.inc](../../hackios-xnu-userland/userland/src/inject/media_video_caps.inc) 在 `FigCaptureSourceBacking` 初始化时探测 `AppleJPEGDriver`；缺失时将各 `FigCaptureSourceFormat`（含嵌套子格式）的 `_formatDictionary[@"IrisSupported"]` 对齐为 `False`，存在时原生放行。
+- **中转解码与选择器 7 尺寸回填**：反汇编确认实况中转解码节点 `BWPhotoDecompressor`（`0x1aed3b23c..0x1aed3b8d0`）以 `AccelerationMode = 2`（硬件）调用 `AppleJPEGDriver` 解码，且 `CMPhoto`（`0x1a737180c`/`0x1a737181c`）从输出 `+0x14`/`+0x18` 读回解码宽高。[annibale_jpegd.c](../../hackios-xnu-userland/userland/src/services/annibale_jpegd.c) 已补齐宽高回填，[test-applejpeg-contract.py](../../hackios-xnu-userland/tools/tests/test-applejpeg-contract.py) 增补了 `1440x1080` `'420f'` 实况中转编解码回环测试。
+
+### 4.1 后续真机实况拍照与相册回放验收命令
+
+在 K90 使用含本批用户态改动的载荷并以 `apple_jpeg=1` 启动后，执行单轮有界验收（拍完即退出相机，禁止空载长开传感器）：
+
+```sh
+# 1) 确认 AppleJPEGDriver 与守护进程在线
+/annibale/bin/annibale-jpegd --stats
+
+# 2) 打开系统相机（照片模式，确认右上角实况图标开启），等待 3s 缓冲后快门拍摄 1 张，立即回桌面
+python3 tools/k90auto/ui.py launch com.apple.camera
+sleep 4
+python3 tools/k90auto/ui.py tap 585 2150
+sleep 3
+python3 tools/k90auto/ui.py home
+
+# 3) 检查相册最新资产是否同时生成 HEIC 与伴随 .MOV（avc1 轨），并核对编解码计数
+/annibale/bin/annibale-jpegd --stats
+# 预期: apple_jpeg=1 worker=1 enc_ok>2 dec_ok>0 enc_err=0 dec_err=0 timeouts=0
+# 检查 /var/mobile/Media/DCIM/100APPLE/ 下最新一组同编号 .HEIC + .MOV（非零视频轨）
+# 随后在 Photos.app 打开该实况照片长按回放，确认伴随视频平滑播放且无进程重启。
+```
