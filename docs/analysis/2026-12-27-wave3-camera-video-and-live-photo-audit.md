@@ -457,3 +457,9 @@ A 使用 W6G-3 内核 `87e1c498fd4b`，B 使用 W7 内核 `173e3f30fc79` 和相�
 [打包脚本](../../tools/k90auto/package_video.py)和[发布校验](../../tools/release/build-release.py)共用相机、VideoToolbox 和 H264H7 的输入清单，分别核对三个产物和各自的源码、头文件与内嵌实现。逐项模拟缺失、替换和无效摘要时，150 组异常输入均被拒绝，详见本地 `docs/analysis/local/w7-external-review/verify.log`。
 
 按发布配置另行组装的测试根卷为 38,400,000 B，SHA-256 为 `8452729cb1c9dc3ae5edae172615aeeaebdac2469e7bccbdf9a31d2733b4c539`。已复核登记的 160 份输入和控制应用资源。其相机库与 §11.5 的 B 组相同，整卷未上机。
+
+### 11.7 画面边界色度与低内存回退修复（M22，2026-12-28）
+
+§11.2 记录的 3 像素周期中性条纹在最外一行与最外一列出现最大 15 码值色度偏差，根因为 `video_raw()` 的边界镜像复制使最外侧红蓝格点满足 `mid[-1] == mid[1]`、`mid[w] == mid[w - 2]` 或 `above == below`，水平／垂直一阶同色梯度坍缩为 0，与另一方向打平后强制取横纵均值并产生虚假色差。在 `camera_isp_video.inc` 中，对 `y == 0`／`y == height - 1` 传入同相位内侧绿行（`y = 3` 或 `height - 4`，复用现有 5 行环槽不增加缓存驱逐）计算垂直同色梯度，并对 `x == 0`／`x == width - 1` 的红蓝格点使用最近内侧同色绿对计算水平梯度，保持插值方向与饱和红黑边缘不变。
+
+同步修复 §11.3 记录的低内存静默返回问题：`video_init()` 在 `video_storage()` 分配失败时回退调用 `pipe_init()` 并保持 `v->map == NULL`，由 `render_line()` 零分配 Bayer 单元路径完整渲染当前帧（同时在 `camera_isp.c` 夹紧 `cx < cells_w` 与 `cy < cells_h`），避免交付未写入的旧像素缓冲区。扩展 `test-camera-isp-resolution.py` 覆盖前后摄 12 组 3 像素周期边界条纹、外缘饱和红黑边及强制 `malloc` 失败的 NV12／BGRA 完整写入校验，全部 18 组边界条纹最大色度误差降至 0，9 项相机宿主单测（ASan+UBSan）与 iPhoneOS `arm64e` `-Wall -Wextra -Werror` 编译通过。

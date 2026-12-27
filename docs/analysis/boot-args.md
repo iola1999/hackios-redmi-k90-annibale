@@ -130,7 +130,7 @@
 | `haptic_amp` | `bsd/dev/annibale/annibale_haptic.c` |
 | `haptic_vmax_mv` | `bsd/dev/annibale/annibale_haptic.c` |
 | `hv_haptic` | `bsd/dev/annibale/annibale_haptic.c` |
-| `hv_wdt_pet` | `osfmk/arm64/loader_return.c` |
+| `hv_wdt_pet` | `osfmk/arm64/loader_wdt.inc` |
 | `ipa_data` | `bsd/dev/annibale/annibale_ipa_data.inc` |
 | `ipa_hold` | `bsd/dev/annibale/annibale_ipa_data.inc` |
 | `ipa_q6_halt` | `bsd/dev/annibale/annibale_ipa_data.inc` |

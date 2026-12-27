@@ -188,3 +188,11 @@ HFI 需预留 512 字节，有效提交上限为 4,193,792 字节。使用正常
 - 暂停时的 98 帧在中央区域逐像素相同。播放及继续播放时，该区域实际显示的镜头发生变化。每段录制约 2 秒，帧数仅用于核对画面更新。
 - 暂停和返回桌面后的两段 PCM 分别含 29.58 秒、9.38 秒非静音样本。两次均排空；最后提交、完成均为 2764，完成错误为 0。读数含录制命令前后的一段时间，未测扬声器出声或口型同步。
 - 轮次内核 SHA-256 前缀 `0a3e02a03d32`，实载 `34bd77cfcd08`。采样见 `run/hongguo-fresh-check/roi-metrics.json` 和 `pcm.log`。SpringBoard 和 backboardd 的 PID 未变，退出后留在 iOS 桌面，Wi-Fi 默认路由复查通过。
+
+## 17. 23G90 Safari VP9／AV1 能力探测链静态核查（2026-12-28）
+
+第 15 节的 Safari 错误码 4 实测早于 12 月 25 日 `12377-erhai-absorb3` 在内核与 `videotoolbox_iris.c` 中注册 `'vp09'`（含 `VTRegisterSupplementalVideoDecoderIfAvailable('vp09')`）和 `'av01'`。反汇编 23G90 `VideoToolbox` 与 `WebCore` 确认能力探测链如下：
+
+- `VideoToolbox`：`VTIsHardwareDecodeSupported('vp09')`（`0x1903bc288`）先检查 `VTIsVP9DecodeEnabledForCurrentProcess()`（`0x1903d804c`，读取 `0x1ea162cbc`），再搜索当前进程已注册的硬件解码器；`VTCopyVP9DecoderCapabilitiesDictionary`（`0x1903d68c0`）与 `VTCopyAV1DecoderCapabilitiesDictionary`（`0x1903d7abc`）均先经 `0x1903c5c2c` 与 `0x1903d8198` 确认当前进程存在 `IsHardwareAccelerated` 解码器后，才走 `videocodecd` XPC `'dcap'` 或本地构建能力字典，否则直接返回空。
+- `WebCore`：`0x1a32dd4d8` 与 `0x1a3325690` 通过软链接分别调用进程内 `VTIsHardwareDecodeSupported('vp09')` 与 `VTIsHardwareDecodeSupported('av01')`，`0x1a345fee0` 调用 `VTRegisterSupplementalVideoDecoderIfAvailable('vp09')` 并在原缓存为 0 时清除 `0x1ea9120b8`。
+- 当前 `userland/build.sh` 已向 `com.apple.WebKit.GPU`、`videocodecd`、`mediaserverd` 与 `mediaplaybackd` 注入 `libannibale-vt.dylib`，未向 `com.apple.WebKit.WebContent` 或 `MobileSafari` 注入（第 15 节曾记录应用构造期初始化媒体注册表导致启动退出）。后续需在已含 `'vp09'`／`'av01'` 注册的现行载荷上直接复测 Safari 本地回环 VP9 与 AV1 实片，区分能力探测是否已完全经 `com.apple.WebKit.GPU` 转发，或仍受 `com.apple.WebKit.WebContent` 进程内查询阻塞。

@@ -63,10 +63,10 @@
 
 | 项目 | 状态 | 说明 |
 | --- | --- | --- |
-| Wave 2 补丁 `114-osfmk%kern%lock_ticket.c.patch` | ✅ 通过/已完成 | 在 `lck_ticket_timeout_panic` 中调用 `annibale_stuck_cpu_dump("lck_ticket_timeout", 1u << lsti->owner_cpu, false)`，复现时直接打印持锁核 PC/LR/CPSR、上下文（`in-irq`/`in-idle`/`in-thread`）与线程 PID/进程名/抢占计数；待 Wave 2 合入并真机观测 |
-| `console_write()` 改为单次持锁 `loader_log_write()` | 🔍 未验证/待确认 | Wave 2 解冻后合入 `loader_return.c` 与 `48-osfmk%console%serial_console.c.patch`，将每行 60 次关中断自旋降为 1 次，保持 panic 路径安全 |
-| `lck_ticket_timeout` 持锁核探测选项 `poke=true` | 🔍 未验证/待确认 | Wave 2 解冻后评估在 `annibale_stuck_cpu_dump` 中启用 `poke=true`，以便区分持锁核处于关中断自旋还是可响应 IPI 的中断嵌套 |
-| 基带异常后 `slot -1` 日志节流 | 🔍 未验证/待确认 | 交由 `@bb-p13-audit` 在 [AnnibaleBaseband.cpp](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp) 对连续 `slot -1` 回复做速率限制或汇总计数 |
+| Wave 2 补丁 `114-osfmk%kern%lock_ticket.c.patch` | ✅ 通过/已完成 | 在 `lck_ticket_timeout_panic` 中调用 `annibale_stuck_cpu_dump("lck_ticket_timeout", 1u << lsti->owner_cpu, true)`，复现时打印持锁核 PC/LR/CPSR、上下文、`poke` IRQ 增量及线程信息 |
+| `console_write()` 改为单次持锁 `loader_log_write()` | ✅ 通过/已完成 | `5711ac76` 已合入 `loader_return.c` 与 `48-osfmk%console%serial_console.c.patch`；W13 补充 TTAS 退避与 `loader_log_line_sync()` 清缓存前恢复 `DAIF` |
+| `lck_ticket_timeout` 与 `hw_spin_timeout` 启用 `poke=true` | ✅ 通过/已完成 | W13 更新 `114-osfmk%kern%lock_ticket.c.patch` 并新增 `115-osfmk%kern%locks.c.patch`，同步在 `psci_smp.c` 记录 `poke=%d` 增量 |
+| 基带异常后 `slot -1` 日志节流 | ✅ 通过/已完成 | `34c85ad7` 已在 [AnnibaleBaseband.cpp](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp) 为单次异常的 `slot < 0` 回复设置 16 条上限并累计抑制计数 |
 
 ## 6. v0.3.6 的 PMIC 复位历史与日志保留
 
@@ -87,3 +87,14 @@ v0.3.6 的[诊断导出](../../hackios-xnu-userland/userland/src/apps/annibale_d
 导出内核消息时也按完整行截取。若 24 KiB 窗口从一行中间开始，跳过该行的残段再执行脱敏，防止字段名或 UTF-8 字符被截断。
 
 [宿主回归](../../hackios-xnu-userland/tools/tests/test-annibale-diag-export.py)用 24 KiB 合成日志复现了旧版报告头丢失。调整后保留了原因、开机时长和尾部记录，跨界字段及两段中的敏感值均未出现在报告中。恰好 12 KiB 的合成日志也保留了中间记录和末行。
+
+## 7. W13 全仓锁超时与关中断路径审计及加固
+
+W13 对 `xnu/files/iokit/`、`xnu/files/bsd/dev/` 与 `xnu/files/osfmk/` 中全部 `IOWorkLoop`/`IOCommandGate`/`IOLock`、`lck_spin_lock` 及关中断临界区做了全量核对。K90 自研 IOKit 驱动均未注册自定义 `IOWorkLoop`/`IOCommandGate`，但在共享总线锁、日志关中断路径与锁超时取证中发现并修复四处具体缺陷：
+
+- **SPMI 总线锁改为休眠互斥锁并补齐崩溃绕过**：[按键与 SPMI 驱动](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_buttons.c)原先用 `LCK_SPIN_DECLARE(spmi_hv_lock)` 串行化 9 个子系统的 2～4 ms 总线轮询，竞争时关闭抢占空转，且在 `loader_return()` 调用 `annibale_haptic_quiesce()` 与 `annibale_torch_quiesce()` 时若已停机核持有该锁会永久死锁。核对确认全部调用者均处于线程上下文且未外嵌自旋锁，本次改为 `LCK_MTX_DECLARE`，并在中断关闭、调试器进入或 `loader_return_quiescing()` 时自动绕过。
+- **修正 SPMI 超时起点**：将 `spmi_read()` 与 [重启探针](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_reboot_probe.inc)中的 `start = mach_absolute_time()` 移至 `annibale_spmi_lock()` 之后，防止等锁耗时提前吃掉 2 ms 仲裁响应窗口。
+- **日志同步清缓存前恢复 `DAIF` 与 TTAS 自旋**：[加载器返回路径](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/loader_return.c)的 `loader_log_line_sync()` 原先在释放 `loader_log_lock` 后仍保持 `DAIFSet IRQF|FIQF` 清理至多 2 MiB 缓存行，本次改为释锁后立即恢复 `DAIF`。同时为 `loader_log_write()` 与 `loader_log_line_sync()` 引入先读后交换（TTAS + `yield`）的 `loader_log_acquire()`，将 `loader_log_puts()`、`loader_log_append_msgbuf()` 与 `psci_smp_note()` 改为批量写入，并将看门狗心跳拆至 [loader_wdt.inc](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/loader_wdt.inc) 以控制单文件行数。
+- **补齐 `lck_ticket_timeout` 与 `hw_spin_timeout` 持锁核探测**：更新 `114-osfmk%kern%lock_ticket.c.patch` 为 `poke=true`，新增 `115-osfmk%kern%locks.c.patch` 在 `hw_spin_timeout_panic()` 中调用 `annibale_stuck_cpu_dump("hw_spin_timeout", 1u << lsti->owner_cpu, true)`，并在 [psci_smp.c](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/psci_smp.c) 输出 `poke=%d` 增量以明确区分持锁核是否关中断。
+
+新增[锁与日志加固回归](../../hackios-xnu-kernel/tools/tests/test-annibale-lock-hardening.py)在 ASan 与 UBSan 下成功并拦截 4/4 编译变异，其余 8 项加载器、按键中断、PSCI 休眠及 GIC 宿主测试同步通过，合计 9 项。涉及的 5 个 XNU 12377 `arm64` 编译单元语法检查均为 `rc=0`。拔线亮屏与熄屏各 30 分钟真机验收仍待下一轮真机镜像执行。

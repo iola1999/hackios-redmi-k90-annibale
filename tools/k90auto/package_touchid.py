@@ -10,6 +10,7 @@ HEADERS = [
     "userland/src/services/annibale_fp.h",
     "userland/src/services/bkdm1_alignment.h",
     "userland/src/services/bkdm1_catacomb.inc",
+    "userland/src/services/bkdm1_policy.h",
     "userland/src/services/bkdm1_trace.inc",
     "userland/src/services/bkdm1_private.h",
     "userland/src/services/stubs/BiometricSupport.framework/BiometricSupport.tbd",

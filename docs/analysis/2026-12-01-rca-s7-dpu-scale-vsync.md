@@ -95,3 +95,15 @@ App 资源库进、出、再次进入三段，软件、DPU 整帧、DPU 按行�
 同次开机检查 [K90 控制绘制的图案](../../hackios-xnu-userland/userland/src/apps/control_app_system_vc.m#L221)。1206×2622 BGRA 源帧第 420～1939 行中，中灰、深灰、渐变和斜线与公式逐点相符。横移前后斜线相位从 27 变为 2，中央七列各自同相。第 602 与 603 列之间分别出现 95 和 96 次预期明暗变化，跨行沿斜线方向的错配为 0。交换 2458 显示单层直出，随后 228 帧均直出。原始统计见本地 `docs/analysis/local/w12-control/` 下的 `diagonal.json`、`diagonal-shifted.json` 和 `after-diagonal-path.json`。
 
 下一组对照保留同一条斜线，先区分原尺寸与横向缩放。若只在横向缩放时出现，再对照源宽 1204、1206、1208 列，检查右路起始列奇偶和左右取样预载。若原尺寸也出现，核对两侧同一混合级的管线顺序和 DSC 分片。[原厂右管线选择](https://github.com/MiCode/vendor_opensource_display-drivers/blob/annibale-w-oss/msm/sde/sde_hw_sspp.c#L307-L329)与启动时的配置有差异，尚需检查图案显示时的实际状态。本轮未变更右路顺序。
+
+### 10.3 活动期 DPU 12.0 寄存器读回与相位／右路顺序修复（W13）
+
+W13 在 K90 实机 `1206×2622 → 1156×2510` 直出活动期执行只读 MMIO 读回，确认 `QSEED3_HW_VERSION = 0x3004`、`QSEED3_DE_LPF_BLEND = 0x3ff00000`、`LM0/LM1` 输出均为 `2510×578`（`LM1 OP_MODE = 0x80000000`），且 `DSC0`/`DSC1`（`0x0ae81100`／`0x0ae81200`，共享基址 `0x0ae81000`；`0x0ae81400` 未映射）全部参数与 RC 量化表逐字一致，排除 `LM` 输出与 `DSC` 分片失配。
+
+读回定位到两处与高通 `annibale-w-oss` 及主线 Linux `dpu_plane.c` 的差异。第一处为 `QSEED3_PHASE_INIT_Y_H/V`（21 位有符号 `S5.15` 定点，`1.0 = 1 << 15`）：旧版 [MiniFramebufferDpuScale.inc](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDpuScale.inc) 将 `Q21` 初相（`0x00b129`、`0x00b08f`、`0x00b6c5`）直接写入该寄存器，使双路整体右移 `+1.38` 像素；`vig0`（`src_w = 603`，`SW_PIX_EXT = 0`）在交界末两列 `x = 576, 577` 越过第 602 列发生钳位，`vig1` 从 `604.38` 恢复原斜线走向，与实拍「斜线在中线局部折弯、远离交界恢复、纯灰与平滑渐变不可见」的现象逐条对应。
+
+第二处为 `vig1` 的 `SSPP_SRC_OP_MODE` 读回 `0x80000000`（`BIT(4)` 为 `0`）。设备树 `annibale.dts.gz` 声明 `qcom,sde-pipe-order-version = <0x01>` 与 `qcom,sde-has-src-split`，原厂 `sde_crtc.c` 对同级双 VIG 右路置位 `MDSS_MDP_OP_SPLIT_ORDER`（`BIT(4)`）。
+
+修复后，[MiniFramebufferDpuScale.inc](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDpuScale.inc) 在对称整除切分（含日常 `1206 → 603+603`、`1204`、`1208`）下将双路 `QSEED3_PHASE_INIT_*` 置零，对齐主线 `dpu_plane.c` 与高通 `sde_plane.c` 默认双线性路径。奇数宽残余相位按 `S5.15`（`>> 6`）编码，避免第 20 位符号溢出。
+
+双路右管线同步补齐 `BIT(4)`（含缩放 `vig1` 与 [MiniFramebufferDirect.inc](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDirect.inc) 双管线灵动岛 `vig3`），并在退回启动态时按快照恢复。宿主回归 [test-fb-dpu-scale.py](../../hackios-xnu-kernel/tools/tests/test-fb-dpu-scale.py) 与 [test-fb-direct.py](../../hackios-xnu-kernel/tools/tests/test-fb-direct.py) 已覆盖验证，实体屏斜线实拍复验待下一轮 K90 构建验收。

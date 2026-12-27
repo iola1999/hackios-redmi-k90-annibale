@@ -320,6 +320,7 @@ prof_pid = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_threads
 prox_near = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_sensors.c" }
 qtee_fs_ops = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
 qtee_gpfs_ops = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
+qtee_hwkm_probe = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_qtee_hwkm_probe.inc" }
 qtee_pfm_calls = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
 qtee_pfm_err = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }
 qtee_pfm_ok = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_qtee.c" }

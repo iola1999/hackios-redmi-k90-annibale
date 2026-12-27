@@ -401,6 +401,19 @@ K90 的屏下指纹是高通超声波方案，采集、特征提取、比对与�
 
 111654 ms 再次检查目录时 `catalog.check rc=0`，见 `fp-b11r3/enrollment/bkdm1.log`。后续人工试用反馈未再报告异常。现有采样未覆盖第二枚完整录入和取消后的逐枚识别，两种情形仍需分别验收。
 
+### 10.14 从旧版升级首次开机录入失败（`v0.3.5 -> v0.3.6`，GH `#79-3`）
+
+`6e070a27` 用 `fp_verify_enrollee()` 替换 `fp_sync_ta_enrollee()` 后，[指纹索引校验](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_fp_ids.inc)对 `QFP_CMD_RETRIEVE_ENROLLEE_VER`（`cmd 325`）返回的任意非零状态一律报 `EIO`。开发机在 `fp-b11r3` 时已有既有 `sfs_a.bin` 与 `persist_a.bin`，未覆盖首次空库路径。
+
+用户从 `v0.3.5` 升级至 `v0.3.6` 并保留旧 `darwin_var` 时，`/private/var/annibale/fingerprint` 内尚无任何 `sfs_{a,b}.bin`、`persist_{a,b}.bin` 或 `identities.bin`（`fp_ids.count == 0`）。首次进入设置录入指纹时，`QFP_CMD_SET_STORAGE_PATH_VER`（`cmd 340`）允许高通空库状态 `[-307..-300]`（`fp_ta_db_status_ok()`），但随后的 `fp_verify_enrollee()` 拒绝同一区间状态并立即以 `EIO` 中止 `ENROLL_BEGIN`，界面在约 0.5 秒后弹出「失败，无法完成触控 ID 设置」；失败断电顺带把新生成的 `persist_a.bin` 与 SFS 快照落盘，因此重启一次后恢复正常。
+
+本次修复两处根因并补齐打包清单与宿主单测：
+
+- [指纹索引校验](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_fp_ids.inc)在 `fp_verify_enrollee()` 中，仅当本地索引为空（`expected == 0`）且固件传输成功、返回高通非致命空库区间 `[-307..-300]`（`fp_ta_db_status_ok(st)`）时，将其视为 0 条已录入模板并清零 `fp_authenticator_id`；只要已有已录入身份（`expected != 0`）或状态落在区间之外（如 `-1`），仍严格返回 `EIO` 且保持原索引不变。
+- [指纹驱动](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_fp.c)在 `fp_ensure_session_ready()` 首次完成 20 基向量裸玻璃 BGE 校准后立即调用 `annibale_qtee_vfs_flush_apfs()` 落盘 `persist_a.bin`，不等待后续断电才写入。
+- [Touch ID 打包配置](../../tools/k90auto/package_touchid.py)补全 `HEADERS` 中遗漏的 `userland/src/services/bkdm1_policy.h`，确保增量构建正确追踪策略头变更。
+- [内核宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-fp.py)新增空索引下 `-304/-307/-300` 放行、`-1/-308/-299` 拒绝以及非空索引下 `-304` 拒绝并保留原索引的 ASan+UBSan 用例。
+
 ## 11. 锁屏误触与熄屏按压唤醒
 
 2026-12-26，核对内核 `6e070a27`、用户态 `ea58f63a` 和 K90 原厂触控模块。第 12 批先验证锁屏触点分流，再验证熄屏唤醒。
