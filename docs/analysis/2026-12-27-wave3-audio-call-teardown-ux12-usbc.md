@@ -98,3 +98,11 @@
 [AnnibaleAudio.driver](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 在切换前撤销旧路由确认。切换失败的缓冲区按写入失败计数并向 HAL 返回 `kAudioHardwareUnspecifiedError`，实时线程不重试。下次写入按当前流重新设置输出，成功后应用对应的音量和静音状态。连续写入同一已确认路由仍走原路径。
 
 [宿主回放](../../hackios-xnu-userland/tools/tests/test-audio-plugin.py) 让扬声器正常播放，切听筒时模拟内核更新目标后返回 `EIO`，再停止听筒、设置扬声器静音并切回外放。`receiver_route_failure` 在旧版复现错误，修改后 18 个 HAL 场景均通过 ASan 和 UBSan，iOS arm64e 编译检查成功。此次回放只覆盖内建输出。`#31`、`#66` 的原始记录均未显示同一时段的切路失败，仍需分别复测。
+
+### 4.4 HAL 静音控件、列表截断与延迟打开设备恢复
+
+在 `§4.3` 路由失效回退基础上，核查 [audio_plugin.c](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 与 [audio_plugin_controls.inc](../../hackios-xnu-userland/userland/src/services/audio_plugin_controls.inc) 补齐三项 HAL 侧恢复与契约一致性细节：
+
+- **静音控件同步**：为 `OBJECT_SPEAKER` 与 `OBJECT_RECEIVER` 导出 `kAudioMuteControlClassID`（`'mute'`）子控件（`OBJECT_SPEAKER_MUTE`、`OBJECT_RECEIVER_MUTE`），支持通过 `'bcvl'` 与设备 `'mute'` 双向修改并同时发出属性变更通知，路由失效期间的静音变更在下次恢复至扬声器或听筒时随 `output_route_to_kernel()` 一并下发内核。
+- **`kAudioObjectPropertyControlList` 部分读保护**：`get_property_data()` 补齐对 `kAudioObjectPropertyControlList` 按 `UInt32` 边界截断（缓冲小于 4 字节返回 `kAudioHardwareBadPropertySizeError`），避免多控件列表下部分读取失败。
+- **控制线程延迟打开 `/dev/annibale-audio`**：若 `Initialize()` 阶段设备节点尚未就绪导致 `sink < 0`，`StartIO()` 在非实时控制线程重试打开并同步路由与静音／音量状态，实时 `DoIOOperation()` 线程不执行 `open()`。宿主 [test-audio-plugin.py](../../hackios-xnu-userland/tools/tests/test-audio-plugin.py) 新增 `mute_controls_and_partial_list`、`volume_nan_and_inf_bounds` 与 `late_sink_and_route_mute_recovery` 覆盖上述链路。

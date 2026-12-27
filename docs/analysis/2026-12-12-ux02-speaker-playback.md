@@ -126,3 +126,21 @@ fastboot -s xnuloader get_staged audio-test.log
 - ✅ 交叉编译检查：XNU 12377 `arm64` `GenericARMPE.cpp` 语法检查、iPhoneOS `arm64e` `audio_plugin.c` 语法检查与 UEFI loader AArch64 构建校验通过。
 - ✅ 真机验收（`#64` 关闭 Siri 场景）：Wave 2（`kernel-12377-w2a-w2-r1`）与 Wave 5 均确认关闭 Siri 下 `sound_test route` 返回 `1 output Speaker` 且无重复 `'pspk'` 故障。
 - 🔍 待真机复核（`#41` 开启 Siri 静默验证）：刷入含 `publishAudioProperties()` 的 Wave 5B 内核后，开启 `Assistant Enabled = true` 并重启 `audiomxd`，静默执行 `sound_test --deadline 15 route` 与 `OSLOG="com.apple.audiomxd"` 采集，确认返回 `1 output Speaker`、`1 device` 且无 `beam_mic_voice_recognition` `'fiid'` 异常。
+
+## 8. 2026-12-28 M3（归零）与 M21（冷启动音量条延迟）静态审计与契约补齐
+
+复核 [#10](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10) 历史反馈与 23G90 原厂音频／SpringBoard 二进制：[#10 原报告者已在 v0.3.3](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10#issuecomment-7840417496) 确认冷启动后可直接显示音量条且音量为零时无声。逐层审计 `AID8023`、`VirtualAudio.plugin`、`CoreAudio.framework`、`SpringBoard.framework`、`AnnibaleAudio.driver` 与 `AudioReach` 内核通路后，确认并修复三处静音／边界缺口。
+
+### 8.1 M3（归零）：软件音量曲线与 HAL／内核静音缺口
+
+- **`AID8023` `AUVolumeTaper` 曲线核对**：解码 23G90 `AID8023/VAD/speaker_*.austrip` 中 `robbievolt_8_20_25` 预设确认，`AUVolumeTaper` 将 `AutoMuteThreshold`（参数 `6`）设为 `-83.040001 dB`，滑块归零点（参数 `0x400`）设为 `-83.040459 dB`（低于自动静音阈值），在软件音量模式下输出数字零；`speaker_general.dspg` 未声明静音参数，因此 `SoftwareVolumeCommand_VolumeTaper_Graph::SetMute()`（`VirtualAudio` `0x264cf4`）为空操作，静音完全依赖 `AUVolumeTaper` 自动静音与物理 HAL 静音控件。
+- **`CoreAudio` `HALS_PlugInControl` 静音控件缺口（已修复）**：反汇编 23G90 `CoreAudio.framework` 确认 `HALS_PlugInControl::GetPropertyData/SetPropertyData`（`0x1e21ca16c`／`0x1e21c92ac`）通过 `kAudioObjectPropertyControlList` 中的 `kAudioMuteControlClassID`（`'mute'`、基类 `'togl'`、属性 `'bcvl'`）管理插件静音控件。原 [audio_plugin.c](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 仅在设备对象上响应 `'mute'`，未导出 `OBJECT_SPEAKER_MUTE` 与 `OBJECT_RECEIVER_MUTE`。
+- **静音控件实现与 `#64` 边界保持**：本次拆分 [audio_plugin_controls.inc](../../hackios-xnu-userland/userland/src/services/audio_plugin_controls.inc)，为扬声器与听筒同时导出音量与静音子控件并保持与设备 `'mute'` 及 `RECEIVER_ELEMENT=3` 双向同步，同时维持 `OBJECT_RECEIVER` 元素 `1/2/4/5` 的 `#64` 隔离不变。
+- **非有限浮点拦截（已修复）**：原 `audio_plugin.c` 的 `scalar_to_db`、`db_to_scalar` 与 `set_property_data_inner()` 未拦截 `NaN`，`NaN` 写入会被当成未静音的 `0 dB` 满音量下发；现对 `NaN` 写入返回 `kAudioHardwareIllegalOperationError`，转换查询失败静默。
+- **内核静音立即唤醒（已修复）**：内核 [annibale_audio.c](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio.c) 与 [annibale_audio_reach.c](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_audio_reach.c) 新增无锁 `annibale_audio_reach_wake()`，`ANNIBALE_AUDIO_SET_VOLUME` 到达后立即唤醒休眠或播放中的 `reach_feeder_thread()` 应用 `ANNIBALE_GUARD_SILENT` 与功放 `AMPE=0`，无需等待下一拍或新 PCM。
+
+### 8.2 M21：冷启动音量条延迟的门控链路定位
+
+- **`SpringBoard` 与 `audiomxd` 启动门控**：反汇编 23G90 `SpringBoard.framework` 确认 `SBVolumeControl`（`0x224c4848c`、`0x22446d868`）在 `SBLockScreenManager` 初始化完成且 `SBAVSystemControllerCache`（`0x22431cc40`）从按需拉起的 `audiomxd` 获取 `activeCategoryName` 之前会拒绝音量增量请求；同时 `input26` 需完成 `"Annibale buttons"` HID 服务注册。
+- **K90 冷启动实测时间轴**：核对两轮真实冷启动日志确认，`s010.log` 中 `input26` 在早启动后 `+3.17 s` 注册按键服务、`audiomxd` 在 `+3.91 s` 打开 `AnnibaleAudio.driver` 并在 `+4.76 s` 完成初始化；`s034.log` 中 `audiomxd` 在 `sb26: unlock boot` 前 `3.8 s` 已完成 HAL 初始化，而 `FBSystemShell` 交互就绪（`sb26: boot overlay idle hold ended`）位于解锁后 `+11.7 s`（属于 `X3` 开机遮罩收起时序，与音频 HAL 初始化无关）。[AnnibaleAudio.driver](../../hackios-xnu-userland/userland/src/services/audio_plugin.c) 初始化本身无阻塞，且本次补齐 `StartIO` 延迟重开 `/dev/annibale-audio` 的恢复路径。
+- **验证与待测范围**：宿主测试 `test-audio-plugin.py`（21 项 ASan/UBSan 用例）、`test-audio-drain.py`（含 `mute-wakeup` ASan/UBSan 用例）与 `test-audioreach-routing.py` 全部通过，真实 XNU 12377 `arm64` 与 iPhoneOS `arm64e` 语法检查零报错。后续真机静默验证确认 `sound_test route`、`'ctrl'`/`'bcvl'` 静音读写与冷启动后按键到音量条时间。

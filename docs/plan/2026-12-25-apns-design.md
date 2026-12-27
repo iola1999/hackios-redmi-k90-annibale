@@ -108,6 +108,7 @@ K90 从未连上 Courier，没有主 Token 与 Per-App Token。2026-12-19 留机
 ## 12. 与现有文档的关系
 
 - 当前失败点与留机读数：[NX789J APNs 分析](../analysis/2026-12-11-nx789j-apns.md)。
+- `23G90` `apsd` 激活门与 BAA 卡点静态反汇编：[S22 阶段 1 反汇编分析](../analysis/2026-12-28-s22-apsd-23g90-blocking-points.md)。
 - 激活与服务前提：[FairPlay 与 App Store 可行性 §3.1](../analysis/2026-11-27-fairplay-appstore-feasibility.md)。
 - 上游 APNs 做法对照：[上游对照 §3.3](../analysis/2026-12-01-upstream-review.md)。
 - 作业放行与 `apsd` 现状：[`mkjobs.py`](../../hackios-xnu-userland/userland/mkjobs.py)。

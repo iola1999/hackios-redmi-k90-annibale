@@ -67,3 +67,13 @@
 
 - 本轮在 Wave 2 冻结期间以纯新增文件交付 `hackios-xnu-userland/userland/src/services/bkdm1_policy.h` 与宿主测试 `hackios-xnu-userland/tools/tests/test-bkdm1-policy.py`（C11 与 C++17 ASan+UBSan），并修复两项损坏的宿主测试 `hackios-xnu-kernel/tools/tests/test-annibale-input.py` 与 `hackios-xnu-kernel/tools/tests/test-annibale-spu.py`。
 - 待 Wave 2 提交解冻后，将 `bkdm1_policy.h` 接入 `bkdm1_private.h`、`bkdm1_mesa.m`、`bkdm1_catacomb.inc` 与 `test-bkdm1-catalog.py` / `test-bkdm1-align.py`，并在需要原生 `pbioh` 校验时按 `@sys-apfs` 的 `MiniACMCallbacks` 接口补接内核指纹列表 SHA-256 回调。
+
+## 5. Wave 13 复核：S34 跨重启契约、ModuleACM 偏移与 GH #68 硬件边界
+
+2026-12-28 针对 23G90 `ModuleACM.bundle/ModuleACM`、`Security.framework`、`AppleKeyStore.framework` 与 `/usr/libexec/securityd` 对当前已合入的 `MiniACM`、`MiniAKSRefAcl` 与 `annibale-fp` 做了全链路复核，确认并修复 5 处残余契约缺陷，同时明确 GH `#68` 的硬件边界：
+
+- **`VerifyPolicy` 221 B 需求 `pbioh` 偏移多出 16 B**：23G90 `ModuleACM` `_DeserializeRequirement`（`0x1a714..0x1a754`）按 16 B 头 + 221 B 载荷拷贝，`ACMRequirementGetPropertyData(req, 301)`（`0x20ac4..0x20acc`）从 `req + 0x34` 读 32 B `pbioh`（`prop 303` UUID 位于 `req + 0x54`）。此前 `MiniAppleCredentialManagerBio.h` 写入 `req + 0x44`，已改为 `req + 0x34`；`MiniACMAcl.h` 也在 `BiometryAny` 与 `cpo` 中同步回填 `db_hash`。
+- **`VerifyPolicy` 策略语义补齐**：`DeviceOwnerAuthenticationWithPassword` 改为严格仅校验密码、拒绝 `biometry_matched`；未满足的 `DeviceOwnerAuthentication` 在 `bio_allowed == true` 时输出复合 `Or(PasscodeValidated, BiometryMatched)`，与 `MiniACMAcl.h` 的 `eval_cpo` 保持一致。
+- **S34 重启后 `pbioh` 冷启动预加载**：重启后在 `biometrickitd` 首次触发 `ANNIBALE_FP_IOC_LIST` 之前，`annibale_fp_current_bio_hash()` 此前返回 `false`，使 `securityd` 在冷启动阶段跳过 `BiometryCurrentSet` 的 `pbioh` 校验。现新增 `annibale_fp_prime_bio_hash()`，在 `MiniAppleCredentialManager`（获取 `gACMLock` 前）与 `MiniAppleKeyStore` `kAKSRefKey`（获取 `gRefLock` 前）以无锁方式预读 `/private/var/annibale/fp/identities.bin` 并原子发布摘要，保持锁序无环且不在任何锁内执行 VFS I/O。
+- **`acmh` 封装句柄匹配与 `kAKSRefKey` 回复缓冲容量**：`mini_acm_acl_check_keychain_op()` 与 `mini_acm_grant_biometry()` 统一复用 `mini_acm_find_ctx_in_ext()`（支持原始 16 B 及 `<= 256` B 封装外部句柄）；`MiniAppleKeyStore.cpp` `kAKSRefKey` 回复缓冲由 `640` B 扩大至 `MiniAKSRef::kMaxReplyBytes`（`672` B），覆盖带复合生物 ACL 的 `ocwe` 回复。
+- **GH `#68` 与 Apple SEP 硬件边界**：23G90 `Security.framework`（`0x188fb80dc`）与 `securityd`（`0x100027140`、`0x10000e298`、`0x1001b3d20`）确认常规带生物 ACL 的 Keychain 项（`kt == 0`、`bc = 6..12`、`oc`/`oe`/`od`/`odel`/`ocwe`、`0xe007c008` / `0xe007c009` 错误码映射）已完整对齐；若第三方支付 SDK 显式要求 `kSecAttrTokenIDSecureEnclave`（`kt != 0`、`osgn` 硬件 EC P-256 签名与设备证明），属于缺失 Apple SEP 硬件的固有边界，内核继续对 `kt != 0` 诚实返回 `kReturnUnsupported` 而不伪造硬件密钥。
