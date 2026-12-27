@@ -92,6 +92,18 @@ Wave 24 内核 `53f78beb` 修复 `park_heavy_set()` 6 核不驱逐突发逻辑�
 
 静态 `gem_noc` `MAINCTL_LO` QoS 编程已证伪为独立消停手段，`gemnoc_qos` 维持默认 `0`（按需开启），后续继续针对活跃射频下双通道 GBIF `M0`/`M1` 同步内存停顿定位根因。
 
+### 4.5 Wave 26A～26B DDR 频点、硬件对等参数证伪与 AXI 写保持定位
+
+为进一步区分双通道 GBIF `14～18 ms` 活跃射频停顿来源，Wave 26A 与 Wave 26B（`31d5958a`）完成两组控制变量实测：
+
+| 实验阶段（`modem=3`，30 s 滚动） | 变量配置 | 停顿与计数结果 | 排除／定位结论 |
+|---|---|---|---|
+| Wave 26A Step A | 固定 DDR `3187`／`4224`／`4761 MHz` | 三档均出现 `11～16` 次 `>=13 ms` 停顿，`soc_sleep` 全为 `0`，`M0/xo` 随 `SH0` 线性缩放（`643`/`814`/`924 cyc/us`） | 排除 DDR RF 共存切频与 DDR LPM |
+| Wave 26B Step B R1（基线） | `ddr_acv=0`、`cb0_actlr=0`、`gmu_ab=0` | `tl: Rs 29` 条（`16 >=13 ms`，`26 ram>=1M`）；`ho_rd + ho_wr == M0_STALL` | 多数停顿 `99.6%～99.99%` 为 `CH0_HELD_OFF_WR_ALL` |
+| Wave 26B Step B R2（组合） | `ddr_acv=1`、`cb0_actlr=0x32b`、`gmu_ab=1` | 三项均确认生效（`acv=0/62/0`、`0x32b`、`HFI_VALUE_GMU_AB_VOTE=1`），仍出现 `19/25` 次 `>=13 ms` | 排除 `ACV`/`CB0 ACTLR`/`GMU AB` 独立消停，维持默认关闭 |
+
+`ho` 拆分计数精确到单周期证明 `ho_rd + ho_wr == M0_STALL`，其中绝大多数活跃射频停顿（含 `ifpc=0` 场景如 `Rs 8213`：`ram 14,653,645`、`ho 1,169/14,652,476`）几乎全部来自 `CH0_HELD_OFF_WR_ALL`（AXI 写通道保持），其余 `ifpc=0` 批次呈约 55%/45% 读写并存保持。至此 APSS／GPU／DDR／NoC 侧全部候选开关均已实测证伪，后续转入 MPSS／IPA 在 `1.280 s` DRX 窗口内的行为核查。
+
 ## 5. 明确排除项与原因
 
 与 [iDroid 参考对照 §6](../analysis/2026-12-27-idroid-reference-review.md#6-不建议照搬的部分) 保持一致，以下四类机制在本波与后续批次均明确排除，不得合入任何子模块。

@@ -40,7 +40,7 @@
 | [G11](graphics.md) | GPU 挂起判据（真机自然挂起观察） | 待验收 |
 | [G12](graphics.md) | 当前画布同龄对照已完成，可选画布待目标尺寸；资源库掉帧见 G27 | 条件待办 |
 | [G27](graphics.md) | 四线程未减少资源库三拍，融合缩放在宿主更慢。保留行绘制定时用于下一候选对照 | 待验收 |
-| [G29](graphics.md) | Wave 24（`53f78beb`）修复 `park_heavy_set()` 6 核突发并默认开启 4 项 `P-PERF` 开关，Wave 25 K90 开机 `max_queue_us` 由 `48.5～52.6 ms` 降至 `3.4～4.3 ms`（`-92%`）、空闲回落 `0x35`；`gemnoc_qos=1` 13/13 保持证伪静态 QoS 假设，余活跃 `modem=3` 双通道 GBIF 停顿排查 | 待验收 |
+| [G29](graphics.md) | Wave 24（`53f78beb`）使开机 `max_queue_us` 降至 `3.4～4.3 ms`；Wave 26A/26B（`31d5958a`）排除 DDR 3187/4224/4761 MHz、`gemnoc_qos=1`、`ddr_acv=1`、`cb0_actlr=0x32b` 与 `gmu_ab=1`，定位活跃 `modem=3` 14～18 ms 停顿 99.6%～99.99% 为 `CH0_HELD_OFF_WR_ALL`（AXI 写保持），转入 MPSS／IPA 排查 | 待验收 |
 | [G35](graphics.md) | 键盘拖动最长交帧间隔为 233.8 ms，输入继续到达。工作队列锁与单帧的因果关系待核对 | 待验收 |
 | [G6](graphics.md) | 可清除纹理状态、清空重建和像素读回已通过 | 已归档 |
 | [G14](graphics.md) | 地图四模式缩略图恢复，`SnapshotService` 无绘制失败 | 已归档 |
@@ -80,7 +80,7 @@
 | [M7](multimedia.md) | 板级核对、条纹及 TFE2 单帧 RAW 已有记录。ISP 持续输出待重建旧诊断输入后验收 | 条件待办 |
 | [M10](multimedia.md#3-已解决归档) | 系统相机 1080p30 录像（[#34](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/34)）与实况照片（[#121](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/121)，`35835d26`/`c6f9206f`/`ad868bd` 默认 `apple_jpeg=1` + `1920x1440` Iris 硬件 AVC，Wave 23～25 K90 成对 `.HEIC`+`2.03 MB .MOV`、`enc_ok=210`、`dec_ok=31` 零错误）均已验收归档；多摄／HDR／AON 另作可选扩展 | 已归档 |
 | [M11](multimedia.md) | 当前 SLM 建管线冷／暖耗时已实测，实际派发及历史长等待的归属待验 | 待验收 |
-| [M12](multimedia.md) | H.264 短片像素与客户端 CPU 已核对，Safari 播放 VP9 返回错误 4，零帧 | 待验收 |
+| [M12](multimedia.md#3-已解决归档) | Wave 26A K90 实测全通：VP9／AV1 硬解 3/3、`AVPlayer` 3/3、Safari `h264.mp4`/`vp9.webm`/`av1.mp4`/`av1.webm` 4/4（120 FPS）及 `canPlayType` 5/5 `"probably"`；渐进式 `vp9.mp4` 报 `err=4` 确认为原版 iOS 26.6.2 `V57/MediaValidator.plist` 行为 | 已归档 |
 | [M4（Safari 音视频播放）](multimedia.md) | Safari 网页彩色视频和 PCM 音频在 b5r86 通过 | 已归档 |
 | [M8](multimedia.md) | 默认麦克风（DMIC0）真机录音保存和环回通过 | 已归档 |
 | [M13](multimedia.md) | 同一命令缓冲中不同 usage 的两个 wrapper 通过 A830 写后读、保护区和漏写对照 | 已验收 |
@@ -129,7 +129,7 @@
 | [P33](platform.md) | 亮屏黑屏与拔线复位：[#63](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/63) 已关闭，Wave 3 合入暗拍控制台合并（`5711ac76`）与 CTL 限流（`34c85ad7`），三次唤醒与 USB 休眠通过，余拔线 30 分钟长测与 `#62` 锁超时核对 | 待验收 |
 | [P34](platform.md#3-已解决归档) | 红外遥控默认启用（`817bbefa`），配套 `AnnibaleRemote` 与 `irtool` 已实机控制小米电视与移动机顶盒 | 已归档 |
 | [P35](platform.md) | `/dev/annibale-nfc`、`nfctool` 与 `ce-stop` 后 `IO_ERROR` 修复已落地；Wave 22 K90 无卡回归 `ce-start -> ce-stop -> read` 零 `IO_ERROR` 通过，余实体门禁刷卡 | 待验收 |
-| [P25](platform.md) | Wave 25 K90 Phase 2A（`c6f9206f`/`ad868bd`）在 23G90 `IOKit` 通过 `IOHIDUserDeviceCreateWithOptions`、`BatteryPercent=85` 与报告派发（`rc1=0x0 rc2=0x0 din=5`），余 `exthidtool` 异步 `CFRelease` 拆除时序与不插线热插拔复核 | 待验收 |
+| [P25](platform.md) | Wave 26B K90 Phase 2A（`MiniIOHIDResource` + `exthidtool`）端到端全过（38 ms，`kbd_slot=0(batt=85,din=5) mouse_slot=0(btn=3,scr=1,din=4)`、`dropped=0`）；余 Phase 2B 真实蓝牙键鼠／手柄接入与不插线热插拔复核 | 待验收 |
 | [P26](platform.md) | CarPlay 无线车辆搜索与 Wave 5 Track I3 原生 `H264H7.videoencoder`／`ftvc`（`1a5a106`）已合入，待独立接收端验证配对、iAP2 与交互 | 待验收 |
 
 ## 4. 系统、存储与应用

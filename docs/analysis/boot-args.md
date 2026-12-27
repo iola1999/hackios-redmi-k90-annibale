@@ -2,17 +2,19 @@
 
 本文由 `tools/bootargs.py` 从 `hackios-xnu-kernel` 的 `xnu/files/`、`xnu26/files/` 与 `xnu26/patches/` 生成，不要手工修改。参数的取值与作用见「读取位置」列出的源文件。运行时拼出的参数名和经由其他封装函数读取的参数不在表内。命令行没有给出的参数，内核取 `xnu/files/pexpert/gen/annibale_boot_defaults.h` 中的默认值；命令行带 `boot_defaults=0` 时不取默认值。
 
-共 252 个参数。
+共 255 个参数。
 
 | 参数 | 读取位置 |
 |---|---|
 | `adreno8` | `bsd/dev/adreno8/adreno8.c` |
 | `adreno8_arc_read` | `bsd/dev/adreno8/adreno8_rpmh.c` |
+| `adreno8_cb0_actlr` | `bsd/dev/adreno8/adreno8.c` |
 | `adreno8_cbscan` | `bsd/dev/adreno8/adreno8.c` |
 | `adreno8_direct_ring` | `bsd/dev/adreno8/adreno8.c` |
 | `adreno8_empty_powerup` | `bsd/dev/adreno8/adreno8.c`、`bsd/dev/adreno8/adreno8_gpu.c` |
 | `adreno8_fine` | `bsd/dev/adreno8/adreno8.c` |
 | `adreno8_floor` | `bsd/dev/adreno8/adreno8.c` |
+| `adreno8_gmu_ab` | `bsd/dev/adreno8/adreno8.c` |
 | `adreno8_gmuclk` | `bsd/dev/adreno8/adreno8.c` |
 | `adreno8_governor` | `bsd/dev/adreno8/adreno8.c` |
 | `adreno8_gpu_stall` | `bsd/dev/adreno8/adreno8.c` |
@@ -112,6 +114,7 @@
 | `dadabt_fake` | `bsd/dev/annibale/annibale_bt_ios.c` |
 | `dadabt_short` | `bsd/dev/annibale/annibale_bt_ios.c` |
 | `dadabt_vsc` | `bsd/dev/annibale/annibale_bt_ios.c` |
+| `ddr_acv` | `bsd/dev/annibale/annibale_ddr.c` |
 | `dpa_probe` | `bsd/dev/annibale/annibale_dataplane_probe.c` |
 | `fb_frameinfo` | `iokit/Kernel/MiniFramebufferFrameInfo.inc` |
 | `fb_frameinfo_lead_us` | `iokit/Kernel/MiniFramebufferFrameInfo.inc` |

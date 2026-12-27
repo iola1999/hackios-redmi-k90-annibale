@@ -196,3 +196,22 @@ HFI 需预留 512 字节，有效提交上限为 4,193,792 字节。使用正常
 - `VideoToolbox`：`VTIsHardwareDecodeSupported('vp09')`（`0x1903bc288`）先检查 `VTIsVP9DecodeEnabledForCurrentProcess()`（`0x1903d804c`，读取 `0x1ea162cbc`），再搜索当前进程已注册的硬件解码器；`VTCopyVP9DecoderCapabilitiesDictionary`（`0x1903d68c0`）与 `VTCopyAV1DecoderCapabilitiesDictionary`（`0x1903d7abc`）均先经 `0x1903c5c2c` 与 `0x1903d8198` 确认当前进程存在 `IsHardwareAccelerated` 解码器后，才走 `videocodecd` XPC `'dcap'` 或本地构建能力字典，否则直接返回空。
 - `WebCore`：`0x1a32dd4d8` 与 `0x1a3325690` 通过软链接分别调用进程内 `VTIsHardwareDecodeSupported('vp09')` 与 `VTIsHardwareDecodeSupported('av01')`，`0x1a345fee0` 调用 `VTRegisterSupplementalVideoDecoderIfAvailable('vp09')` 并在原缓存为 0 时清除 `0x1ea9120b8`。
 - 当前 `userland/build.sh` 已向 `com.apple.WebKit.GPU`、`videocodecd`、`mediaserverd` 与 `mediaplaybackd` 注入 `libannibale-vt.dylib`，未向 `com.apple.WebKit.WebContent` 或 `MobileSafari` 注入（第 15 节曾记录应用构造期初始化媒体注册表导致启动退出）。后续需在已含 `'vp09'`／`'av01'` 注册的现行载荷上直接复测 Safari 本地回环 VP9 与 AV1 实片，区分能力探测是否已完全经 `com.apple.WebKit.GPU` 转发，或仍受 `com.apple.WebKit.WebContent` 进程内查询阻塞。
+
+## 18. Wave 26A 真机收口与原版 iOS 26.6.2 `V57/MediaValidator.plist` 边界（2026-12-28）
+
+Wave 26A 在 K90 真机（`c6f9206f`/`145bc8e`）使用独立样本完成了 VP9 与 AV1 硬件解码、`AVPlayer` 与 Safari 本地回环全路径验收，`M12` 正式归档：
+
+- **VideoToolbox 硬解直测（`video_decode_test --require-hardware`，3/3 通过）**：`h264.mp4`（`0x61766331`）、`vp9.mp4`（`0x76703039`）与 `av1.mp4`（`0x61763031`）全部以 `hardware=1 software=0 frames=12/12 pixel_errors=0 output_bytes=276480` 通过。
+- **`AVPlayer` 播放直测（`video_player_test`，3/3 通过）**：`h264.mp4`（首帧 `526 ms`）、`vp9.mp4`（首帧 `217 ms`）与 `av1.mp4`（首帧 `150 ms`）均 `ready=1 playing=1 advanced=1 ended=1 frames=12 pixel_errors=0 stalls=0`。
+- **Safari 本地回环（`127.0.0.1:18081/m12.html`，120/120 FPS）**：`canPlayType` 5/5（`avc1`、`mp4/vp09`、`webm/vp09`、`mp4/av01`、`webm/av01`）全部返回 `"probably"`；`h264.mp4`、`vp9.webm`、`av1.mp4` 与 `av1.webm` 4/4 完整播放至 `ended`（`err=0`、`160x96`、`readyState=4`、`frames=12`），`videocodecd` 确认启用 Iris `'vp09'` 与 `'av01'` 硬件会话。
+
+| 测试路径 | 样本 | 编解码器 | 结果与关键指标 |
+|---|---|---|---|
+| `video_decode_test --require-hardware` | `h264.mp4` | `avc1` | `hardware=1 software=0 frames=12/12 pixel_errors=0` |
+| `video_decode_test --require-hardware` | `vp9.mp4` | `vp09` | `hardware=1 software=0 frames=12/12 pixel_errors=0` |
+| `video_decode_test --require-hardware` | `av1.mp4` | `av01` | `hardware=1 software=0 frames=12/12 pixel_errors=0` |
+| `video_player_test`（`AVPlayer`） | `h264`/`vp9`/`av1.mp4` | 3 路全部通过 | `frames=12 pixel_errors=0 stalls=0`，首帧 `526`/`217`/`150 ms` |
+| Safari 本地回环（`m12.html`） | `h264.mp4`/`vp9.webm`/`av1.mp4`/`av1.webm` | 4/4 通过 | `ended`、`err=0`、`160x96`、`readyState=4`、`frames=12`（120 FPS） |
+| Safari 本地回环（`m12.html`） | 渐进式 `vp9.mp4` | `vp09` | `err=4`（原版 iOS 26.6.2 `V57/MediaValidator.plist` 静态白名单行为） |
+
+- **渐进式 `vp9.mp4` 返回 `err=4` 属原版 iOS 26.6.2 行为**：反汇编 23G90 `WebCore` 与 `MediaToolbox` 确认，`MediaPlayerPrivateWebM` 仅匹配 `webm`，渐进式 `vp9.mp4` 经 `MediaPlayerPrivateAVFoundationObjC` 查询 `AVURLAsset.isPlayable`；iOS 26.6.2 的 `MediaToolbox.framework/V57/MediaValidator.plist` 在 `vide` 静态白名单（21 项，含 `avc1`/`av01`）中未列 `vp09` 与 `AnyDecodableCodecType`（而 `canPlayType` 走运行时能力表，`video_player_test` 与 WebM／MSE 路径不经 `isPlayable` 拦截）。按 `AGENTS.md §6` 保持与原版 iOS 26.6.2 一致，不改写原版白名单或方法交换 `isPlayable`。
