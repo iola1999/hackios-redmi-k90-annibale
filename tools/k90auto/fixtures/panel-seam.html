@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>K90 屏幕中线检查</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; color: white; background: #808080; font: 15px system-ui; user-select: none }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none }
+  section { position: fixed; left: 0; right: 0; bottom: 0; padding: 16px 14px max(16px,env(safe-area-inset-bottom));
+            background: #141618; text-align: center }
+  p { margin: 0 auto 12px; line-height: 1.5; max-width: 34em; color: #ddd }
+  button { font: inherit; color: inherit; background: #303338; border: 0; border-radius: 10px;
+           min-height: 44px; min-width: 54px; padding: 8px 12px; margin: 2px }
+  button[aria-pressed=true] { background: white; color: #111 }
+</style>
+<canvas aria-label="测试画面，轻点切换工具栏，水平拖动平移图案"></canvas>
+<section>
+  <p>看竖线是否跟着图案移动。左右滑动后松手，平移渐变或斜线。轻点画面可隐藏或显示工具栏。</p>
+  <button aria-pressed="true">中灰</button>
+  <button>深灰</button>
+  <button>渐变</button>
+  <button>斜线</button>
+</section>
+<script>
+  const canvas = document.querySelector('canvas');
+  const panel = document.querySelector('section');
+  const buttons = document.querySelectorAll('button');
+  const ctx = canvas.getContext('2d', {alpha: false});
+  let mode = 0, shift = 0, start = null;
+  function paint() {
+    const w = canvas.width, h = canvas.height;
+    // One continuous source. No edge, guide or separate draw call at the panel seam.
+    const pixels = ctx.createImageData(w, h);
+    const row = new Uint32Array(pixels.data.buffer);
+    const scale = devicePixelRatio;
+    for (let y = 0; y < (mode === 3 ? h : 1); ++y) {
+      for (let x = 0; x < w; ++x) {
+        const u = x - Math.round(shift * scale);
+        let v = mode === 0 ? 128 : 48;
+        if (mode === 2) v = Math.round(128 + 84 * Math.sin(2 * Math.PI * u / w));
+        if (mode === 3) v = ((u + y) & 31) < 5 ? 216 : 76;
+        row[y * w + x] = 0xff000000 | (v * 0x010101);
+      }
+    }
+    if (mode !== 3) for (let y = 1; y < h; ++y) row.copyWithin(y * w, 0, w);
+    ctx.putImageData(pixels, 0, 0);
+  }
+  function resize() {
+    canvas.width = Math.round(canvas.clientWidth * devicePixelRatio);
+    canvas.height = Math.round(canvas.clientHeight * devicePixelRatio);
+    paint();
+  }
+  buttons.forEach((button, i) => button.onclick = () => {
+    buttons[mode].setAttribute('aria-pressed', 'false');
+    mode = i;
+    shift = 0;
+    button.setAttribute('aria-pressed', 'true');
+    paint();
+  });
+  canvas.onpointerdown = e => {
+    if (!e.isPrimary) return;
+    canvas.setPointerCapture(e.pointerId);
+    start = {x: e.clientX, shift};
+  };
+  canvas.onpointerup = e => {
+    if (!e.isPrimary || !start) return;
+    const dx = e.clientX - start.x;
+    if (Math.abs(dx) < 4) panel.hidden = !panel.hidden;
+    else if (mode >= 2) { shift = start.shift + dx; paint(); }
+    start = null;
+  };
+  canvas.onpointercancel = () => { start = null; };
+  window.addEventListener('resize', resize);
+  resize();
+</script>
+</html>

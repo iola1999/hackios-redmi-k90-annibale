@@ -95,3 +95,13 @@ v0.3.4 的空卷根目录会继承宿主 `umask` 影响下的目录权限。用�
 [转换脚本](../../hackios-xnu-userland/tools/apfs/annfs-to-apfs.py#L146)识别到已有 APFS 且未要求重新格式化时直接返回。[启动初始化](../../hackios-xnu-userland/userland/src/boot/init_mount.inc#L326)只为缺失目录设置权限。升级系统后，存量卷根目录仍可能保留 `0700`，影响其他用户遍历。[旧 ANNFS 迁移](../../hackios-xnu-userland/tools/apfs/cmd_annfs.c#L344)会从源目录恢复权限，需与新建空卷分开判断。以上样本没有经过真实缩容、挂载、刷写和开机。
 
 本地复验脚本及同名读数保存在 `docs/analysis/local/w7-layer-review/`。从工作区根目录用 `python3 -B` 分别运行 `loader-window.py`、`issue58-tail.py` 和 `data-mode.py`，依次复查内存布局、合成分区与空卷权限。
+
+### 4.4 反馈设备的终态和日志覆盖（2026-12-27）
+
+[#58 补充的真机结果](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/58#issuecomment-8121166377)显示当前设备使用 16＋104 GiB 布局。用户复核了主表的 37 个有效分区，未发现起止倒置或重叠。本例应排除 §4.2 的超额反例。默认启动已打开 `annibale` 卷，随即有序关机。降低 GPU 初始化级别后出现的异常需要单独分析。
+
+挂载 `/annibale` 由启动卷上的 [stage0](../../hackios-xnu-userland/userland/src/boot/stage0.c) 执行。它在执行辅助卷的 `init` 失败时也会请求关机。仅凭挂载成功和关机意图无法判断是否已进入 [flash_root](../../hackios-xnu-userland/userland/src/boot/init_mount.inc)。还要检查系统卷、切根、Cryptex、相机资源绑定、Data 和启动脚本各阶段。
+
+[一次性启动入口](../../hackios-xnu-kernel/xnuloader/loader_06_usb_entry.inc)旧实现收到关机意图后再次刷新串行日志，覆盖了已暂存的内核快照。内核 `29bcc851` 在 USB 连接时保留原快照。启动器仍使用原有缓冲区容量，显式请求串行日志仍会替换快照。[宿主回归](../../hackios-xnu-kernel/tools/tests/test-loader-poweroff-log.py)检查了 64、65,536 和 1,835,008 字节的模拟内核日志，最大样本在关机分支前后同为 1,835,067 字节，尾行完整。
+
+[启动失败记录](../../hackios-xnu-userland/userland/src/boot/boot_failure.h)仅在阶段异常时写入固定阶段名与错误码或失败计数。`stage0.jobs`、`stage0.xpc` 和 `init.data.prepare` 出现后仍可能继续启动，需结合后续阶段判断。宿主验证覆盖日志写入失败时保留原错误码，详见[系统卷](../../hackios-xnu-userland/tools/tests/test-flash-root.py)和[数据卷](../../hackios-xnu-userland/tools/tests/test-init-data-mount.py)回归。现场复验要使用包含新启动器、启动卷和辅助卷的同一构建。尚未取得该台 1 TB 设备的新阶段记录。

@@ -401,6 +401,8 @@ python3 tools/k90auto/fb_filmstrip.py --arm 4 --scanout --usb-shots 8 --out-dir 
 
 现行日志在四项掩码后追加 `direct` 和 `fmt`，分别表示取样时直出是否活跃和录制所读像素的格式。旧记录缺少的字段为 `null`。`0x42475241` 为 BGRA，`0x6c313072` 为 `l10r`。录制按各通道位宽将 10 位颜色转换为 8 位。DPU 缩放复制时按源宽高和行跨度取样。面板亮度、硬件叠层和色彩校正仍需独立核对。
 
+非流式环形录制每隔 32 个物理位置核对多层重叠区。`tl: overlap` 给出交换编号、两层的源和目标矩形及各自的格式。`zero` 和 `full` 是第一层在 64 行、每行 7 个采样点中完全透明和完全不透明的点数。`rows` 的两个十六进制掩码分别表示该行至少 4 个点完全透明或完全不透明，最低位为顶行。视频是否为 10 位须查对应平面格式。`tl: rec` 中的取样格式可能已经是合成后的 BGRA。
+
 `latch_status=latched` 需要录制帧唯一匹配、`drew=1`，且下一次录制前的首条 `tl: l` 为同一交换编号，时间不早于本次录制。`not_drawn` 表示未重绘，`unconfirmed` 表示缺少对应锁存，`unmatched` 表示录制帧未能唯一匹配日志。只有连续确认的两帧才计算 `observation_gap_us`，硬件帧计数差有效时另给 `refreshes_to_next`。观测时间包含驱动读取延迟。半屏的白闪帧应同时核对视频和控件，再查同一段全屏画面的对照结果。
 
 `layer_changes` 按输入日志的行号列出 `MiniIOMobileFramebuffer: swap #` 记录。只有非零 IOSurface ID 所在的槽位变化时才打印。`layers=0x3` 表示槽 0 和 1 均有 ID，`0x2` 表示只有槽 1 有 ID。后面四个数是各槽的 ID。

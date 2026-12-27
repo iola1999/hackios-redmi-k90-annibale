@@ -23,7 +23,8 @@
 | G49 | 8／16 位整数顶点格式绑定到浮点输入被拒绝 | 原生 Metal 的 49 种顶点格式与 8 种输入类型已在 Mac 上逐一实测：8／16 位整数可提供给 `float`／`half`，32 位整数与符号不同的整数一律拒绝。12 月 25 日已改为同一规则，改用 `_USCALED`／`_SSCALED` 取数。宿主绘制中整数布局与归一化布局的画面逐位相同，13 项拒绝用例保持拒绝。K90 上的触发应用未核实，上游记录的症状是 Apple 地图导航路线颜色错误。 | 真机运行 `metal_drv_test --draw-attrib`，步骤 3b 与步骤 2 相差 0 个字，再核对 Apple 地图路线颜色。 | [NativeMetal 核查 §6.1](../analysis/2026-12-25-unixnu-nativemetal.md#61-整数顶点格式绑定到浮点输入被拒绝g49) |
 | G50 | 等待未提交的命令缓冲会丢弃工作 | 原生 Metal 的 `waitUntilCompleted`／`waitUntilScheduled` 会阻塞到缓冲提交并达到相应状态。旧实现把未提交缓冲直接标为完成，之后的 `commit` 提前返回，工作和完成回调一并丢失；`waitUntilScheduled` 是空实现。12 月 25 日已改为等待缓冲的实际阶段，删除未提交分支。宿主覆盖提交前等待、先提交后等待、失败与超时缓冲，恢复旧行为的两个变异均被测试拦截。K90 上的触发应用未核实，上游的场景是天气应用进入后台。 | 真机反复让天气进出后台，画面和主线程正常；日志中 `a thread waits for a command buffer that is not committed yet` 说明该进程走到了这条路径。 | [NativeMetal 核查 §6.2](../analysis/2026-12-25-unixnu-nativemetal.md#62-对未提交的命令缓冲等待会丢弃工作g50) |
 | G51 | 半屏播放时视频和应用控件同时白闪 | 按连接保留未更新的图层后，抖音半屏滚动样本的短黑段从 195 降到 0。自建应用在滚动时保留视频和两个固定标记 | 复验红果半屏滚动及收藏按钮，核对控件正常隐藏时无残影。日常闪烁另按场景对齐提交、锁存和画面 | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70#issuecomment-8118354047) · [实测与对照](../analysis/2026-10-28-iomfb-selector-names.md#10-g51-半屏视频白闪与-swapend2026-12-27) |
-| G52 | 通知中心长按进入编辑锁屏时黑屏 | 切换器已在前台，首次过渡提交完成。直出的 BGRA 源表面下区连续 262 帧取样全黑 | 定位远程卡片绘制到宿主合成之间的输出，核对遮挡和面板画面。复验打开、切换、保存和退出 | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) · [同次录制与宿主查询](../analysis/2026-10-31-mercury-wallpaper.md#1010-单层直出源表面的复验w9) |
+| G52 | 通知中心长按进入编辑锁屏时黑屏 | 切换器上下文匹配，宿主在模型树和展示树均有有效区域。中心卡片具有可见内容引用，送显前下区仍为黑色 | 核对卡片实际绘制结果与窗口服务器全屏合成。复验打开、切换、保存和退出 | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) · [同次录制与宿主查询](../analysis/2026-10-31-mercury-wallpaper.md#1013-中心卡片与宿主同窗检查w11) |
+| G54 | 桌面实体屏中央竖缝 | 远程查看和投屏未见。默认桌面双管线的横向取样坐标连续 | 固定亮度对照四组输入几何，外部拍摄核对接缝是否随横向缩放出现 | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) · [面板测试](../analysis/2026-12-01-rca-s7-dpu-scale-vsync.md#10-桌面实体屏中央竖缝782026-12-27) |
 
 ## 2. 显示完成与性能
 
@@ -46,6 +47,7 @@
 
 | 编号 | 事项 | 解决结论与验证范围 | 来源 |
 |---|---|---|---|
+| G53 | 视频盖住评论标题 | 内核 `29bcc851` 按有效图层混合评论界面。K90 滚动时 419 帧均对齐，收起后正常恢复单层 | [#76](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/76) · [半屏实测](../analysis/2026-10-28-iomfb-selector-names.md#108-视频遮挡评论头76w10) |
 | G44 | 原神进入场景后白屏 | shader 声明 `texturecube`、绑定 `MTLTextureType2D` 时原生 Metal 只让该纹理零采样，本机原先丢弃整个命令缓冲。AIR 已按原生矩阵实现同族兼容和跨族零采样；64 项宿主回归、独立真机探针通过，G45 验证轮原错误字符串为 0，原神进入可操作 3D 场景。 | [G44 分析](../analysis/2026-12-17-rca-g44-genshin-texture-type.md) |
 | `#35`／`#41-1` | 深色模式主屏图标条纹 | 23G90 `IconRendering`（`0x1b3863e88`／`0x1b38aada0`／`0x1b38ab238`）将深色液态玻璃图标绘制在 `MTLBuffer` 别名上的 `194x194` `RGB10A2Unorm` 线性纹理及像素格式视图中；`194 % 4 != 0` 且大 BO 绕过 `0005` 尺寸检查，GMEM 16×4 分块回写导致条纹。用户态 `e221e51`（Mesa 补丁 `0049`）对非 4 行对齐线性外部导入强制 `sysmem_only`，K90 真机（`e5fbea9`）清图标缓存切换深色模式后天气、Safari、提醒事项、信息、播客等全部清晰无条纹。同轮审阅一并修复 `air_metal_texture.inc` 中 `buffer_texture_sync_aliases()` 未经 `storage_owner` 解析纹理视图底层 `backing` 的缺口（`test-air-surface-alias.py` 通过）。 | [参考项吸收 §9](../progress/2026-12-25-erhai-macos-absorption.md#9-mesa-ir3-结果a1a2) |
 | G45 | 原神在 ir3 编译 `uclz` 时退出 | `0037-ir3-uclz.patch` 为 `nir_op_uclz` 发射 `CLZ_B` 并在零输入时选择常量 32；宿主基线复现 `SIGABRT`，补丁后 varying/uniform 回归和 A830 汇编通过。`kernel-12377-v033-g45uclz` 真机轮加载 UUID `85b7535c-2dfe-3c99-9d1a-be6e98003fc9`，原神同一 pid 进入可操作 3D 场景，无 `Unhandled ALU op`、SIGABRT 或新增崩溃报告。 | [G45 分析](../analysis/2026-12-18-rca-g45-genshin-ir3-uclz.md) |

@@ -21,6 +21,8 @@
 | [G50](graphics.md#1-渲染与资源契约) | 跨线程等待未提交的命令缓冲会丢弃其工作和完成回调，已改为原生的阻塞语义并通过宿主测试；K90 触发场景未核实 | 待验收 |
 | [G51](graphics.md#1-渲染与资源契约) | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70) 已修正差分提交丢层，抖音半屏和全屏复测通过。余红果控件与视频同时消失、正常隐藏及日常场景复验 | 待验收 |
 | [G52](graphics.md#1-渲染与资源契约) | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 通知中心长按后切换器已就绪，显示内容仍为黑色，上滑可恢复 | 待定位 |
+| [G53](graphics.md#3-已解决归档) | [#76](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/76) 半屏视频遮挡评论标题。两层 BGRA 组合已在 K90 展开、滚动、收起评论复验 | 已归档 |
+| [G54](graphics.md#1-渲染与资源契约) | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) 桌面实体屏中央出现竖缝，远程画面正常 | 待定位 |
 | [G42](graphics.md#3-已解决归档) | 从桌面打开设置或 PiliPlus 后画面变白、上滑手势时变暗：已关闭 EDR 余量修复，`reuse-edroff` 轮桌面与应用帧亮度一致；恢复 EDR 的逐帧同步亮度契约见 P19 | 已归档 |
 | [G40](graphics.md#3-已解决归档) | PiliPlus 播放入口 ES3 context 失败与 media_kit 强解包闪退已修复；`g40p6` 播放、音频计数、暂停恢复和退出通过，无新增 `Runner` 崩溃 | 已归档 |
 | [G39](graphics.md#3-已解决归档) | [PiliPlus 文字与图标空白](../analysis/2026-12-14-rca-g39-impeller-binning.md)已在默认硬件分箱下修复。 | 已归档 |
@@ -66,6 +68,7 @@
 | [M1](multimedia.md) | 应用播放兼容与硬解会话恢复 | 待验收 |
 | [M2](multimedia.md) | 持续流、DMA 和后摄亮度循环已有验收。仅余前摄有效照度阶跃及停流复验 | 待验收 |
 | [M22](multimedia.md#1-当前验证) | [#72](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/72) 录像色带与细节损失。已修正码率、时间戳和 Bayer 采样，后摄 1080p 实录与解码成功，余系统相机音画同步及切摄 | 待验收 |
+| [M23](multimedia.md#1-当前验证) | [#77](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/77) 部分集数只有控件可见。10 位视频层已能显示，仍需复验故障集数 | 待定位 |
 | [M18](multimedia.md) | 切换前摄后桌面与相机进程重启 | 待验收 |
 | [M18（相机停止计数）](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启) | 工作线程退出后读取计数，双向切换与重复停止记录均通过 | 已验收 |
 | [M20](multimedia.md#3-已解决归档) | 王者荣耀大厅声音停止、开局卡死。插件 Codec 改为 4 声道后，大厅声音与训练营开局通过 | 已验收 |

@@ -139,6 +139,8 @@ W6E-2 从原驻留 `v0.3.6` loader 启动 23G90 内存载荷，应用自动更�
 
 本次临时引导后进入了对侧 Android，已恢复原槽。随后的常规重启中，安全模式测试键和自定义参数键均读回为空，见本地 `docs/analysis/local/w6g-ns/progress.log`。使用新版 loader 验证一次安全启动后再正常重启的流程仍待完成，详见[引导记录](../analysis/annibale-uefi-build.md#6-w6e-2-临时引导后进入-android2026-12-27)。
 
+W10-3 自动升级到 K90 控制 1.1（2）。「液态玻璃」使用新增样式 4，预览与锁屏指示器共用绘制代码，保留原有 0～3 的选择。真机从白色玻璃环切到新样式再恢复，大小、不透明度、颜色均未变化。恢复后的设置文件与测试前逐字节相同。局部预览见本地 `docs/analysis/local/w10-glass/` 的 `ring.png`、`glass.png` 和 `restored.png`。按压和五种配色的像素一致性由[宿主回归](../../hackios-xnu-userland/tools/tests/test-sb26-fod-styles.py)检查。
+
 ### 7.2 2026-12-27 归档验证与设备目录保护
 
 W6E-1 在 K90 上运行 `TestRealDistribution`，使用与上游清单一致的两个文件。临时目录内完成校验、解压、包数据库整理、生成 IPA、注册失败后的清理和再次导入，耗时 13.82 秒。账户数据库生成和应用注册使用测试替身。记录见本地 `docs/analysis/local/w6e-qmux/test-import.log`。
