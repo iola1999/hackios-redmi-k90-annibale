@@ -222,14 +222,37 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn(["fastboot", "-s", "xnuloader", "oem", "reboot-fastboot"], sent)
         self.assertIn(["fastboot", "-s", "xnuloader", "reboot"], sent)
 
+    def runtime_actions(self, sent):
+        actions = []
+        for argv in sent[1:]:
+            self.assertEqual(argv[:3], ["fastboot", "-s", "xnuloader"])
+            if argv[3] == "get_staged":
+                actions.append(["get_staged", Path(argv[4]).name])
+            elif argv[3] != "getvar":
+                actions.append(argv[3:])
+        return actions
+
+    def test_poweroff_usb_preserves_snapshot_without_reset(self):
+        for result, image in (("poweroff-usb 0 0", ""),
+                              ("poweroff-usb 18446744073709551615 0", "test-loader-only.img")):
+            for failed in (False, True):
+                with self.subTest(result=result, capture_failed=failed):
+                    rc, sent = self.invoke("xnuloader\tfastboot\n", runtime=True, result=result,
+                                           loader_image=image, android=True, capture_failed=failed)
+                    self.assertEqual(rc, 1)
+                    expected = [["get_staged", "poweroff-usb.log"]]
+                    if not failed:
+                        expected += [["oem", "log"], ["get_staged", "poweroff-usb-serial.log"]]
+                    self.assertEqual(self.runtime_actions(sent), expected)
+
     def test_runtime_without_quiescence_preserves_state(self):
         for terminal in ("running 0 0", "hung-held 100 1", "unknown"):
             with self.subTest(terminal=terminal):
                 rc, sent = self.invoke("xnuloader\tfastboot\n", runtime=True,
                                        result="running 0 0", stop_result=terminal)
                 self.assertEqual(rc, 1)
-                self.assertFalse(any("reboot" in argv or "reboot-fastboot" in argv for argv in sent))
-                self.assertTrue(any("get_staged" in argv for argv in sent))
+                self.assertEqual(self.runtime_actions(sent), [["oem", "stop"], ["oem", "log"],
+                                                             ["get_staged", "unresolved.log"]])
 
     def test_idle_from_the_boot_menu_is_held_and_noted(self):
         """The boot menu answers result idle while it counts down to boot boot_a by itself, at the start

@@ -24,7 +24,7 @@
 | G50 | 等待未提交的命令缓冲会丢弃工作 | 原生 Metal 的 `waitUntilCompleted`／`waitUntilScheduled` 会阻塞到缓冲提交并达到相应状态。旧实现把未提交缓冲直接标为完成，之后的 `commit` 提前返回，工作和完成回调一并丢失；`waitUntilScheduled` 是空实现。12 月 25 日已改为等待缓冲的实际阶段，删除未提交分支。宿主覆盖提交前等待、先提交后等待、失败与超时缓冲，恢复旧行为的两个变异均被测试拦截。K90 上的触发应用未核实，上游的场景是天气应用进入后台。 | 真机反复让天气进出后台，画面和主线程正常；日志中 `a thread waits for a command buffer that is not committed yet` 说明该进程走到了这条路径。 | [NativeMetal 核查 §6.2](../analysis/2026-12-25-unixnu-nativemetal.md#62-对未提交的命令缓冲等待会丢弃工作g50) |
 | G51 | 半屏播放时视频和应用控件同时白闪 | 按连接保留未更新的图层后，抖音半屏滚动样本的短黑段从 195 降到 0。自建应用在滚动时保留视频和两个固定标记 | 复验红果半屏滚动及收藏按钮，核对控件正常隐藏时无残影。日常闪烁另按场景对齐提交、锁存和画面 | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70#issuecomment-8118354047) · [实测与对照](../analysis/2026-10-28-iomfb-selector-names.md#10-g51-半屏视频白闪与-swapend2026-12-27) |
 | G52 | 通知中心长按进入编辑锁屏时黑屏 | 切换器上下文匹配，宿主在模型树和展示树均有有效区域。中心卡片具有可见内容引用，送显前下区仍为黑色 | 核对卡片实际绘制结果与窗口服务器全屏合成。复验打开、切换、保存和退出 | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) · [同次录制与宿主查询](../analysis/2026-10-31-mercury-wallpaper.md#1013-中心卡片与宿主同窗检查w11) |
-| G54 | 桌面实体屏中央竖缝 | 远程查看和投屏未见。默认桌面双管线的横向取样坐标连续 | 固定亮度对照四组输入几何，外部拍摄核对接缝是否随横向缩放出现 | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) · [面板测试](../analysis/2026-12-01-rca-s7-dpu-scale-vsync.md#10-桌面实体屏中央竖缝782026-12-27) |
+| G54 | 跨应用实体屏中央竖缝 | 远程查看和投屏未见。已修正奇数源宽缺列，日常 1206 宽的取样坐标未变 | 固定亮度对照四组输入几何，外部拍摄核对接缝是否随横向缩放出现 | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) · [面板测试](../analysis/2026-12-01-rca-s7-dpu-scale-vsync.md#10-跨应用实体屏中央竖缝782026-12-27) |
 
 ## 2. 显示完成与性能
 

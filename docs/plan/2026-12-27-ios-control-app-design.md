@@ -10,7 +10,7 @@
 - **持久化存储与 NVRAM 分区边界**：`darwin_var`（可写 APFS 数据卷，挂载在 `/private/var`）与 `darwin_nvram`（32 MiB 独立分区）均已跨重启持久化。根据[持久化 NVRAM 分析](../analysis/2026-11-16-persistent-nvram.md)及 `xnuloader/loader_04_fault_payload_nvram.inc`，`IODTNVRAM` 占用 `darwin_nvram` 的 `[0x0000, 0x4000)` 双 8 KiB CHRP bank，loader 的一次性 Fastboot 标记 `ANNFAST1` 占用 `[0x4000, 0x5000)`，后续一键切回 Android 标记 `ANNBNXT1` 预留 `[0x5000, 0x6000)`，panic 日志在 `16 MiB` 处；向 `IODTNVRAM` 写入普通键值不会与这些区域冲突。
 - **启动参数覆盖现状与两层落地路径**：实测 `xnuloader/loader_05_layout_run_kernel.inc`（第 715～845 行）与 `xnu26/patches/92-pexpert%gen%bootargs.c.patch` 发现，`xnuloader` 目前已读出 `darwin_nvram` 并注入 `/chosen/nvram-proxy-data`，但尚未把 NVRAM 中的自定义参数合并进内核 `commandLine`。因此系统设置天然分为两层：运行时设置通过 `/private/var/annibale-settings/settings.plist` 持久化，由 root LaunchDaemon 立即生效并在每次开机自动重放；仅在内核早期初始化消费的启动参数则写入白名单化的 NVRAM 变量 `annibale-boot-args`，在 Phase 2 为 `xnuloader` 补齐受控白名单读取器后即可原生跨重启生效。
 - **显示灵动岛与双管合成契约**：实测 `MiniFramebufferIsland.h`、`MiniFramebufferRows.inc` 与 `MiniFramebufferDirect.inc`，K90 在 `1206x2622` 逻辑分辨率上的出厂静息岛坐标为 `x=415, y=44, w=376, h=107, radius=53.5`（对应 `42+2` 顶缩进与 `152-1` 底缩进）。在 `fb_direct=1` 路径下，硬件遮罩位图映射到 `FBD_IOVA_ISLAND`（`0x7fe00000..0x80000000`，总窗口 2 MiB）并由 `vig2`/`vig3` 叠加在左右 LM 接缝（`seam=578` 面板像素）两侧。运行时调整位置与尺寸必须限制在安全盒内，并在单侧越过接缝或关闭时正确卸载／单管编程。
-- **Touch ID 屏下提示契约**。`inject_sb26_fod.c` 在 `SBStatusBarWindow.layer` 上绘制指纹提示，`com.annibale.fp.hud` 通知驱动状态 `0/1/2`。四种样式共用 `sb26_refresh_fod_target()`，隐藏提示时仍向内核上报 `kern.annibale.fp_lock_target`。
+- **Touch ID 屏下提示契约**。`inject_sb26_fod.c` 在 `SBStatusBarWindow.layer` 上绘制指纹提示，`com.annibale.fp.hud` 通知驱动状态 `0/1/2`。五种样式共用 `sb26_refresh_fod_target()`，隐藏提示时仍向内核上报 `kern.annibale.fp_lock_target`。
 
 ## 2. 总体架构与特权安全 IPC
 
@@ -82,12 +82,12 @@ flowchart LR
 
 | 键名 | UI 展示 | 类型与范围 | 默认值 | 落地通道 | 跨重启 |
 |---|---|---|---|---|---|
-| `fod_style` | 指示器视觉样式 | 枚举 `0` 经典指纹纹路 / `1` 极简液态玻璃环 / `2` 柔光定位点 / `3` 隐藏 | `1` | `notifyd` `com.annibale.fod.style` | 是 |
+| `fod_style` | 指示器视觉样式 | 枚举 `0` 经典指纹纹路 / `1` 极简液态玻璃环 / `2` 柔光定位点 / `3` 隐藏 / `4` 液态玻璃 | `4` | `notifyd` `com.annibale.fod.style` | 是 |
 | `fod_scale_pct` | 指示器缩放 | 整数 `70 .. 140`（步进 5%） | `100` | `notifyd` `com.annibale.fod.style` | 是 |
 | `fod_opacity_pct` | 指示器不透明度 | 整数 `20 .. 100`（步进 5%） | `100` | `notifyd` `com.annibale.fod.style` | 是 |
 | `fod_color_preset` | 强调色 | 枚举 `0` 超声波青 / `1` 纯白 / `2` 系统蓝 / `3` 翠绿 / `4` 琥珀 | `1` | `notifyd` `com.annibale.fod.style` | 是 |
 
-新配置和恢复默认使用白色极简液态玻璃环。旧版保存设置时会写入全部持久项，无法从 `0/0` 区分默认值与手动选择的经典指纹纹路和超声波青。升级保留已保存的有效值，缺项或越界时仅恢复对应项。
+新配置和恢复默认使用白色「液态玻璃」。旧版保存设置时会写入全部持久项，无法从 `0/0` 区分默认值与手动选择的经典指纹纹路和超声波青。升级保留已保存的有效值，缺项或越界时仅恢复对应项。
 
 首页搜索同时匹配分组、设置标题、说明、键名和枚举选项。输入「电源」或「玻璃环」可直接进入相应页面。
 
@@ -138,21 +138,22 @@ flowchart LR
   - 当 `r >= min(w, h) / 2`（包括默认值 `54` 对应 `h=107`）时，内核将半径精确钳位为 `min(w, h) * FB_ISLAND_Q / 2`，与原厂 `fb_island_capsule_of()` 的 `53.5 px` 胶囊逐像素一致。
 - **双 LM 接缝适配**：`fb_direct=1` 路径按 `left`、`right` 与 `seam`（578 面板像素）的关系自动选择双管（跨接缝用 `vig2`+`vig3`）或单管（完全位于左侧仅启 `vig2`，完全位于右侧仅启 `vig3`）；重编程前先等待当前帧锁存并同步刷新全屏脏标记。
 
-## 5. Touch ID 屏下提示 4 套样式与即时同步
+## 5. Touch ID 屏下提示 5 套样式与即时同步
 
 Touch ID 视觉样式由 `annibale-settingsd` 编码为一个 64 位无符号状态字，经 Darwin `notifyd` 通道 `com.annibale.fod.style` 即时广播给 SpringBoard 的 `inject_sb26_fod.c`，零磁盘轮询、毫秒级生效。
 
 - **64 位紧凑编码 ABI**（定义在 `annibale_settings_core.h`）：
-  - `bits [0..3]` 的版本魔数为 `0x5`。读到未初始化或格式错误的值时，SpringBoard 使用白色极简液态玻璃环，缩放与不透明度均为 100%。
-  - `bits [4..7]`：`style`（`0` 经典指纹纹路 / `1` 极简液态玻璃环 / `2` 柔光定位点 / `3` 隐藏）。
+  - `bits [0..3]` 的版本魔数为 `0x5`。读到未初始化或格式错误的值时，SpringBoard 使用白色「液态玻璃」，缩放与不透明度均为 100%。
+  - `bits [4..7]`：`style`（`0` 经典指纹纹路 / `1` 极简液态玻璃环 / `2` 柔光定位点 / `3` 隐藏 / `4` 液态玻璃）。
   - `bits [8..15]`：`scale_pct`（钳位 `70..140`）。
   - `bits [16..23]`：`opacity_pct`（钳位 `20..100`）。
   - `bits [24..27]`：`color_preset`（`0` 超声波青 / `1` 纯白 / `2` 系统蓝 / `3` 翠绿 / `4` 琥珀）。
-- **4 套独立视觉设计**（共享核心路径与调色板定义在 `annibale_fod_render.h`，App 交互预览与 SpringBoard 使用同一套几何与配色）：
+- **5 套独立视觉设计**（共享核心路径与调色板定义在 `annibale_fod_render.h`，App 交互预览与 SpringBoard 使用同一套几何与配色）：
   1. **经典指纹纹路（Classic Fingerprint Glyph）**：保留 K90 当前 Scheme B 识别度，包含 7 段同心椭圆指纹脊线、半透明光晕底盘与按压加速扩散的超声波脉冲环。
   2. **极简液态玻璃环（Minimal Ring / Liquid Glass）**：贴合 iOS 26 视觉语言，由高对比外镜面描边、低饱和玻璃内填充与细腻内同心环组成，按压时以平滑呼吸缩放与高光环反馈，无复杂脊线。
   3. **柔光定位点（Soft Halo Dot）**：低视觉干扰方案，以 14 pt 柔和中心光点配双层羽化外光环指示超声波传感器圆心，在浅色与深色壁纸上均不突兀。
   4. **隐藏（Hidden / Off）**：隐藏全部视觉子图层并停止脉冲动画，但 `sb26_refresh_fod_target()` 仍依据 `com.annibale.fp.hud` 与 `SBLockScreenManager` 正常上报 `kern.annibale.fp_lock_target=1`，保证盲按指纹解锁功能完全可用。
+  5. **液态玻璃**使用透明中心、细亮边与弧形高光模拟玻璃质感。按压时增强高光。默认状态字为 `0x01646445`，对应纯白、大小 100%、不透明度 100%。
 
 ## 6. 启动参数持久化与防变砖护栏
 
@@ -190,5 +191,5 @@ W6G 的宿主测试从 44 项设置中选择了 190 次搜索结果。按「电�
 - 安装并启动 `AnnibaleControl.app`，截取首页与实时电池／充电状态卡片截图，确认 UI 无截断、无开发文案泄漏。
 - 在「性能悬浮窗」切换模式和显示内容，确认恢复默认保留当前模式。在「电源」切换 `battery_only`，核对电池电流与重启后恢复充电。
 - 在 Dynamic Island 页实时拖动 X / Y / W / H / R 与开关并点击「恢复出厂默认」，通过 `oem screenshot` 验证面板遮罩即时移动、关闭与精准复位至 `415,44,376,107,54`。
-- 在 Touch ID 页依次切换 4 套视觉样式并截取 App 预览与锁屏实景截图；验证 Hidden 样式下锁屏隐藏图标但指纹解锁仍正常触发。
+- 在 Touch ID 页依次切换 5 套视觉样式，对照应用预览与锁屏显示。选择「隐藏图标」后验证指纹解锁。
 - 修改至少一项运行时持久化项与一项安全启动参数后执行 `oem stop` 重启，验证开机后 `settings.plist` 与 `annibale-boot-args` 生效，最后执行「恢复全部出厂默认」并确认所有项恢复基线、NVRAM 覆盖清空。

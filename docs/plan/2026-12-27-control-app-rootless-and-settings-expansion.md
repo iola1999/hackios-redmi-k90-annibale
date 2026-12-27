@@ -17,7 +17,7 @@
 ### 2.1 存储布局与激活切换
 
 - 软件包、包数据库和相关配置保存在 `/private/var/annibale-jb/procursus`，随 APFS 数据卷跨重启和固件更新保留。
-- `annibale-settingsd` 仅在正常启动且用户已开启时维护 `/private/var/jb` 到持久化目录的链接。已有实体目录或其他链接时，界面显示目录已占用，服务拒绝接管。
+- `annibale-settingsd` 仅在正常启动且用户已开启时维护 `/private/var/jb` 到持久化目录的链接。已有文件或其他链接时保留原内容。空目录和可备份的旧目录按第 7.2 节分别处理。
 - 控制应用和服务分开检查。控制应用在下载前核对可用状态，服务按请求方身份和实时文件状态复核。明确清除时，只有安装记录与现有容器路径、程序摘要相符才会移除 Sileo。
 
 ### 2.2 官方输入与安装过程
@@ -102,7 +102,7 @@ flowchart TD
 | **显示与图形**：灵动岛遮罩、性能悬浮窗、静止节能、帧时序、GPU 调频与目标 | **已在 `AnnibaleControl` 实现** | 保持 | 已有 `fb_island`、`fb_island_rect`、`fb_overlay`（0/1/2）、`fb_still`、`fb_frameinfo`、`adreno8_governor`、`gpu_target` |
 | 原彩与夜览、帧时序、应用启动提速 | 运行时开关已接入设置目录 | P4 | `fb_pcc`、`fb_framephase`、`launch_boost` 均开放已实测的 `0/1`，开机默认关闭 |
 | **显示与图形**：界面缩放 / 沉浸模式 / Vulkan 驱动切换 / 渲染画质降级 | — | **不适用（N/A）** | K90 走原生 `1206×2622` 120 Hz 直扫与单一 Mesa `ir3` 后端，无 Android 窗口缩放或 Turnip/PanVK 切换 |
-| **导航与输入**：Touch ID 屏下 4 套样式、缩放、透明度与配色 | **已在 `AnnibaleControl` 实现** | 保持 | 经 `notifyd` `com.annibale.fod.style` 即时同步至 `inject_sb26_fod.c` |
+| **导航与输入**：Touch ID 屏下 5 套样式、缩放、透明度与配色 | **已在 `AnnibaleControl` 实现** | 保持 | 经 `notifyd` `com.annibale.fod.style` 即时同步至 `inject_sb26_fod.c` |
 | **导航与输入**：悬浮球 / 快捷动作 / 画中画 / Android 导航栏 / Mac 触摸板 | — | **不适用（N/A）** | iOS 原生手势与辅助触控已由系统提供，无 Android 宿主机叠加层 |
 | **应用与文件**：内置控制应用自动安装、离线 IPA 静态预检 | **已实现（`tools/ipa-preflight.py` + `annibale_builtin_app`）** | **可选低优先级（阶段 P4）** | 机内已有 `TrollStore.app`；后续可按需在控制应用增加「本地 IPA 预检」只读核验入口，不重复造安装器 |
 | **应用与文件**：剪贴板桥接 / 共享 Android 目录 / Mac DMG 提取 | 双系统文件交换见 [k90prep 设计](2026-12-27-k90prep-companion-and-dualboot-share.md) | **单列独立项** | 裸机无并发 Android 宿主，跨系统文件互通归入独立的 `darwin_share` + `NSFileProviderExtension` 规划 |
@@ -141,11 +141,17 @@ W6E-2 从原驻留 `v0.3.6` loader 启动 23G90 内存载荷，应用自动更�
 
 W10-3 自动升级到 K90 控制 1.1（2）。「液态玻璃」使用新增样式 4，预览与锁屏指示器共用绘制代码，保留原有 0～3 的选择。真机从白色玻璃环切到新样式再恢复，大小、不透明度、颜色均未变化。恢复后的设置文件与测试前逐字节相同。局部预览见本地 `docs/analysis/local/w10-glass/` 的 `ring.png`、`glass.png` 和 `restored.png`。按压和五种配色的像素一致性由[宿主回归](../../hackios-xnu-userland/tools/tests/test-sb26-fod-styles.py)检查。
 
+W12-1 从 1.1（2）自动升级到 1.2（3），一次成功。升级前已使用样式 4、纯白、大小及不透明度 100%，升级后配置文件逐字节一致。缺省和重置使用样式 4，保留旧编号的测试见[设置回归](../../hackios-xnu-userland/tools/tests/test-annibale-settings.py)。
+
 ### 7.2 2026-12-27 归档验证与设备目录保护
 
 W6E-1 在 K90 上运行 `TestRealDistribution`，使用与上游清单一致的两个文件。临时目录内完成校验、解压、包数据库整理、生成 IPA、注册失败后的清理和再次导入，耗时 13.82 秒。账户数据库生成和应用注册使用测试替身。记录见本地 `docs/analysis/local/w6e-qmux/test-import.log`。
 
-设备已有非空的 `/private/var/jb` 实体目录，未发现可识别的软件包数据库和 Sileo 应用。未迁移、替换或删除该目录。正式安装、打开 Sileo、更新软件源以及安装普通包仍需独立的空前缀或用户确认的目录处理方案。
+K90 上的 `/private/var/jb` 是非空实体目录，顶层只有 `usr`、`etc` 和 `var`。抽查六处共 24 项，至少 18 项为非目录条目。其中 22 项的名称和类型与 [2026-11-23 临时调试工具清单](../progress/2026-11-23-ssh-over-wifi.md)相符，另两项来源未明。未发现可识别的包数据库、Sileo 或该路径下的挂载点。只读统计见本地 `docs/analysis/local/w12-directory/`，未读取文件内容，无法据此确认创建者。
+
+[目录检查](../../hackios-xnu-userland/userland/src/apps/annibale_directory.inc)只在用户明确确认安装后尝试用 `rmdir` 移除受信任的空目录。含扩展属性的目录仍按已有内容保护。符合旧布局且无包管理记录的目录可由用户单独确认备份。服务在同一卷上以排他方式重命名，记录目录的 inode，备份与软件包目录相互独立。恢复时再次检查标记、原位置和安装状态。已有链接、未知布局、挂载点或权限不符时保留原状。
+
+真机界面同时显示「目录已占用」和「备份旧目录」，见本地 `docs/analysis/local/w12-control/directory.json`。未点击确认，原目录保持不变。备份、恢复、目标已占用及清除后保留备份均用宿主临时目录验证。正式安装、打开 Sileo、更新软件源和安装普通包仍需独立的空前缀。
 
 普通构建即使发现本地旧版软件包目录，也不将其复制进镜像。只有显式选用 `jobs/rc.jobs.sileo` 且有对应输入时，完整构建才带入这棵目录树。完整构建仅复用上次成功生成的普通镜像，专用任务或构建失败后会重新生成。启动时遇到已有目录、文件、符号链接或无法确认入口为空时，保留原内容。旧版临时卷挂载或链接失败即停止处理该目录。
 

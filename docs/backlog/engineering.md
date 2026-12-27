@@ -6,8 +6,7 @@
 
 | 编号 | 事项 | 状态 | 下一步与验收条件 | 来源 |
 |---|---|---|---|---|
-| ENG-01 | 正式 Release 的干净克隆验证 | `v0.2.4` 至 `v0.2.8` 均已完成对应发布流程。`v0.2.8` 新克隆八步构建、宿主回归、macOS `assemble.py` 及刷入 `boot_a` 开机解锁至桌面均通过（`assemble.py` 与 `localfiles.py` 同 `v0.2.7`，按清单跳过 Linux 合成复跑） | 下次按实际候选版本核对四仓输入、构建和发布产物，记录该版真机验证范围 | [开发指南](../development.md#10-生成-release) · [发布清单](../plan/release-checklist.md#9-历次发版遇到的问题) · [v0.2.8 真机与构建记录](../progress/2026-12-09-release-v0.2.8.md) |
-| ENG-02 | adreno8 与 ir3 的外部输入对照测试 | 12 月 5 日核对 22 个 Adreno 输入，13 项驱动对照全部成功；Mesa 26.2.5 的 IR3 对照单独复跑成功。 | 本版本宿主对照已完成。 | [输入与验证范围](../analysis/2026-12-01-rca-eng02-adreno8-external-inputs.md#6-12-月-5-日复跑) |
+| ENG-01 | 正式 Release 的干净克隆验证 | `v0.3.6` 在独立干净克隆中完成构建，复用 IPSW 提取结果与源码包。macOS 合成的根盘和通用引导镜像与发布参考逐字节一致，设备专用镜像已在 K90 上启动并通过真机检查 | 下次按实际候选版本核对四仓输入、构建和发布产物，记录该版真机验证范围 | [开发指南](../development.md#10-生成-release) · [发布清单](../plan/release-checklist.md#9-历次发版遇到的问题) · [v0.3.6 发布与真机验证](../progress/2026-12-27-release-v0.3.6.md) |
 | ENG-21 | Wi-Fi 下的 SSH 调试 | 11-23 `tgl40` 验证运行期落盘（`oem push` + `annsh pull` 写入 `/var/jb`，sshd、zsh、sftp 均实测可用）；持久化需装进 UFS 系统镜像再刷机一次或每次开机脚本化落盘 | 按需补齐 `zsh/zle` 模块并决定是否编入后续系统盘或 `rc.jobs` 脚本；SSH 仍依赖 iOS 网络栈，不作恢复通道 | [SSH 真机验证记录](../progress/2026-11-23-ssh-over-wifi.md)、[USB 与调试方式核查 §4](../analysis/2026-11-12-usb-debugging.md#4-现有调试方式的可用范围)、[12 月复核](../analysis/2026-12-01-rca-eng21-ssh-wifi.md) |
 | ENG-28 | K90 启动内存窗口按本机容量分配 | 默认请求 13 GiB，USB 运行器可接收较小的有效窗口。16 GB 样机通过 USB 与独立启动、多应用交互和有界内存压力测试 | 在 12 GB 真机记录 UEFI 最大连续区、独立启动的实际窗口与日常操作结果 | [实测与契约](../analysis/2026-12-10-k90-memory-window.md) · [GitHub #11](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/11) |
 | ENG-29 | K90 临时引导与槽位状态 | 开发镜像临时引导后进入对侧 Android，原槽已恢复。宿主已验证头部准入、同轮重复发送保护和 GPT 快照 | 对照真实 LK 与新版 loader 的槽位读数，确认指定镜像只下发一次、引导身份正确及后续常规启动正常 | [#75](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/75) · [现场记录](../analysis/annibale-uefi-build.md#6-w6e-2-临时引导后进入-android2026-12-27) |
@@ -45,6 +44,7 @@
 
 | 编号 | 事项 | 解决结论与验证范围 | 来源 |
 |---|---|---|---|
+| ENG-02 | Adreno 与 IR3 的外部输入对照测试 | 12 月 5 日补齐 22 个 Adreno 输入，13 项驱动对照全部成功。Mesa 26.2.5 的 IR3 对照单独复跑成功。 | [输入与验证范围](../analysis/2026-12-01-rca-eng02-adreno8-external-inputs.md#6-12-月-5-日复跑) |
 | ENG-27 | 构建目录迁移后内核代码段不同 | 旧编译输入引用原源码路径。默认目录已按来源重建，四种构建结果逐字节一致，新内核通过 K90 桌面和设置检查。启动重启另记 S31。 | [构建核对](../analysis/2026-12-01-rca-g28-camera-gpu-tail.md#20-eng-27-内核构建目录迁移后的对照) |
 | ENG-26 | 截图解码失败后原图被删除 | 复测同名旧图和截断原图，脚本返回失败并保留两个输入。换上完整原图后，RGB 导出、单图拼图和正常清理均成功。 | [回归用例](../../tools/k90auto/tests/test-shotraw.py) · [历史截图复算](../analysis/2026-12-01-rca-g31-safari-alpha-grid.md#14-原始帧与-rgb-导出复核) |
 | ENG-09 | 材质样本的原生 Metal 与 A830 像素对照 | 日常驱动通过 40/40 项。新增非方形纹理、边缘寻址及线性与最近邻切换，升级 Mesa 后复跑。 | [材质回归](../analysis/2026-12-01-rca-eng09-material-regress.md) · [日常载荷对照](../analysis/2026-12-01-rca-g2-fbfetch.md#14-日常驱动的单级线性采样修复) |

@@ -172,7 +172,9 @@ def converge_runtime():
             return idle()
     terminal=r"(?:returned|returned-held|hung|hung-held)(?: [0-9a-fA-F]+ 0)?"
     name=state.split()[0]
-    if not re.fullmatch(terminal,state):
+    can_reset=re.fullmatch(terminal,state) is not None
+    # poweroff-usb retains the kernel log but does not establish quiescence.
+    if not can_reset and not re.fullmatch(r"poweroff-usb(?: [0-9a-fA-F]+ 0)?",state):
         call(pre+["oem","log"],8,False)
         call(pre+["get_staged",str(base/"unresolved.log")],40,False)
         raise AssertionError("kernel did not reach a supported quiescent state; reset not sent")
@@ -180,6 +182,8 @@ def converge_runtime():
     call(pre+["get_staged",str(base/(name+".log"))],40)
     call(pre+["oem","log"],8)
     call(pre+["get_staged",str(base/(name+"-serial.log"))],40)
+    if not can_reset:
+        raise AssertionError("poweroff-usb logs saved without resetting the loader")
     assert re.fullmatch(terminal,value(call(pre+["getvar","result"]),"result")),"kernel state changed before reset"
     if loader_image:
         assert configured,"runtime recovery with LOADER_IMAGE requires ANDROID_SERIAL"

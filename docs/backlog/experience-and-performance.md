@@ -22,7 +22,7 @@
 | [G51](graphics.md#1-渲染与资源契约) | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70) 已修正差分提交丢层，抖音半屏和全屏复测通过。余红果控件与视频同时消失、正常隐藏及日常场景复验 | 待验收 |
 | [G52](graphics.md#1-渲染与资源契约) | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 通知中心长按后切换器已就绪，显示内容仍为黑色，上滑可恢复 | 待定位 |
 | [G53](graphics.md#3-已解决归档) | [#76](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/76) 半屏视频遮挡评论标题。两层 BGRA 组合已在 K90 展开、滚动、收起评论复验 | 已归档 |
-| [G54](graphics.md#1-渲染与资源契约) | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) 桌面实体屏中央出现竖缝，远程画面正常 | 待定位 |
+| [G54](graphics.md#1-渲染与资源契约) | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) 实体屏跨应用可见中央竖缝，远程画面正常 | 待定位 |
 | [G42](graphics.md#3-已解决归档) | 从桌面打开设置或 PiliPlus 后画面变白、上滑手势时变暗：已关闭 EDR 余量修复，`reuse-edroff` 轮桌面与应用帧亮度一致；恢复 EDR 的逐帧同步亮度契约见 P19 | 已归档 |
 | [G40](graphics.md#3-已解决归档) | PiliPlus 播放入口 ES3 context 失败与 media_kit 强解包闪退已修复；`g40p6` 播放、音频计数、暂停恢复和退出通过，无新增 `Runner` 崩溃 | 已归档 |
 | [G39](graphics.md#3-已解决归档) | [PiliPlus 文字与图标空白](../analysis/2026-12-14-rca-g39-impeller-binning.md)已在默认硬件分箱下修复。 | 已归档 |
@@ -68,7 +68,7 @@
 | [M1](multimedia.md) | 应用播放兼容与硬解会话恢复 | 待验收 |
 | [M2](multimedia.md) | 持续流、DMA 和后摄亮度循环已有验收。仅余前摄有效照度阶跃及停流复验 | 待验收 |
 | [M22](multimedia.md#1-当前验证) | [#72](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/72) 录像色带与细节损失。已修正码率、时间戳和 Bayer 采样，后摄 1080p 实录与解码成功，余系统相机音画同步及切摄 | 待验收 |
-| [M23](multimedia.md#1-当前验证) | [#77](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/77) 部分集数只有控件可见。10 位视频层已能显示，仍需复验故障集数 | 待定位 |
+| [M23](multimedia.md#1-当前验证) | [#77](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/77) 部分集数只有控件可见。已修正 10 位图层显示和解码会话误用，仍需复验故障集数 | 待定位 |
 | [M18](multimedia.md) | 切换前摄后桌面与相机进程重启 | 待验收 |
 | [M18（相机停止计数）](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启) | 工作线程退出后读取计数，双向切换与重复停止记录均通过 | 已验收 |
 | [M20](multimedia.md#3-已解决归档) | 王者荣耀大厅声音停止、开局卡死。插件 Codec 改为 4 声道后，大厅声音与训练营开局通过 | 已验收 |
@@ -129,7 +129,7 @@
 | [P33](platform.md) | 亮屏黑屏与拔线复位：[#63](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/63) 已关闭，Wave 3 合入暗拍控制台合并（`5711ac76`）与 CTL 限流（`34c85ad7`），三次唤醒与 USB 休眠通过，余拔线 30 分钟长测与 `#62` 锁超时核对 | 待验收 |
 | [P34](platform.md#3-已解决归档) | 红外遥控默认启用（`817bbefa`），配套 `AnnibaleRemote` 与 `irtool` 已实机控制小米电视与移动机顶盒 | 已归档 |
 | [P35](platform.md) | `/dev/annibale-nfc`（`0c10650e`）、`nfctool read` N2（`b5b64c4`）、`ce-start` HCI 过滤（`c2adfb36`，K90 验证）与 `ce-stop` 后 `IO_ERROR` 根因修复（`c135d772`／`b69b78a`）已合入；余 `ce-stop` 后读卡回归与实体门禁刷卡 | 待验收 |
-| [P25](platform.md) | 开机后插线连接 loader：Wave 5 Track I11（`97519a4c`）已接入 `loader_06d_usb_hotplug.inc`，待实机不插线开机与返回 loader 首次插线验证 | 待验收 |
+| [P25](platform.md) | I11 已接入 `loader_06d_usb_hotplug.inc`（`97519a4c`）并核对运行计数。仍需分别验证不插线开机进入 iOS 后和返回 loader 后的首次插线连接。[外接 HID](../plan/2026-12-27-external-hid-peripherals-design.md#5-与-s8-usb-主机和-p5-蓝牙的分阶段对接)已完成 Phase 0 宿主验证，传输、动态注册与反馈待接入 | 待验收 |
 | [P26](platform.md) | CarPlay 无线车辆搜索与 Wave 5 Track I3 原生 `H264H7.videoencoder`／`ftvc`（`1a5a106`）已合入，待独立接收端验证配对、iAP2 与交互 | 待验收 |
 
 ## 4. 系统、存储与应用
@@ -150,7 +150,7 @@
 | [S11](system.md) | 后台服务剩余尾项：Wave 5 Track I6 合入无 SEP 守护进程屏蔽、非 iOS 变体过滤与 `com.apple.jetsamproperties.V57.plist`（`511afbd`／`611c3e4`／`81862b1`），余 `mediaanalysisd` 与 `bluetoothd` 观察 | 待验收 |
 | [S12](system.md#3-已解决归档) | `input26-service` 属性并发修复加 `libannibale-mescal.dylib` 20 字节 `SHA-1` 摘要转发内置 `sapd`（默认开启），K90 桌面天气小组件冷启动显示与主程序搜新城市即时返回均验收通过，见 [S12 设计](../plan/2026-12-20-s12-mescal-forwarding-design.md#11-天气签名本机化方案已定进程内就地改写) | 已归档 |
 | [S17](system.md) | 已核对 JIT 相关内核行为，等明确需验收的 LiveContainer 版本与应用 | 条件待办 |
-| [S18](system.md) | `/private/var` 已由 APFS 接管。K90 已核对普通删除和替换后的文件内容与链接数；K90 写代数实测全为 0，原生参照、E5RT 缓存及回收待核 | 待验收 |
+| [S18](system.md) | `/private/var` 已由 APFS 接管。K90 已核对普通删除和替换后的文件内容与链接数。写入代数已实现并通过宿主对照，仍需在新版 K90 上经 VFS 复测，并核对原生行为、E5RT 缓存和回收 | 待验收 |
 | [S19](system.md) | [#8](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/8) 已关闭：Wave 3 合入 `PL0VCTEN`（`b5e6e17c`）与 `el0_timer` ABI 探针（`de66740`），保留 24 MHz 换算契约 | 条件待办 |
 | [S21](system.md) | 应用商店式安装入口 | 待验收 |
 | [S11（`batteryintelligenced`）](system.md) | `TimeAtHighSoc` 崩溃已修。`b5r85` 跨原崩溃窗口，`b5r86` 回归稳定 | 已归档 |
@@ -180,6 +180,7 @@
 
 | 编号 | 问题与下一项验收 | 来源 | 状态 |
 | --- | --- | --- | --- |
+| [#79](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/79) | 保留原数据升级后，首启读卡正常、指纹录入失败，重启后指纹恢复、蜂窝无信号。按两次启动分开核对服务就绪、读卡和驻网。另比对通知中心与锁屏密码页帧间隔、TrollStore 启动退出、Siri 请求失败及日历和时钟图标短时半透明 | [反馈补充](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/79#issuecomment-8124482519) | 待定位 |
 | X1 | 充电振动手感，按 P2 保留机械振幅、谐振与用户听感验收 | [RCA 复核](../analysis/2026-12-02-rca-review.md) | 待验收 |
 | NET-APP | Safari 实际测试页初开及两次刷新均返回 HTTP 200 并渲染，原网络故障判断已排除 | [批 N](../progress/2026-12-02-batch-n-results.md#1-safari-实际刷新的页面) | 已归档 |
 | X2 | 小文件归档提速、200 MiB 分段计时、ARM64 硬件 CRC-32 与 Data 卷重启持久化已验；用户态 `707e95f` 与 `rsh.py` 自适应轮询将 `pull` 由 7.230 降至 4.636 s、有效吞吐升至 15.606～15.849 MB/s。`xnuloader` 现运行在 USB 2.0 高速（单 `push` 31.24 MB/s），端到端达 30 MB/s 需 USB 3.0 链路或 `S8` | [批 29 小文件](../progress/2026-11-29-batch29-results.md#128-推送工具与关机原因) · [突发轮询与 USB 2.0 边界](../analysis/2026-12-01-rca-x2-push-throughput.md#10-突发轮询提速与-usb-20-链路边界) | 待验收 |

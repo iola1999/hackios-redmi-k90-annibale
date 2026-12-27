@@ -24,6 +24,7 @@ SOURCES = [
     "userland/src/apps/annibale_builtin_app.h",
     "userland/src/apps/annibale_builtin_app.c",
     "userland/src/apps/annibale_safemode.h",
+    "userland/src/apps/annibale_directory.inc",
     "userland/src/apps/annibale_safemode.c",
     "userland/src/apps/annibale_settingsd_ext.inc",
     "userland/src/apps/annibale_settingsd_packages.inc",

@@ -41,7 +41,7 @@ W6D 真机已验证启用 IPA 时的 MPSS 停机、重新启动和双环重建�
 | 无卡待机持续搜索（GH `#5`） | ✅ 通过/已完成 | TZ waitq 争用导致 `PAS_AUTH_AND_RESET` 失败，已由 `annibale_scm_waitq.inc` 修复（P13 §9.26），GH `#5` 已于 12 月 24 日关闭。 |
 | RPMB 248 帧与联通单卡（GH `#20`） | ✅ 通过/已完成 | `c8102945`（v0.3.4）与 `ec1eecce` 修复，GH `#20` 与 `#18` 已于 12 月 24 日关闭。 |
 | IPA Q6 EE1 停机与 MPSS SSR | 🔍 未验证/待确认 | [W6D 实测](../analysis/2026-12-27-wave3-cellular-p66-ipa-audit.md#77-w6d-带-ipa-的停机和重启2026-12-27)已验证 A1 停机及 A2 的 MPSS、IPA 和 LOC 恢复。[W6E-1](../analysis/2026-12-27-wave3-cellular-p66-ipa-audit.md#79-w6e-1-qmux-恢复与射频状态2026-12-27)已确认客户端重建，DMS 恢复和实卡业务仍需验证。 |
-| 设置「4G」开关无效（GH `#7` 项 1） | ✅ 通过/已完成（代码已入库，实卡待复测） | `a3147b27` 已合入分订阅 `TLV 0xa5 -> 0x11+0x2e` 与 bit 6 掩码并通过 24 项 mutation 宿主测试，待实卡复测，见 §7.1。 |
+| 设置「4G」开关无效（GH `#7` 项 1） | 🔍 未验证/待确认（实卡切换） | `a3147b27` 首次按订阅处理 5G 偏好，当轮通过 24 项宿主变异检查。`280cbe9b` 修正制式掩码、消息字段和注册后补发，现行实现见 §7.1，实卡验收见 §10.2 批次 B。 |
 | 状态栏 LTE 与 4G 标签（GH `#7` 项 2） | 🔍 未验证/待确认 | 23G90 `CommCenter` 与四大国行 CarrierBundle 已确认原生读 `DataIndicatorOverrideForLTE=4G`，待 LTE 驻网实测确认，见 §7.2。 |
 | `libannibale-bb.dylib` 项 3（`SMS/TransportFallback`） | ✅ 通过/已完成（代码已入库） | `b5b64c4` 已移除 CommCenter 从未读取的 `IMSConfig/SMS/TransportFallback` 并同步 P13 §9.27，见 §8。 |
 | 来电无响应（GH `#66` 基带与休眠侧） | 🔍 未验证/待确认 | 区分 v0.3.5 息屏 SS3 唤醒缺失与 v0.3.4/v0.3.5 首次通话后 100% 复现两类根因，见 §9.2。 |
@@ -157,21 +157,23 @@ GSI MMIO 相对 `IPA_PHYS`（`0x03e00000`）或已映射的 `ipa_reg_vbase`（`i
 
 ### 7.1 设置「4G」开关根因与实现设计
 
-对照 iOS 26.6.2 共享缓存 `libCommCenterMCommandDrivers.dylib` 反汇编确认：
+23G90 的 `libCommCenterMCommandDrivers.dylib` 中，`QMINetworkRegistrationDriver::enable5G(SimSlot, uint32_t, SetMaxRateSource, bool)`（`0x23e365d28`）在用户切换「语音与数据」时发送 NAS `0x0033`（`Set System Selection Preference`）。这笔请求只带 Apple 的 `0xa5`（`EnableNr`，1 字节，0 关、1 开）、`0xa4`（`EnableNrUpdateReason`，4 字节）和 `0xa6`（`NrRoamingConfig`，5 字节）。早期基带桥只在本地应答。`k38-5g-switch.patch` 曾试发 `0x11=0x003c`，当时端口未按订阅绑定，后续标准请求也可能重新置位 NR5G。
 
-- `QMINetworkRegistrationDriver::enable5G(SimSlot, uint32_t, SetMaxRateSource, bool)`（`0x23e365d28`）在用户切换「语音与数据」的 5G／4G 时发出 QMI NAS `0x0033`（`Set System Selection Preference`），仅携带三个 Apple 私有 TLV：`0xa5`（`nas::tlv::EnableNr`，1 字节布尔，`0`=关 5G、`1`=开 5G）、`0xa4`（`nas::tlv::EnableNrUpdateReason`，4 字节）、`0xa6`（`nas::tlv::NrRoamingConfig`，5 字节）。现有 `AnnibaleBasebandPolicy.inc` 将纯 Apple TLV 的 `0x33` 直接本地回 `error 0`，未向 MPSS 下发任何制式偏好。
-- `QMINetworkRegistrationDriver::enable5GStandalone(...)`（`0x23e366164` → `0x23e371d8c` → 序列化 `0x23e192888`）发出同一消息 `0x0033`，携带标准 Qualcomm 4 字节 **`TLV 0x2e`（`nas::tlv::NRDisableMode`：`0=NONE`、`1=SA`、`2=NSA`、`3=SA+NSA`）**。
-- 此前 `k38-5g-switch.patch` 失败的原因有三点：其一仅发送 `TLV 0x11 = 0x003c`（未发 `TLV 0x2e = 3` 禁用 SA+NSA）；其二复用单一未按订阅绑定 `0x45` 的 `bb_usage_port`；其三未拦截 CommCenter 后续发出的带标准 `TLV 0x11`（含 bit 6 `0x40` NR5G）的 `0x33`，导致模式偏好可能被后续请求覆盖回 5G。
+`enable5GStandalone`（`0x23e366164`）和 `setSystemSelectionPreference`（`0x23e36713c`～`0x23e367210`）使用的 `NRDisableMode` 是 4 字节枚举，取值为 `0=NONE`、`1=SA`、`2=NSA`。选择 4G 时由 `mode_pref` 清除 NR5G 位。原生调用与早期版本差异见 [P13 蜂窝复核](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md)。
 
-Phase 2 实现方案（落点 `AnnibaleBasebandPolicy.inc` + `AnnibaleBaseband.cpp`）：
+当前[制式策略](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandPolicy.inc)与[基带桥](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp)按订阅处理请求。
 
-1. 按订阅维维护 `bb_rat[BBQ_NAS_SUBS]`（记录 `off`、`want`、`node`、`port`），在 `bb_nas_sub_local()` 拦截带 `0xa5` 的 `0x33` 时按 `c->nas_sub` 更新目标订阅的 `off = (v[0] == 0)` 并置 `want = true`（`annibale_bb_modem_reset()` 时清零）。
-2. 在 `bb_usage_poll()` 中复用已按订阅完成 `0x45` 绑定的 `bb_usage_port[sub]`，向 MPSS 发送标准 `NAS 0x0033`，同时携带：
-   - `TLV 0x11`（`mode_pref`，2 字节）：关 5G 为 `0x003f`（保留 CDMA/GSM/UMTS/LTE/TDSCDMA，清 bit 6 NR5G `0x40`）；开 5G 为 `0x007f`。
-   - `TLV 0x2e`（`nr5g_disable_mode`，4 字节小端）：关 5G 为 `3`（禁用 SA+NSA）；开 5G 为 `0`（启用）。
-   - `TLV 0x17`（`change_duration`，1 字节）：`0`（本次上电周期有效，与 `bb_usage` 一致，避免污染调制解调器 NV）。
-3. 当 `bb_rat[sub].off == true` 时，若 CommCenter 随后通过共用端口下发含标准 `TLV 0x11` 的 `0x33`，在转发前清除该 `TLV 0x11` 的 bit 6（`0x40`），防止 CommCenter 初始化序列把 MPSS 写回 5G。
-4. 收到 `0x0033` 应答后记录错误码；真机验证时辅以一次 `NAS 0x0034`（`Get System Selection Preference`）读回确认 MPSS 实际生效的 `mode_pref` 与 `nr5g_disable_mode`。
+1. 当 `0xa5` 指示的选择变化时，`bb_nas_sub_local()` 更新 `bb_rat[sub]` 并唤醒工作线程。纯 Apple 请求由桥本地应答，`bb_usage_poll()` 另发标准 `0x0033`。副卡端口先发送 `0x45` 绑定请求。
+2. 以最近一次成功 `0x0034` 应答中的两字节 `0x11` 为基准，忽略零掩码和仅含 NR5G 的掩码。尚无有效读数时用 K90 的 `0x005c`。两种请求均带 `0x17=0`，只在本次上电周期生效。
+
+| 选择 | `0x11` 的 bit 6（`0x40`） | 基准为 `0x005c` 时的 `mode_pref` | `0x2e` |
+|---|---|---|---|
+| 4G | 清零 | `0x001c` | 省略 |
+| 自动 5G | 置位 | `0x005c` | 发送 4 字节的 `0` |
+
+选择 4G 后，桥转发 CommCenter 后续标准 `0x0033` 时也会清除 `0x11` 的 bit 6。注册前收到的 4G 偏好在进入 `reg=1` 时补发一次。已经驻网时切换，不因重复的驻网报告再次发送。MPSS 复位会清空 `bb_rat`。
+
+验收时区分本地应答、发送结果和 MPSS 应答。先查同一订阅的 `NAS mode preference` 发送行和 `answer: error 0`，再用切换后该订阅的 `0x0034` 应答核对 `mode_pref`，并对照实际驻网制式。缺少切换后的读回时，保留为待验证。
 
 ### 7.2 状态栏 LTE 与 4G 标签
 
@@ -222,7 +224,7 @@ GH `#66` 报告「来电无响应，尤其锁屏后，以及接听完一次电�
 | `tools/tests/test-annibale-ipa-hw-qmi.py` | 启动和停止通道 12、14，按描述符核对滤表、路由、缓存、状态目的端点与 EOT，覆盖分段 TAG、旧 TAG、错误完成和 DMA 未停时保留内存。 |
 | `tools/tests/test-annibale-modem-ssr.py` | IPA 停机先于 PAS，失败时阻止重启，诊断 ACK 与 FATAL 区分、DSM 归还失败、重新打开 GLINK 及异常离线等待。 |
 | `tools/tests/test-annibale-bb-mux.py`、`tools/tests/annibale-bb-restart.inc`、`tools/tests/annibale-bb-dms.inc` | 服务撤销和重新公告、旧端口关闭、双通道单次通知、旧事务应答作废、NAS 客户端重建，以及 DMS 请求、应答和事件匹配。 |
-| `tools/tests/test-annibale-bb-mux.py`（扩展） | 分订阅 `0xa5=0` → 下发 `0x11`（无 bit 6）+ `0x2e=3` + `0x17=0`（副卡先经 `0x45` 绑定）；`0xa5=1` → 下发 `0x11`（含 bit 6）+ `0x2e=0`；关 5G 期间 CommCenter 后续标准 `0x33` `TLV 0x11` 的 bit 6 被掩码清除；MPSS 复位清空 `bb_rat` 状态 |
+| [制式策略回归](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-rat.py)与 `tools/tests/test-annibale-bb-mux.py` | 按 §7.1 核对两种 `0x0033` 的字段和长度、`0x0034` 有效掩码、注册后补发与去重、后续请求的 bit 6、副卡绑定失败重试及 MPSS 复位清理。 |
 | `tools/tests/test-annibale-bb-activation.py` | 既有双槽激活回归保持全部成功 |
 
 ### 10.2 真机批次
@@ -233,13 +235,13 @@ GH `#66` 报告「来电无响应，尤其锁屏后，以及接听完一次电�
 | A1 停机 | 仅将 `ipa_q6_halt` 改为 `1`，先确认 LAN 和原 WAN 都就绪 | 单次触发 `modem_ssr_force=1`。核对 TAG 匹配、4 个 PROD 流控、9 个 HALT 状态、AP 停机、STOP_ACK、PAS 及 DSM 释放，最后应保持离线。 |
 | A2 重启 | A1 全部通过后重新开机，沿用 A1 启动参数 | 触发 `modem_ssr_force=2`。要求按 A1 条件完成停机，再次 READY、重建双环、`ssr=1` 握手、DPM 和端点均就绪，`mpss_stops` 只增加一次。核对 `dms_sets` 增量、NAS 两条共享端口是否重新打开、`nas_reg` 是否恢复为已知值。若出现超时、DMA 未停、SMMU 故障或复位，立即保留日志并停止后续触发。 |
 | A3 连续恢复 | A2 通过且有 SIM | 连续 3 次 SSR 均恢复，核对端口和 DMA 归属、重新驻网、`pdp_ip0` 数据与通话。 |
-| 批次 B（`#7` 与 §9.27） | 已插物理 SIM 且用户解锁 PIN | B1：设置切「4G」后 `oem log` 出现 `0x33`（`0x11`+`0x2e=3`）`error 0`、`0x34` 读回生效、服务系统切至 LTE；B2：LTE 下状态栏显示 `4G`（确认 `DataIndicatorOverrideForLTE` 生效）；B3：切回「自动 5G」恢复 5G；B4：单变量移除 `inject_bb.c` 项 3 后收发短信正常。 |
+| 批次 B（`#7` 与 §9.27） | 已插物理 SIM 且用户解锁 PIN | B1 选择「4G」，按 §7.1 核对同一订阅的 MPSS 应答、`0x0034` 读回和 LTE 驻网。B2 核对状态栏显示 `4G`。B3 在有 5G 覆盖处恢复「自动 5G」，复核读回及重新驻网。B4 单变量移除 `inject_bb.c` 项 3 后收发短信正常。 |
 | 批次 C（`#66` 与双卡／长稳） | 已插物理 SIM（双卡需两张卡） | C1：复现首通电话挂断后的二次来电，区分音频侧与基带侧日志；C2：暗屏进入 SS3 后呼入测试 IPCC/IPA 唤醒；C3：双物理卡同时驻网与默认数据切换；C4：飞行模式 3 次与 30 分钟纯蜂窝流量压测。 |
 
 ## 11. 分阶段实施与风险回退
 
 1. **阶段 2A（IPA Q6 停机与 MPSS SSR）** 按 §10.2 分开验证日常配置、单次停机和完整重启。`ipa_q6_halt=0` 沿用原有 WAN 数据通路。
-2. **阶段 2B（GH `#7` 4G 开关）**：在 `AnnibaleBasebandPolicy.inc` 与 `AnnibaleBaseband.cpp` 实现分订阅 `bb_rat`（`0xa5` → `0x11` + `0x2e` + `0x17=0` 及后续 `0x11` bit 6 掩码），补齐 `test-annibale-bb-mux.py`。回退方式：回退对应提交即可恢复原样，且 `TLV 0x17=0` 不写调制解调器持久 NV。
+2. **阶段 2B（GH `#7` 4G 开关）** 已按 §7.1 完成分订阅策略与宿主回归。实卡复测见 §10.2 批次 B。`0x17=0` 不写调制解调器持久 NV，复测后在设置中恢复原有选择。
 3. **阶段 2C（§9.27 清理与 `#66` 真机定因）**：取得确认后单变量移除 `inject_bb.c` 无效项 3；待带 SIM 真机完成批次 A～C 实测后，按日志根因决定是否需要补 IPCC/IPA 唤醒或 `RTPManager` 释放保护，再统一将 `ipa_q6_halt` 默认值切为 `1`。
 
 ## 12. 参考

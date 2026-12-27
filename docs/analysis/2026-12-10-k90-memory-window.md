@@ -105,3 +105,5 @@ v0.3.4 的空卷根目录会继承宿主 `umask` 影响下的目录权限。用�
 [一次性启动入口](../../hackios-xnu-kernel/xnuloader/loader_06_usb_entry.inc)旧实现收到关机意图后再次刷新串行日志，覆盖了已暂存的内核快照。内核 `29bcc851` 在 USB 连接时保留原快照。启动器仍使用原有缓冲区容量，显式请求串行日志仍会替换快照。[宿主回归](../../hackios-xnu-kernel/tools/tests/test-loader-poweroff-log.py)检查了 64、65,536 和 1,835,008 字节的模拟内核日志，最大样本在关机分支前后同为 1,835,067 字节，尾行完整。
 
 [启动失败记录](../../hackios-xnu-userland/userland/src/boot/boot_failure.h)仅在阶段异常时写入固定阶段名与错误码或失败计数。`stage0.jobs`、`stage0.xpc` 和 `init.data.prepare` 出现后仍可能继续启动，需结合后续阶段判断。宿主验证覆盖日志写入失败时保留原错误码，详见[系统卷](../../hackios-xnu-userland/tools/tests/test-flash-root.py)和[数据卷](../../hackios-xnu-userland/tools/tests/test-init-data-mount.py)回归。现场复验要使用包含新启动器、启动卷和辅助卷的同一构建。尚未取得该台 1 TB 设备的新阶段记录。
+
+[恢复工具](../../tools/k90auto/recover-loader.py)原先将 `poweroff-usb` 归入未知状态，先请求串行日志，仍会覆盖启动器保留的内核快照。现先取出 `poweroff-usb.log`，成功后再请求并保存 `poweroff-usb-serial.log`。首次取出失败时立即停止。此状态无法确认内核静默，工具保存后返回非零，不发复位或切槽命令。[模拟回归](../../tools/k90auto/tests/test-recover-loader.py)检查了成功和失败两种命令顺序。
