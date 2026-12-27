@@ -33,5 +33,15 @@
 	<integer>10</integer>
 	<key>UserName</key>
 	<string>mobile</string>
+	<key>_AdditionalProperties</key>
+	<dict>
+		<key>RunningBoard</key>
+		<dict>
+			<key>Managed</key>
+			<true/>
+			<key>Reported</key>
+			<true/>
+		</dict>
+	</dict>
 </dict>
 </plist>

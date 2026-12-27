@@ -21,9 +21,20 @@ K90_INACTIVE_HARD_MIN_MB = {
     "com.apple.iconservices.iconservicesagent": 256,
 }
 
+# On K90 with opt-in apple_jpeg=1, annibale-jpegd maps 12 MP+ (18+ MB) camera/CMPhoto IOSurfaces.
+# 23G90 launchd (0x10000df54..0x10000dfd4) resolves Version4.Daemon.Override[label] ahead of
+# Override.Global (ActiveSoft/InactiveHard = 6 MB), which in turn precedes the job's own plist.
+K90_DAEMON_JETSAM_OVERRIDES = {
+    "com.annibale.jpegd": {
+        "ActiveSoftMemoryLimit": 256,
+        "InactiveHardMemoryLimit": 256,
+        "JetsamPriority": 140,
+    },
+}
+
 
 def apply_k90_jetsam_overrides(doc):
-    """Raise K90-specific inactive hard limits where Mesa/Metal daemons exceed stock AppleAGX budgets."""
+    """Apply K90-specific daemon memory overrides in Version4.Daemon.Override."""
     overrides = doc.get("Version4", {}).get("Daemon", {}).get("Override")
     if not isinstance(overrides, dict):
         return []
@@ -35,6 +46,20 @@ def apply_k90_jetsam_overrides(doc):
         cur = entry.get("InactiveHardMemoryLimit")
         if isinstance(cur, int) and not isinstance(cur, bool) and 0 < cur < min_mb:
             entry["InactiveHardMemoryLimit"] = min_mb
+            patched.append(label)
+    for label, spec in K90_DAEMON_JETSAM_OVERRIDES.items():
+        entry = overrides.get(label)
+        if not isinstance(entry, dict):
+            overrides[label] = dict(spec)
+            patched.append(label)
+            continue
+        changed = False
+        for key, want in spec.items():
+            cur = entry.get(key)
+            if cur is None or (isinstance(cur, int) and not isinstance(cur, bool) and 0 < cur < want):
+                entry[key] = want
+                changed = True
+        if changed:
             patched.append(label)
     return patched
 

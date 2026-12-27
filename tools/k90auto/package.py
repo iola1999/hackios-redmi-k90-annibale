@@ -508,10 +508,9 @@ def add_diag(root, cache):
 
 
 def cache_key(name):
-    """Keep native angels under LaunchAngels. add_extra_jobs registers its own plists
-    as daemons even if the original system image shipped an angel with the same name."""
+    """Keep native angels under LaunchAngels so launchd and RunningBoard classify them as angels."""
     rootfs = WORKSPACE / "ios26/rootfs/System/Library"
-    if name not in EXTRA_JOBS and (rootfs / "LaunchAngels" / name).exists() and not (rootfs / "LaunchDaemons" / name).exists():
+    if (rootfs / "LaunchAngels" / name).exists() and not (rootfs / "LaunchDaemons" / name).exists():
         return "/System/Library/LaunchAngels/" + name
     return "/System/Library/LaunchDaemons/" + name
 
@@ -637,7 +636,7 @@ def add_extra_jobs(root):
             job.update(late)
         blob = plistlib.dumps(job, fmt=plistlib.FMT_BINARY)
         (root / "LaunchDaemons" / name).write_bytes(blob)
-        cache["LaunchDaemons"]["/System/Library/LaunchDaemons/" + name] = job
+        cache["LaunchDaemons"][cache_key(name)] = job
     cache_path.write_bytes(plistlib.dumps(cache, fmt=plistlib.FMT_BINARY))
     return cache
 
@@ -1101,7 +1100,7 @@ def main():
             assert extra["RunAtLoad"] is False and extra["StartInterval"] == 120, name
         else:
             assert extra["RunAtLoad"] is True, name
-        assert cache["LaunchDaemons"]["/System/Library/LaunchDaemons/" + name] == extra, name
+        assert cache["LaunchDaemons"][cache_key(name)] == extra, name
     for name, path in [("/lib/libannibale-sbmetal-experiment.dylib", shim),
                        ("/lib/libannibalemetal.dylib", driver),
                        ("/lib/libannibaleair.dylib", air),

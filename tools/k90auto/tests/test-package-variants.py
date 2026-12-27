@@ -15,27 +15,49 @@ from package_apfs import UF_COMPRESSED
 
 def verify_job(root):
     name = 'com.apple.PosterBoard.plist'
-    key = '/System/Library/LaunchDaemons/' + name
+    key = '/System/Library/LaunchAngels/' + name
+    daemon_key = '/System/Library/LaunchDaemons/' + name
     original = {'Label': 'com.apple.PosterBoard', 'RunAtLoad': True}
     path = root / 'LaunchDaemons' / name
     path.parent.mkdir()
     path.write_bytes(plistlib.dumps(original))
     (root / 'xpc').mkdir()
-    old = pack.WORKSPACE
+    old_ws = pack.WORKSPACE
+    old_extra = pack.EXTRA_JOBS
+    old_drop = pack.JOBS_DROP
     try:
         pack.WORKSPACE = root
         native = root / 'ios26/rootfs/System/Library/LaunchAngels'
         native.mkdir(parents=True)
         (native / name).touch()
         (native / 'other.plist').touch()
+        daemons = root / 'ios26/rootfs/System/Library/LaunchDaemons'
+        daemons.mkdir(parents=True)
+        (daemons / 'com.apple.chronod.plist').touch()
+        assert pack.cache_key(name) == key
         assert pack.cache_key('other.plist') == '/System/Library/LaunchAngels/other.plist'
+        assert pack.cache_key('com.apple.chronod.plist') == '/System/Library/LaunchDaemons/com.apple.chronod.plist'
         pack.add_env(root, {'LaunchDaemons': {key: original}}, [(name, 'ANNIBALE_POSTER_SNAPSHOT_DIAG', '1')])
+        jobs = plistlib.loads((root / 'xpc/launchd.plist').read_bytes())['LaunchDaemons']
+        assert list(jobs) == [key]
+        assert jobs[key] == plistlib.loads(path.read_bytes())
+        assert jobs[key]['EnvironmentVariables']['ANNIBALE_POSTER_SNAPSHOT_DIAG'] == '1'
+
+        # Verify add_extra_jobs registers PosterBoard under LaunchAngels with stock RunningBoard properties.
+        (root / 'xpc/launchd.plist').write_bytes(plistlib.dumps({'LaunchDaemons': {}}, fmt=plistlib.FMT_BINARY))
+        pack.EXTRA_JOBS = [name]
+        pack.JOBS_DROP = set()
+        cache = pack.add_extra_jobs(root)
+        extra_jobs = cache['LaunchDaemons']
+        assert key in extra_jobs and daemon_key not in extra_jobs
+        pb = extra_jobs[key]
+        assert pb['RunAtLoad'] is True and pb['KeepAlive'] is False
+        assert pb['_AdditionalProperties']['RunningBoard'] == {'Managed': True, 'Reported': True}
+        assert pb == plistlib.loads(path.read_bytes())
     finally:
-        pack.WORKSPACE = old
-    jobs = plistlib.loads((root / 'xpc/launchd.plist').read_bytes())['LaunchDaemons']
-    assert list(jobs) == [key]
-    assert jobs[key] == plistlib.loads(path.read_bytes())
-    assert jobs[key]['EnvironmentVariables']['ANNIBALE_POSTER_SNAPSHOT_DIAG'] == '1'
+        pack.WORKSPACE = old_ws
+        pack.EXTRA_JOBS = old_extra
+        pack.JOBS_DROP = old_drop
 
 
 def verify_compression(root):

@@ -308,3 +308,22 @@ W11 保持 W10-3 的内核与启动参数，仅替换匿名图层统计。`docs/
 - [metal-contracts-probe.m](../../hackios-xnu-kernel/tools/tests/metal-contracts-probe.m) 新增 `stencil-mask-color` 与 `iosurface-swizzle-alias` 两项合成契约自测，已在 macOS 原生 Metal GPU 实跑通过，并通过 iPhoneOS `arm64e` `-Wall -Wextra -Werror` 语法检查。
 - 只读核查 AIR 侧发现的两处缺口（单方面 `Stencil8`/`Depth32Float` 升格 `Z32_FLOAT_S8X24_UINT` 后未按管线格式屏蔽缺失方面测试，以及 `buffer_textures_alias` 在 `gpu_coherent=1` 无 `mirror` 缓冲上的别名判别）已同步对应子模块侧跟进。
 - 真机 K90 上运行更新后的契约探针与锁屏编辑器原场景复测仍待下一轮构建打包。
+
+### 10.16 锁屏编辑器黑屏根因定位与 PosterBoard LaunchAngel 迁移（2026-12-28）
+
+**图层树对照与真机复现。** 对比常规锁屏基线与长按进入锁屏编辑器后的 SpringBoard 全量图层树，确认根合成窗口 `SBRootSceneWindow` 在进入编辑器后新增了一个全屏纯黑 `_UIScenePresentationView`（`402×874`、`a=1.00`、`bg=000000ff`、无子层），位于 `com.apple.springboard` 之后、`SystemAperture` 之前。
+
+在 [inject_sb26_layers_extra.inc](../../hackios-xnu-userland/userland/src/inject/inject_sb26_layers_extra.inc) 补充 `_UIScenePresentationView` 诊断后，K90 真机实测输出该遮挡层归属：`presenter=_UIScenePresenter[SBRootSceneWindow-SBMainDisplayRootWindowScenePresentationBinder-...]`、`pActive=1`、`pHosting=0`、`sceneID=sceneID:com.apple.PosterBoard-...`、`level=1050`、`proc=<FBProcess; osservice<com.apple.PosterBoard>:34>`。
+
+其呈现上下文携带 `BGColorWhileHosting = UIExtendedGrayColorSpace 0 1`。真实编辑器视图（`SBPriorityDeviceApplicationSceneViewController`，`pHosting=1`）位于 `SBRootSceneWindow` 下层的 `SBCoverSheetWindow` 内，被该重复呈现视图整体遮盖。
+
+**23G90 共享缓存反汇编因果链。** 逐段核查 23G90 `RunningBoardServices`、`RunningBoard`、`FrontBoard` 与 `SpringBoard`，完整定位出根因：
+
+- **打包登记键错位**：23G90 原版根盘中，`com.apple.PosterBoard.plist` 是 `EXTRA_JOBS` 里唯一位于 `System/Library/LaunchAngels/` 的任务。[package.py](../../tools/k90auto/package.py) 曾将 `EXTRA_JOBS` 统一写入 `xpc/launchd.plist` 的 `/System/Library/LaunchDaemons/` 键，并在 `cache_key()` 中排除了 `EXTRA_JOBS`。
+- **RunningBoard 身份降级**：`launchd` 按 `/System/Library/LaunchAngels/` 键前缀区分 LaunchAngel 与 LaunchDaemon。`RBLaunchdProperties -_configureDaemonOrAngelWithProperties:path:isAngel:`（`0x26ce65a08`）将非 Angel 任务标为守护进程，使 `RBSOSServiceProcessIdentity` 的 `_type` 落为 `2`（见 `0x18f0119f8`；Angel 为 `3`，见 `0x18f024728`）。
+- **FrontBoard 进程类降级**：`-[RBSOSServiceProcessIdentity treatedAsAnAppByFrontBoard:]`（`0x18f024948`）对 `_type == 2` 返回 `NO`、对 `_type == 3` 返回 `YES`。`FrontBoard`（`0x1aa76b284`）据此把 `PosterBoard` 实例化为普通 `FBProcess`（`isApplicationProcess == NO`），缺少 `FBApplicationProcess` 类型。
+- **SpringBoard 根窗口误托管**：`-[SBMainDisplaySceneManager _shouldAutoHostScene:]`（`0x224271e94`）对 `isApplicationProcess == YES` 的进程仅自动托管当前进程，对普通 `FBProcess` 返回 `YES`。`-[SBSceneManager _addScene:]`（`0x22427192c`）因此把 `PosterBoard` 场景加入 `SBMainDisplayRootWindowScenePresentationBinder`；同时 `SBDeviceApplicationSceneHandle`（`0x2242731e8`）将该场景共享默认上下文的 `backgroundColorWhileHosting` 设为纯黑，导致整屏呈黑。
+
+**原生修复与验证。** 修改 [package.py](../../tools/k90auto/package.py) 使 `cache_key()` 统一按原版 `LaunchAngels/` 目录判定，`add_extra_jobs()` 与打包校验改用 `cache_key(name)`，将 `com.apple.PosterBoard.plist` 迁回 `/System/Library/LaunchAngels/com.apple.PosterBoard.plist`。
+
+同步在 [com.apple.PosterBoard.plist](../../tools/k90auto/jobs/com.apple.PosterBoard.plist) 补齐原版 `_AdditionalProperties.RunningBoard`（`Managed=true`、`Reported=true`），满足 `RBLaunchdProperties`（`0x26ce65c50`）对显式 Angel 的管理声明要求。[test-package-variants.py](../../tools/k90auto/tests/test-package-variants.py) 覆盖 `cache_key()`、`add_env()` 与 `add_extra_jobs()` 的 `LaunchAngels` 键校验；真机 K90 锁屏编辑器画面复测待下一轮打包验证。

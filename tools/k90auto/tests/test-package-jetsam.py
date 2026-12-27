@@ -64,6 +64,12 @@ class PackageJetsamTest(unittest.TestCase):
             self.assertEqual(icon_cfg["InactiveHardMemoryLimit"], 256)
             self.assertEqual(icon_cfg["ActiveSoftMemoryLimit"], 1124)
             self.assertEqual(icon_cfg["JetsamPriority"], 140)
+            jpeg_cfg = staged_doc["Version4"]["Daemon"]["Override"]["com.annibale.jpegd"]
+            self.assertEqual(jpeg_cfg["ActiveSoftMemoryLimit"], 256)
+            self.assertEqual(jpeg_cfg["InactiveHardMemoryLimit"], 256)
+            self.assertEqual(jpeg_cfg["JetsamPriority"], 140)
+            # Re-applying is idempotent.
+            self.assertEqual(package_jetsam.apply_k90_jetsam_overrides(staged_doc), [])
             # Unrelated daemon limits remain untouched.
             self.assertEqual(
                 staged_doc["Version4"]["Daemon"]["Override"]["com.apple.lsd"]["InactiveHardMemoryLimit"],
@@ -73,6 +79,11 @@ class PackageJetsamTest(unittest.TestCase):
             # Unlimited (-1) or already-higher limits must not be lowered.
             doc_unlim = sample_jetsam_plist()
             doc_unlim["Version4"]["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]["InactiveHardMemoryLimit"] = -1
+            doc_unlim["Version4"]["Daemon"]["Override"]["com.annibale.jpegd"] = {
+                "ActiveSoftMemoryLimit": -1,
+                "InactiveHardMemoryLimit": -1,
+                "JetsamPriority": 140,
+            }
             self.assertEqual(package_jetsam.apply_k90_jetsam_overrides(doc_unlim), [])
             self.assertEqual(
                 doc_unlim["Version4"]["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]["InactiveHardMemoryLimit"],
@@ -80,9 +91,18 @@ class PackageJetsamTest(unittest.TestCase):
             )
             doc_high = sample_jetsam_plist()
             doc_high["Version4"]["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]["InactiveHardMemoryLimit"] = 512
+            doc_high["Version4"]["Daemon"]["Override"]["com.annibale.jpegd"] = {
+                "ActiveSoftMemoryLimit": 512,
+                "InactiveHardMemoryLimit": 512,
+                "JetsamPriority": 160,
+            }
             self.assertEqual(package_jetsam.apply_k90_jetsam_overrides(doc_high), [])
             self.assertEqual(
                 doc_high["Version4"]["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]["InactiveHardMemoryLimit"],
+                512,
+            )
+            self.assertEqual(
+                doc_high["Version4"]["Daemon"]["Override"]["com.annibale.jpegd"]["ActiveSoftMemoryLimit"],
                 512,
             )
 
@@ -131,6 +151,10 @@ class PackageJetsamTest(unittest.TestCase):
             icon_cfg = v4["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]
             self.assertEqual(icon_cfg["InactiveHardMemoryLimit"], 256)
             self.assertEqual(icon_cfg["ActiveSoftMemoryLimit"], 1124)
+            jpeg_cfg = v4["Daemon"]["Override"]["com.annibale.jpegd"]
+            self.assertEqual(jpeg_cfg["ActiveSoftMemoryLimit"], 256)
+            self.assertEqual(jpeg_cfg["InactiveHardMemoryLimit"], 256)
+            self.assertEqual(jpeg_cfg["JetsamPriority"], 140)
 
             mkjobs = ROOT / "hackios-xnu-userland/userland/mkjobs.py"
             mkcache = ROOT / "hackios-xnu-userland/userland/mkcache.py"
@@ -191,6 +215,7 @@ class PackageJetsamTest(unittest.TestCase):
         self.assertGreater(mkcache_pos, jp_pos)
         self.assertIn('install -m 0644 "$_jp" root/LaunchDaemons/', bsh_src)
         self.assertIn("com.apple.iconservices.iconservicesagent", bsh_src)
+        self.assertIn("com.annibale.jpegd", bsh_src)
         subprocess.run(["bash", "-n", str(bsh_path)], check=True)
 
 
