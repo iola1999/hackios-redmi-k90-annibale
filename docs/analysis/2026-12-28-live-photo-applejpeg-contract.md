@@ -97,3 +97,8 @@ Wave 23 Round 1 在 K90 上以 `apple_jpeg=1` 拍摄两张实况照片，完整�
 - **4:3 实况伴随视频 `1920x1440` 硬件 AVC 放行**：Wave 23 日志捕获 `annibale-avc: start failed codec=avc1 size=1920x1440 err=-12902 detail=iris-dims`，源于 `IRIS_AVC_MAX_PIXELS`（`1920 * 1080`）与 `annibale_iris_budget.inc` 宏块上限（`8,160`）低于 `1920x1440`（`2,764,800` 像素、`10,800` 宏块）。
 - **Iris DMA 预算核验**：`iris_encoder_sizes()` 在 `1920x1440` 与竖屏 `1440x1920` 下内部 DMA 总占用约 `42.8 MB`（远低于 `IRIS_IOVA_SESSION_STRIDE` `96 MB`）、输入 RAW 约 `4.25 MB`（低于 `48 MB`），现已将 `IRIS_AVC_MAX_PIXELS` 提升至 `1920 * 1440`、编码器 `max_mbpf` 提升至 `10,800`，同时继续拒绝 `1920x1920` 与 4K。
 - **默认开启 `apple_jpeg=1`**：`annibale-jpegd` 仅链接 `CoreFoundation`/`IOSurface`（`AppleJPEG.framework` 按需 `dlopen`），空闲阻塞在 `msleep` 无 CPU 唤醒与持久帧缓冲，已在 `annibale_boot_defaults.h` 加入 `apple_jpeg=1` 实现常规 K90 启动默认开启实况照片；`boot_defaults=0` 与命令行 `apple_jpeg=0` 仍可完整关闭。
+
+## 6. Wave 24～25 默认启动与 1920x1440 硬编验收
+
+- **Wave 24 K90 默认实况验收（`35835d26`/`ad868bd`）**：以默认 `apple_jpeg=1` 启动后拍摄实况照片，零 `annibale-avc: start failed ... detail=iris-dims` 拒绝，生成成对 `.HEIC` 与 `2.03 MB` `1920x1440` 硬件 Iris AVC 伴随 `.MOV`，`enc_err=0`、`dec_err=0`、`timeouts=0`。
+- **Wave 25 K90 C 默认值复核（`c6f9206f`/`145bc8e`）**：无显式 `apple_jpeg=` 启动参数下常规开机，`annibale-jpegd --stats` 自动报告 `apple_jpeg=1 worker=1 enc_ok=2 enc_nospace=0 enc_err=0 dec_ok=0 dec_err=0 timeouts=0`，`M10 (#121)` 实况照片主线已归档至[多媒体待办 §3](../backlog/multimedia.md#3-已解决归档)。

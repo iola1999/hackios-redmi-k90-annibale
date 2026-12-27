@@ -79,6 +79,19 @@ Wave 5 真机复测确认三项收益：`602cd550` 20 ms 交互提频保持将�
 
 `reuse-w5-r2`（`modem=0`）将 `1.280 s` 周期的 `15–20 ms` GPU 停顿由 `21/21` 归零，主屏滑动达到 `118.7 fps`（`98.9%` 1 拍、`0` 个 `>=25 ms` 长帧）。`reuse-w5b-r2`（`adreno8_ifpc=0 modem=3`，`dc35de99`）表明该停顿在 GX 常开时依然存在（`35` 次 `>=13 ms`），`v0.3.6` 之后按 `llcc=1 modem=3` 与飞行模式（`DMS LPM=1`）继续隔离底层资源竞争，详见[显示时钟与滑动功耗 §18.3](../analysis/2026-12-22-display-clock-and-scroll-power.md)。
 
+### 4.4 Wave 23B～25 6 核突发停核修复与 `gem_noc` QoS 实测
+
+Wave 23B 三组 K90 A/B 实测将开机与滑动队列尖峰定位到 `cpufreq_park=1` 交互突发期驱逐核芯：R1（`park=1`、4 项 `P-PERF` 关闭）开机 `max_queue_us=48.5 ms`、`slow_lines=36`、`launchd -> Dismiss=26.90 s`；R2（`park=0`、4 项开启）`max_queue_us=5.6 ms`、`slow_lines=6`、`launchd -> Dismiss=32.53 s`；R3（`park=1`、4 项开启）`launchd -> Dismiss=23.25 s`、`commits=1718`，但仍残留 `max_queue_us=52.6 ms` 尖峰。
+
+Wave 24 内核 `53f78beb` 修复 `park_heavy_set()` 6 核不驱逐突发逻辑，将 `adreno8_governor=1`、`fb_relbuf=1`、`fb_framephase=1`、`launch_boost=1` 设为默认开启，并校准 `gpu_tl=1` 休眠后 `gx w:` 计数与可选 `gemnoc_qos=1`。Wave 25 K90 两轮实测确认两项结论：
+
+| 轮次（`c6f9206f`，`modem=3`） | `gemnoc_qos` 读数 | 开机 `tl: mt` `max_queue_us` | 滚动 `tl: Rs` `>=13 ms` | GBIF `ram m0/m1` 峰值 | 结论 |
+|---|---|---:|---:|---|---|
+| Wave 25 R1（默认 `gemnoc_qos=0`） | `ports=13 match=05 diff=08 gpu=0/3` | `4,339 us`（`-91%`） | `9/15`（最大 `16.8 ms`） | `10.6M～16.8M` | 空闲回落 `0x35`，`gx w:` 与目标频率一致 |
+| Wave 25 R2（`gemnoc_qos=1`） | `ports=13 match=13 diff=00 gpu=3/3` | `3,411 us`（`-93%`） | `10/14`（最大 `27.3 ms`） | `8.3M～16.4M` | 13/13 静态 QoS 保持但未消除双通道 GBIF 停顿 |
+
+静态 `gem_noc` `MAINCTL_LO` QoS 编程已证伪为独立消停手段，`gemnoc_qos` 维持默认 `0`（按需开启），后续继续针对活跃射频下双通道 GBIF `M0`/`M1` 同步内存停顿定位根因。
+
 ## 5. 明确排除项与原因
 
 与 [iDroid 参考对照 §6](../analysis/2026-12-27-idroid-reference-review.md#6-不建议照搬的部分) 保持一致，以下四类机制在本波与后续批次均明确排除，不得合入任何子模块。
