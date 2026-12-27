@@ -122,7 +122,7 @@
 | 方案 A：实现 `AppleJPEGDriver` IOKit 服务 | 内核（`IOService` + `IOUserClient`）或配合 SM8750 硬件 JPEG／用户态代理 | 注册 `AppleJPEGDriver` 服务，按 23G90 `0x1a73d58a8` 契约处理 `selector=1` 的 `0x58` 字节编码请求结构体 | 同时满足 `CMPhoto`、ImageIO 与 `BWIntermediateJPEGCompressor` 的原生硬件 JPEG 探测；需完整逆向 `0x58` 字节输入／输出结构体字段及 IOSurface 映射语义 |
 | 方案 B：接入 `VTParavirtualizedJPEGSession` | 用户态 VideoToolbox 插件／服务 | 提供 `VTParavirtualizedJPEGSessionCreate` 对应的准虚拟化 JPEG 编码会话（后端可对接 libjpeg-turbo 或 SM8750 JPEG 引擎） | 无需新增内核 UserClient 结构体逆向；需确认 `CMPhoto` `0x1a7367964` 在 `AppleJPEGDriver` 缺失时启用准虚拟化路径的条件与 sandbox 权限 |
 
-当前阶段先保持 `mkcameraresources.py` 与既有配置不强行开启实况照片，待 `#34` 1080p30 硬件 `avc1` 录像真机验收通过，并由项目负责人确定方案 A 或方案 B 后再立项实施。
+当前阶段先保持 `mkcameraresources.py` 与既有配置不强行开启实况照片，待 `#34` 1080p30 硬件 `avc1` 录像真机验收通过，并由项目负责人确定方案 A 或方案 B 后再立项实施。23G90 共享缓存的 `AppleJPEGDriver` 外部方法完整逆向契约、洁净室基线编码器与双工安全架构详见 [Live Photo 23G90 AppleJPEGDriver 契约与架构设计](2026-12-28-live-photo-applejpeg-contract.md)。
 
 ## 6. Wave 5（Track I3）原生 H264H7 插件、AirPlay／CarPlay 契约与相机缓冲池扩展
 

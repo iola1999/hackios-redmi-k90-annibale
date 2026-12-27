@@ -31,3 +31,18 @@ b5r55 在 26.2.5 上得到 `COMPARE total=18 failed=0`。保留参考像素和�
 ## 8. 来源
 
 [工程待办](../backlog/engineering.md)与[用户态构建脚本](../../hackios-xnu-userland/tools/mk-mesa.sh)。
+
+## 9. 2026-12-28 全量 67 补丁分类与 26.3.x 升级取舍
+
+截至 `hackios-xnu-userland@58e9c59`，`REBASE=26` 实际跟踪 **67 份**补丁（11 份公用 `tools/mesa/*.patch` + 56 份 `tools/mesa/rebase-26/*.patch`），较 12 月 2 日记录的 42 份增加 25 份；全部 67 份已实测在 `mesa-26.2.5.tar.xz` 上以 `--fuzz=0` 零拒绝通过。按升级到 `26.3.x` 时的去留策略，67 份补丁划分为六类（互斥完备，合计 67 份）：
+
+| 类别 | 数量 | 代表补丁 | 26.3.x 迁移处理 |
+|---|---:|---|---|
+| 上游已覆盖候选 | 4 | `0001`（`2ee0a5e6`）、`0002`（`779cdb8e`）、`0018`（`8511f446`/`5a9db0be`）、`0048`（`e9532f4a` `QCTDD11454083`） | 核对目标 26.3.x 分支包含后直接移除 |
+| A830 硬件规避与 ir3 修复 | 18 | 公用 3 份（`freedreno-ssbo-offset-4`、`ir3-ffma-as-mad`、`ir3-round-default`）+ `0000c`/`0004`/`0006`/`0007`/`0022`/`0035`/`0037`/`0038`/`0041`～`0047` | 逐项核对 26.3.x 上游是否合入，未合入项保留并用 `test-ir3-a830-fixes.py`/`test-ir3-output-contracts.py`/`test-ir3-uclz.py` 回归 |
+| NIR / GMEM / fd6 契约 | 13 | `fdl6-linear-import-pitch`、`ir3-compile-steal`、`0005`/`0010`/`0016`/`0017`/`0019`～`0021`/`0036`/`0039`/`0040`/`0049` | 全部属于 Metal/IOSurface/CoreAnimation 契约或 A830 状态补齐，需保留并刷新上下文 |
+| BO / 堆 / 缓存 / 环稳定与性能 | 14 | `fd-madvise-skip`、`fd-submit-merge`、`0000d`/`0011`/`0013`/`0015-heap`/`0023`/`0024`/`0029`～`0034` | 需保留并用 `test-fd-bo-cache-reuse.py --mutations` 回归 |
+| Darwin 平台与构建恢复层 | 7 | `air-frontend`、`0000a`、`0000b`、`0003-restore-osmesa`、`0003b`、`0004-turnip-msm-darwin`、`0015-ir3-disk-cache` | 端口基础层，需按 26.3.x `meson.build` 与 glapi 变动刷新 |
+| 诊断与性能探针 | 11 | `fd-bo-prep-slow`、`fd6-entry-timing`、`ir3-compile-queue-probe`、`0000e`、`0008`、`0012`、`0014`、`0025`～`0028` | 迁移时优先裁剪降噪；其中 `0028` 的 `fd6_state_take_group` 重复入组引用补偿与 `fd6_state_emit` 清槽及 `0008` 的 `fd_trace_read_ts` 阻塞等待属功能修复，裁剪探针前须剥离保留或核实上游修复 |
+
+当前评估结论维持保留 `26.2.5` 基线：近期 A830 关键修复（`0035`～`0049`）已在 `26.2.5` 上完备落地，离线 23G90 22 份系统库 1621 个已翻译着色器在 `26.2.5` 上达到 `0` 例 `ir3` 后端缺陷；立即切换到 `26.3.x` 仅可省去 4 份上游已合入补丁，却需重构其余 50 余份功能补丁（含 `0003-restore-osmesa` 3602 行恢复层与 `0024`/`0029`～`0034` 内存分配层）。建议仅在 26.3.x 合入高价值 A830/Gen8 硬件特性或 `0006`/`0004` 类硬件规避获上游根治时，再在隔离构建树完成 67 补丁迁移并全量复跑 `test-ir3-*`、`test-fd-bo-cache-reuse.py`、23G90 离线 `ir3` 语料与 `ENG-09` 18 项像素回归。

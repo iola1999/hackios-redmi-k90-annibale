@@ -90,3 +90,12 @@ s11a2 两次键值读数排除了该设备 GM 键为假的解释。netn3 的四�
 ## 10. trio3 实机读取
 
 从正在运行的系统路径读回 launchd 缓存，校验值与新根镜像中的文件相同。导入工具在 21:06 写出本次结果，一张测试图导入成功，失败数为零。此时调度器数据库的活动表中，按上述照片快速任务与初始下载任务名查询均为零，组表中有两项 mediaanalysisd 记录。可确认任务声明随镜像生效，尚未取得本次导入触发并完成人脸或场景分析的记录。
+
+## 11. 2026-12-28 快速分析打包补齐、Jetsam 与日历通知核查
+
+- **照片快速分析（`S11`）**：复核 23G90 全部 7 份声明 `NonRepeatingTask.FastPassTask` 的 `LaunchDaemons`。`com.apple.photosface.plist` 在 `V57` 因缺失 `NanoTimeKit/parmesan` 默认禁用；除 `cloudphotod` 与 `mediaanalysisd` 外，`com.apple.assetsd.plist` 另含 `com.apple.assetsd.PhotosSearchIndexing.fastpass`（`FeatureCodes: [105]`，依赖 `cloudphotod.initialdownload.fastpass`），对应 `PLAnalysisCoordinator` 上报的 105 号特性码。
+- **快速分析打包修复**：已在 [mkjobs.py](../../hackios-xnu-userland/userland/mkjobs.py) 为 `com.apple.assetsd` 保留该 `FastPassTask`（继续裁剪周期性任务与 `RunAtLoad`/`KeepAlive`），并在 [test_mkjobs.py](../../hackios-xnu-userland/userland/test_mkjobs.py) 增加合成与 23G90 原版根盘双校验。
+- **`dasd` 门控核查（`S11`）**：反汇编 `SetupAssistant`（`_BYSetupAssistantNeedsToRun` `0x1bacecc50` -> `_BYIsLaunchSentinelSet` `0x1baced3c4`）确认，`dasd` 的 `Requires Buddy Complete Policy` 通过检查信号量 `purplebuddy.sentinel` 判定完成，由 `init.c` 在拉起 `launchd` 前预创建；`tools/k90auto/jobs/com.apple.dasd.plist` 已保留 `PublishesEvents: com.apple.bg.system.task` 与完整 `LaunchEvents`。
+- **Jetsam 限额核查（`S11`）**：对照 `com.apple.jetsamproperties.V57.plist` 与 41 项核心、照片及日历守护进程限额：`iconservicesagent` 非活跃硬上限已由 `#79-5` 调优，`mediaanalysisd`（`ActiveSoft=500 MB`、`InactiveHard=60 MB`）、`assetsd`（`400/22 MB`）、`cloudphotod`（`24 MB`）与 `dasd`（`18 MB`）均与原厂一致，待真机核查 `hw.mempath`、`/usr/libexec/jetsam_priority`、`kern.memorystatus.reaper_stats_*` 与照片快速分析完成率。
+- **日历通知投递定位（`S15`）**：反汇编 23G90 `CalendarDaemon`（`-[CADServer _registerForNotifications]`，`0x229a69550`）与 `CalendarNotification` 确认，`com.apple.calaccessd` 启用了 `EnablePressuredExit` 且无 `RunAtLoad`，依赖 `LaunchEvents['com.apple.notifyd.matching']` 的 23 项事件拉起 `_EKAlarmEngine` 装填提醒定时器，再经 `UNUserNotificationCenter` 交由 `usernotificationsd` 与 `SpringBoard` 投递。
+- **日历通知打包修复**：上述 23 项事件含 `com.apple.springboard.finishedstartup`、`com.apple.mobile.keybagd.first_unlock`、`SignificantTimeChangeNotification`、`com.apple.mobilecal.timezonechanged` 与 `_CalDatabaseChangedNotification`。此前 `mkjobs.py --rest` 裁剪了 `calaccessd` 全部 `notifyd.matching` 触发器，导致重启或空闲退出后无法自动唤醒装填提醒；现已在 `mkjobs.py` 为 `com.apple.calaccessd` 保留原厂 `com.apple.notifyd.matching` 并补齐回归测试。

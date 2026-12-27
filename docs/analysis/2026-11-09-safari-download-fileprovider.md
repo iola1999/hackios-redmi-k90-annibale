@@ -86,3 +86,13 @@ Safari 在前台时，面板从 22:03:55.104 到 22:04:04.633 连续 9.529 秒�
 | 18:41:38.349 至 18:41:38.353 | WebKit 为同一下载设置最终 URL。Safari 记录 `finished download`，随后导入报 POSIX 2。此错误晚于恢复提交。 |
 
 截至首次采集，数据卷本次挂载后最长一次提交为 83 毫秒，最长一次等待数据写入为 138 毫秒，提交失败和 UFS 原生写错误均为 0。这些计数不覆盖整个文件复制过程。按[数据卷克隆实现](2026-11-16-apfs-write-path.md#51-克隆大文件时其他进程的等待)，复制期间其他进程可能等待卷锁。本次缺少停顿时的线程栈和锁计时，仍需核对下载收尾时的文件操作。后续[从「文件」打开 IPA](2026-11-30-ro-freeze-sample-analysis.md#7-12-月-26-日从文件打开-ipa)能再次读到安装包。
+
+### 11.1 根因复核（2026-12-28）
+
+反汇编 23G90 `com.apple.DocumentManagerCore.Downloads` 确认：`-[DLDocumentDownloads replacePlaceholder:withFinalFileURL:completionHandler:]`（`0x1000012cc`）在收尾阶段调用 `replaceContentsOfFile:withFile:completion:`（`0x100001cc0`），先在目标 APFS 卷建立临时目录，再以 `-[NSFileManager copyItemAtURL:toURL:error:]`（`0x100001e38`，APFS 下经 `copyfile` 走 `clonefile(2)`）复制 `WebKit.Networking` 下载完成的临时文件，最后经协调写入调用 `replaceItemAtURL:withItemAtURL:...`（`0x10000218c`）替换占位项。
+
+- `fp-b9r2` 同目录 `psio`（18:44 采样）显示：`com.apple.WebKit.Networking`（PID 407）磁盘写 `183,070,720` 字节、逻辑写 `185,863,000` 字节；`com.apple.DocumentManagerCore.Downloads`（PID 456）磁盘读 `196,542,464` 字节、磁盘写 `188,145,664` 字节且逻辑写为 `0`。
+- 同轮 `psio1845`/`psio1850` 中 `TrollStore` 经 `clonefile(2)` 复制 1 次写 `184,774,656` 字节、3 次写 `554,323,968` 字节，逻辑写同样为 `0`，符合内核内部块拷贝特征。
+- `fp-b9r2` 采集于 2026-12-26 18:40～18:52（UTC+8），早于 [S35 共享 extent 写时复制克隆](2026-11-16-apfs-write-path.md#52-共享-extent-和写时复制2026-12-26)合入时间（`175179f7`，同日 23:47）。当时 `apfs_wclone.inc` 在卷排他写锁 `apfs_lock_exclusive(am)` 内逐块复制全部 185 MB 数据，阻塞 `MobileSafari`（7.40 秒）、`SpringBoard`（1.37 秒）与 `backboardd` 提交通路（7.417 秒）。
+
+核查现行内核 `apfs_vnop_clonefile()`（`apfs_vnops_dir.inc:342-406`）确认，源文件脏页刷写 `apfs_wpush_vnode()` 在卷排他锁外执行（仅持单文件共享 `fn->an_rwlock`），进锁后只做在途写排空与 O(extent) 级元数据共享，无需额外修改内核 APFS 代码；下一步在含 S35 内核的真机上复测约 185 MB 与 685 MB 文件下载收尾时延即可闭环。

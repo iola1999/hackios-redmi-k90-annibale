@@ -2,14 +2,14 @@
 
 适用于 REDMI K90（annibale、SM8750）、XNU 12377.121.6 与 iOS 26.6.2（23G90）。本文为 [iDroid 参考对照 §3.6](../analysis/2026-12-27-idroid-reference-review.md#36-外设-hid-契约前瞻s8p5) 的前置契约设计与宿主验证记录，对接后续 [S8 原生 USB](2026-12-20-native-usb-design.md) 主机模式与 [P5 蓝牙](2026-12-20-bluetooth-design.md) HID 外设扩展。
 
-> 状态：`✅ 通过/已完成` 23G90 `IOKit`／`GameControllerIO` 符号与事件布局复核、内核与用户态共享 ABI、内核生命周期引擎与 CoreFoundation 属性构造器（`annibale_ext_hid.h`、`annibale_ext_hid_state.h`、`annibale_ext_hid_ios.h`）及宿主 ASan/UBSan 与 `iphoneos` 语法检查；`🔍 未验证/待确认` S8 USB Host（xHCI／USB HID）与 P5 蓝牙 HID 传输层真机接入及 `input26_service` 上机联调。
+> 状态：`✅ 通过/已完成` Phase 0（23G90 `IOKit`／`GameControllerIO` 符号与事件布局复核、内核与用户态共享 ABI、`annibale_ext_hid_state.h`、`annibale_ext_hid_ios.h`）及 Phase 1（内核 `/dev/annibale-ext-hid` 字符设备 `annibale_ext_hid_dev.inc` 与 `input26-service` 动态注册／事件转送线程 `input26_ext_hid.c`、全套 ASan/UBSan 宿主单测、真实 XNU 12377 `arm64` 与 `iphoneos arm64e` 编译校验）；`🔍 未验证/待确认` S8 USB Host（xHCI／USB HID）与 P5 蓝牙 HID 传输层真机接入及 `input26-service` 上机联调。
 
 ## 1. 架构目标与边界
 
 HackiOS 当前的 `/dev/annibale-touch`（`annibale_input.h`）仅承载内建触摸屏与机身实体按键。引入 USB 主机外设与蓝牙外设时，键盘、鼠标、游戏手柄和手写笔需要各自独立的热插拔生命周期、事件队列隔离、拥塞合并及反向输出通路。
 
 - **单一生命周期语义**：内核侧 USB HID 或蓝牙 HID 驱动与用户态 `input26_service` 共用同一份独立头文件（`bsd/sys/annibale_ext_hid.h` 与用户态镜像），避免传输层与 `IOHIDVirtualServiceClient` 各自维护一套状态机。
-- **零侵入当前启动链路**：本阶段仅交付契约头文件、属性构造器与宿主测试，不改动现行 `input26_service.c` 的触摸、按键与传感器服务注册流程，保证现有桌面与睡眠回归零波动。
+- **零侵入现有启动链路**：`/dev/annibale-ext-hid` 与 `input26_ext_hid.c` 在无外接外设时完全阻塞等待（零定时器、零轮询、零硬件 MMIO），不改动现行 `input26_service.c` 的触摸、按键与传感器服务注册顺序及 SPU Registry ID 预测，保证现有桌面与睡眠回归零波动。
 - **严禁表象绕过**：所有外设按苹果原生 `IOHIDEventService` 属性与 `IOHIDEvent` 结构投递，不将鼠标或手柄伪装成触屏触摸，不采用方法交换修改系统框架状态。
 
 ## 2. 23G90 原生 HID 与 GameControllerIO 实测契约
@@ -62,10 +62,11 @@ HackiOS 当前的 `/dev/annibale-touch`（`annibale_input.h`）仅承载内建�
 | 阶段 | 责任模块 | 交付与验收边界 |
 | --- | --- | --- |
 | Phase 0（已完成） | `bsd/sys/annibale_ext_hid.h`、`bsd/dev/annibale/annibale_ext_hid_state.h`、`userland/src/services/annibale_ext_hid_ios.h` 及双仓宿主单测 | 固定 192／64／32 字节 ABI、22 槽生命周期引擎、CoreFoundation 属性字典构造器、C11／C++17 ASan+UBSan 与 `iphoneos` 语法验证 |
-| Phase 1（待 S8 Host 或 P5 BT HID 传输就绪） | `/dev/annibale-ext-hid` 字符设备 + `input26_service` 外设事件转送线程 | 按需动态注册／注销 `IOHIDVirtualServiceClient`，打通 `OP_ATTACH`／`OP_UPDATE_PROPS`／`OP_DETACH` 与 `setOutputEvent`／`setProperty` 反向通道 |
+| Phase 1（已完成宿主与编译验证） | `/dev/annibale-ext-hid` 字符设备（`annibale_ext_hid_dev.inc`）+ `input26-service` 外设事件转送线程（`input26_ext_hid.c`） | 根权限隔离、按时间有序多槽排空、仅限 `VIRTUAL` 的诊断注入、动态注册／更新／注销 `IOHIDVirtualServiceClient`、发现窗口缓冲与重启同步、23G90 原生事件构建及 `setOutputEvent`／`SensorsActive` 反向通道 |
 | Phase 2（待 Phase 1 稳定） | 独立 `GameControllerIO` 驱动反馈插件 | 按 23G90 `com.apple.GameController.gamecontrollerd.driver` XPC 契约签入，将 `setHapticMotor`／`enqueueTransient`／`updateLightWithRed`／`updateSensorsActive` 转为 `annibale_ext_hid_output` |
 
 ## 6. 宿主验证矩阵
 
 - **内核契约单测**：`python3 tools/run-host-tests.py test-annibale-ext-hid`，在 C11 与 C++17 下启用 AddressSanitizer 与 UndefinedBehaviorSanitizer，覆盖 4 类外设的发现缓冲、重复按下与孤立抬起过滤、同槽替换与代次隔离、2000 次指针拖拽拥塞合并与总位移守恒、手柄系统键拆分、Switch／Xbox 马达编码、IMU 异常值拦截与拔线释放，并执行 `iphoneos -arch arm64 -mkernel -Weverything -Werror` 编译校验。
-- **用户态属性单测**：`python3 tools/run-host-tests.py test-annibale-ext-hid-ios`，校验内核与用户态 `annibale_ext_hid.h` 逐字节一致，在 macOS CoreFoundation + ASan/UBSan 下核对 4 类外设的 `DeviceUsagePairs`、`Built-In`、`RelativePointer`/`Scroll` 元素表、`GameControllerCategory` 与 `BatteryLevel`，并执行 `iphoneos -arch arm64e -Wall -Wextra -Werror` 语法校验。
+- **内核字符设备单测**：`python3 tools/run-host-tests.py test-annibale-ext-hid-dev`，在 ASan+UBSan 下验证 `/dev/annibale-ext-hid` 多槽时间戳有序排空、`O_NONBLOCK`、根权限与 `VIRTUAL` 隔离、`GET_SLOT`/`MARK_OPENED`/`GET_STATS`/`SEND_OUTPUT`、`close()` 重置打开态、传输层批量拔出合成释放、反向回调在锁外执行，并执行真实 XNU 12377 `arm64` `annibale_input.c` 编译校验。
+- **用户态属性与动态注册单测**：`python3 tools/run-host-tests.py test-annibale-ext-hid-ios test-input26-ext-hid`，校验内核与用户态 `annibale_ext_hid.h` 逐字节一致，在 macOS CoreFoundation + ASan/UBSan 下核对 4 类外设属性、启动同步、创建期并发打开、发现窗口缓冲与排空、指针 8 参按键状态跟踪、手柄 19 字段与 IMU、手写笔、键盘 LED `setOutputEvent` 与 `SensorsActive` 反向通道及热拔出零泄漏，并执行 `iphoneos -arch arm64e -Wall -Wextra -Werror` 语法校验。
