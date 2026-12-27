@@ -286,6 +286,7 @@ fb_still = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysc
 fp_lock_target = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_fp.c" }
 fp_log = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_fp_hw.inc" }
 frames = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_input.c" }
+gemnoc_qos = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq_gemnoc.inc" }
 gic_lpi = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
 gic_spi = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
 gpu_fault = { type = "STRING", source = "xnu/files/bsd/dev/adreno8/adreno8_hfi.c" }

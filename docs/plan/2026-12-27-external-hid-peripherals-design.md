@@ -2,7 +2,7 @@
 
 适用于 REDMI K90（annibale、SM8750）、XNU 12377.121.6 与 iOS 26.6.2（23G90）。本文为 [iDroid 参考对照 §3.6](../analysis/2026-12-27-idroid-reference-review.md#36-外设-hid-契约前瞻s8p5) 的前置契约设计与宿主验证记录，对接后续 [S8 原生 USB](2026-12-20-native-usb-design.md) 主机模式与 [P5 蓝牙](2026-12-20-bluetooth-design.md) HID 外设扩展。
 
-> 状态：`✅ 通过/已完成` Phase 0（23G90 `IOKit`／`GameControllerIO` 符号与事件布局复核、内核与用户态共享 ABI、`annibale_ext_hid_state.h`、`annibale_ext_hid_ios.h`）及 Phase 1（内核 `/dev/annibale-ext-hid` 字符设备 `annibale_ext_hid_dev.inc` 与 `input26-service` 动态注册／事件转送线程 `input26_ext_hid.c`、全套 ASan/UBSan 宿主单测、真实 XNU 12377 `arm64` 与 `iphoneos arm64e` 编译校验）；`🔍 未验证/待确认` S8 USB Host（xHCI／USB HID）与 P5 蓝牙 HID 传输层真机接入及 `input26-service` 上机联调。
+> 状态：`✅ 通过/已完成` Phase 0（23G90 契约与共享 ABI）、Phase 1（`/dev/annibale-ext-hid` 与 `input26_ext_hid.c`）及 Phase 2A（内核 `MiniIOHIDResource.cpp`、无堆 HID 1.11 解析器 `annibale_hid_parser.h`、`exthidtool` 与全套 ASan/UBSan 及 `arm64`/`arm64e` 编译校验）；`🔍 未验证/待确认` K90 真机 `exthidtool`／`bluetoothd` 联调与 S8 USB HID 接入。
 
 ## 1. 架构目标与边界
 
@@ -28,6 +28,8 @@ HackiOS 当前的 `/dev/annibale-touch`（`annibale_input.h`）仅承载内建�
 | `IOHIDPointerScrollFilter` 属性字符串 | `0x2a89dc4ef` 等 | 消费 `PointerAcceleration`、`PointerAccelerationType`、`PointerReportRate` |
 | `GameControllerIO` 驱动 XPC | `0x2aad098b8`／`0x2aad09c10`／`0x2aad0b741` | 导出 `_GCDriverClientInterface` 与 `_GCDriverServerInterface`，连接 Mach 服务 `com.apple.GameController.gamecontrollerd.driver` |
 | `GameController` `_GCGamepadEventHID` | `0x1d5fe17ea` | 解码类型 `35` 手柄事件及附带厂商扩展子事件（页 `0xff00`、用法 `0x3b` 体感、`0x43` 触控板／背键） |
+| `IOKit` `_IOHIDUserDeviceCreateWithOptions` | `0x197f4b240` | 匹配 `IOHIDResource`（`IOHIDResourceDeviceUserClient`，type `0`），选择子 `0` 创建（`options` + 序列化属性字典）、`1` 终止、`2` 投递原始报告、`3` 回传报告结果、`4` 延迟启动（`options & 1`）、`5` 释放 OOB 缓冲 |
+| `IOKit` `IOHIDUserDeviceQueueCallback` | `0x197f16550` | 从内存类型 `0`（`IOSharedDataQueue`）出队 24 字节头（`direction`/`type`/`(reportID<<8)\|oob`/`length`/`token`）加内联载荷，驱动 `bluetoothd`（`mobile` 用户，持 `com.apple.hid.manager.user-access-device` 权限）收发键盘 LED 与特征报告 |
 
 结合 [HID 服务匹配规则只读分析](../analysis/2026-11-30-ro-hid-matching-rules.md)，`IOHIDServiceClientConformsTo` 与 `_IOHIDServiceConformsTo` 仅检查 `DeviceUsagePairs` 数组且无 `PrimaryUsage*` 回退。因此每类外接服务必须同步发布 `PrimaryUsagePage`/`PrimaryUsage` 与完整 `DeviceUsagePairs`，且显式设置 `Built-In = false` 与真实 `Transport`（`USB` 或 `Bluetooth`）。
 
@@ -63,10 +65,12 @@ HackiOS 当前的 `/dev/annibale-touch`（`annibale_input.h`）仅承载内建�
 | --- | --- | --- |
 | Phase 0（已完成） | `bsd/sys/annibale_ext_hid.h`、`bsd/dev/annibale/annibale_ext_hid_state.h`、`userland/src/services/annibale_ext_hid_ios.h` 及双仓宿主单测 | 固定 192／64／32 字节 ABI、22 槽生命周期引擎、CoreFoundation 属性字典构造器、C11／C++17 ASan+UBSan 与 `iphoneos` 语法验证 |
 | Phase 1（已完成宿主与编译验证） | `/dev/annibale-ext-hid` 字符设备（`annibale_ext_hid_dev.inc`）+ `input26-service` 外设事件转送线程（`input26_ext_hid.c`） | 根权限隔离、按时间有序多槽排空、仅限 `VIRTUAL` 的诊断注入、动态注册／更新／注销 `IOHIDVirtualServiceClient`、发现窗口缓冲与重启同步、23G90 原生事件构建及 `setOutputEvent`／`SensorsActive` 反向通道 |
-| Phase 2（待 Phase 1 稳定） | 独立 `GameControllerIO` 驱动反馈插件 | 按 23G90 `com.apple.GameController.gamecontrollerd.driver` XPC 契约签入，将 `setHapticMotor`／`enqueueTransient`／`updateLightWithRed`／`updateSensorsActive` 转为 `annibale_ext_hid_output` |
+| Phase 2A（已完成宿主与编译验证） | `iokit/Kernel/MiniIOHIDResource.cpp` + `bsd/dev/annibale/annibale_hid_parser.h` + `userland/src/apps/exthidtool.c` | 原生 `IOHIDResource` 桥接 23G90 `bluetoothd`（HOGP／经典蓝牙 HID）至 `/dev/annibale-ext-hid`，支持无堆无浮点 HID 1.11 报告描述符解析、四类外设输入解码、多 Report ID 隔离、键盘 LED 反向 `IOSharedDataQueue` 投递与 `exthidtool` 真机自检 |
+| Phase 2B（待 Phase 2A 真机验证） | 独立 `GameControllerIO` 驱动反馈插件与 S8 USB HID 传输接入 | 按 23G90 `com.apple.GameController.gamecontrollerd.driver` XPC 契约将震动、灯条与体感开关转为 `annibale_ext_hid_output`，并在 S8 USB 主机就绪后复用 `annibale_hid_parser.h` 接入 USB HID 外设 |
 
 ## 6. 宿主验证矩阵
 
 - **内核契约单测**：`python3 tools/run-host-tests.py test-annibale-ext-hid`，在 C11 与 C++17 下启用 AddressSanitizer 与 UndefinedBehaviorSanitizer，覆盖 4 类外设的发现缓冲、重复按下与孤立抬起过滤、同槽替换与代次隔离、2000 次指针拖拽拥塞合并与总位移守恒、手柄系统键拆分、Switch／Xbox 马达编码、IMU 异常值拦截与拔线释放，并执行 `iphoneos -arch arm64 -mkernel -Weverything -Werror` 编译校验。
 - **内核字符设备单测**：`python3 tools/run-host-tests.py test-annibale-ext-hid-dev`，在 ASan+UBSan 下验证 `/dev/annibale-ext-hid` 多槽时间戳有序排空、`O_NONBLOCK`、根权限与 `VIRTUAL` 隔离、`GET_SLOT`/`MARK_OPENED`/`GET_STATS`/`SEND_OUTPUT`、`close()` 重置打开态、传输层批量拔出合成释放、反向回调在锁外执行，并执行真实 XNU 12377 `arm64` `annibale_input.c` 编译校验。
-- **用户态属性与动态注册单测**：`python3 tools/run-host-tests.py test-annibale-ext-hid-ios test-input26-ext-hid`，校验内核与用户态 `annibale_ext_hid.h` 逐字节一致，在 macOS CoreFoundation + ASan/UBSan 下核对 4 类外设属性、启动同步、创建期并发打开、发现窗口缓冲与排空、指针 8 参按键状态跟踪、手柄 19 字段与 IMU、手写笔、键盘 LED `setOutputEvent` 与 `SensorsActive` 反向通道及热拔出零泄漏，并执行 `iphoneos -arch arm64e -Wall -Wextra -Werror` 语法校验。
+- **用户态属性与动态注册单测**：`python3 tools/run-host-tests.py test-annibale-ext-hid-ios test-input26-ext-hid test-exthidtool`，校验内核与用户态 `annibale_ext_hid.h` 逐字节一致，在 macOS CoreFoundation + ASan/UBSan 下核对 4 类外设属性、启动同步、创建期并发打开、发现窗口缓冲与排空、指针 8 参按键状态跟踪、手柄 19 字段与 IMU、手写笔、键盘 LED `setOutputEvent` 与 `SensorsActive` 反向通道及热拔出零泄漏，并执行 `iphoneos -arch arm64e -Wall -Wextra -Werror` 编译链接校验。
+- **HID 解析与 `MiniIOHIDResource` 单测**：`python3 tools/run-host-tests.py test-annibale-hid-parser test-mini-iohid-resource`，在 C11 与 C++17 ASan+UBSan 下覆盖复合 Boot／NKRO 键盘（含 Consumer 键、Apple Fn/Globe、ErrorRollOver 防抖、多 Report ID 隔离与 LED 输出编码）、12 位五键双轴滚轮鼠标、Xbox／PS5 手柄、压感倾角手写笔、畸形描述符容错、延迟启动、槽位耗尽复用及 24 字节 `IOSharedDataQueue` 包头布局，并执行真实 XNU 12377 `arm64` `-Wshadow` 编译校验。

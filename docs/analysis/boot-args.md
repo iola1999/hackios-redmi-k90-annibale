@@ -126,7 +126,7 @@
 | `gpu_irq` | `bsd/dev/adreno8/adreno8_hfi.c` |
 | `gpu_log` | `bsd/dev/annibale/annibale_gpu_dispatch.c` |
 | `gpu_recover` | `bsd/dev/adreno8/adreno8.c` |
-| `gpu_tl` | `bsd/dev/adreno8/adreno8_hfi.c` |
+| `gpu_tl` | `bsd/dev/adreno8/adreno8_gpu_tl.inc`、`bsd/dev/adreno8/adreno8_hfi.c` |
 | `haptic` | `bsd/dev/annibale/annibale_haptic.c` |
 | `haptic_amp` | `bsd/dev/annibale/annibale_haptic.c` |
 | `haptic_vmax_mv` | `bsd/dev/annibale/annibale_haptic.c` |

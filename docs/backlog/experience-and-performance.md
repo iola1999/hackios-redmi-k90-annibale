@@ -10,16 +10,16 @@
 | --- | --- | --- |
 | [G37](graphics.md) | 王者荣耀对局地面缺失、顶点缓冲泄漏（8192 句柄耗尽闪退）与灵动岛回读掉帧已修复（`g37g` 全图 120 fps），并补齐 PVRTC 解码；Wave 4（`7fcca1fb`／`a462381`）合入上传与拷贝同步修复，Wave 5 Track I2（`297dcecc`／`7284154`）补齐驱动契约，余对局静态场景实屏回归 | 待验收 |
 | [G38](graphics.md) | 多任务界面横屏应用卡片四角半透明遮罩：Wave 4（`63478223`）修复旋转纹理视图，待 K90 多任务切换回归 | 待验收 |
-| [G41](graphics.md#1-渲染与资源契约) | 从相册选照片设为墙纸：完整流程已通过，主屏显示所选照片，待 G43 实机复核后归档 | 待验收 |
-| [G43](graphics.md#1-渲染与资源契约) | 照片内容分析触发 GPU SMMU 权限故障：Wave 4（`7fcca1fb`）合入守卫页表 TLB 清理与队列排空，待 K90 实机复核 | 待验收 |
+| [G41](graphics.md#3-已解决归档) | 从相册选照片设为墙纸：完整流程与 Wave 23 K90 墙纸自定义全彩渲染均通过，与 G43 一并归档 | 已归档 |
+| [G43](graphics.md#3-已解决归档) | 照片内容分析触发 GPU SMMU 权限故障：Wave 4（`7fcca1fb`）修复防护 TLB 与队列排空，Wave 23 K90 墙纸自定义零 `gpu SMMU fault 0x8`，与 G41 一并归档 | 已归档 |
 | [G44](graphics.md#3-已解决归档) | 原神进入场景后白屏：绑定语义已按原生修复，G45 验证轮错误清零，已归档 | 已归档 |
 | [G45](graphics.md#3-已解决归档) | 原神 ir3 `uclz` 中止：后端补丁真机验证通过，原神进入可操作场景，已归档 | 已归档 |
 | [G46](graphics.md#3-已解决归档) | 原神 3D 场景残余渲染缺陷：varying linkage 错位根因已修复，g51linkfix 轮真机画面全部正确，已归档 | 已归档 |
 | [G47](graphics.md#1-渲染与资源契约) | 原神开启兼容模式后画面冻结：compare 采样根因已修并真机验证；对话框确认按钮合成触摸不生效，开启后回归未做 | 修复中 |
 | [G48](graphics.md#1-渲染与资源契约) | OpenGL ES 颜色输出丢失 `yInvert`，导致星露谷、植物大战僵尸横屏画面与网易云自绘歌词层上下镜像；`g48t7` 轮网易云播放页与 GLES 无深度/带深度探针通过，星露谷与植物大战僵尸因未安装待验收 | 待验收 |
-| [G49](graphics.md#1-渲染与资源契约) | 8／16 位整数顶点格式绑定到浮点输入时拒绝创建管线，已按原生 Metal 实测规则修复并通过宿主绘制对照；K90 触发场景未核实 | 待验收 |
+| [G49](graphics.md#1-渲染与资源契约) | 8／16 位整数顶点格式：Wave 22 K90 `metal_drv_test --draw-attrib` `0 of 64 words differ` 且天气前后台正常，余按需核对 Apple 地图路线 | 待验收 |
 | [G50](graphics.md#1-渲染与资源契约) | 跨线程等待未提交的命令缓冲会丢弃其工作和完成回调，已改为原生的阻塞语义并通过宿主测试；K90 触发场景未核实 | 待验收 |
-| [G51](graphics.md#1-渲染与资源契约) | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70) 已修正差分提交丢层，抖音半屏和全屏复测通过。余红果控件与视频同时消失、正常隐藏及日常场景复验 | 待验收 |
+| [G51](graphics.md#1-渲染与资源契约) | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70) 抖音半屏和全屏复测通过，Wave 22 内核 `9f098177` 修复偏离面板裁剪回绕与旧底层残留并在 Wave 23 K90 零残影；余红果与 `#82` 复核 | 待验收 |
 | [G52](graphics.md#3-已解决归档) | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 顶层 `c0b5d8b` 将 `PosterBoard` 迁至 `LaunchAngels` 消除重复黑色视图，合入 `0ab1744a`/`58e9c59`/`2461816` 视图别名与单面深度／模板掩码；Wave 15 `metal-contracts-probe` 8/8 通过，Wave 21 K90 锁屏编辑器全彩渲染正常（108/120 FPS、零 GPU 故障），GH `#71` 已关闭 | 已归档 |
 | [G53](graphics.md#3-已解决归档) | [#76](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/76) 半屏视频遮挡评论标题。两层 BGRA 组合已在 K90 展开、滚动、收起评论复验 | 已归档 |
 | [G54](graphics.md#1-渲染与资源契约) | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) 内核 `df79f460` 修复 QSEED3 S5.15 初相与右侧 `SPLIT_ORDER`，Wave 14 K90 直扫确认 `init=0/0`、`op=80000000/80000010`，待实体屏斜线复核 | 待验收 |
@@ -31,7 +31,7 @@
 | [G3](graphics.md) | Mesa `0018` 修复两类误编译；宿主 16/16，两轮 A830 像素匹配 | 已归档 |
 | [G7](graphics.md) | 已覆盖的 tile 样本有宿主结果。余 13 个 Apple4+ 模块待 Tile RenderPipeline 与实际消费者可用 | 条件待办 |
 | [G18](graphics.md) | 后摄预览恢复，返回后打开设置的 104 个连续交换帧中未见横带。冷开及相机返回后的实屏瞬态待验。通知中心盖板场景另在 `b5r59` 通过 | 待验收 |
-| [G28](graphics.md) | 全核 KDEBUG 采样确认拍照后 `VCPHEVC` 四线程占满四核（93.79%）抢占采集线程。用户态 `707e95f` 为 `annibale-camera` 启用 `THREAD_TIME_CONSTRAINT_POLICY`（`curpri=97`）后，K90 亮场三张实拍的测光与对焦抢占归零，105 对快门后预览零超过 50 ms，最长预览间隔由 54.7～157.3 ms 降至 43.66～48.18 ms，最长软件锁存为 34.73～41.69 ms，两张 4032×3024 HEIC 完整解码。残余 43～48 ms 预览切片竞争与照片分析待续。[实时调度实测](../analysis/2026-12-01-rca-g28-camera-gpu-tail.md#24-四核归属采样与采集线程实时调度) | 待验收 |
+| [G28](graphics.md) | 采集线程实时策略与独立实时预览辅助线程池（`c5342adc`/`c9cdf16`）落地；Wave 22 K90 `PREVIEW_TRACE_TRIGGER` 118 帧 `render_ms` `p50=4.44 / max=5.92`，余照片分析与高热长连拍复核 | 待验收 |
 | [G31](graphics.md) | Safari 八标签概览实测 10 张 BGRA 全图 Alpha 为 255；Wave 5 Track I2（`52c9c03`）新增 `surface-cache.html` 回归用例，历史格栅待同帧实屏复核 | 待验收 |
 | [G33](graphics.md) | `8b7953f6` 的等待后回收已过宿主。普通负载下 40 MiB GPU 写入回读通过。`s2d` 高占用场景仍待验 | 待验收 |
 | [G34](graphics.md) | 23G90 已通过归零、父子计数与注销回归。小组件已采进程和全局读数，RenderBox 池内回收时间待测 | 待验收 |
@@ -40,7 +40,7 @@
 | [G11](graphics.md) | GPU 挂起判据（真机自然挂起观察） | 待验收 |
 | [G12](graphics.md) | 当前画布同龄对照已完成，可选画布待目标尺寸；资源库掉帧见 G27 | 条件待办 |
 | [G27](graphics.md) | 四线程未减少资源库三拍，融合缩放在宿主更慢。保留行绘制定时用于下一候选对照 | 待验收 |
-| [G29](graphics.md) | SpringBoard 转场长间隔：Wave 3／4 K90 A/B（`adreno8_governor=1` + `fb_relbuf=1`）使桌面 `G` 卡顿 `3 -> 0`、最大间隔 `58.33 -> 25.00 ms`、`nc` `91.3 -> 96.9 fps`；Wave 5 合入管线预热（`bbc8d244`／`87e1225`）、`FramePhase`／`launch_boost`（`dabcf576`）、`cpufreq` rush-hold（`602cd550`）、GPU DCVS 无锁预排空与 Metal 日志门控（`070863f5`）及 DPU `DMA0` 硬件悬浮窗保持 `fb_direct=1`（`d2255574`），待 Wave 5 复测 | 待验收 |
+| [G29](graphics.md) | Wave 13～23 合入 `park.irq_anchor`、`perfctl_class_is_interactive()`、`clientClose` 锁让出与 `#54` Phase A（`1226f509` `gpu_tl=1` GX/GBIF + `gemnoc_qos`）；Wave 23B 3 组 A/B 隔离 `cpufreq_park=1` 队列尖峰与 4 项 `P-PERF` 开关收益，待 Wave 24 实测与调优 | 待验收 |
 | [G35](graphics.md) | 键盘拖动最长交帧间隔为 233.8 ms，输入继续到达。工作队列锁与单帧的因果关系待核对 | 待验收 |
 | [G6](graphics.md) | 可清除纹理状态、清空重建和像素读回已通过 | 已归档 |
 | [G14](graphics.md) | 地图四模式缩略图恢复，`SnapshotService` 无绘制失败 | 已归档 |
@@ -49,7 +49,7 @@
 | [G8](graphics.md) | IOMFB selector 74／18／78／88 已验收；其余色彩接口按消费者另立 | 已归档 |
 | [G9](graphics.md) | Goodix 活跃采样已恢复；仅余端到端长帧与触摸至实屏延迟 | 待验收 |
 | [G15](graphics.md) | NIR 缓存跨重启复用与真机耗时通过；剩余锁和预热竞争归 G29 | 已归档 |
-| [G30](graphics.md) | 优先级与基础恢复已验；Wave 3（`fe075312`）合入 GBIF／GX／RSCC 恢复路径，余故障单槽隔离与其他客户端继续提交验收 | 待验收 |
+| [G30](graphics.md) | 优先级与基础恢复已验；Wave 22 K90 `gpu_recover=1 --hang-test` 触发 strike 1/2 后完整恢复，新客户端 7/7 通过并干净退回 loader，余多客户端并发隔离复核 | 待验收 |
 | [G5](graphics.md) | 自动解锁的图标遮挡竞态已修；仅余手动上滑与冷缓存恢复时长 | 待验收 |
 | [G25](graphics.md) | 「照片」图库网格缩略图，真机 82/82 正常显示 | 已归档 |
 | [G26](graphics.md) | 原城市级缩放抽查的 11 处建筑足迹均为非黑，前台约 6 分钟无停转或闪退 | 已归档 |
@@ -78,7 +78,7 @@
 | [M16](multimedia.md) | `s2d` 已验切入、切换无咔嗒。仅余近远点按对焦听感与 OIS 来源 | 待验收 |
 | [M6](multimedia.md) | 相机画质调校（人像模式属外部边界） | 待验收 |
 | [M7](multimedia.md) | 板级核对、条纹及 TFE2 单帧 RAW 已有记录。ISP 持续输出待重建旧诊断输入后验收 | 条件待办 |
-| [M10](multimedia.md) | 系统相机 1080p30 录像（[#34](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/34)）已验收关闭；`#121` 实况照片 `apple_jpeg=1` `MiniAppleJPEG`（`3761a5b8`/`c3765f9f`）与 `annibale-jpegd`（`6ea2885`/`334b7ac`/`0bb8922`）在 Wave 21 K90 两张 `4032x3024` 实拍通过（`enc_ok=12`、`worker=1`、零 Jetsam 杀进程），余实况回放与 `dec_ok` 解码验证 | 已验核心（余项待定） |
+| [M10](multimedia.md) | 系统相机 1080p30 录像（[#34](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/34)）已验收关闭；`#121` 实况照片 Wave 23 K90 端到端通过（`enc_ok=210`、`dec_ok=31`、零错误，成对 `.HEIC`+`D.MOV` 落盘），Wave 23 Track 6（`35835d26`/`ad868bd`）合入 `1920x1440` Iris AVC 硬编并默认开启 `apple_jpeg=1` | 已验核心（余项待定） |
 | [M11](multimedia.md) | 当前 SLM 建管线冷／暖耗时已实测，实际派发及历史长等待的归属待验 | 待验收 |
 | [M12](multimedia.md) | H.264 短片像素与客户端 CPU 已核对，Safari 播放 VP9 返回错误 4，零帧 | 待验收 |
 | [M4（Safari 音视频播放）](multimedia.md) | Safari 网页彩色视频和 PCM 音频在 b5r86 通过 | 已归档 |
@@ -107,7 +107,7 @@
 | [P5](platform.md) | 3 Mbaud 蓝牙耳机配对与 10 分钟 A2DP 播放、LE bit 40 裁剪、HFP／SCO 重写与 Wave 3 会话交接（`5c932a39`）已落地；余重启自动重连与实卡通话 HFP | 待验收 |
 | [P7](platform.md) | 内核 `db28d4af` 暴露零隐私 P7 HCI 计数（Wave 14 K90 实测通过），余双路径外设可见性对照 | 待验收 |
 | [P8](platform.md) | SDP 2500／3000 mA、Stage 2 SC8585、`'CHLS'`、`#31` OTG 守卫、可选 Stage 3A 9 V PD（`0ab1744a`，默认 `chg_hv=0`）与 SPMI v7 重试（`df79f460`，Wave 14 `pmic_adc5=2` 通过）已合入；余低电量全程与 9 V 适配器验收 | 待验收 |
-| [S8](platform.md) | 原生 USB 设备模式：Wave 15～21 在 K90 端到端通过 D0（`c63f0c02`）、R1（`b5a209f3`）、D1（`6ff465d1`）与 D2-Full（`bd24e0ef` `s8-usb-d2-verify.py` `rc=0`：`Pair`/`TLSv1.2`/`AFC`/`DiagnosticsRelay` 4096 B ZLP + 65537 B TX + 202,102 B RX/`Unpair`/自动回落 `xnuloader idle`），维持默认 `annibale_usb=0`；余 D3 持久可选与热拔插／功耗回归及 D4 | 待验收 |
+| [S8](platform.md) | 原生 USB 设备模式：Wave 15～23 在 K90 通过 D0／R1／D1／D2-Full（`bd24e0ef` `s8-usb-d2-verify.py` `rc=0`：`204,635 B` RX、`65,537 B` TX、自动回落 `xnuloader idle`），合入 Stage D3 持久可选模式（`01547d23`）与 Stage D4 `AnnibaleControl` USB 页（`ad868bd`），维持默认 `annibale_usb=0` | 待验收 |
 | [P9](platform.md) | 面板休眠、整片睡眠与 `syssleep=1`（`d1e68d09`，K90 Round 2B `sys_sleep_arm=1` 零 panic）已落地；余拔线物理按键唤醒与系统休眠长测 | 待验收 |
 | [P10](platform.md) | PMIC ADC5 板温（`2aff30d1`/`df79f460`）、`THERMALMONITORD=1` 与 UFS `TN0n` 存储温度（`0ab1744a`/`58e9c59`，Wave 14 K90 `ufs_temp` `52.0 C` 与 `"NAND CH0 temp"` 注册通过）已落地；余高温原生限频动作验收 | 待验收 |
 | [P11](platform.md) | `adreno8_governor=1` + `fb_relbuf=1`、双簇 `D1c`、`cpufreq` rush-hold、`park.irq_anchor`（`0ab1744a`）与 `perfctl_class_is_interactive()`（`c5342adc`）已落地；Wave 14 K90 6 核 `cpu0_evicted=0`、`tl: L >=5 ms = 0` | 待验收 |
@@ -128,8 +128,8 @@
 | [P21](platform.md#3-已解决归档) | Wi-Fi 主动关联成功，断开后约 6 秒自动重连 | 已归档 |
 | [P33](platform.md) | 亮屏黑屏与拔线复位：[#63](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/63) 已关闭，Wave 3 合入暗拍控制台合并（`5711ac76`）与 CTL 限流（`34c85ad7`），三次唤醒与 USB 休眠通过，余拔线 30 分钟长测与 `#62` 锁超时核对 | 待验收 |
 | [P34](platform.md#3-已解决归档) | 红外遥控默认启用（`817bbefa`），配套 `AnnibaleRemote` 与 `irtool` 已实机控制小米电视与移动机顶盒 | 已归档 |
-| [P35](platform.md) | `/dev/annibale-nfc`（`0c10650e`）、`nfctool read` N2（`b5b64c4`）、`ce-start` HCI 过滤（`c2adfb36`，K90 验证）与 `ce-stop` 后 `IO_ERROR` 根因修复（`c135d772`／`b69b78a`）已合入；余 `ce-stop` 后读卡回归与实体门禁刷卡 | 待验收 |
-| [P25](platform.md) | I11 已接入 `loader_06d_usb_hotplug.inc`（`97519a4c`）并核对运行计数。仍需分别验证不插线开机进入 iOS 后和返回 loader 后的首次插线连接。[外接 HID](../plan/2026-12-27-external-hid-peripherals-design.md#5-与-s8-usb-主机和-p5-蓝牙的分阶段对接)已完成 Phase 0 宿主验证，传输、动态注册与反馈待接入 | 待验收 |
+| [P35](platform.md) | `/dev/annibale-nfc`、`nfctool` 与 `ce-stop` 后 `IO_ERROR` 修复已落地；Wave 22 K90 无卡回归 `ce-start -> ce-stop -> read` 零 `IO_ERROR` 通过，余实体门禁刷卡 | 待验收 |
+| [P25](platform.md) | Wave 22 K90 `/dev/annibale-ext-hid` `VIRTUAL` 键盘注入拆除通过；Wave 23 Phase 2A（`04a5d2b3`/`ad868bd`）合入 `MiniIOHIDResource` IOKit 桥接、HID 1.11 解析器与 `exthidtool`，待 Wave 24 真机冒烟及不插线热插拔复核 | 待验收 |
 | [P26](platform.md) | CarPlay 无线车辆搜索与 Wave 5 Track I3 原生 `H264H7.videoencoder`／`ftvc`（`1a5a106`）已合入，待独立接收端验证配对、iAP2 与交互 | 待验收 |
 
 ## 4. 系统、存储与应用
@@ -139,7 +139,7 @@
 | [S32](system.md#3-已解决归档) | [#16](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/16) 还原所有设置后进度条停滞：FrontBoard 重启路径、`com.apple.seld` 屏蔽与还原后引导偏好已修复（`b5b64c4`／`4274585`），K90 验证 `com.apple.seld` 零残留 | 已归档 |
 | [S35](system.md#3-已解决归档) | [#60](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/60) APFS 共享 extent 写时复制克隆（`175179f7`／`e5fbea9`），Wave 3／4 三轮真机累计 15,535 次提交零失败零 EIO，2053 MiB 克隆 23.7 ms | 已归档 |
 | [S36](system.md#3-已解决归档) | [#61](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/61) `mobileassetd` 与 `cryptexd` 在 `libimage4` 初始化时崩溃已修复（`a3147b27`／`f24139c`） | 已归档 |
-| [S37](system.md#2-可选择的后续事项) | [K90 控制](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/73) 已核对独立分组与中文搜索，余单次安全启动、正常重启及[无根环境](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/74)的空白目录安装与停用 | 待验收 |
+| [S37](system.md#2-可选择的后续事项) | Wave 22 K90 验证 `LIST_JB_DAEMONS`、`SET_SAFEMODE 1 -> 0` 与 `RESPRING`（4.75 s 恢复）通过，Wave 23（`ad868bd`）新增 S8 D4 USB 控制页；余空白前缀在线安装 Sileo 与清除复核 | 待验收 |
 | [S34](system.md) | 后台写入与重新锁屏读写已通过，Wave 3 合入 `MiniACM`／`MiniAKSRefKey` 生物认证 ACL（`5c932a39`）；余受保护钥匙串项目实机复核 | 待验收 |
 | [S33](system.md#3-已解决归档) | K90 已通过锁屏密码设置、改密与电源键再次锁屏验收，保护范围见 [S33 分析](../analysis/2026-12-19-s33-passcode-ratchet.md) | 已归档 |
 | [S31](system.md#3-已解决归档) | 确认与 P14 接近服务属性 RPC 超时同源；用户态 `707e95f` 拆分 HID 回调队列与传感器轮询队列后，K90 全轮零 `10004003` 超时且桌面和显示服务无重启 | 已归档 |
@@ -184,7 +184,7 @@
 | X1 | 充电振动手感，按 P2 保留机械振幅、谐振与用户听感验收 | [RCA 复核](../analysis/2026-12-02-rca-review.md) | 待验收 |
 | NET-APP | Safari 实际测试页初开及两次刷新均返回 HTTP 200 并渲染，原网络故障判断已排除 | [批 N](../progress/2026-12-02-batch-n-results.md#1-safari-实际刷新的页面) | 已归档 |
 | X2 | 小文件归档提速、200 MiB 分段计时、ARM64 硬件 CRC-32 与 Data 卷重启持久化已验；用户态 `707e95f` 与 `rsh.py` 自适应轮询将 `pull` 由 7.230 降至 4.636 s、有效吞吐升至 15.606～15.849 MB/s。`xnuloader` 现运行在 USB 2.0 高速（单 `push` 31.24 MB/s），端到端达 30 MB/s 需 USB 3.0 链路或 `S8` | [批 29 小文件](../progress/2026-11-29-batch29-results.md#128-推送工具与关机原因) · [突发轮询与 USB 2.0 边界](../analysis/2026-12-01-rca-x2-push-throughput.md#10-突发轮询提速与-usb-20-链路边界) | 待验收 |
-| X3 | 已定位 SpringBoard 发出撤下启动画面请求。仍需查请求前的等待与首次可交互时刻 | [启动分段](../analysis/2026-12-01-rca-x3-backboardd-boot-wait.md) | 待验收 |
+| X3 | Wave 23B 三组冷启实测：`launchd -> Dismiss` R1 `26.90 s`、R2（`park=0`）`32.53 s`、R3（`park=1 + 4 项开关`）`23.25 s`（`-3.65 s`），待继续剖析撤屏前等待 | [启动分段](../analysis/2026-12-01-rca-x3-backboardd-boot-wait.md) | 待验收 |
 | X4 | GPU 抢占异常，首个失败条件与安全恢复 | [来源](../analysis/2026-12-01-rca-x4-preempt-gpu-crash.md) | 待验收 |
 | U1 | 缺少启动图标或上滑无响应，复核冷缓存和独立启动物理上滑 | [来源](../progress/2026-11-21-user-test-issues.md) | 待验收 |
 | U4 | 相机返回后两次打开设置的 10 fps 录屏未见横黑带。保留原动作顺序，用能捕获短时黑带的采样复验并与 G18 对照 | [原反馈与录屏](../progress/2026-11-21-user-test-issues.md#4-开发分支上的复现结果) | 待验收 |
@@ -193,7 +193,7 @@
 | U12 | 所检红果安装包缺少声明的 iPhone 图标资源；按该包的输入约束归档 | [原包核查](../progress/2026-11-21-user-test-issues.md#82-红果短剧图标u12) | 已归档 |
 | UX-01 | 拖动主屏图标跨页时断触，观察连续触点和最终落点 | [来源](../analysis/2026-11-08-issue-reassessment.md) | 待验收 |
 | [UX-02](multimedia.md#3-已解决归档) | Spotify 冷启播音、常规外放与开启 Siri 音频路由：[#64](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/64)／[#9](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/9)（`ac4c595`／`a3147b27`）与 [#41](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/41)（`dc35de99` `supports-barge-in`，Wave 5B K90 `mic_voice_recognition` + `1 output Speaker` 通过）均已修复关闭 | [原反馈](../analysis/2026-11-08-issue-reassessment.md) · [#9 与 #41 分析](../analysis/2026-12-12-ux02-speaker-playback.md) | 已验收关闭 |
-| UX-03 | Safari 下载大文件，收完响应后界面停顿。采集交付最终 URL 前的线程栈和卷锁等待，复测约 185 MB 和 685 MB 文件 | [下载时序](../analysis/2026-11-09-safari-download-fileprovider.md#11-12-月-26-日-safari-下载-ipa-时的停顿ux-03) | 待验收 |
+| UX-03 | Wave 22 K90 `cow_test files` 7/7 零错页、32 MiB `clonefile` 98.39 ms（4 KiB 写时复制 0.25 ms）；余 Safari 下载 185/685 MB 大文件交付停顿采样 | [下载时序](../analysis/2026-11-09-safari-download-fileprovider.md#11-12-月-26-日-safari-下载-ipa-时的停顿ux-03) | 待验收 |
 | UX-04 | USB 引导苹果标志后转圈并重复充电提示，采集同一窗口的进程退出、充电状态和复位来源 | [来源](../progress/2026-12-02-device-fixes.md) | 待验收 |
 | UX-05 | 备忘录与股票组件占位按用户原决定暂缓 | [搁置记录](../plan/2026-11-16-followup.md#1-当前基线与搁置边界) | 暂缓 |
 | UX-06 | 已见的「始终允许」符合原版两阶段。若完成授权、正常重启后同活动仍询问，再排查 | [来源](../plan/2026-12-03-issue-fix-sweep.md) | 条件待办 |
@@ -208,10 +208,10 @@
 | S14 | 第三方共享组有多个持有者时，验证卸载后其余持有者仍能使用容器 | [现行验收](system.md#2-可选择的后续事项) · [普通卸载回归](system.md#3-已解决归档) | 待验收 |
 | S15 | 键盘选择、Wi-Fi 重连及第一页八个图标的位置已通过同载荷重启对照，通知投递与显示待验 | [现行验收](system.md#2-可选择的后续事项) · [已验文件](system.md#3-已解决归档) | 待验收 |
 | UX-11 | App Store 浏览、账户登录与原生加密包安装分开跟踪 | [来源](../analysis/2026-11-27-fairplay-appstore-feasibility.md) | 待验收 |
-| UX-12 | 语音备忘录启动黑屏退出。M8 已验证麦克风输入，应用仍需冷启动、建立录音会话、保存并重开验证。在隔离环境使用测试内容，播放前征得同意 | [旧故障](../analysis/2026-11-05-app-exits-root-cause-and-fixes.md#5-语音备忘录voicememosapp退出根因与暂缓说明) · [M8](multimedia.md#3-已解决归档) | 待验收 |
+| UX-12 | Wave 22 K90 静默冷启动语音备忘录正常返回主屏（零崩溃／零 GPU 故障）；隔离环境录音保存与重开待按需复测 | [旧故障](../analysis/2026-11-05-app-exits-root-cause-and-fixes.md#5-语音备忘录voicememosapp退出根因与暂缓说明) · [M8](multimedia.md#3-已解决归档) | 待验收 |
 | MISC-9 | 用户态 `fe5d140` 屏蔽缺失 Stockholm eSE 的 `com.apple.seserviced`/`com.apple.softposreaderd` 并将 `bluetool` 等待封顶 25 s（低于 `bluetoothd` 31 s 看门狗）；待 K90 锁屏重进隐私页与控制中心蓝牙恢复回归 | [现场与 H4 修复](../progress/2026-11-18-ui-freeze-bluetoothd.md) | 待验收 |
 | UX-13 | 灵动岛物理遮罩与开孔位置：Wave 3 `b65577fb` 合入运行时 `fb_island` 与 `fb_island_rect` 调节并通过 K90 `reuse-w34-r1` 验收；余展开／缩放转场细查 | [批 29](../progress/2026-11-29-batch29-results.md) · [K90 控制应用设计](../plan/2026-12-27-ios-control-app-design.md) | 待验收 |
-| UX-14 | 提醒事项、备忘录、计算器的原应用回归。用测试数据新增提醒和本地备忘录，退出重开并读回；计算器冷启动后验证一次基本运算。旧镜像的临时容器做法不沿用 | [历史退出记录](../analysis/2026-11-05-app-exits-root-cause-and-fixes.md) · [进度表](../plan/2026-10-23-tracking.md) | 待验收 |
+| UX-14 | Wave 22 K90 计算器、备忘录与提醒事项静默冷启正常返回（零 GPU 故障）；余读写持久化与基本运算回归 | [历史退出记录](../analysis/2026-11-05-app-exits-root-cause-and-fixes.md) · [进度表](../plan/2026-10-23-tracking.md) | 待验收 |
 | UX-15 | TrollStore 等待确认后安装返回 166：`e5fbea9`（`3a20766`）启用原地打开并通过 K90 立即／取消／等待 125 s 三组回归（零 166 报错），Wave 5 Track I7 补充 `ipa-preflight.py` 与诊断导出 | [原地打开与确认期间的文件访问](../analysis/2026-11-30-ro-freeze-sample-analysis.md#73-原地打开与确认期间的文件访问) | 已归档 |
 | P19（SDR 调光） | 设置转场短暗与低亮度滑块异常按历史修复记录和用户确认归档。HBM 与面板硬件渐变继续按 P19 跟踪 | [根因与修复](../plan/2026-11-06-issues-and-followup.md#14-进入设置子页面时背光短暂变暗再恢复与低亮度滑块线性区间) · [滑块回归](../progress/2026-11-10-arch-review-execution.md#4-屏幕高亮度与控制中心滑块低位不同步的根因与修复方案) | 已归档 |
 | P1（解锁亮度） | 历史解锁亮度重置已修；40.513 nits 跨两次重启和解锁保留 | [原场景与验收](../plan/2026-11-16-followup.md) | 已归档 |

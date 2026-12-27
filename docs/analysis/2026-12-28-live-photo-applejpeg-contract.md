@@ -7,7 +7,7 @@
 反汇编确认 `CMPhoto` `isHWJPEGAvailable`（`0x1a7367964`）依次探测 `AppleJPEGDriver` IOKit 服务与 `VTParavirtualizedJPEGSessionCreate`（`0x19066bc38`）：
 
 - **排除 `VTParavirtualizedJPEGSessionCreate`**：`0x19066bc38` 向虚拟化宿主发送 `'jcap'`（`0x6a636170`）XPC 消息，仅适用于 Apple Virtualization.framework 虚拟机客户机。
-- **选定 `AppleJPEGDriver` IOKit 服务 + `/dev/annibale-jpeg` 用户态桥接**：`CMPhoto`（`0x1a73679d4`）、`JPEGH1.videoencoder`（`0x2a0cc49bc`）、`JPEGH1.videodecoder`（`0x2a05efb98`）与 `ImageIO` 均通过 `IOServiceGetMatchingService("AppleJPEGDriver")` 探测硬件 JPEG。内核层仅保留纯 IOKit 队列与 `IOSurfaceID` 传递（不放编解码器、不解析外部 JPEG 码流），并默认以 `apple_jpeg=0` 关闭，验收时按启动参数显式启用。
+- **选定 `AppleJPEGDriver` IOKit 服务 + `/dev/annibale-jpeg` 用户态桥接**：`CMPhoto`（`0x1a73679d4`）、`JPEGH1.videoencoder`（`0x2a0cc49bc`）、`JPEGH1.videodecoder`（`0x2a05efb98`）与 `ImageIO` 均通过 `IOServiceGetMatchingService("AppleJPEGDriver")` 探测硬件 JPEG。内核层仅保留纯 IOKit 队列与 `IOSurfaceID` 传递（不放编解码器、不解析外部 JPEG 码流），通过 `ANNIBALE_BOOT_DEFAULTS` 默认开启 `apple_jpeg=1`，命令行传入 `apple_jpeg=0` 或 `boot_defaults=0` 可关闭。
 - **双工安全边界（解码同源承接）**：一旦全局注册 `AppleJPEGDriver`，系统解码链路也会调用 `selector 1`；若 `selector 1` 仅返回 `kIOReturnUnsupported`，`JPEGH1.videodecoder` 接管 `'jpeg'` 会话后会出现首帧失败风险。因此由 root 用户态服务同时承接编码（`selector 3`／`4`）与解码（`selector 1`，直接调用 23G90 共享缓存自带的 `AppleJPEG.framework` `applejpeg_decode_*`）。
 
 ## 2. 23G90 AppleJPEGDriver IOKit 契约
@@ -50,7 +50,8 @@
 
 ## 3. 已落地组件与上机验收步骤
 
-- **内核 ABI 与字符桥**：[annibale_jpeg.h](../../hackios-xnu-kernel/xnu/files/bsd/sys/annibale_jpeg.h) 定义 `0x58`/`0x1000` 结构体与校验函数；[annibale_jpeg_dev.inc](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_jpeg_dev.inc) 仅在 `apple_jpeg=1` 时注册 root `0600` 设备 `/dev/annibale-jpeg`（默认 `0` 不建节点、零唤醒）；[MiniAppleJPEG.cpp](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniAppleJPEG.cpp) 仅在 `apple_jpeg=1` 时发布 `AppleJPEGDriver`，持有 `MiniIOSurface` 引用并完成 `Drawn` 同步与 `seed` 递增。
+- **内核 ABI 与字符桥**：[annibale_jpeg.h](../../hackios-xnu-kernel/xnu/files/bsd/sys/annibale_jpeg.h) 定义 `0x58`/`0x1000`/`0xda0` 结构体与校验函数；[annibale_jpeg_dev.inc](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_jpeg_dev.inc) 在 `apple_jpeg=1` 时注册 root `0600` 设备 `/dev/annibale-jpeg`（`ANNIBALE_BOOT_DEFAULTS` 默认启用，`apple_jpeg=0` 关闭）。
+- **IOKit 驱动发布**：[MiniAppleJPEG.cpp](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniAppleJPEG.cpp) 随 `apple_jpeg=1` 发布 `AppleJPEGDriver`，持有 `MiniIOSurface` 引用并完成 `Drawn` 同步与 `seed` 递增。
 - **用户态守护与按需退出**：[annibale_jpegd.c](../../hackios-xnu-userland/userland/src/services/annibale_jpegd.c) 与 [com.annibale.jpegd.plist](../../hackios-xnu-userland/userland/com.annibale.jpegd.plist) 在 `apple_jpeg=0` 遇 `ENOENT` 时立即返回 `0` 退出；在 `apple_jpeg=1` 下阻塞等待作业并经 `IOSurfaceLookup` 映射表面。
 - **双工编解码模块**：编码走 [annibale_jpeg_codec.inc](../../hackios-xnu-userland/userland/src/services/annibale_jpeg_codec.inc)（纯整数 Q13 8×8 DCT + ITU-T T.81 Annex K），解码走 [annibale_jpeg_decode.inc](../../hackios-xnu-userland/userland/src/services/annibale_jpeg_decode.inc)（调用 23G90 共享缓存 `AppleJPEG.framework`）。
 - **宿主回归**：[test-annibale-jpeg-dev.py](../../hackios-xnu-kernel/tools/tests/test-annibale-jpeg-dev.py) 验证权限、单工 `EBUSY`、只读统计、超时与断连唤醒；[test-applejpeg-contract.py](../../hackios-xnu-userland/tools/tests/test-applejpeg-contract.py) 校验双仓头文件一致性、入参拒绝与 1080p 编码，并经 `ImageIO` 与 `AppleJPEG.framework` 解码回环核对 PSNR。
@@ -86,3 +87,13 @@ python3 tools/k90auto/ui.py home
 # 检查 /var/mobile/Media/DCIM/100APPLE/ 下最新一组同编号 .HEIC + .MOV（非零视频轨）
 # 随后在 Photos.app 打开该实况照片长按回放，确认伴随视频平滑播放且无进程重启。
 ```
+
+## 5. Wave 23 真机实况验证与 1920x1440 硬件编码收口
+
+Wave 23 Round 1 在 K90 上以 `apple_jpeg=1` 拍摄两张实况照片，完整编解码与落盘链路全部通过：
+
+- **双工编解码与零错误**：拍照后 `annibale-jpegd --stats` 为 `apple_jpeg=1 worker=1 enc_ok=210 enc_nospace=38 enc_err=0 dec_ok=31 dec_err=0 timeouts=0`，零 Jetsam 终止，`/private/var/mobile/Media/DCIM/100APPLE/` 生成两组配对实况资产 `IMG_0402.HEIC`（`528,965 B`）+ `IMG_0402D.MOV`（`173,576 B`）与 `IMG_0403.HEIC`（`530,146 B`）+ `IMG_0403D.MOV`（`240,752 B`），`Photos.app` 流畅打开（`87/120 FPS`）。
+- **`enc_nospace=38` 原因确认**：`BWIntermediateJPEGCompressor`（`0x1aed22170..0x1aed22278`）以 `QualityControllerType = 10`（`ByteBudget`）与 4 倍压缩率约束输出表面尺寸；当高细节帧首轮量化超出字节预算时返回 `kIOReturnNoSpace`（`0xe00002e8`），`CMPhoto`（`0x1a73e3290` / `0x1a73e7734`）自动提高量化步长重试并全部成功（`enc_err=0`），属于正常码率控制行为。
+- **4:3 实况伴随视频 `1920x1440` 硬件 AVC 放行**：Wave 23 日志捕获 `annibale-avc: start failed codec=avc1 size=1920x1440 err=-12902 detail=iris-dims`，源于 `IRIS_AVC_MAX_PIXELS`（`1920 * 1080`）与 `annibale_iris_budget.inc` 宏块上限（`8,160`）低于 `1920x1440`（`2,764,800` 像素、`10,800` 宏块）。
+- **Iris DMA 预算核验**：`iris_encoder_sizes()` 在 `1920x1440` 与竖屏 `1440x1920` 下内部 DMA 总占用约 `42.8 MB`（远低于 `IRIS_IOVA_SESSION_STRIDE` `96 MB`）、输入 RAW 约 `4.25 MB`（低于 `48 MB`），现已将 `IRIS_AVC_MAX_PIXELS` 提升至 `1920 * 1440`、编码器 `max_mbpf` 提升至 `10,800`，同时继续拒绝 `1920x1920` 与 4K。
+- **默认开启 `apple_jpeg=1`**：`annibale-jpegd` 仅链接 `CoreFoundation`/`IOSurface`（`AppleJPEG.framework` 按需 `dlopen`），空闲阻塞在 `msleep` 无 CPU 唤醒与持久帧缓冲，已在 `annibale_boot_defaults.h` 加入 `apple_jpeg=1` 实现常规 K90 启动默认开启实况照片；`boot_defaults=0` 与命令行 `apple_jpeg=0` 仍可完整关闭。
