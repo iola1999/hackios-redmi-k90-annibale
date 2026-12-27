@@ -82,3 +82,23 @@
 | 2. 5 V PD／SDP 功率与 HUD 验证 | `sysctl -w kern.annibale.fb_overlay=2`；读 `sysctl kern.annibale.charger_state` 与 `sysctl kern.annibale.battery_current_ma`，截取一次 `oem screenshot` | USB 充电态紧缩 HUD 显示绿色功率与 SOC；SDP 维持 `icl=2500 ichg=3000`；若外接 5 V／3 A PD 充电器，`pdos` 显示有效槽位且 `applied icl=2500`（若 ADSP 自主升至 9 V 则 `icl=1600`） |
 | 3. `battery_only=1` 纯电池切换与恢复 | `sysctl -w kern.annibale.battery_only=1`，等 6 s 读 `charger_state` 与 `battery_current_ma` 并截图，再恢复 `sysctl -w kern.annibale.battery_only=0` 等 6 s 复读 `charger_state` | 开启后 `applied en=0 susp=1`、`chgr=7`、`ibus_ma=0`，HUD 切换青色 `NC` 净放电；恢复 `0` 后 `applied en=1 susp=0`、`ibus_ma > 0`，`stop_unconf=0` 且 `faults=0` |
 | 4. 清理复原 | `sysctl -w kern.annibale.fb_overlay=0`（或回到目标 HUD 档） | `battery_only=0`，无残留隔离态或异常重启 |
+
+## 5. Wave 13 Stage 3A（默认关闭）、P10 TN0n 存储温度与 P2 充电触感审计
+
+### 5.1 P8 Stage 3A：`chg_hv=0` 默认关闭的 9 V 固定 PD（14.4 W Buck）受控路径
+
+- **线格式核对**：反汇编 K90 原厂 `qcom_adsp_pd_protocol.ko` `adsp_pd_protocol_set_fixed_pd_volt`（`0x11c..0x1cc`）确认，9 V 固定 PD 切换通过 `MCA_PROP_FIXED_PD_VOLT = 0x21018`（`BATTMGR_OP_CHG_CTRL = 2`，4 字节小端 `uint32_t` mV：`9000` 申请 9 V、`5000` 回落 5 V）下发至 ADSP。
+- **默认零高压写入**：新增内核启动参数 `chg_hv`（默认 `0`，仅 `chg_hv=1` 启用）。`chg_hv=0` 时 `pmic_glink_hv_precheck_icl_cap()` 与 `pmic_glink_hv_step()` 立即返回，零 `0x21018` 写入，完整保留 5 V PD/SDP 既有逻辑。
+- **先降流再升压门控**：纯逻辑评估器 `charger_hv_stage3a_decide()` 位于 `annibale_charger_probe.h`，ADSP 编排位于 `annibale_charger_hv.inc`。`chg_hv=1` 须同时满足 `pmic_adc5=2` 激活、双 NTC 防烧 `hv_allowed && !active`、精确 `9000/9000 mV` 固定 PDO（`>= 1000 mA`）、温度 `[-9, 48) °C`、零故障、`!battery_only`、`!chls_hold`、`!otg_sourcing` 与 `limits.enable`；写入 `9000 mV` 前强制先确认 Buck `ICL <= min(1600, pdo9v.max_ma)` 已落盘，避免 `9 V * 2.5 A` 过冲。
+- **退出回落与可观测性**：任一前置条件失效、电表失效、`VBUS > 9800 mV` 或 5 s 内未确认 `8200..9800 mV` 时立即写入 `5000 mV` 回落并触发 1 s 复检，DSP 报错、超时或过压在同一插拔会话内锁闭防振荡；状态通过 `kern.annibale.charger_state` 的 `hv` 行只读导出。
+- **K90 Opt-In 验证建议（供真机轮使用）**：先在默认 `chg_hv=0` 确认 `hv en=0 req=0 conf=0 ok=0/0 err=0/0`；接入支持 9 V 固定 PDO 的 PD 充电器并加 `pmic_adc5=2 chg_hv=1` 后，核对 `charger_state` 先将 `applied icl` 降至 `<= 1600` 再发出 `req=9000`，`vbus_mv` 落入 `8200..9800` 且 `conf=9000`、`contract=1 src=4 mv=9000`；随后切 `battery_only=1` 验证 `req=5000 conf=0` 回落并恢复。
+
+### 5.2 P10 `TN0n`：UFS 4.0 只读 `bCaseRoughTemp`（`0x18`）存储温度链
+
+- **硬件来源与零伪造原则**：K90 设备树 `pm8550_flash_therm`（`0x145`）为闪光灯热敏电阻，不能冒充存储温度。本轮在 `annibale_ufshc_rpmb.inc` 严格白名单 `hc_refusal_rpmb_or_query()` 中新增唯一只读 `UPIU_QUERY_OP_READ_ATTR`（`0x03`）放行项，仅允许 `qfunc = 0x01`、`idn = 0x18`（JEDEC UFS 3.1/4.0 `bCaseRoughTemp`）、`index = 0`、`selector = 0`、`dlen = 0`、`UTRD_DD_NONE`。
+- **低开销与休眠零唤醒**：`ufshc_read_case_temp()` 使用非阻塞 `hc_take(false)` 避免阻塞 APFS I/O，按 `raw - 80 °C` 解码（`raw == 0` 返回 `ENODATA` 并退避 60 s，越界 `-40..+125 °C` 返回 `ERANGE`），提供 4 s 缓存，且在灭屏或 UFS Hibern8 门控（`ufs_gated`）时绝不唤醒 UFS；同时暴露只读 `kern.annibale.ufs_temp`（已登记 `docs/contracts/numbers.toml`）与 `/dev/annibale-sensors` 的 32 字节定长 ABI `ANNIBALE_SENSORS_GET_STORAGE_THERMAL_V1`（`_IOR('S', 16, ...)`）。
+- **原生 `thermalmonitord` 对接**：`input26_thermal.inc` 与 `input26_service.c` 按 `V57AP-Info.plist` 契约仅在收到真实非零有效样本后注册 `(0xff00, 5)`、`Product = "NAND CH0 temp"` 的虚拟 HID 温度服务（`15 s` 鲜度窗口与独立 `ReportInterval`），硬件不支持或超时时保持未注册／返回 `NULL`。
+
+### 5.3 P2 充电触感（`X1`）审计结论
+
+- 复核 `AnnibaleBattery.cpp`（同步发布 `ExternalConnected` 与 `AppleRawExternalConnected` 供 `powerd` 触发 `Play Charging Chime`／`Show Charging UI` 及 SpringBoard 事件 `1003` -> 系统音 `1106` -> `ConnectedToPower.ahap`）、`annibale_haptic.c`（`HAPTIC_MAX_MS = 1000 ms` 覆盖 0.4 s 连续段，启动 `MiniAHSFirmwareReadyNotifierStart()`）与 `annibale_haptic_stream.inc`（前 6 周期谐振驱动，第 7 周期起按 134 Hz 载波限幅 `wf-vmax-mv` 并接闭环刹车），确认软件与契约层无截断、频率或门控缺陷。`134 Hz` 离谐振与 `173.7 Hz` 谐振振感取舍属人工体感项，依 `AGENTS.md §5` 保持现状。

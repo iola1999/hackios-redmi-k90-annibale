@@ -2,7 +2,9 @@
 
 适用于 REDMI K90（annibale、SM8750）、XNU 12377 与 iOS 26.6.2（23G90、V57AP）。[可行性与门槛](../analysis/2026-12-25-native-usb-feasibility.md)记录判断依据、空间计算和已定决策，[S8 静态分析](../analysis/2026-12-01-rca-s8-native-usb.md)记录镜像版本、地址、反汇编和板级参数。本文给出拟实施的接口与验收顺序，未改代码、未构建候选、未上机。
 
-> 状态：K0（192 MiB 驻留线与 loader 单向 USB 交接锁存）、K1（`usb-bind-23G90.json`、纯标准库 `usb_inject.py`／`usb_macho.py`、`assemble.py` 可选接入、544 KiB 预留段与 `AnnibaleUsbInit` 类注册骨架）已完成实现与宿主验证；K2 已在 QEMU `neoverse-n2`（`boot_defaults=0 annibale_usb=1`）通过完整类注册与字典发布（`ctors=22 personalities=6 controller=0x430 xdci=0x2638`，0 报错，默认 `annibale_usb=0`）；D0/R0/R1/D1 硬件契约、280 槽虚表克隆、DWC3 核心与 15 项平台覆盖、UCSI 与 SMMU/Nub 头文件已完成宿主验证，等待真机阶段验收。12 月 20 日版本的 fileset 路线与紧凑布局演算已由预留段填入方式取代，原文见本文件在提交 `3aedc11` 的版本。
+> 状态：K0（192 MiB 驻留线与 loader 单向 USB 交接锁存）、K1（`usb-bind-23G90.json`、`usb_inject.py`、`assemble.py` 接入、544 KiB 预留段与 `AnnibaleUsbInit` 骨架）及 K2（QEMU 完整类注册与字典发布：`ctors=22 personalities=6 controller=0x430 xdci=0x2638`，默认 `annibale_usb=0`）已通过验证。
+>
+> D0／R1／D1 运行期接入已完成代码实现、ASan/UBSan 宿主测试与真实 XNU 12377 `arm64` 编译（`AnnibaleUsbInit.o` 含 0 条 `__mod_init_func`），等待真机按 D0 → R1 → D1 顺序单次诊断验收。12 月 20 日版本的 fileset 路线与紧凑布局演算已由预留段填入方式取代，原文见提交 `3aedc11`。
 
 ## 1. 结论与路线选择
 
@@ -330,4 +332,9 @@ K1 已按下列接口实现并入库（位于 `hackios-xnu-kernel/tools/` 与 `h
 - ✅ 已完成：四个组件的依赖及引用计数、类布局和纯虚项、448 个内核目标的命名与存在性核对、1835 个继承虚表槽和类大小核对、板级参数及用户态回环路径。
 - ✅ 已完成（K0 宿主验证）：`RESIDENT_RD_OFFSET` 上移至 `0x0C000000`（192 MiB），`make-payload.py` 改为直接读取 loader 常量并禁用 `usb_handoff`，`mkpayload.py` 支持 `--usb-handoff stop-test|device-hs`，`xnuloader/loader_04a_usb_handoff.inc` 实现单向 USB 交接锁存、`ANNFAST1` 回读验证、硬截止喂狗与中断屏蔽保持；`loader.c` 通用与手机双目标编译及 20 项 loader 宿主测试全部通过。
 - ✅ 已完成（K1 宿主验证）：正式绑定表 `hackios-xnu-kernel/tools/usb-bind-23G90.json`（448 目标、1835 继承槽、零苹果代码）、纯标准库提取／填入／反向解码复核工具 `usb_inject.py` + `usb_macho.py`、`tools/release/assemble.py` 可选 `usb_bind` 接入、544 KiB 文件承载预留段 `osfmk/arm64/annibale_usb_reserve.s`、零静态构造器注册骨架 `iokit/Kernel/AnnibaleUsbInit.cpp`（由 `annibale_usb=1` 显式开启，默认 0）与 `AnnibaleUsbStamp.h` 校验器；`test-annibale-usb-stamp.py`、`test-usb-inject.py` 及 3 项发布脚本测试全部通过（实测 23G90 内核缓存填入复核 0 处 `0xfffffe00` 残留）。
-- 🔍 待验证（K2 与真机阶段）：构建带 K1 预留段的 XNU 内核，在 QEMU `neoverse-n2` 跑通 K2 类注册与匹配字典验证；待 P33 拔线问题定因后推进真机 K0 启停、D0 只登记类、R0 独立恢复、R1 锁存停机、控制器子类 `AnnibaleDwc3Xdci` 与恒等映射（D1～D3）及有线 CarPlay（P26）。任何真机项均不得凭宿主结果关闭。
+- ✅ 已完成（K2 宿主与 QEMU 验证）：QEMU `neoverse-n2` 通过完整 4 组件类注册与 6 项匹配字典发布；`usb_inject.py` 对 `0e3bcccf` 内核与 23G90 内核缓存复核 0 处旧地址残留。
+- ✅ 已完成（D0／R1／D1 内核接入与编译校验）：`AnnibaleUsbTakeover.h`、`AnnibaleUsbNub.inc`、`AnnibaleUsbRuntime.inc` 与 `annibale_usbc_switch_sysctl.inc` 接通 `/chosen/annibale-usb-handoff` 校验、D0 只读巡检、R1 停机与 `s8-usb-stop-report.py` JSON 报告、D1 Apps SMMU SID `0x40` 恒等页表、GICv3 SPI 165、PMIC GLINK UCSI 伙伴授权、280 槽 `AnnibaleDwc3Xdci` 与截止前 5 秒预静默；真实 XNU 12377 `arm64` 编译确认 `AnnibaleUsbInit.o` 含 0 条 `__mod_init_func`，默认 `annibale_usb=0` 行为不变。
+- 🔍 待验证（真机单次诊断流程，按顺序执行）：
+  1. **D0（保持 Fastboot，不交接）**：用 `usb_inject.py` 生成填入内核，普通载荷带 `annibale_usb=1` 启动，检查 `sysctl kern.annibale.usbc_state` 的 `s8 stage=1` 行与 `oem log` 的 `D0 survey` 输出（`gsnpsid`、`tcsr=0xf`、`smmu_arc=0`、`cls=1`），确认 Fastboot 与日常功能无回归。
+  2. **R1（`stop-test` 单向交接演练）**：使用 `mkpayload.py --usb-handoff stop-test` 与有界预算（如 `60` 秒）下发一次性诊断载荷，确认 `ANNFAST1` 回读与单向锁存生效、内核输出 `S8_STOP_REPORT`（经 `s8-usb-stop-report.py` 复核通过）、截止后自动复位回到 `xnuloader` `idle`（`product=xnuloader`、`result=idle`、`ramdisk-state: idle 0 0 0`）。
+  3. **D1／D2（`device-hs` USB 2.0 枚举与配对）**：仅在 D0 与 R1 全部通过后，使用填入内核 + `mkpayload.py --usb-handoff device-hs` + `annibale_usb=1`（显式关闭 `autounlock=0` 用于 Trust 验收，预算 `120` 秒）启动；主机侧检查 `system_profiler SPUSBDataType` 出现高速 Apple Mobile Device（单 `AppleUSBMux` 接口），随后按发现 → `QueryType`（`com.apple.mobile.lockdown`）→ 用户点击 Trust → 配对分别记录结果，并在截止到期后确认设备经预静默与单向复位干净回落至 `xnuloader` Fastboot 空闲态。任何真机项均不得凭宿主结果关闭。

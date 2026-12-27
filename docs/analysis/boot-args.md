@@ -2,7 +2,7 @@
 
 本文由 `tools/bootargs.py` 从 `hackios-xnu-kernel` 的 `xnu/files/`、`xnu26/files/` 与 `xnu26/patches/` 生成，不要手工修改。参数的取值与作用见「读取位置」列出的源文件。运行时拼出的参数名和经由其他封装函数读取的参数不在表内。命令行没有给出的参数，内核取 `xnu/files/pexpert/gen/annibale_boot_defaults.h` 中的默认值；命令行带 `boot_defaults=0` 时不取默认值。
 
-共 249 个参数。
+共 250 个参数。
 
 | 参数 | 读取位置 |
 |---|---|
@@ -97,6 +97,7 @@
 | `cam_probe` | `bsd/dev/annibale/annibale_camera.c` |
 | `cam_rt_mhz` | `bsd/dev/annibale/annibale_camera.c` |
 | `cam_wm_prefetch` | `bsd/dev/annibale/annibale_camera.c` |
+| `chg_hv` | `bsd/dev/annibale/annibale_battery.c` |
 | `cpufreq` | `bsd/dev/annibale/annibale_cpufreq.c` |
 | `cpufreq_boost` | `bsd/dev/annibale/annibale_cpufreq.c` |
 | `cpufreq_ddr_mhz` | `bsd/dev/annibale/annibale_cpufreq.c` |

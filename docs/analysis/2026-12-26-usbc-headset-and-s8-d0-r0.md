@@ -7,8 +7,8 @@
 | 专题 | 宿主交付 | 真机前置条件 |
 |---|---|---|
 | P25 `xnuloader` 首次插线热插拔 | `loader_06d_usb_hotplug.inc` + `test-loader-usb-hotplug.py`（ASan/UBSan + AArch64 freestanding 编译通过） | Wave 2 合入后接入 `loader_06_usb_entry.inc`／`loader_03_ufs_block_watch.inc`，先在无 XNU 独立固件诊断中核对 `SignalEvent` 中断状态与耗时 |
-| S8 Stage D0／R0／R1 只读 DWC3／SMMU／UCSI 契约 | `AnnibaleUsbDwc3Hw.h` + `test-annibale-usb-dwc3.py`（交叉校验 `s8-usb-stop-report.py`） | 完成 K2 QEMU 与 P33 `#62` 定因，取得真机授权后由只读诊断路径采集 TCSR、GSNPSID、SMMU SID `0x40` 与 UCSI 读数 |
-| GH `#31` Type-C 有线耳机与外放无声审计（`fsa4480@42` + OTG 保护 + UAC 路线） | `annibale_usbc_switch.h` + `annibale_usbc_diag.h` + `annibale_usbc_switch_sysctl.inc` + OTG 5 V 升压保护（`annibale_charger_mca.inc`／`annibale_battery.c`）+ 3 套宿主测试 + 23G90 `AppleUSBAudio` 依赖闭合实测 | 下轮真机经 `kern.annibale.usbc_state`、`kern.annibale.usbc_switch_probe` 与 `sound_test route` 单次核实 `0x42` 料号、UCSI 伙伴类型、`0x200d`/`0x200e` 读数及路由；数字耳机依赖 S8 之后的 USB Host（xHCI）与音频类传输 |
+| S8 Stage D0／R1／D1 实机运行期接入 | `AnnibaleUsbDwc3Hw.h` + `AnnibaleUsbXdciVtable.h` + `AnnibaleUsbDwc3Platform.h` + `AnnibaleUsbSmmuNub.h` + `AnnibaleUsbUcsi.h` + `AnnibaleUsbTakeover.h` + `AnnibaleUsbNub.inc` + `AnnibaleUsbRuntime.inc` + `AnnibaleUsbInit.cpp`（ASan/UBSan + `s8-usb-stop-report.py` 交叉校验 + 真实 XNU 12377 `arm64` 零 `__mod_init_func` 编译通过；`usb_inject.py` 对 `0e3bcccf` 复核 0 残留） | 默认 `annibale_usb=0` 保持 Fastboot；真机按 D0（`annibale_usb=1` 只读巡检）→ R1（`--usb-handoff stop-test` 有界停机与自动回落）→ D1（`--usb-handoff device-hs` + `annibale_usb=1` 高速枚举与自动静默回落）依次单次验收 |
+| GH `#31` Type-C 有线耳机与外放无声审计（`fsa4480@42` + OTG 保护 + UAC 路线） | `annibale_usbc_switch.h` + `annibale_usbc_diag.h` + `annibale_usbc_switch_sysctl.inc` + OTG 5 V 升压保护（`annibale_charger_mca.inc`／`annibale_battery.c`）+ 3 套宿主测试 + 23G90 `AppleUSBAudio` 依赖闭合实测 | Wave 3/4 K90 实测已确认 `usbc_state` 为 `otg src=0 ucsi rx=0`、`usbc_switch_probe` 为 `err=4 probed=0 sda_cfg=0x00002007 scl_cfg=0x00002007`（`0x42` NACK、零写入、引脚保持完好）；按 `nonstandard-peripherals-design.md §8.1` 停止任何 `0x42` 模拟切换写入，后续待实体耳机与 Android B 槽只读确认 `0x42` 是否实装，数字耳机依赖 S8 之后的 USB Host（xHCI）与音频类传输 |
 
 ## 2. P25 `UsbConfigDxe` 首次插线轮询
 
@@ -84,7 +84,8 @@ K90 设备树 `otg_boost_src = <0x00>`（第 33648、34061 行）与 `register_h
 
 - **`annibale_usbc_diag.h` + `annibale_charger_mca.inc` + `annibale_battery.c`**：跟踪完整负载的 `MCA_NOTIFY_ENABLE_BOOST (3)`／`MCA_NOTIFY_OTG_CP_CONFIG (10)`（短 16 B 通知不清除有效 OTG 标志），并在通知到达或命中“VBUS > 4 V + `XM_UNKNOWN` + `CHGR_DISABLE`”开机带耳机特征时按需轮询 `0x200d`/`0x200e`（正常充电与拔线空闲零额外 GLINK 流量）。确认 OTG 反向供电期间跳过 Buck `CHG_ENABLE=1` 写入、清 `applied_set`，并在无正向充电电流时抑制 `state.external` 误报。
 - **零写入 Type-C 诊断 sysctl（`annibale_usbc_switch_sysctl.inc`）**：在 `annibale_pmic_glink_rx()` 中被动记录 owner `32779`（UCSI）与 `32782`（Altmode）收包并经只读 `kern.annibale.usbc_state` 导出（零 TX、不触发 `notified` 唤醒）；新增按需只读 `kern.annibale.usbc_switch_probe`，仅在显式读取时经 `annibale_usbc_sw_probe_readonly()` 采集 `fsa4480@42` 五个只读寄存器并按位恢复 `GPIO44/45` 的 `CFG` 与 `IO`。
-- **下轮真机单次取证清单（待硬件解锁）**：插拔数字与模拟两副 Type-C 耳机前后各采集一次 `sysctl kern.annibale.usbc_state kern.annibale.usbc_switch_probe kern.annibale.charger_state`、`sound_test route` 与 `oem log`，即可一次确认实际料号（`0xf6` DIO4485 等）、UCSI 伙伴类型、`0x200d`/`0x200e` 读数及路由表现。
+- **Wave 3/4 K90 实机读数（`12377-w34a`）**：普通插线开机下 `kern.annibale.usbc_state` 返回 `otg src=0 ucsi rx=0`（零误报 OTG、零 GLINK 干扰）；`kern.annibale.usbc_switch_probe` 返回 `err=4 probed=0 sda_cfg=0x00002007 scl_cfg=0x00002007`（UEFI 已将 `GPIO44/45` 设为 `FUNC_SEL=1` + `PULL_UP` + `I2C_PULL`，`0x42` 应答 NACK，零写入且引脚配置完整恢复）。按[外设设计 §8.1](../plan/2026-12-20-nonstandard-peripherals-design.md#81-先核实实装与物理通路)，在未于 Android 槽或带实体耳机复核 `0x42` 实装与供电门控前，不向 `0x42` 执行任何写入。
+- **后续真机实耳取证清单**：插入数字与模拟 Type-C 耳机时复读 `sysctl kern.annibale.usbc_state kern.annibale.charger_state`、`sound_test route` 与 `oem log`，核实 UCSI 伙伴类型、`0x200d`/`0x200e` 读数及路由表现。
 
 ### 4.3 被动模拟附件：`fsa4480@42`（SE3）只读探测
 

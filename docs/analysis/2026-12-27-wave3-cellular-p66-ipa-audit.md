@@ -194,3 +194,18 @@ A2 在基带重启前有 71 个客户端，NAS 两条共享端口各有 10、9 �
 `kern.annibale.modem_loc_status` 中同名的 `dms_mode` 来自内核独立的 DMS 客户端。`bb=1` 时，`annibale_modem_poll.inc` 在服务公告后发出首次 GET，`annibale_modem_svc.inc` 保存该客户端收到的模式。此后 CommCenter 的 SET 和事件报告由基带桥处理，不会同步刷新该读数。另一次启动留下的较早 GET 无法与本次基带桥的应答配对。
 
 `annibale_modem.c` 的 `bb_sahara` 缓冲区为 768 字节。按现有字段的数值范围估算，含终止符最多 729 字节。宿主用该长度的合成行回放 `tools/k90auto/rsh.py`，末尾三项均完整。现场只需保留上面的五个数字字段，采样摘要缺键时应标记为未采集。
+
+### 7.11 SSR 后 DMS 模式恢复与 #79 审计（2026-12-28）
+
+为解决 §7.9 记录的 MPSS SSR 后射频停留在 `operating_mode=5`（`SHUTTING_DOWN`）问题，`AnnibaleBasebandRadio.inc` 在 `bb_lock` 与工作线程之间增加受控的 SSR 后 DMS 模式恢复状态机，并接入 `AnnibaleBaseband.cpp`（`bb_host_qmux`、`annibale_bb_poll`）与 `AnnibaleBasebandPolicy.inc`（`bb_policy_pending`）：
+
+1. **严格前置条件与冷启动无操作**：仅在 `bb_dms.previous` 为 `0`（`ONLINE`）或 `1`（`LOW_POWER`）时启用恢复，即停机前同一 MPSS 服务代次已确认 `dms_ack == dms_seen`；冷启动或未确认状态 `dms_prev == -1`，完全不武装也不打开独立端口。
+2. **订阅触发与 1 秒宽限窗**：在 `CommCenter` 重建客户端并转发 `DMS 0x01`（`SET_EVENT_REPORT`，TLV `0x14=1`）后武装，等待 1 秒再经独立 QRTR 端口 `bb_dms_port` 发送单次 `DMS 0x2e`（`TLV 0x01 = dms_prev`）。宽限期内 `bb_dms_pending()` 返回 `false`，避免工作线程 2 ms 空转；若 `CommCenter` 主动发出 `DMS 0x2e` 或基带已报告目标模式，立即取消恢复并将控制权留给 `CommCenter`。
+3. **连续 SSR、飞行模式与失败收敛**：恢复路径保留飞行模式（`dms_prev=1` 仅恢复 `LOW_POWER`），不改写 `dms_sets`；`EAGAIN` 最多重试 8 次，无应答 10 秒超时，收到应答、超时、取消或重置后统一关闭 `bb_dms_port`。成功应答更新 `dms_ack`，待基带 `DMS 0x01` 指示更新 `dms_seen` 后，后续再次 SSR 仍可沿用 `dms_prev`。
+
+**GH #79 静态审计结论（`v0.3.6` `dc35de99`）**：
+
+- **升级后二次重启蜂窝无信号**：用户日志中 `images 1` 与 `qmux1` 收发计数表明 `BBUpdater` 与 `apticket.der` 已正常通过（`bbfw_extract.c` 二次开机字节一致时跳过重写），排除 `unique-chip-id` 派生缓存问题。日志特征（`19 clients`、`ctl accepted 2`、重复出现 `ctl fail log suppressed 541`）与 §7.6 `v0.3.6` 的 `w6c-drx/before.log` 一致：MPSS 发生停机后，因 `v0.3.6` 默认 `ipa_q6_halt=0` 未重启 MPSS，同时旧版 `annibale_modem_worker.inc` 在离线后仍每 2 ms 唤醒并反复打印报表，将首次停机原因挤出环形日志。该 2 ms 唤醒问题已在后续提交中修复，配合 `ipa_q6_halt=1` 与本节 DMS 模式恢复可覆盖停机重建与射频恢复。
+- **Siri 报错「抱歉，出错了，请稍后再试」**：`mkjobs.py` 未禁用 `assistantd` 及相关语音守护进程。反汇编 23G90 `assistantd`（`ADDeviceAuthenticationSessionV1`，`0x1000defa0..0x1000df368`）确认远端会话认证依赖 FairPlay SAP（`FPSAPContextOpaque_`、`FairPlayHWInfo_`），与 App Store、iMessage 处于同一 Apple SEP / `FairPlayIOKit` 硬件边界；具体真机 `assistantd` 日志待实机取证核对是否存在其他本地错误。
+
+本节改动经 `test-annibale-bb-mux.py --mutations`（ASan+UBSan，含 30 组变异）及全部 `modem`、`bb`、`ipa` 宿主测试验证；K90 真机验证待带 `ipa_data=1 ipa_q6_halt=1 modem_ssr_force=2` 的后续内核构建实测确认 `dms_ack=0 dms_seen=0`。

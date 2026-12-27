@@ -371,6 +371,7 @@ ufs_native_write_bytes = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/a
 ufs_native_write_errors = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
 ufs_native_writes = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufshc.c" }
 ufs_requests = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
+ufs_temp = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ufshc_rpmb.inc" }
 ufs_wait_us = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
 ufs_write_bytes = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
 ufs_write_errors = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }

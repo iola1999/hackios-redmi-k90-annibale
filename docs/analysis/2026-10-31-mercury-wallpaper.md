@@ -291,3 +291,20 @@ W11 保持 W10-3 的内核与启动参数，仅替换匿名图层统计。`docs/
 **恢复核对。** 两版构建清单 `w11-cards-manifest.json` 与 `w11-plan-manifest.json` 中，AIR 的 SHA-256 前缀均为 `04750e46e432c3a3`，驱动分别为 `b4a07e56e714e6c8` 和 `91edcb31b96f6b77`。`docs/progress/evidence/k90auto/reuse-w11-restore/manifest.json` 的 `pack` 与前者一致，根盘为 `be222e020d3ba852`，内核为 `a3a10ba3af52940c`，复用载荷为 `db4d2870135cec7d`。这些摘要来自构建清单。
 
 恢复轮 `run/s012.log` 第 4474 行记录首帧为开机后 29.381 秒。`render-report.txt` 合并 1,511,027 字节，合并缺口为 0，未报告受监测进程重启或 GPU 停止、故障。此轮核实原版驱动载荷和启动状态，编辑器黑屏仍待原场景验收。
+
+### 10.15 共享表面视图复用与模板契约核对（2026-12-28）
+
+对照 §10.14 的两项可检验渲染契约，逐行核查了驱动侧 [annibalemetal_texture.inc](../../hackios-xnu-kernel/tools/userland-driver/annibalemetal_texture.inc) 与 [annibalemetal_renderencoder.inc](../../hackios-xnu-kernel/tools/userland-driver/annibalemetal_renderencoder.inc)，并交叉核对 `hackios-xnu-userland/tools/mesa/air/`。
+
+**共享表面复制路径的跨视图断链。** `rw_surface_through_copy` 原先以 `IOSurfaceRef` 指针、精确像素格式与四通道 swizzle 拼键。若同一命令缓冲区内，第一遍经复制路径写入某 IOSurface（如行距非 64 字节对齐、客户端内存表面，或 64 字节对齐但带 `ShaderWrite` 需 128 字节行对齐的 `RGBA16Float`），第二遍以不同通道映射（如红蓝互换或 `RGB1`）、兼容 sRGB 格式（`80`/`81`）或 `IOSurfaceLookup` 返回的新句柄读取同一表面，缓存查找会未命中：窄 `usage` 请求会落回 `ann_texture_for_surface` 直接导入未写回的底层 IOSurface；即便两侧均走复制路径，也会各建独立 `AnnibaleMetalBuffer`，在默认 `gpu_coherent=1` 下 `rwa_buffer_from_memory` 不设 `mirror`，导致同提交内读到旧全黑内容。
+
+**驱动侧修复。** `rw_surface_through_copy` 改为按 `(device, IOSurfaceID 或本地指针, plane, 规范线性格式, WxH)` 维护一份恒等 swizzle 的规范纹理（支持着色器写入的线性格式默认启用 `ShaderWrite`），不同通道映射或 sRGB 请求直接经 `annibaleViewWithPixelFormat:levels:slices:type:swizzle:` 返回共享底层 `rwa_texture` 的视图。
+
+升级 `usage` 时复用既有 `AnnibaleMetalBuffer`，并在调用 `texture_view` 前释放 `shared_lock`。同步修正 [annibalemetal_renderencoder.inc](../../hackios-xnu-kernel/tools/userland-driver/annibalemetal_renderencoder.inc) 第 214 行，改用 `rw_same_texture(ztex, stex)` 判断同一合并深度模板资源的双视图绑定。
+
+**验证与待办。** 宿主与探针验证结果如下：
+
+- [test-wrapped-surface.py](../../hackios-xnu-kernel/tools/tests/test-wrapped-surface.py) 新增红蓝互换视图、同提交未写回前可见性、`IOSurfaceLookup` 二次句柄及 `BGRA8Unorm`/`BGRA8Unorm_sRGB`+`RGB1` 视图共享检查（40/40 通过），Metal 宿主测试集 24/24 通过。
+- [metal-contracts-probe.m](../../hackios-xnu-kernel/tools/tests/metal-contracts-probe.m) 新增 `stencil-mask-color` 与 `iosurface-swizzle-alias` 两项合成契约自测，已在 macOS 原生 Metal GPU 实跑通过，并通过 iPhoneOS `arm64e` `-Wall -Wextra -Werror` 语法检查。
+- 只读核查 AIR 侧发现的两处缺口（单方面 `Stencil8`/`Depth32Float` 升格 `Z32_FLOAT_S8X24_UINT` 后未按管线格式屏蔽缺失方面测试，以及 `buffer_textures_alias` 在 `gpu_coherent=1` 无 `mirror` 缓冲上的别名判别）已同步对应子模块侧跟进。
+- 真机 K90 上运行更新后的契约探针与锁屏编辑器原场景复测仍待下一轮构建打包。
