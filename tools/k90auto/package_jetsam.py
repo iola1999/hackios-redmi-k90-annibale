@@ -14,6 +14,30 @@ from pathlib import Path
 JETSAM_PREFIX = "com.apple.jetsamproperties."
 REQUIRED_SECTIONS = ("System", "Daemon", "Extension")
 
+# On K90, iconservicesagent loads libAnnibaleMetal + Mesa/freedreno whose idle dirty footprint
+# exceeds stock V57's 15 MB InactiveHardMemoryLimit, causing memorystatus to kill it while idle
+# and forcing a ~0.5 s cold respawn when SpringBoard re-renders dynamic Calendar/Clock icons.
+K90_INACTIVE_HARD_MIN_MB = {
+    "com.apple.iconservices.iconservicesagent": 256,
+}
+
+
+def apply_k90_jetsam_overrides(doc):
+    """Raise K90-specific inactive hard limits where Mesa/Metal daemons exceed stock AppleAGX budgets."""
+    overrides = doc.get("Version4", {}).get("Daemon", {}).get("Override")
+    if not isinstance(overrides, dict):
+        return []
+    patched = []
+    for label, min_mb in K90_INACTIVE_HARD_MIN_MB.items():
+        entry = overrides.get(label)
+        if not isinstance(entry, dict):
+            continue
+        cur = entry.get("InactiveHardMemoryLimit")
+        if isinstance(cur, int) and not isinstance(cur, bool) and 0 < cur < min_mb:
+            entry["InactiveHardMemoryLimit"] = min_mb
+            patched.append(label)
+    return patched
+
 
 def is_jetsam_properties_plist(name):
     """Return True for target jetsamproperties configuration plists (not launchd jobs)."""
@@ -50,9 +74,12 @@ def stage_jetsam_properties(rootfs, dest_launchdaemons):
         if not src.is_file():
             continue
         raw = src.read_bytes()
-        validate_jetsam_properties(raw, src.name)
+        doc = validate_jetsam_properties(raw, src.name)
         dst = dest_dir / src.name
-        shutil.copyfile(src, dst)
+        if apply_k90_jetsam_overrides(doc):
+            dst.write_bytes(plistlib.dumps(doc, fmt=plistlib.FMT_BINARY))
+        else:
+            shutil.copyfile(src, dst)
         os.chmod(dst, 0o644)
         staged.append(src.name)
     return staged

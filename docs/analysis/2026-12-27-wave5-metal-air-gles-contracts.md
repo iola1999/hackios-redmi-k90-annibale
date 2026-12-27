@@ -74,6 +74,8 @@ Metal 规范要求 `threadgroup` 内存首次读取前内容为零。Gallium 与
 - 环境变量 `CA_VIBRANT_CLAMP_LIMIT` 位于 `QuartzCore` 浮点调试表 `0x1e61ff608[0x4a]`（地址 `0x1e61ff858`），初始化函数在 `0x183f99fb4` 将其写入全局偏移 `0x1ecd992e8 + 0x128`（`0x1ecd99410`），默认值为 `0.0`。
 - 全局值在 5 处材质着色路径被读取（`0x183f24ed4`、`0x183f2f768`、`0x183f2fbf8`、`0x183fc071c`、`0x1840f88cc`）。全局值为 `0.0` 时，代码回退到图层或上下文属性 `0x166`（由 `0x183ef2230` 读取），随后在 `0x186bec070` 执行 `powf(limit, 1.0f / gamma)` 作为饱和或亮度钳制上限；非零值直接覆盖上限。
 - 即使已设置 `MinEDRScalingFactorLimit = 1.0`，部分系统 vibrancy 混合路径在 8 位 SDR 缓冲上仍可能使用大于 `1.0` 的增益。设置 `CA_VIBRANT_CLAMP_LIMIT=1` 可将其钳制在 `1.0` 内，但需在 K90 真机对控制中心、桌面图标按压与锁屏材质做 A/B 对比，确认不影响正常暗色半透明观感后再决定是否默认开启。
+- **2026-12-28 `U5` 亮度计算核核查**：反汇编 23G90 `QuartzCore` 的 `calculate_average_luma`（`0x18414fa3c..0x1841504f4`）与 `QuartzCore.framework/default.metallib` 的 `compute_average_luma`（`0x3832`）／`compute_sum_luma`（`0x38ca`）确认，浅色模式下状态栏与底部搜索栏自适应配色依赖两段共享内存归约计算核（`air.wg.barrier(2, 1)` + 动态 `threadgroup` 内存 + `MTLBuffer` 完成回调读回）。`air_metal_compute.inc` 已在 Wave 5 补齐动态共享内存清零，`air_metal_dispatch.inc` 在每次计算派发后发出 `PIPE_BARRIER_SHADER_BUFFER`。
+- **2026-12-28 `CA_VIBRANT_CLAMP_LIMIT` 透传**：[mkjobs.py](../../hackios-xnu-userland/userland/mkjobs.py) 现支持透传可选环境变量 `CA_VIBRANT_CLAMP_LIMIT`（默认不设置，行为保持不变），并在 [test_mkjobs.py](../../hackios-xnu-userland/userland/test_mkjobs.py) 验证显式任务、`--rest` 守护进程与 `LaunchAngels` 的透传路径，供下一轮 K90 实机直接开展 `U5` A/B 对比。
 
 ## 6. Track P-PERF：120 Hz 桌面滑动与局部重绘静态审计
 

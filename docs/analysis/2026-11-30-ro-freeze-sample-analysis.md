@@ -135,3 +135,11 @@ TrollStore 的 K90 构建可用 `HACKIOS_IPA_OPEN_TIMING=1` 打开计时。探�
 - 系统交付临时副本时，只接管应用自身两个接收目录里的普通文件。文件移到独立临时路径，结束后只清理该路径。其他路径下的同名文件和原地打开的原件均保留。
 - [宿主测试](../../TrollStore/tests/test-ipa-file.sh)等待 65 秒后仍可读取原件和接管的副本。替换原件后未进入读取回调。结束后原件和重新送到原接收路径的文件都保留。该测试使用 macOS Foundation，未运行 iOS 文件提供器。
 - 从生成的启动卷读回 Info.plist、应用主程序和两处安装助手，均与构建产物逐字节一致。真机仍需核对原地交付标志、确认框延迟、等待两分钟后安装、取消及原件保留情况。大文件克隆的内核改动见 [S35](2026-11-16-apfs-write-path.md#52-共享-extent-和写时复制2026-12-26)。
+
+## 8. 2026-12-28 分享面板与预览链路静态审计（UX-09）
+
+在 `e5fbea9`（内核 S35 写时复制克隆 `175179f7` 与 TrollStore 原地打开 `3a20766`）合入后，本轮对 23G90 的 `ShareSheet.framework`、`SharingUI.framework`、`Sharing.framework`、`PeopleSuggester.framework`、`/Applications/SharingUIService.app/SharingUIService` 与 `/usr/libexec/sharingd` 完成静态审计。
+
+- **12.2 s／9.0 s 主停顿归因确认**：`ShareSheet` 仅在目标应用 `LSSupportsOpeningDocumentsInPlace = false` 时走 `RemoteOpenInApplication-ByCopy`（`OpenInByCopyPerformedInShareUI`），在分享服务或 `UIKitCore` `0x18a0a0fc0` 内触发整包 `copyItemAtURL:toURL:error:`。在 S35 写时复制与原地打开合入后，该 185 MB 同步整包拷贝路径已消除。
+- **分享联系人建议链路核查**：反汇编 `/usr/libexec/sharingd`（`0x1001361c0..0x100136380`）与 `PeopleSuggester.framework` 确认，分享面板联系人建议经 `com.apple.coreduetd.people` 访问 `com.apple.coreduetd`（已由 `mkjobs.py` 打包），已屏蔽的 `com.apple.duetexpertd` 负责桌面与小组件建议（`HomeScreenSuggestion`／`FaceSuggestions`），不承载分享面板联系人服务；日常载荷已默认开启 `wifi_awdl=1`，`sharingd` 的 `awdl0` 发现通道在位。
+- **残余约 2.2 s 确认框延迟定位**：第 7.1 节记录的协调结束后至 `_willShowAlertController` 约 2.200～2.287 s 间隔来自 `TrollStore/TrollStore/TSAppInfo.m` 的 `enumerateArchive:` 与 `archiveEntryForSubpath:`——每次查询 `Payload/*.app`、`Info.plist`、可执行文件权限、体积统计及各分辨率图标均重新 `openArchive` 并线性遍历整个 185 MB ZIP 归档。后续可在不冲突的 `TrollStore` 批次中合并为单遍扫描索引，并在 K90 上用 `HACKIOS_IPA_OPEN_TIMING=1` 复测原地打开端到端确认框耗时。

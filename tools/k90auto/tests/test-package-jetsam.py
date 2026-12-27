@@ -18,7 +18,22 @@ def sample_jetsam_plist():
     return {
         "Version4": {
             "System": {"Default": {"Global": {}}, "Override": {"Global": {"UserReclaimableLimit": 58}}},
-            "Daemon": {"Default": {"Global": {}}, "Override": {"Global": {"JetsamPriority": 40}}},
+            "Daemon": {
+                "Default": {"Global": {}},
+                "Override": {
+                    "Global": {"JetsamPriority": 40},
+                    "com.apple.iconservices.iconservicesagent": {
+                        "ActiveSoftMemoryLimit": 1124,
+                        "InactiveHardMemoryLimit": 15,
+                        "JetsamPriority": 140,
+                    },
+                    "com.apple.lsd": {
+                        "ActiveSoftMemoryLimit": 16,
+                        "InactiveHardMemoryLimit": 12,
+                        "JetsamPriority": 140,
+                    },
+                },
+            },
             "Extension": {"Default": {"Global": {}}, "Override": {"Global": {"ThreadLimit": 32}}},
         }
     }
@@ -44,6 +59,32 @@ class PackageJetsamTest(unittest.TestCase):
             self.assertFalse((dest / "com.apple.demo.plist").exists())
             mode = stat.S_IMODE((dest / jp_name).stat().st_mode)
             self.assertEqual(mode & 0o022, 0)
+            staged_doc = plistlib.loads((dest / jp_name).read_bytes())
+            icon_cfg = staged_doc["Version4"]["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]
+            self.assertEqual(icon_cfg["InactiveHardMemoryLimit"], 256)
+            self.assertEqual(icon_cfg["ActiveSoftMemoryLimit"], 1124)
+            self.assertEqual(icon_cfg["JetsamPriority"], 140)
+            # Unrelated daemon limits remain untouched.
+            self.assertEqual(
+                staged_doc["Version4"]["Daemon"]["Override"]["com.apple.lsd"]["InactiveHardMemoryLimit"],
+                12,
+            )
+
+            # Unlimited (-1) or already-higher limits must not be lowered.
+            doc_unlim = sample_jetsam_plist()
+            doc_unlim["Version4"]["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]["InactiveHardMemoryLimit"] = -1
+            self.assertEqual(package_jetsam.apply_k90_jetsam_overrides(doc_unlim), [])
+            self.assertEqual(
+                doc_unlim["Version4"]["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]["InactiveHardMemoryLimit"],
+                -1,
+            )
+            doc_high = sample_jetsam_plist()
+            doc_high["Version4"]["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]["InactiveHardMemoryLimit"] = 512
+            self.assertEqual(package_jetsam.apply_k90_jetsam_overrides(doc_high), [])
+            self.assertEqual(
+                doc_high["Version4"]["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]["InactiveHardMemoryLimit"],
+                512,
+            )
 
             after = {"/LaunchDaemons/" + jp_name: {"sha256": "abc"}}
             cache_ok = {"LaunchDaemons": {"/System/Library/LaunchDaemons/com.apple.demo.plist": {"Label": "com.apple.demo"}}}
@@ -87,6 +128,9 @@ class PackageJetsamTest(unittest.TestCase):
             self.assertGreaterEqual(len(v4["Daemon"]["Override"]), 600)
             self.assertGreaterEqual(len(v4["Extension"]["Override"]), 150)
             self.assertEqual(v4["System"]["Override"]["Global"]["UserReclaimableLimit"], 58)
+            icon_cfg = v4["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]
+            self.assertEqual(icon_cfg["InactiveHardMemoryLimit"], 256)
+            self.assertEqual(icon_cfg["ActiveSoftMemoryLimit"], 1124)
 
             mkjobs = ROOT / "hackios-xnu-userland/userland/mkjobs.py"
             mkcache = ROOT / "hackios-xnu-userland/userland/mkcache.py"
@@ -146,6 +190,7 @@ class PackageJetsamTest(unittest.TestCase):
         self.assertGreater(jp_pos, 0)
         self.assertGreater(mkcache_pos, jp_pos)
         self.assertIn('install -m 0644 "$_jp" root/LaunchDaemons/', bsh_src)
+        self.assertIn("com.apple.iconservices.iconservicesagent", bsh_src)
         subprocess.run(["bash", "-n", str(bsh_path)], check=True)
 
 

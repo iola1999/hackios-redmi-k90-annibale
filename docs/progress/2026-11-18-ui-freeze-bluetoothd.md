@@ -91,3 +91,13 @@
 预读逻辑另有一处 H4 分片问题。旧实现丢弃首次轮询的全部字节，即使末尾事件只收到前半段，后续接收器也会从参数中间继续解析。候选内核 `12377-s21-btframe` 只移除已经收全的启动事件，保留末个事件的分片。宿主用[启动事件回归](../../hackios-xnu-kernel/tools/tests/test-bt-startup-event.py)验证了不同分片位置、连续完整事件和紧随其后的命令应答。该候选尚无真机记录。五次超时都发生在等待 TX 完成期间，早于应答解析；CTS 状态及控制器此时的工作模式仍缺直接观测。
 
 第 7 节的驻留启动已经收到 ROM 应答，停止位置在补丁发送期间。11 月 24 日的测试轮验证了正常加载顺序，驻留启动中止、配对密钥持久化、重连及音频路由仍分别缺少复测。
+
+## 9. 2026-12-28 隐私页守护进程与 BlueTool 超时审计（MISC-9）
+
+针对「设置 -> 隐私与安全性」锁屏重入卡顿与控制中心蓝牙服务恢复，本轮对 23G90 共享缓存、`PrivacyAndSecuritySettings.bundle`、691 项 `System/Library/LaunchDaemons` 清单及 `/usr/sbin/bluetoothd` 完成静态审计并补齐两处用户态修复。
+
+- **残余 Stockholm eSE 守护进程定位**：全量扫描 23G90 `LaunchDaemons` 确认，在 `nfcd` 与 `com.apple.seld` 已列入 `DENY` 后，仅剩 `com.apple.seserviced`（5.8 MiB，9 项 `MachServices`）与 `com.apple.softposreaderd`（1 项 `MachServices`）仍依赖 `com.apple.seld.xpc.events`、`com.apple.nfcd.xpc.sesd.events` 与 `com.apple.stockholm.se.mfd`。
+- **隐私页同步调用审计**：`PrivacyAndSecuritySettings` 与 `PrivacySettingsUI` 均链接 `SEService.framework`（含两处 `synchronousRemoteObjectProxy`），缺少 `nfcd`/`seld` 时 `seserviced` 会停在 `waitingForSE`／`SEBAA` 超时路径。其余由隐私页调用的 `tccd`、`locationd`、`privacyaccountingd`、`deviceaccessd`、`locationaccessstored`、`appprotectiond`、`sensorkitd`、`safetycheckd` 与 `coreauthd` 均无 Stockholm／SEP 缺失依赖。
+- **守护进程屏蔽与回归**：已在 [mkjobs.py](../../hackios-xnu-userland/userland/mkjobs.py) 将 `com.apple.seserviced` 与 `com.apple.softposreaderd` 列入 `DENY`（仍可用 `ALLOW` 覆盖），并在 [test_mkjobs.py](../../hackios-xnu-userland/userland/test_mkjobs.py) 覆盖回归。
+- **BlueTool 等待上限与 bluetoothd 看门狗**：反汇编 `/usr/sbin/bluetoothd` 的 `Watchdog_Timer`（`0x100043a58 -> 0x100814fb0`）与第 3 节实测一致，持 `stackAccessMutex` 阻塞约 31 s 即中止进程并拖挂同步 XPC 调用方。此前 [bluetool.c](../../hackios-xnu-userland/userland/src/services/bluetool.c) 的 `wait_bt_ready()` 最长等待 40 s，且超时后无条件再等 5 s（共 45 s），同时对 `deepsleep` 等非启动脚本同样进入等待。
+- **BlueTool 修复与宿主回归**：现将 `BLUETOOL_WAIT_MAX_MS` 降至 25 s（仍覆盖最慢 115200 波特 22.7 s 拉起且低于 31 s 看门狗），`BLUETOOL_FAIL_PACE_MS`（5 s）仅补足已等待不足 5 s 的余量，非 `boot`/`init` 脚本单次查询 `kern.annibale.bt_ready`，并补齐 ASan+UBSan 回归 [test-bt-bluetool.py](../../hackios-xnu-userland/tools/tests/test-bt-bluetool.py)。内核侧 `annibale_bt_ios.c` 的 40 s `open`/`connect` 等待交由 P6 蓝牙专题统筹评估。

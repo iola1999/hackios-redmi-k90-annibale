@@ -81,6 +81,14 @@
 - **Stage 1（已合入）**：更新 `mkjobs.py`（禁用 `lskdd`/`lskdP7d`/`fairplayd.{A2,T2}`/`fileindexerd` 并过滤非标准 iOS `_LimitLoadToVariant`）、更新 `mkcache.py`（跳过 `com.apple.jetsamproperties.*`）、新增 [package_jetsam.py](../../tools/k90auto/package_jetsam.py) 校验与拷贝模块，并补齐 `test_mkjobs.py` 与 `test-package-jetsam.py` 宿主回归。
 - **Stage 2（已完成）**：在 `annibale_mic.c`（`32ac7bdc`）将 `mic_capture_thread()` 空闲等待改为无周期定时器的事件驱动 `assert_wait()`；在 `userland/build.sh` 以 `0644` 权限复制 `com.apple.jetsamproperties.*.plist` 到 `root/LaunchDaemons/`，并在 `tools/k90auto/package.py` 接入 `package_jetsam.stage_jetsam_properties()` 与 `verify_jetsam_properties_staged()`（保持 `package.py <= 1200` 行，清单记录 `jetsam_properties`）。
 
+### 4.3 K90 `iconservicesagent` 非活跃硬上限调优（GH `#79-5`）
+
+原版 `com.apple.jetsamproperties.V57.plist` 为 `com.apple.iconservices.iconservicesagent` 设置了 `ActiveSoftMemoryLimit = 1124 MB`、`InactiveHardMemoryLimit = 15 MB` 与 `JetsamPriority = 140`，且对应任务启用了 `EnablePressuredExit = true`。在 K90 上，`iconservicesagent` 属于四个加载 `libAnnibaleMetal` 与 `Mesa/freedreno` 的进程之一（其余三个中 `SpringBoard` 与 `backboardd` 的非活跃硬上限均为 `-1`，`com.apple.posterkit.provider` 为 `130 MB`），其空闲常驻内存远超 `15 MB`。
+
+用户在不含日历或时钟的主屏页面停留后，`iconservicesagent` 转入空闲态即因超过 `15 MB` 硬上限被 `memorystatus` 终止。再次滑回第一屏时，SpringBoard 对日历与时钟两个动态分层图标发出 `Ignoring cache for dynamic icon request` 请求，先显示半透明占位图标，等待 `launchd` 冷重启 `iconservicesagent` 并重新初始化 Metal／Mesa 管线后才恢复（约 0.5 秒）。
+
+本次在 [package_jetsam.py](../../tools/k90auto/package_jetsam.py) 的 `apply_k90_jetsam_overrides()` 与 [build.sh](../../hackios-xnu-userland/userland/build.sh) 的同步打包路径中，仅将 `com.apple.iconservices.iconservicesagent` 的 `InactiveHardMemoryLimit` 由 `15` 提升至 `256`（仅在原值满足 `0 < limit < 256` 时生效，保留 `ActiveSoftMemoryLimit = 1124`、`JetsamPriority = 140` 及其他守护进程限制不变），并在 [test-package-jetsam.py](../../tools/k90auto/tests/test-package-jetsam.py) 覆盖合成与实机 `23G90` 配置校验。
+
 ## 5. 宿主验证结果与待上机核查项
 
 - ✅ `python3 -m unittest -v hackios-xnu-userland/userland/test_mkjobs.py`：13/13 成功，覆盖无 SEP 屏蔽、蓝牙与 `fairplaydeviceidentityd` 保留、非标准 iOS 变体过滤以及 `mkcache.py` 排除 `jetsamproperties`。
