@@ -149,7 +149,7 @@ K1 已按下列接口实现并入库（位于 `hackios-xnu-kernel/tools/` 与 `h
 |---|---|
 | 槽 179、267、227 | `connectedWithAccessoryCable` 返回 false。`connectedToUSBHost` 只在当前角色为 Device、数据伙伴有效且板级准备完成时为真。禁止上总线时 desired power 返回 0，允许时限定调用 Family 原实现 |
 | 槽 268、269 | 开启时复核数据角色和 VBUS，再按设备模式设置会话有效位。关闭时撤销会话、阻止新提交。硬件断电在 DMA 和中断退出后进行。错误返回 IOReturn，不能在状态未知时报告成功 |
-| 槽 270 | 以单事件环、单中断验证，四字参数的上游初值为 `[1,0,4,4]`。使用前核对硬件能力、事件环和中断索引。苹果平台的四环参数不用于本机 |
+| 槽 270 | 以单事件环、单中断验证，四字参数的上游初值为 `[1,0,4,4]`。23G90 反汇编确认槽 209（`0xfffffe000a12764c`）读取 `params[3]`（`+0x261c`）作为 `fMaxSpeed`（`2` 为 HS，`4` 为 SSP 10 Gbps），本机 HS-only 模式传入 `[1, 0, rx_nump, 2]`。苹果平台的四环参数不用于本机 |
 | 槽 275 | 调基类 reset，检查成功再处理 GCTL。保存复位后的 PwrDnScale 到第二字，按硬件 RAM 和总线宽度计算第三字。设 Device、HS 及相应 quirks。基类后续还会写寄存器，启用总线前再读回 |
 | 槽 276–278 | 276 保留。277 从 `+0x574` 取周期端点使用状态。首版仅接受 EP0 和 bulk，278 对零用量无需调节带宽。出现非零请求时停止当前配置并报告，不宣称具有周期带宽能力 |
 
@@ -228,7 +228,7 @@ K1 已按下列接口实现并入库（位于 `hackios-xnu-kernel/tools/` 与 `h
 | 通知 `0x13` | 24 字节，头后依次是 notification、receiver、reserved。记录 CCI 并安排工作线程读取最新状态。通知可早于写回复到达，分别缓存完成位 |
 | 缓冲布局 | VERSION、CCI、CONTROL、MESSAGE_IN 相对数据区偏移为 0、4、8、16。CCI 的 7:1 为连接器，15:8 为响应长度，25–31 位依次为不支持、取消完成、复位完成、忙、ACK 完成、错误、命令完成 |
 
-1. 先读版本和 CCI。确认通道独占条件后按平台初始化 PPM，使用 `PPM_RESET=0x01` 并等 bit 27，`SET_NOTIFICATION_ENABLE=0x05` 先启用命令完成通知，`GET_CAPABILITY=0x06` 确认连接器范围后再启用所需变化。只操作已确认的端口。每次事务受整体截止约束。原厂 `UCSI_WAIT_TIME_MS=5000` 用于单次 GLINK 等待，不能无限续期。
+1. 先读版本和 CCI。SM8750 ADSP（`ver=0x110`）开机时可能已锁存 `CCI = 0x08000000`（`UCSI_CCI_RESET_COMPLETE`），且 `PPM_RESET=0x01` 与复位前 `SET_NOTIFICATION_ENABLE(0)` 采用异步写（仅等 `0x12` 写响应，不发射 `0x13` 通知），随每 20 ms 轮询 `READ (0x11)` 直到出现 `RESET_COMPLETE`（对应原厂 `ucsi_reset_ppm`）。复位后再启用 `SET_NOTIFICATION_ENABLE=0x05`、`GET_CAPABILITY=0x06` 并只操作已确认端口。每次事务受整体截止约束；原厂 `UCSI_WAIT_TIME_MS=5000` 用于单次 GLINK 等待，不能无限续期。
 2. `GET_CONNECTOR_STATUS=0x12 | (connector << 16)`。确认完成且返回长度至少覆盖前四字节、未越 MESSAGE_IN 边界。先读 16 位 change，再读 16 位 flags。flags bit 3 表示 connected、bit 4 表示电源方向、bit 5 表示 USB 伙伴、15:13 表示伙伴类型。伙伴为 DFP（1）且确认数据连接后才进入 Device，UFP（2）、纯充电、音频、调试和未知状态不得请求设备上总线。
 3. 消费结果后发 `ACK_CC_CI=0x04`，bit 17 确认命令，bit 16 仅在状态已读取后确认连接变化。忙时等待同一请求，收到错误、不支持或等待超时时撤销可用状态。重新读 CCI 处理合并通知。change bit 14 或连接断开重建时更新代次。超时后隔离旧回复，通道重新同步前不接续同 opcode 请求。首版不发 SET_UOR，不修改充电合同。
 
@@ -237,10 +237,10 @@ K1 已按下列接口实现并入库（位于 `hackios-xnu-kernel/tools/` 与 `h
 1. 校验 RELEASED、实际实例、独立截止时间和资源位图。切断电池驱动的直接 MMIO 读取，等待旧读者退出。保存固件最后有效状态、资源持有者、时钟、复位、端口状态和旧 SMMU 路由。来源不明时复位。
 2. 先验证固件保留供电的路径。检查 wrapper 的 TCSR 动态状态。原厂 `dwc3-msm-core.c:3727` 要求值为 `0xf`，读到禁用状态即停止。按[板级资源表](../analysis/2026-12-01-rca-s8-native-usb.md#7-k90-板级资源)核实供电、时钟和 EUD 状态，确认 MMIO 可读后检查 GSNPSID 与硬件参数。读到全一、零、错误 IP 或前后不一致时停止。
 3. 先在无 DMA、无软连接的状态建立 §6.3 的恒等映射与 IRQ 上下文。只在确认旧控制器已停后允许 core reset。掉电恢复另按原厂 GDSC、BCR、时钟、M31、repeater 次序验证。未知板级资源、共享电源投票、SPMI 归属或 EUD 调试状态不得盲写。ADSP 正持有的 PMIC 外设须经其支持的控制路径操作。
-4. 确认 USB2 数据伙伴和 Device 角色后才允许 QSCRATCH 会话有效。`dwc3-msm-core.c:7325` 在 HS 只需更新 HS_PHY_CTRL 的 bit 20，不能沿用 SM8550 的 TCSR 地址和 SS 上电序列。方向由端口伙伴状态判定，禁止只凭 VBUS 或充电器在线作决定。
+4. 确认 USB2 数据伙伴和 Device 角色后才允许 QSCRATCH 会话有效。SM8750 eUSB2 HS-only 模式在 `QSCRATCH_HSPHY_CTRL` 置位 `bit 20 | bit 28`（`UTMI_OTG_VBUS_VALID | SW_SESSVLD_SEL`），不能沿用 SM8550 的 TCSR 地址和 SS 上电序列。方向由端口伙伴状态判定，禁止只凭 VBUS 或充电器在线作决定。
    - `:6313` 和 `:7640` 的 WCD 路径取决于实际开关。K90 的 `qcom,wcd_usbss` 指向已禁用的 `wcd939x_i2c@e`。本板跳过该均衡器写入，保留固件的数据通路。两种插头方向分别验收枚举和重连。
    - SE3 上的 `fsa4480@42` 有独立的寄存器定义。按[外设设计 §8](2026-12-20-nonstandard-peripherals-design.md#8-type-c-模拟开关)核实型号与布线，USB Device 阶段不切换模拟音频。
-5. 通过基类 reset 管理 DCTL.CSFTRST，等待 bit 30 自清。按 `GCTL[13:12]=2` 选择设备模式，保留 PwrDnScale，清 GUSB2PHYCFG0.SUSPHY 并限制 DCFG 速度为 HS。只应用本机 DTS 声明且当前 IP 需要的 quirks，不复制上游对其他 PHY 的写入。所有硬件等待均受阶段截止约束，超时保存最后一次有效状态并停机。
+5. 通过基类 reset 管理 `DCTL.CSFTRST`，等待 bit 30 自清。按 `GCTL[13:12]=2` 选择设备模式，保留 `PwrDnScale` 并置位 `GCTL.DSBLCLKGTNG`；清 `GUSB2PHYCFG0.SUSPHY` 与 `ENBLSLPM`，清 `GUSB3PIPECTL0.SUSPHY`，并将 `DCFG` 限制为 HS 且清 `DCFG.LPMCAP`。只应用本机 DTS 声明且当前 IP 需要的 quirks，不复制上游对其他 PHY 的写入。所有硬件等待均受阶段截止约束，超时保存最后一次有效状态并停机。
 6. 按[小米 gadget.c](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/f66f8c8bcbe38044fab61d44ea7f7c224f82b3ea/drivers/usb/dwc3/gadget.c#L2832)取 `depth=GHWPARAMS7[31:16]`、`width=GHWPARAMS0[15:8]`，仅 DWC32 再并入 `GHWPARAMS6 & 0x300`。用宽整数计算 `bytes=depth*width/8`，先排除不足 40 字节或不合理的参数，再计算 `min(16,(bytes-40)/1024)`。结果为零时停止并记录版本，不猜测硬件容量。核对 `DCFG[21:17]` 与第二、第三参数的最终值。
 7. 由 AppleUSBXDCI 独占事件环、TRB、端点命令、EP0 三阶段和总线复位处理。平台层只提供映射、中断、PHY 和电源。按[寄存器坐标](../analysis/2026-12-01-rca-s8-native-usb.md#72-寄存器坐标)核对事件环地址、长度、pending bytes 及 EP0，检查软连接前没有并发消费者。禁止另起轮询器确认事件。
 
@@ -267,7 +267,7 @@ K1 已按下列接口实现并入库（位于 `hackios-xnu-kernel/tools/` 与 `h
 
 ### 6.4 中断、拔插与退出
 
-- `gic_v3_irq.c:289` 的 `gic_v3_spi_attach(165,false,...)` 在成功返回前会解除 GIC 屏蔽。先在控制器侧屏蔽源，完整发布处理程序后再 attach。对 source 0 保持软件 disabled，等基类 enable 时再开放。ISR 在 EOI 前处理或屏蔽电平源，只投递已注册的 action，不操作共享路由锁。
+- `gic_v3_irq.c:289` 的 `gic_v3_spi_attach(165,false,...)` 在成功返回前会解除 GIC 屏蔽。`AppleUSBXDCIEventRing` 使用 `IOFilterInterruptEventSource`（`kIOInterruptTypeLevel`，`autoDisable=true`），在 ISR 内调 `disableInterrupt(0)`、在 `checkForWork()` 内调 `enableInterrupt(0)`，而 `GEVNTSIZ(0).INTMASK` 由 `EventRing` 自行管理。`AnnibaleUsbNub` 在 `fIrqLock` 保护下以 `gic_v3_spi_mask(165)`／`gic_v3_spi_unmask(165)` 控制 GICv3 电平源，不读写 `GEVNTSIZ(0)`，也不在 ISR 中操作共享路由锁。
 - 工作线程注销时先阻止新分发，屏蔽源和 INTID，调用 `gic_v3_spi_detach` 等在途 ISR 退出，再清空引用，取消延迟回调并等待 workloop 排空。detach 内存在 busy 等待，不能从本 ISR 调用，也不能依赖在停核后完成。
 - 每次插入产生新连接代次。区分数据伙伴、纯充电、挂起、断开和未知。断开时撤销会话有效状态及连接资源、停用接口、终止旧会话并等待在途命令收回。旧代次完成只能释放自己的资源。总线 reset 清地址、配置和会话状态，USB 栈重新接受枚举。角色变为 Host 时退出 Device，首版保持空闲。
 - 改造 `annibale_battery.c` 和 `annibale_input.c` 的读取契约。FW_ACTIVE 保留现行读数，交接中或时钟不可用时返回未知，Device 使用控制器发布的带代次快照。电池 VBUS 继续依赖 MCA。五指手势只在明确允许时请求受控退出。插线前开机、开机后插线、拔插、纯充电都须验证功率和输入行为。
@@ -333,8 +333,11 @@ K1 已按下列接口实现并入库（位于 `hackios-xnu-kernel/tools/` 与 `h
 - ✅ 已完成（K0 宿主验证）：`RESIDENT_RD_OFFSET` 上移至 `0x0C000000`（192 MiB），`make-payload.py` 改为直接读取 loader 常量并禁用 `usb_handoff`，`mkpayload.py` 支持 `--usb-handoff stop-test|device-hs`，`xnuloader/loader_04a_usb_handoff.inc` 实现单向 USB 交接锁存、`ANNFAST1` 回读验证、硬截止喂狗与中断屏蔽保持；`loader.c` 通用与手机双目标编译及 20 项 loader 宿主测试全部通过。
 - ✅ 已完成（K1 宿主验证）：正式绑定表 `hackios-xnu-kernel/tools/usb-bind-23G90.json`（448 目标、1835 继承槽、零苹果代码）、纯标准库提取／填入／反向解码复核工具 `usb_inject.py` + `usb_macho.py`、`tools/release/assemble.py` 可选 `usb_bind` 接入、544 KiB 文件承载预留段 `osfmk/arm64/annibale_usb_reserve.s`、零静态构造器注册骨架 `iokit/Kernel/AnnibaleUsbInit.cpp`（由 `annibale_usb=1` 显式开启，默认 0）与 `AnnibaleUsbStamp.h` 校验器；`test-annibale-usb-stamp.py`、`test-usb-inject.py` 及 3 项发布脚本测试全部通过（实测 23G90 内核缓存填入复核 0 处 `0xfffffe00` 残留）。
 - ✅ 已完成（K2 宿主与 QEMU 验证）：QEMU `neoverse-n2` 通过完整 4 组件类注册与 6 项匹配字典发布；`usb_inject.py` 对 `0e3bcccf` 内核与 23G90 内核缓存复核 0 处旧地址残留。
-- ✅ 已完成（D0／R1／D1 内核接入与编译校验）：`AnnibaleUsbTakeover.h`、`AnnibaleUsbNub.inc`、`AnnibaleUsbRuntime.inc` 与 `annibale_usbc_switch_sysctl.inc` 接通 `/chosen/annibale-usb-handoff` 校验、D0 只读巡检、R1 停机与 `s8-usb-stop-report.py` JSON 报告、D1 Apps SMMU SID `0x40` 恒等页表、GICv3 SPI 165、PMIC GLINK UCSI 伙伴授权、280 槽 `AnnibaleDwc3Xdci` 与截止前 5 秒预静默；真实 XNU 12377 `arm64` 编译确认 `AnnibaleUsbInit.o` 含 0 条 `__mod_init_func`，默认 `annibale_usb=0` 行为不变。
-- 🔍 待验证（真机单次诊断流程，按顺序执行）：
-  1. **D0（保持 Fastboot，不交接）**：用 `usb_inject.py` 生成填入内核，普通载荷带 `annibale_usb=1` 启动，检查 `sysctl kern.annibale.usbc_state` 的 `s8 stage=1` 行与 `oem log` 的 `D0 survey` 输出（`gsnpsid`、`tcsr=0xf`、`smmu_arc=0`、`cls=1`），确认 Fastboot 与日常功能无回归。
-  2. **R1（`stop-test` 单向交接演练）**：使用 `mkpayload.py --usb-handoff stop-test` 与有界预算（如 `60` 秒）下发一次性诊断载荷，确认 `ANNFAST1` 回读与单向锁存生效、内核输出 `S8_STOP_REPORT`（经 `s8-usb-stop-report.py` 复核通过）、截止后自动复位回到 `xnuloader` `idle`（`product=xnuloader`、`result=idle`、`ramdisk-state: idle 0 0 0`）。
-  3. **D1／D2（`device-hs` USB 2.0 枚举与配对）**：仅在 D0 与 R1 全部通过后，使用填入内核 + `mkpayload.py --usb-handoff device-hs` + `annibale_usb=1`（显式关闭 `autounlock=0` 用于 Trust 验收，预算 `120` 秒）启动；主机侧检查 `system_profiler SPUSBDataType` 出现高速 Apple Mobile Device（单 `AppleUSBMux` 接口），随后按发现 → `QueryType`（`com.apple.mobile.lockdown`）→ 用户点击 Trust → 配对分别记录结果，并在截止到期后确认设备经预静默与单向复位干净回落至 `xnuloader` Fastboot 空闲态。任何真机项均不得凭宿主结果关闭。
+- ✅ 已完成（D0 真机验收，Wave 15，`hackios-xnu-kernel@c63f0c02`）：普通 Fastboot 载荷带 `annibale_usb=1`（不交接控制器）在 K90 真机通过 `D0 survey`，`kern.annibale.usbc_state` 报 `s8 stage=1`、`gsnpsid=0x33313130`、`tcsr=0xf`、`smmu=0/3/5`（`free_cb=5/77`）、`cls=1`，Fastboot 与桌面无回归。
+- ✅ 已完成（R1 真机验收与 UCSI 异步复位修复，Wave 16，`hackios-xnu-kernel@b5a209f3`）：合入 `PPM_RESET` 异步写与 20 ms CCI 轮询回退、`ucsi_glink_gen` 同步及 `s8_stop_report` 缓存；K90 `--usb-handoff stop-test`（60 秒）实测 `s8 stage=2 ho=0 own=4 smmu=0/3/81 ucsi=0/0`，`s8-usb-stop-report.py` 校验 `rc=0`（`halted-observed`、`dctl=0x90f00000 -> 0x10f00000`），到期经 `ANNFAST1` 自动回到 `xnuloader idle`（`t=83s`）；同版 `device-hs` 探针确认 UCSI `ver=0x110`、`allow_dev=1`（`ucsi=0/1`、`cable=1`）。
+- ✅ 已完成（D1 高速枚举真机验收，Wave 17，`hackios-xnu-kernel@6ff465d1`）：合入 GICv3 SPI 165 `disableInterrupt`/`enableInterrupt` 掩码、`params[3]=2` HS 最大速度与 SM8750 eUSB2 DWC3 quirks；K90 以 `--usb-handoff device-hs` + `annibale_usb=1 autounlock=0`（120 秒预算）完成 `480 Mbps` 枚举（`SET_ADDRESS 12`、`SET_CONFIGURATION 1`、`AppleUSBDeviceMux` 激活、`irq=8716`）。
+- ✅ 已完成（D2 发现／`QueryType`／`GetValue` 与自动回落，Wave 17，`hackios-xnu-userland@2461816`）：Mac 侧 `usbmuxd` 识别 `ProductID=0x12a8`（`480000000 bps`），经 `62078` 端口 `lockdownd` `QueryType` 返回 `com.apple.mobile.lockdown`，`GetValue` 返回 `iPhone`／`iPhone18,3`／`26.6.2`／`23G90`；到期前 5 秒自动预静默断连（`t=123s`）并回落至 `xnuloader idle`（`t=141s`，`ramdisk-state: idle 0 0 0`）。
+- 🔍 待验证（D2 剩余、D3 与 D4 下一步，在全部通过前维持内核默认 `annibale_usb=0` 以保留 Fastboot 恢复链路）：
+  1. **D2 剩余（人工 Trust／Pair／`StartSession`／AFC）**：在 `autounlock=0` 场景下完成锁屏解锁与用户点击 Trust 配对（含拒绝信任负向核验），随后通过 `usbmuxd` 验收 `StartSession`、AFC 文件访问与经 USB mux 转发的 SSH。
+  2. **D3（稳定性、热拔插与功耗回归）**：执行双向连续大文件传输与摘要校验，覆盖 USB-C 正反插、热拔插重连、总线复位、纯充电（DCP）、锁屏与系统休眠功耗及下轮正常启动。
+  3. **D4（日常可选启用路径）**：D2 剩余与 D3 全部验收通过后，按 §5.1 推进闪存引导镜像的原生 USB 日常启用路径，并保留启动菜单与启动参数切回 Fastboot 的兜底方式。

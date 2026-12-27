@@ -466,3 +466,14 @@ Mac 共收到 265 帧，四段解码统计合计 265 帧，丢弃 0 帧，全部
 `m10-clean` 关闭临时计时和日志探针后复测，桌面第一页、第二页和返回第一页都与手机一致。Mac 全程收到并解码 1,664 帧，解码丢帧为 0。显示队列在首尾两个统计区间分别丢弃 28 和 20 帧。连续翻页期间完整的两个统计区间共 12.019 秒，显示 681 帧（56.7 fps），丢弃 0 帧，`>16ms late` 为 0。显示计数可能包含重复帧，端到端触控延迟还需另测。
 
 同一载荷连接小米电视约 40 秒。Iris 以 498×1080 出帧，左右翻页期间 `en0` 出站增加 290,612 字节，接口发送错误为 0。停止镜像后，驱动确认编码会话关闭，`backboardd` 报告无线显示已断开。该轮只核对了手机端状态，接口字节数包含同期其他网络流量。
+
+## 17. W13 AWDL 边界审计与队列清理（2026-12-28）
+
+复核 XNU 12377 `osfmk/device/device.defs`（第 631 行 `wake_port : mach_port_make_send_t`）与 [AnnibaleWLAN.cpp](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleWLAN.cpp)，确认 `AnnibaleAwdlClient` 注册事件监听与 `halt()` 的异步端口引用计数平衡，`eventLock -> net_tx_lock` 锁序无逆序。
+
+静态排查在 AWDL 会话切换与事件上报路径确认两处边界缺陷并完成修复（不改动 `wifi/lx/` 与 `ath12k.o`）：
+
+- **会话起停未清理旧包**：[annibale_net.c](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_net.c) 的 `annibale_awdl_services()` 在服务数降为 0 时未调用 `ifnet_purge(awdl_ifp)`，在服务数从 0 增至非 0 时也未推进 `awdl_link_since`。取消隔空投送后 2 秒内重试，或空载期间排队的 IPv6 多播包，会占满首轮驻留的 6 包发送额度。现于 `0 <-> 非 0` 切换时在锁外清理 `awdl0` 队列，并在会话开启时刷新 `awdl_link_since` 时间戳，活跃会话内追加服务不触发清队。
+- **非 2437 MHz 信道换算下溢**：`AnnibaleWLAN.cpp` 的 `lx_os_awdl_action()` 原使用 `frequency == 2437 ? 6 : (frequency - 5000) / 5`，传入其他 2.4 GHz 或非法频率时会触发无符号整数下溢。现改为按 2.4 GHz（2412～2484 MHz）与 5 GHz（5000～5924 MHz）分段换算，越界频率归零。
+
+[AWDL 队列回归](../../hackios-xnu-kernel/tools/tests/test-annibale-awdl-queue.py)（含 2 项编译变异）与 [Apple80211 扫描与信道回归](../../hackios-xnu-kernel/tools/tests/test-annibale-apple80211-scan.py) 在 ASan 与 UBSan 下通过，`annibale_net.c` 与 `AnnibaleWLAN.cpp` 的 XNU 12377 `arm64` 语法检查均为 `rc=0`。真机仍待复测首次配对超时、取消后连续重试及大文件直传速度。

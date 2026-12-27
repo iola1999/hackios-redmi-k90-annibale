@@ -288,3 +288,16 @@ W8-3 的真机数据只覆盖 §18.5。W12 仍需在设置中复测自动回连�
 宿主回归在 ASan 与 UBSan 下全部成功，包括[扫描与关联回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-scan-queue.py)（8 项变异）、[LPI 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-lpi.py)和[发送对齐与扫描中止回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-tx-align.py)（3 项变异），连同其余 28 项无线、MHI 与蓝牙测试合计 31 项。涉及的 4 个 XNU 12377 `arm64` 编译单元与 `lx_80211.c`（`arm64-apple-ios16.5`）语法检查均为 `rc=0`。
 
 因改动涉及 `wifi/lx/src/lx_80211.c` 与 `annibale_lx.h`，真机打包前须先运行 `hackios-xnu-kernel/tools/mk-ath12k.sh` 重建 `ath12k.o`。真机验收需在设置页覆盖扫描中关开与关联中切网，并在息屏静置期间复核唤醒计数。
+
+### 18.8 P27 首次关联、扫描游标与认证门户核查（W13）
+
+复核 23G90 `CaptiveNetworkSupport`（`0x29ff5c040..0x29ff5c194`）确认设备完成向导判断（`0x29ff621f0`，对应 `init.c` 预建的 `purplebuddy.sentinel`）返回真时直接返回 `0`（`0x29ff5c0d8`），不进入后续激活检查（`0x29ff5c108`）。`IO80211` `Apple80211CopyCurrentNetwork`（`0x25d4603f8`）与 `_dispatchAsyncScanEvent`（`0x25d478044`）均以 `elements_length = 0x800` 调用内核，与 `annibale_apple80211.c` 的 1024 字节上限兼容。
+
+代码审计在 [Apple80211 边界](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_apple80211.c) 与 [站点线程](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_sta.c) 定位四处问题并完成修复（不改动 `wifi/lx/` 与 `ath12k.o` 接口）：
+
+- `set_scan()` 原先在请求刚入队时就在 `apple80211_lock` 内清零 `result_readers[]`，会打断正在读取上一轮 `SCAN_RESULT (11)` 的 `wifid` 游标并形成 `apple80211_lock -> sta_lock` 锁嵌套。现移除入队清零与外层加锁，仅在 `ANNIBALE_STA_SCAN_DONE` 替换缓存或 `SCANCACHE_CLEAR (90)` 时重置游标。
+- `SCAN_RESULT (11)` 到达末尾返回 `EIO` 时，原代码直接清零 `result_readers[r]`，未复核该槽位是否已被并发读端复用。现加锁后核对 `result_readers[r].data == request->req_data` 再清零。
+- 23G90 `IO80211` `0x25d474284..0x25d474378` 对单目标 `SCAN_SSID_LIST` 定向扫描把名称写入 `names[0]`（`+4` 长度、`+8` 名称）且 `ssid_length == 0`。`set_scan()` 现补充提取单条目 `names[0]`，并补齐 `SCANCACHE_CLEAR (90)` 清空 `heard_count`（`annibale_sta_clear_heard()`）与读游标；将日志名称表拆分至 [annibale_apple80211_names.inc](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_apple80211_names.inc) 以保持单文件低于 1200 行。
+- `sta_runs()` 原先对 `ops->join()` 返回的所有非零错误重试两次，导致输错密码（`EAUTH`，`boundary_join()` 内部已对握手超时重试一次）或遇到不支持加密（`ENOTSUP`）时重复等待最多 3 轮。现对 `EAUTH`、`ENOTSUP`、`EINVAL` 直接结束并上报，保留 `ETIMEDOUT`、`ENOENT` 等瞬态错误重试。
+
+宿主验证通过新增 [扫描游标与缓存回归](../../hackios-xnu-kernel/tools/tests/test-annibale-apple80211-scan.py)（4 项编译变异）及扩展 [关联重试回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-join-retry.py)（3 项编译变异），ASan 与 UBSan 均通过，涉及的 XNU 12377 `arm64` 编译单元语法检查均为 `rc=0`。真机仍待在无已保存网络和认证门户热点环境实测首次手动加入与 WebSheet 弹出。

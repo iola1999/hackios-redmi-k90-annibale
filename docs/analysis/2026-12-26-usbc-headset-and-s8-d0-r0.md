@@ -7,7 +7,7 @@
 | 专题 | 宿主交付 | 真机前置条件 |
 |---|---|---|
 | P25 `xnuloader` 首次插线热插拔 | `loader_06d_usb_hotplug.inc` + `test-loader-usb-hotplug.py`（ASan/UBSan + AArch64 freestanding 编译通过） | Wave 2 合入后接入 `loader_06_usb_entry.inc`／`loader_03_ufs_block_watch.inc`，先在无 XNU 独立固件诊断中核对 `SignalEvent` 中断状态与耗时 |
-| S8 Stage D0／R1／D1 实机运行期接入 | `AnnibaleUsbDwc3Hw.h` + `AnnibaleUsbXdciVtable.h` + `AnnibaleUsbDwc3Platform.h` + `AnnibaleUsbSmmuNub.h` + `AnnibaleUsbUcsi.h` + `AnnibaleUsbTakeover.h` + `AnnibaleUsbNub.inc` + `AnnibaleUsbRuntime.inc` + `AnnibaleUsbInit.cpp`（ASan/UBSan + `s8-usb-stop-report.py` 交叉校验 + 真实 XNU 12377 `arm64` 零 `__mod_init_func` 编译通过；`usb_inject.py` 对 `0e3bcccf` 复核 0 残留） | 默认 `annibale_usb=0` 保持 Fastboot；真机按 D0（`annibale_usb=1` 只读巡检）→ R1（`--usb-handoff stop-test` 有界停机与自动回落）→ D1（`--usb-handoff device-hs` + `annibale_usb=1` 高速枚举与自动静默回落）依次单次验收 |
+| S8 原生 USB 设备模式（D0／R1／D1／D2） | `AnnibaleUsbDwc3Hw.h` + `AnnibaleUsbXdciVtable.h` + `AnnibaleUsbDwc3Platform.h` + `AnnibaleUsbSmmuNub.h` + `AnnibaleUsbUcsi.h` + `AnnibaleUsbTakeover.h` + `AnnibaleUsbNub.inc` + `AnnibaleUsbRuntime.inc` + `AnnibaleUsbInit.cpp`（Wave 15～17 连续推进至 `hackios-xnu-kernel@6ff465d1`，12 项宿主测试通过，`usb_inject.py verify` 复核 0 处旧地址残留） | Wave 15～17 已在 K90 真机端到端通过 D0（`c63f0c02`）、R1（`b5a209f3`，`s8-usb-stop-report.py` `rc=0`）与 D1／D2（`6ff465d1`，`480 Mbps`、`ProductID=0x12a8`、`lockdownd QueryType`/`GetValue`、`irq=8716`、自动静默回落 `xnuloader idle`）；继续保持默认 `annibale_usb=0`，下一步推进 D2 人工 Trust／Pair／AFC、D3 稳定性与热拔插／功耗回归及 D4 日常可选启用 |
 | GH `#31` Type-C 有线耳机与外放无声审计（`fsa4480@42` + OTG 保护 + UAC 路线） | `annibale_usbc_switch.h` + `annibale_usbc_diag.h` + `annibale_usbc_switch_sysctl.inc` + OTG 5 V 升压保护（`annibale_charger_mca.inc`／`annibale_battery.c`）+ 3 套宿主测试 + 23G90 `AppleUSBAudio` 依赖闭合实测 | Wave 3/4 K90 实测已确认 `usbc_state` 为 `otg src=0 ucsi rx=0`、`usbc_switch_probe` 为 `err=4 probed=0 sda_cfg=0x00002007 scl_cfg=0x00002007`（`0x42` NACK、零写入、引脚保持完好）；按 `nonstandard-peripherals-design.md §8.1` 停止任何 `0x42` 模拟切换写入，后续待实体耳机与 Android B 槽只读确认 `0x42` 是否实装，数字耳机依赖 S8 之后的 USB Host（xHCI）与音频类传输 |
 
 ## 2. P25 `UsbConfigDxe` 首次插线轮询
@@ -57,6 +57,22 @@
 - **`AnnibaleUsbDwc3Core.h`**：实现 16 字节 Synopsys DWC3 TRB 环（含尾端 `LINK_TRB` 回绕、HWO 发布屏障与短包回收）、`GEVNT0` 事件环消费（按实际消费字节回写 `GEVNTCOUNT0`、跨环回绕与溢出计数）、有界 `DEPCMD` 序列化，以及 EP0 二／三阶段控制传输状态机（`USBRST`、`CONNECTDONE`、`GET_DESCRIPTOR`、`SET_ADDRESS`、`SET_CONFIGURATION`、三阶段 OUT、`SETSTALL` 自动恢复与 `DISCONN`）。
 - **`AnnibaleUsbDwc3Platform.h`**：实现设计文档 §5.3 单一所有者状态机（`FW_ACTIVE` 至 `RESET_REQUIRED`）、R1／D1 内核停机与 SMMU 切换序列，以及经由克隆虚表分派的全部 15 个 `AppleUSBXDCI` 平台覆写槽（`0, 1, 7, 14, 86, 87, 179, 227, 267, 268, 269, 270, 275, 277, 278`），确保 `+0x430/+0x438` 映射由基类 `free()` 单次释放、非授权角色禁止 `powerOn()`、非零周期带宽请求自动下电并锁存拒绝。
 - **验证**：`test-annibale-usb-dwc3-core.py` 在 C11／C++17 ASan／UBSan 下模拟完整 USB 2.0 HS 枚举与真实 23G90 280 槽虚表分派，并在真实 XNU 12377 `-Weverything -Werror` 下零警告通过。
+
+### 3.5 Wave 15～17 K90 真机端到端验收结果（D0／R1／D1／D2）
+
+2026-12-27 至 2026-12-28 在 REDMI K90 真机连续完成 D0、R1 与 D1／D2 端到端验证，内核默认仍保持 `annibale_usb=0`（默认保留 Fastboot）。
+
+| 阶段 | 内核与模式 | 真机实测结果 | 根因修复与说明 |
+|---|---|---|---|
+| D0 只读巡检（Wave 15） | `c63f0c02`，普通载荷 + `annibale_usb=1` | `s8 stage=1`、`gsnpsid=0x33313130`、`tcsr=0xf`、`smmu=0/3/5`（`free_cb=5/77`）、`cls=1`，Fastboot 与桌面无回归 | 首轮 D1 探针定位到 SM8750 ADSP（`ver=0x110`）开机已锁存 `CCI=0x08000000` 且 `PPM_RESET` 不发 `0x13` 通知 |
+| R1 单向交接与停机（Wave 16） | `b5a209f3`，`--usb-handoff stop-test`（60 s）与 `device-hs` UCSI 验证 | R1：`s8 stage=2 ho=0 own=4 smmu=0/3/81 ucsi=0/0`；缓存 `s8_stop_report` 经 `s8-usb-stop-report.py` 校验 `rc=0`（`firmware-return-success`、`halted-observed`，`dctl=0x90f00000 -> 0x10f00000`，`dsts=0x822e70 -> 0xd25f54 -> 0xd25f5c`，`event_ring0 size=4096 masked=true pending_bytes=0`），`t=83s` 自动经 `ANNFAST1` 回到 `xnuloader idle`。同版 `device-hs` 探针验证 UCSI `ver=0x110`、`allow_dev=1`（`ucsi=0/1`、`cable=1`） | 补齐 `PPM_RESET` 与复位前 `SET_NOTIFICATION_ENABLE(0)` 异步写（仅等 `0x12` 响应）+ 20 ms `READ` CCI 轮询回退、`ucsi_glink_gen` 同步及 `s8_stop_report` 缓存 |
+| D1／D2 枚举与 `lockdownd`（Wave 17） | `6ff465d1` + `userland@2461816`，`--usb-handoff device-hs` + `annibale_usb=1 autounlock=0`（120 s） | `t=2s` 释放固件 USB；内核完成高速 `480 Mbps` 枚举（`SET_ADDRESS 12`、`SET_CONFIGURATION 1`、`AppleUSBDeviceMux` 激活）；`t=40s` `s8 stage=3 own=6 cls=1 cable=1 irq=1043`、`s8_dwc3 dcfg=0x600860 dctl=0x80600000 dsts=0x25900 ev=0x800/0 spi=1/1`，`t=80s` `irq=8716`；Mac `usbmuxd` 于 `t=47s` 列出 `ConnectionType=USB`、`ProductID=0x12a8`、`ConnectionSpeed=480000000`；经 `62078` 端口 `lockdownd QueryType` 返回 `com.apple.mobile.lockdown`，`GetValue` 返回 `iPhone`／`iPhone18,3`／`26.6.2`／`23G90`；`t=123s` 预静默断连，`t=141s` 自动回到 `xnuloader idle` | 修复 Wave 16 `irq=1` 与 `Super Speed Plus (10 Gbps)` 失败：`AnnibaleUsbNub` 在 `fIrqLock` 下用 `gic_v3_spi_mask`/`unmask` 处理 `IOFilterInterruptEventSource` 电平源而不碰 `GEVNTSIZ(0)`；`params[3]=2` 显式设 `AppleUSBXDCI` `fMaxSpeed=HS`；补齐 SM8750 eUSB2 `QSCRATCH_HSPHY_CTRL` `BIT(20)|BIT(28)`、`GCTL.DSBLCLKGTNG`、`GUSB2PHYCFG0.ENBLSLPM=0`、`GUSB3PIPECTL0.SUSPHY=0`、`DCFG.LPMCAP=0` |
+
+后续按顺序推进三项剩余工作，在全部验证通过前保持 `annibale_usb=0` 默认值不变：
+
+1. **D2 剩余（人工 Trust／Pair／`StartSession`／AFC）**：在 `autounlock=0` 下完成锁屏解锁、人工点击 Trust 与拒绝信任核验，随后经 `usbmuxd` 测试 `StartSession`、AFC 文件访问与端口转发 SSH。
+2. **D3（稳定性、热拔插与功耗回归）**：双向连续大文件传输与校验、USB-C 正反插、热拔插重连、总线复位、纯充电（DCP）、锁屏与休眠功耗及下轮启动。
+3. **D4（日常可选启用路径）**：D2 剩余与 D3 全部通过后，再推进闪存引导镜像默认启用原生 USB 并保留菜单／参数切回 Fastboot 的日常路径。
 
 ## 4. GH `#31` Type-C 有线耳机路径与外放无声根因审计
 

@@ -107,7 +107,7 @@
 | [P5](platform.md) | 3 Mbaud 蓝牙耳机配对与 10 分钟 A2DP 播放、LE bit 40 裁剪、HFP／SCO 重写与 Wave 3 会话交接（`5c932a39`）已落地；余重启自动重连与实卡通话 HFP | 待验收 |
 | [P7](platform.md) | 蓝牙名称与扫描条件 | 待验收 |
 | [P8](platform.md) | SDP 2500／3000 mA 限流、Stage 2 SC8585（`e706989d`）、`'CHLS'`（K90 验证）与 [#31](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/31) OTG 5 V 升压守卫／UCSI／SE3 探测（`60381094`）已合入；余低电量全程充电与外设供电复核 | 待验收 |
-| [S8](platform.md) | 原生 USB 设备模式：Wave 3 完成 K0～K2（`e24e8bb3`，192 MiB loader、IPSW 组件注入工具与 QEMU 检查通过）及 UCSI／SMMU 基础接入（`d4768ff1`），待上机接管验收 | 待验收 |
+| [S8](platform.md) | 原生 USB 设备模式：Wave 15～17 在 K90 真机端到端通过 D0（`c63f0c02`）、R1（`b5a209f3`）与 D1／D2（`6ff465d1`，`480 Mbps`、`ProductID=0x12a8`、`lockdownd QueryType`/`GetValue`、`irq=8716`、自动静默回落 `xnuloader idle`），当前维持默认 `annibale_usb=0`；余 D2 人工 Trust／Pair／AFC、D3 稳定性／热拔插／功耗回归与 D4 日常可选启用 | 待验收 |
 | [P9](platform.md) | 面板休眠、整片睡眠与 `syssleep=1`（`d1e68d09`，K90 Round 2B `sys_sleep_arm=1` 零 panic）已落地；余拔线物理按键唤醒与系统休眠长测 | 待验收 |
 | [P10](platform.md) | Wave 3 合入 PMIC ADC5 板温（`2aff30d1`）、`Tarc` HID 分发（`b5b64c4`）与 `THERMALMONITORD=1`（`67dffeb`），余高温原生限频动作与 `TN0n` 存储温源 | 待验收 |
 | [P11](platform.md) | `adreno8_governor=1` + `fb_relbuf=1` K90 A/B 验证卡顿归零，Wave 3／5 合入双簇 `D1c`（`c27e664f`）、`FramePhase`／`launch_boost`（`dabcf576`）与 `cpufreq` rush-hold（`602cd550`），待 `fb_overlay=0` 复测 | 待验收 |
