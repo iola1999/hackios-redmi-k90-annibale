@@ -124,6 +124,40 @@ class LoaderStateTests(unittest.TestCase):
                 self.assertTrue((Path(directory) / "cycle-recovery.json").is_file())
                 ready.assert_not_called()
 
+    def test_round_sends_requested_loader_once_and_keeps_slot_preflight(self):
+        for recovered_image in (False, True):
+            with self.subTest(recovered_image=recovered_image), tempfile.TemporaryDirectory() as directory, \
+                    patch.object(cycle, "EVIDENCE", Path(directory)), \
+                    patch.dict(sys.modules, {"numpy": object()}), \
+                    patch.dict(cycle.os.environ, {"ANDROID_SERIAL": "test-device", "LOADER_IMAGE": "new.img"}, clear=True), \
+                    patch.object(sys, "argv", ["cycle.py", "test", "--reuse", "source"]), \
+                    patch.object(cycle, "loader_ready", return_value=None), \
+                    patch.object(cycle, "slot_preflight", return_value="stop before upload") as slot, \
+                    patch.object(cycle.subprocess, "Popen", side_effect=AssertionError("unexpected command")):
+                boots = []
+                in_lk = recovered_image
+
+                def run(argv, **kwargs):
+                    nonlocal in_lk
+                    reply = ""
+                    if argv[1].name == "run-auto.py":
+                        argv[-2].mkdir()
+                        (argv[-2] / "manifest.json").write_text('{"cmdline":""}')
+                    elif argv[1].name == "reboot-lk.py":
+                        self.assertFalse(boots, "the first recovery already booted the requested image")
+                        in_lk = True
+                    else:
+                        self.assertEqual(argv[1].name, "recover-loader.py")
+                        if in_lk:
+                            boots.append(cycle.os.environ["LOADER_IMAGE"])
+                            reply = "LOADER_IMAGE sent, idle loader verified\n"
+                    return subprocess.CompletedProcess(argv, 0, reply, "")
+
+                with patch.object(cycle, "run", side_effect=run), patch("builtins.print"):
+                    self.assertEqual(cycle.main(), 1)
+                self.assertEqual(boots, ["new.img"])
+                slot.assert_called_once()
+
     def test_checkpoint_uses_shared_native_recovery_after_verified_lk(self):
         with patch.dict(cycle.os.environ, {"ANDROID_SERIAL": "test-device"}), \
                 patch.object(cycle, "run", return_value=subprocess.CompletedProcess([], 0)) as run, \
@@ -182,7 +216,7 @@ class LoaderStateTests(unittest.TestCase):
                     patch.dict(sys.modules, {"numpy": object()}), \
                     patch.dict(cycle.os.environ, {}, clear=True), \
                     patch.object(sys, "argv", ["cycle.py", "test", "--boot-args", extra]), \
-                    patch.object(cycle, "ensure_loader_idle", return_value=None) as idle, \
+                    patch.object(cycle, "recover_loader", return_value=(None, False)) as idle, \
                     patch.object(cycle, "slot_preflight", return_value=None) as slot, \
                     patch.object(cycle.time, "time", return_value=1801929600.75) as clock:
                 def run(argv, **kwargs):
@@ -224,6 +258,25 @@ class UnhealthyRoundTests(unittest.TestCase):
 
     def test_healthy_round_is_left_running(self):
         self.assertIsNone(self.check(self.SHELL.format(pid=30), self.SHELL.format(pid=30) + "other lines\n"))
+
+    def test_held_round_reports_late_cpu_peak_after_cooling(self):
+        with tempfile.TemporaryDirectory() as td, patch("builtins.print") as printed:
+            base = Path(td)
+            logs = base / "run"
+            logs.mkdir()
+            early = "cpufreq: domain 0 in 30 s: 384 MHz 60%; 3 changes, 18 us each; 0 times at the limit; hottest 83.0 C\n"
+            (logs / "s000.log").write_text(early)
+            self.assertTrue(cycle.write_render_report(base, None))
+            report = base / "render-report.txt"
+            self.assertIn("domain 1 unavailable", report.read_text())
+            (logs / "s001.log").write_text(early +
+                "cpufreq: domain 1 in 30 s: 4320 MHz 50%; 2 changes, 22 us each; 2 times at the limit; hottest 100.8 C\n"
+                "cpufreq: domain 1 in 30 s: 1017 MHz 100%; 0 changes, 0 us each; 0 times at the limit; hottest 34.1 C\n")
+            self.assertTrue(cycle.write_render_report(base, None))
+            line = next(s for s in report.read_text().splitlines() if s.startswith("CPU peaks:"))
+            self.assertIn("domain 0 83.0 C, domain 1 100.8 C", line)
+            self.assertIn("WARNING", line)
+            printed.assert_any_call(line, flush=True)
 
     def test_stopped_gpu_or_restarting_springboard_is_torn_down(self):
         stop = "adreno8: external BO health check failed; submissions closed and pages retained until cold reset\n"

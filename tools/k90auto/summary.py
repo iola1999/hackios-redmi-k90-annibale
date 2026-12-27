@@ -260,7 +260,7 @@ def summarize(base, detail=False):
     fast = [moving(w) for w in busy]
     moving_frames, moving_ms = sum(f[0] for f in fast), sum(f[1] for f in fast)
     gl = [int(t) for t in re.findall(r'annibale-gl: frame \d+: .*?; (\d+) us \(', text)]
-    hottest = [float(t) for t in re.findall(r'hottest (-?\d+\.\d) C', text)]
+    hottest = cpu_peaks(text)
     levels = {}
     for line in re.findall(r'cpufreq: domain 1 in (\d+) s:([^;]*);', text):
         for mhz, share in re.findall(r' (\d+) MHz (\d+)%', line[1]):
@@ -294,7 +294,7 @@ def summarize(base, detail=False):
         'gl_p50': percentile(gl, 0.5) / 1000, 'gl_p90': percentile(gl, 0.9) / 1000,
         'under18': 100 * (buckets[0] + buckets[1]) / n, 'mid': 100 * (buckets[2] + buckets[3]) / n, 'long': 100 * buckets[4] / n,
         'long_count': buckets[4],
-        'hottest': max(hottest) if hottest else None,
+        'hottest': max(hottest.values(), default=None),
         'lowest_share': 100 * levels[lowest] / total if lowest else None,
         'ff_s': full['seconds'] if full else None,
         'shots': shots, 'bad_shots': bad,
@@ -346,6 +346,15 @@ def tl_time(line):
 CPUFREQ_WINDOW = re.compile(
     r'cpufreq: domain 1 in (\d+) s:([^;]*); (\d+) changes, \d+ us each; \d+ times at the limit; '
     r'hottest (-?[\d.]+) C')
+
+
+def cpu_peaks(text):
+    """Highest reported TSENS temperature in each CPU domain across all logged windows."""
+    peaks = {}
+    for domain, temp in re.findall(r'cpufreq: domain (\d+) in \d+ s:[^\r\n]*?hottest (-?\d+\.\d) C', text):
+        value = float(temp)
+        peaks[domain] = max(peaks.get(domain, value), value)
+    return peaks
 
 
 def full_frequency(text):

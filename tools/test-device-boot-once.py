@@ -11,7 +11,9 @@ Usage: python3 tools/test-device-boot-once.py
 Every check prints one PASS line; the first failure prints the recorded call log and exits 1.
 """
 
+import gzip
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -180,9 +182,10 @@ def boot_calls(recorded):
 class Run:
     """One rehearsal run: temp dir, fake fastboot, canned scenario."""
 
-    def __init__(self, scenario, answer_bid=APPROVED_BID):
+    def __init__(self, scenario, answer_bid=APPROVED_BID, *, os_version=0x1e0001a2):
         self.scenario = scenario
         self.answer_bid = answer_bid
+        self.os_version = os_version
 
     def __enter__(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="device-boot-once-test-")
@@ -194,7 +197,11 @@ class Run:
         fake.write_text(FAKE_FASTBOOT)
         fake.chmod(0o755)
         image = base / "cand.img"
-        image.write_bytes(b"\0" * 4096)
+        header = bytearray(2048)
+        kernel = gzip.compress(b"simulated loader")
+        struct.pack_into("<8sI", header, 0, b"ANDROID!", len(kernel))
+        struct.pack_into("<III", header, 36, len(header), 1, self.os_version)
+        image.write_bytes(header + kernel.ljust(2048, b"\0"))
         import hashlib
 
         self.image = image
@@ -208,7 +215,7 @@ class Run:
 
     def execute(self, *, dry_run=False, serial=LK_SERIAL, image=None, sha256=None,
                 build_id=APPROVED_BID, extra=None, recover=False, total=20, boot_cap=1,
-                flash=False, set_active=False, ladder=None):
+                flash=False, set_active=False, ladder=None, recipes=None):
         if ladder:
             manifest = self.base / "ladder.json"
             entries = []
@@ -223,6 +230,8 @@ class Run:
                         "sha256": hashlib.sha256(image.read_bytes()).hexdigest(),
                     }
                 )
+                if recipes:
+                    entries[-1]["recipe"] = recipes[index - 1]
             manifest.write_text(__import__("json").dumps({"candidates": entries}))
             argv = [sys.executable, SCRIPT, "--fastboot", str(self.fake), "--ladder", str(manifest),
                     "--expect-build-id", build_id, "--set-active-slot", "a"]
@@ -237,7 +246,7 @@ class Run:
             argv = [sys.executable, SCRIPT, "--fastboot", str(self.fake), "--image", str(image or self.image),
                     "--image-sha256", sha256 or self.sha256, "--expect-build-id", build_id]
         argv.extend([
-            "--loader-serial", "xnuloader", "--log-dir", str(self.base / "logs"),
+            "--no-usb-watch", "--loader-serial", "xnuloader", "--log-dir", str(self.base / "logs"),
             "--enum-cap", "1", "--var-cap", "1", "--boot-cap", str(boot_cap),
             "--reboot-cap", "1",
             "--observe-seconds", "3", "--poll-interval", "0.1", "--total-seconds", str(total),
@@ -290,6 +299,12 @@ def main():
                 os.environ["ANDROID_SERIAL"] = env_serial
         check(result.returncode == 2, "missing serial exits 2")
         check(calls(run.log) == [], "missing serial recorded zero fastboot calls")
+
+    print("== missing K90 OS version with a matching hash ==")
+    with Run("success", os_version=0) as run:
+        result = run.execute()
+        check(result.returncode == 3 and "os_version" in result.stdout, "zero OS version fails preflight")
+        check(calls(run.log) == [], "zero OS version recorded zero fastboot calls")
 
     print("== hash mismatch: preflight stop before any command ==")
     with Run("success") as run:
@@ -529,13 +544,7 @@ def main():
 
     print("== ladder: the recipe label of each round reaches the log ==")
     with Run("ladder_fail_then_ok") as run:
-        manifest = run.base / "ladder.json"
-        import json
-        data = json.loads(manifest.read_text())
-        data["candidates"][0]["recipe"] = "empty-dtb"
-        data["candidates"][1]["recipe"] = "merged-dtb"
-        manifest.write_text(json.dumps(data))
-        result = run.execute(ladder=["F1", "F2"])
+        result = run.execute(ladder=["F1", "F2"], recipes=["empty-dtb", "merged-dtb"])
         check("recipe: empty-dtb" in result.stdout, "round 1 recipe label is logged")
         check("recipe: merged-dtb" in result.stdout, "round 2 recipe label is logged")
 

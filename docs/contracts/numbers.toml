@@ -276,6 +276,7 @@ fb_island = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSys
 fb_island_rect = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
 fb_orientation = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
 fb_overlay = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_overlay_items = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
 fb_pcc = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
 fb_pcc_probe = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
 fb_relbuf = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }

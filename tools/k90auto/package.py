@@ -397,7 +397,7 @@ missing_drop = JOBS_DROP - set(EXTRA_JOBS)
 assert not missing_drop, f"JOBS_DROP names jobs that are not in EXTRA_JOBS: {sorted(missing_drop)}"
 
 sys.path.insert(0, str(TOOLS))
-from apfs import Container, pick_volume, walk, ROOT_DIR_INO_NUM   # noqa: E402
+from package_apfs import records, check_change   # noqa: E402
 
 
 def dirty_sources():
@@ -450,25 +450,6 @@ def cpusubtype(path):
     magic, _cputype, cpusubtype = struct.unpack("<Iii", header)
     assert magic in (0xFEEDFACF, 0xFEEDFACE), f"{path} is not a thin Mach-O (magic {magic:#x})"
     return cpusubtype & 0xFFFFFFFF
-
-
-def records(path):
-    """Every path in a root image, with the metadata mkapfs.py would have to reproduce."""
-    container = Container(str(path))
-    volume = pick_volume(container, None)
-    meta, bodies = {}, {}
-    for name, _, fid, kind in [("/", "", ROOT_DIR_INO_NUM, 4), *walk(volume, ROOT_DIR_INO_NUM)]:
-        inode = volume.inode(fid)
-        data = inode.contents() if kind == 8 else inode.symlink_target_bytes() if kind == 10 else b""
-        bodies[name] = data
-        meta[name] = {"kind": kind, "sha256": hashlib.sha256(data).hexdigest(),
-                      **{k: getattr(inode, k) for k in
-                         ["mode", "owner", "group", "create_time", "mod_time", "change_time",
-                          "access_time", "protection_class", "bsd_flags", "internal_flags", "nlink"]},
-                      "xattrs": {n: hashlib.sha256(volume.xattr_bytes(fid, n, inode.xattrs)).hexdigest()
-                                 for n in inode.xattrs}}
-    container.close()
-    return meta, bodies
 
 
 def build(sources, install_name, flags, out, dynamic=True):
@@ -529,12 +510,10 @@ def add_diag(root, cache):
 
 
 def cache_key(name):
-    """The launchd cache key of a job plist from the system image. launchd treats a job as a launch
-    angel only when its path is under /System/Library/LaunchAngels/, and RunningBoard refuses to
-    start an angel that launchd reports as anything else ("Attempted to launch angel found a
-    non-angel job"), so an angel keeps its own directory in the key."""
+    """Keep native angels under LaunchAngels. add_extra_jobs registers its own plists
+    as daemons even if the original system image shipped an angel with the same name."""
     rootfs = WORKSPACE / "ios26/rootfs/System/Library"
-    if (rootfs / "LaunchAngels" / name).exists() and not (rootfs / "LaunchDaemons" / name).exists():
+    if name not in EXTRA_JOBS and (rootfs / "LaunchAngels" / name).exists() and not (rootfs / "LaunchDaemons" / name).exists():
         return "/System/Library/LaunchAngels/" + name
     return "/System/Library/LaunchDaemons/" + name
 
@@ -922,7 +901,11 @@ def main():
     package_control.stage_control_ipa(control_ipa, dest)
     for src, rel in ((vdec_test, "bin/video_decode_test"), (vplay_test, "bin/video_player_test"), (vcomb_test, "bin/video_combined_test")):
         shutil.copy2(src, dest / rel)
-    if (SRC_ROOT / "out/av-test-4s.mp4").is_file(): shutil.copy2(SRC_ROOT / "out/av-test-4s.mp4", dest / "share/av-test-4s.mp4")
+    test_media = os.environ.get("AV_TEST") == "1"
+    if test_media:
+        shutil.copy2(SRC_ROOT / "out/av-test-4s.mp4", dest / "share/av-test-4s.mp4")
+    elif (dest / "share/av-test-4s.mp4").exists():
+        raise SystemExit("rebuild userland/root without AV_TEST=1 to remove the test movie")
     shutil.copy2(reflection_test, dest / "bin/metal_reflection_test")
     shutil.copy2(app, dest / "lib/libannibale-app.dylib")
     for binary in (input26, annsh, orientd, settingsd, encode_test):
@@ -1017,11 +1000,11 @@ def main():
                        stdout=log, stderr=log, check=True, cwd=WORKSPACE)
 
     after, bodies = records(OUT / "root.apfs")
-    # The staged root and the finished image are two different things: the check above reads the
-    # directory this script filled, and only this one answers what the device will load.
+    # Verify bytes from the finished image, including the control app's package importer.
     for name, product in (("/lib/libannibale.dylib", userland), ("/lib/libannibale-vt.dylib", vt), (package_video.H264H7_PATH, h264h7),
                           ("/bin/video_encode_test", encode_test), ("/lib/libannibalemetal.dylib", driver),
                           ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd), ("/bin/annibale-settingsd", settingsd), (package_control.IPA_PATH, control_ipa),
+                          (package_control.IMPORTER_PATH, OUT / package_control.IMPORTER),
                           ("/lib/libannibale-app.dylib", app),
                           *([("/lib/libBKDM1.dylib", bkdm1), ("/bin/fptool", fptool)] if package_touchid.ENABLED else ()),
                           *([("/lib/libannibale-mescal.dylib", mescal)] if MESCAL else ())):
@@ -1032,7 +1015,7 @@ def main():
              | (package_control.IPA_PATHS - set(before))
              | ({"/bin/bluetool", "/bin/bluetoothd"} - set(before) if BLUETOOTH else set()) | ({"/lib/CommCenter"} - set(before) if BB_PATCH_COMM_CENTER else set())
              | ({"/lib/libBKDM1.dylib", "/bin/fptool"} - set(before) if package_touchid.ENABLED else set())
-             | (({"/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test", "/bin/metal_reflection_test"} | ({"/share/av-test-4s.mp4"} if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else set())) - set(before))
+             | (({"/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test", "/bin/metal_reflection_test"} | ({"/share/av-test-4s.mp4"} if test_media else set())) - set(before))
              | ({"/fw"} - set(before) if (WIFI_FW or BT_FW or IRIS_FW) else set())
              | ({"/fw/" + name for name in [*WIFI_FW_FILES, WIFI_CONTROL]} - set(before) if WIFI_FW else set())
              | ({"/fw/" + name for name in BT_FW_FILES} - set(before))
@@ -1058,7 +1041,7 @@ def main():
                 "/lib/libannibaleair.dylib", "/lib/libannibale.dylib", "/lib/libannibale-sb26.dylib",
                 "/lib/libannibale-media.dylib", "/lib/libannibale-vt.dylib", *package_video.H264H7_PATHS, "/lib/libannibale-app.dylib",
                 "/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/video_encode_test", "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
-                "/bin/metal_reflection_test", *package_control.IPA_PATHS, *(["/share/av-test-4s.mp4"] if (SRC_ROOT / "out/av-test-4s.mp4").is_file() else []),
+                "/bin/metal_reflection_test", *package_control.IPA_PATHS, *(["/share/av-test-4s.mp4"] if test_media else []),
                 *("/lib/" + p.filename for p in LOG_PROBES),
                 *(["/lib", "/lib/libannibale-ax.dylib"] if AX_PROCESSES else []), *(["/lib", "/lib/libannibale-statusbar.dylib"] if STATUSBAR_PROCESSES else []),
                 *(["/lib", "/lib/libannibale-mescal.dylib"] if MESCAL else []),
@@ -1094,7 +1077,7 @@ def main():
     # same command), so the set is an upper bound; the checks below read back what has to be there.
     assert set(changes) <= expected, f"unexpected changes: {sorted(set(changes) - expected)}"
     for name, diff in changes.items():
-        assert set(diff) <= {"sha256", "xattrs", "internal_flags", "nlink"}, (name, sorted(diff))
+        check_change(name, diff, before.get(name), after[name])
 
     assert bodies["/etc/inject.conf"].decode() == INJECT
     assert bodies["/etc/rc.jobs"] == jobs
@@ -1142,6 +1125,7 @@ def main():
         "sources": sources,
         "openh264_archive_sha256": package_video.ARCHIVE_SHA256 if package_video.ARCHIVE else None,
         "package_video_sha256": sha(package_video.__file__),
+        "package_control_sha256": sha(package_control.__file__),
         "jobs_source": {"path": str(JOBS_SOURCE.relative_to(WORKSPACE))
                         if JOBS_SOURCE.is_relative_to(WORKSPACE) else str(JOBS_SOURCE),
                         "sha256": sha(JOBS_SOURCE),
@@ -1152,6 +1136,7 @@ def main():
         "package_script_sha256": sha(Path(__file__).resolve()),
         "app_dylib_sha256": after["/lib/libannibale-app.dylib"]["sha256"],
         "input26_sha256": after["/bin/input26-service"]["sha256"],
+        "bootstrap_sha256": after[package_control.IMPORTER_PATH]["sha256"],
         "annsh_sha256": after["/bin/annsh"]["sha256"], "orientd_sha256": after["/bin/orientd"]["sha256"], "settingsd_sha256": after["/bin/annibale-settingsd"]["sha256"], "control_ipa_sha256": sha(control_ipa),
         "inject_conf_sha256": after["/etc/inject.conf"]["sha256"],
         "jobs_sha256": hashlib.sha256(jobs).hexdigest(), "probe": PROBE,

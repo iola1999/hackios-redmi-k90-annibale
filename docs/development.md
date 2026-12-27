@@ -15,6 +15,7 @@
 |---|---|---|
 | 内核（XNU 12377 与 Wi-Fi 驱动） | Xcode | `xnu26/build-macos.sh` 用 Xcode 工具链 |
 | 用户态程序、Metal 驱动、注入库 | Xcode | iOS 26 的进程都是 arm64e，带指针认证的 arm64e 只有 Apple clang 能编，见 [arm64e 用户态构建](analysis/2026-10-28-arm64e-userland-build-path.md) |
+| K90 控制的软件包导入程序 | Go 1.25.5、iPhoneOS SDK | `userland/src/bootstrap/build.sh` 从锁定版本的 Go 模块构建 arm64 程序。固件内置程序和下载清单，首次导入时由用户确认获取上游文件 |
 | AIR 库 `libannibaleair.dylib` | Xcode；补丁准备要 Docker | 同上 |
 | 启动卷 `flashboot.apfs`、各程序的签名 | Xcode 的 `ld`、`codesign` | |
 | loader 镜像里的 UEFI | Docker | Mu-Silicium 在 Linux 容器里构建 |

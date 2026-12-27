@@ -222,3 +222,126 @@ K90 内核驱动 `/dev/annibale-camera` 单次仅允许一路活动传感器打�
   - 新增 `annibale_avf_align_bool_dict()`，在无硬件 HEVC 编码器（同期清零 `AVGQCameraHDR10BitVideoCaptureMaxFPS`）时将 `AVGQ6HD7ZNZD33DG7SG4DOHIPW4SUQ` 与 `AVGQCaptureSessionSupportsMultiCamCapture` 置为 `kCFBooleanFalse`，保留 `AVGQHEVCEncodingCapability`（保护 HEIC 拍照）等其余布尔项，并打印 `int`/`bool`/`hdr10`/`frsv` 对齐计数日志。
 - **`hackios-xnu-userland/tools/tests/test-camera-video-caps.py`**：新增 23G90 `AVGestaltGetBoolAnswer` 14 字精确指令解码、指令篡改失败回退、全部 6 个 4K 键清零与布尔表 MultiCam／FRSV 对齐测试（ASan+UBSan）。
 - **验证结果**：`test-camera-video-caps.py` 与其余相机／编码宿主单测（ASan+UBSan）及 iPhoneOS `arm64e` `-Wall -Wextra -Werror` 交叉编译全部通过。
+
+## 10. 录像色带、马赛克与细节损失
+
+### 10.1 分开看采样清晰度和编码失真
+
+K90 的合成图复测确认了两个问题。初始码率发往错误端口、早于码率控制模式，导致不同目标值产生相同码流。调整端口和顺序后，首帧大小开始随目标值变化，但编码输入的帧间隔仍只有正常值的千分之一。将微秒改为固件要求的纳秒后，4、17、20 Mb/s 三档的实际码率均恢复到各自目标附近，动态区域过度量化的现象消失。
+
+合成图直接送入 VideoToolbox，Mac 用 FFmpeg 解码，已隔离采集、MOV 封装和相册播放。用户原视频的录制参数未知。以下两点限定了结论范围。
+
+- [Wave 5C](../backlog/multimedia.md) 保存的 MOV 为 242,363 B、5.065 s，[v0.3.6 发布验收](../progress/2026-12-27-release-v0.3.6.md)为 356,369 B、7.87 s。两份均为 1920×1080、30 fps，整文件平均码率约 383 和 362 kb/s，含 AAC、元数据及容器开销。记录中没有视频单轨字节数、目标码率或量化读数，不能据此判定码率控制失效。
+- [传感器配置](2026-11-17-camera-pipeline-and-isp-fixes.md)固定使用后摄 mode 24 的 2560×1920 RAW10 和前摄 mode 4 的 2592×1458 RAW10。[视频采样](../../hackios-xnu-userland/userland/src/services/camera_isp.c#L458)每个 2×2 Bayer 单元合成一个 RGB 采样，1 倍变焦、16:9 取景时，后摄取 1280×720、前摄取 1296×729，再由 [render_line](../../hackios-xnu-userland/userland/src/services/camera_isp.c#L627) 双线性插值到 1920×1080。输出尺寸达到 1080p，空间细节受采样网格限制。
+- [预览和录像](../../hackios-xnu-userland/userland/src/services/camera_device_stream.inc#L128)都用 `isp_render_nv12_color`，按各自缓冲区尺寸从 RAW 渲染。同帧只有像素格式、宽高全部相符才复用图像。插件严格检查帧大小，`420v` 按原行跨度送入 Iris，`420f` 先换算至视频范围。此路径没有从小预览缓冲区复制放大的步骤。两路共有的采样限制无法单独解释保存后新增的色带和大块失真。
+
+Mac 上用实际 `camera_isp.c` 的 `thread_cell_lines` 和 `isp_render_nv12_color` 核对两种采集尺寸。以 `isp_init` 初值、黑电平 64、每个单元四个位置同值的水平 RAW10 渐变（扣黑后 100～700）生成 1080p `420v`。后摄网格起点为 (0, 120)，前摄为 (0, 0)，均进入双线性插值。两路 Y 均覆盖 94～207 的 114 级，相邻像素最大差 1，Cb、Cr 均为 128。这一项只测中性渐变，未模拟传感器噪声和自动曝光。
+
+### 10.2 从相机请求到固件配置
+
+23G90 的 `CMCapture.framework/V57/AVCaptureSession.plist` 在 `AVCaptureDevices[0].MultiStream.AVCaptureSessionPresets` 中将 `AVCaptureSessionPresetHigh` 指向 `AVCaptureSessionPreset1920x1080`，在后者指定 `1080p30`。通用 `iOS/AVCaptureSession.plist` 的 High 只在电影压缩属性中给出 1 秒关键帧间隔，1920×1080 项另给出 `AverageBitRate=17000000` 和 `H264_High_AutoLevel`。§2.3 的属性合并后，`BWVideoCompressorNode` 在 `0x1aee1be80` 逐键调用 `VTSessionSetProperty`，另有条件性调整平均码率的分支（`0x1aee1b870`）。实际请求以当次会话为准。
+
+| 边界 | 核查结果 |
+| --- | --- |
+| [H264H7 插件](../../hackios-xnu-userland/userland/src/inject/videotoolbox_avc.mm#L929) | `org.hackios.avc.iris` 缺省 4,000,000 b/s、30 fps、关键帧间隔 60 帧。`AverageBitRate` 限于 64,000～50,000,000 b/s，变化后关闭旧会话，下次编码重新准备。`DataRateLimits`、`FrameRateTargetForAverageBitrate`、`RelaxAverageBitRateTarget`、`MinAllowedFrameQP` 和 `MaxAllowedFrameQP` 只校验和保存，未传入固件。 |
+| [会话参数](../../hackios-xnu-userland/userland/src/inject/videotoolbox_avc.mm#L430) | `IRIS_IOC_OPEN_ENCODER` 传入编码格式、尺寸、平均码率、帧率及关键帧间隔。[内核](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_iris.c#L192)保存这三个控制量，再启动编码器。 |
+| [HFI Gen2](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_iris_encode.inc#L26) | 输入是 NV12，输出的 1920×1088 用底部裁剪 8 行还原 1080 行。帧率用 Q16，`RATE_CONTROL=1` 表示固定帧率的 CBR，关闭 B 帧。`TOTAL_BITRATE` 是以 b/s 为单位的 U32。 |
+| [固件回包](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_iris_buffers.inc#L86) | 码流缓冲区归还时的 `data_size` 是当前帧字节数。`AVC sid=… index=… bytes=…` 只记前三帧，附带的 `target_bps` 和 `fps` 取自内核会话。编码器未订阅固件的实际码率或 QP，需另读码流。 |
+
+### 10.3 合成图和独立解码
+
+[video_encode_test](../../hackios-xnu-userland/userland/src/tests/video_encode_test.m#L105) 在原命令的输出路径后增加可选的 `chart_bps`。传 0 保留所选编码器默认值，传 64,000～50,000,000 范围内的整数写入 `AverageBitRate`，省略时保留原方格。使用 8 位 `420v`，上半幅为平缓渐变，下半幅有横向移动的斜边、细格和确定性噪声，色度沿两轴渐变。测试只生成无声的内存图像和 Annex B 码流，输出文件必须尚未存在。
+
+在 Mac 上从工作区根目录复跑。设备使用相同参数和本轮独占的临时文件，按[编码检查说明](../../tools/k90auto/README.md#配件与视频编码检查)取回合成码流。两端共用 [check-encoded-video.py](../../tools/k90auto/check-encoded-video.py) 的 `--chart`，需 NumPy、FFmpeg 和 ffprobe。
+
+```bash
+d=$(mktemp -d)
+xcrun -sdk macosx clang -O1 -Wall -Wextra -Werror -fobjc-arc \
+  -framework Foundation -framework CoreMedia -framework CoreVideo -framework VideoToolbox \
+  hackios-xnu-userland/userland/src/tests/video_encode_test.m -o "$d/enc"
+for b in 0 4000000 20000000; do
+  "$d/enc" avc1 1920 1080 90 "$d/$b.h264" "$b" &&
+  python3 tools/k90auto/check-encoded-video.py avc1 1920 1080 90 "$d/$b.h264" --chart
+done
+```
+
+编码时按 PTS 检查顺序，解码后按移动图案核对帧位置，码率按文件字节数 × 8 × 30 ÷ 90 计算。解码保留 8 位视频范围，按 255 峰值分别计算上、下半幅亮度和两路色度合计的 PSNR。Mac 另用原 C 函数逐帧送入 FFmpeg 的 `psnr` 滤镜，结果与检查脚本一致到 0.01 dB。
+
+| 编码器 | 请求 Mb/s | 实测 Mb/s | 渐变 Y dB | 动态细节 Y dB | 色度 dB | 关键帧序号 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Mac Apple AVE | 默认 | 14.584 | 65.70 | 34.46 | 52.55 | 0、30、60 |
+| Mac Apple AVE | 4 | 4.337 | 60.22 | 33.72 | 52.00 | 0、30、60 |
+| Mac Apple AVE | 20 | 20.496 | 66.46 | 35.06 | 52.96 | 0、30、60 |
+| K90 Iris，修改前 | 默认、4、20 | 0.684 | 42.72 | 21.70 | 41.47 | 0、30 |
+
+K90 本轮记录在 `docs/analysis/local/w6f-chart/{default,4m,20m}.{log,h264}`。三次均选中 `org.hackios.avc.iris`、`hardware=yes`，送入和回调各 90 帧，0 次错误。三份码流均为 256,345 B，SHA-256 均为 `944e1bd30fb5b553968c6a71b19556363593068a07ed1ce0631b3c8e86c6ddb9`。
+
+用 `ffmpeg -i "$stream" -c:v copy -bsf:v trace_headers -f null -` 检查 H.264。SPS 表示 High 4.0、30 fps，PPS 开启 CABAC，90 个切片均启用去块滤波。按 `26 + pic_init_qp_minus26 + slice_qp_delta` 计算，90 个切片有 60 个初始亮度 QP 达到 51（`26 - 6 + 31`）。宏块仍可单独调整 QP。
+
+另用 FFmpeg 的 `AV_FRAME_DATA_VIDEO_ENC_PARAMS` 逐宏块核对亮度 QP，取 `AVVideoEncParams.qp + AVVideoBlockParams.delta_qp`。排除跨图案分界和末行裁剪的宏块，上下半幅各有 356,400 个完整的 16×16 宏块。K90 动态区域有 215,854 个宏块报告 QP 51（60.57%），渐变区为 0。Mac 的 4、20 Mb/s 对照组两区均为 0。
+
+### 10.4 初始码率的端口和顺序
+
+同款 SM8750 的公开驱动将 `BIT_RATE` 列为 [BITRATE_MODE 的子项][sm8750-rc]，在[输出口启动前][sm8750-streamon]下发控制量。[双端口属性][sm8750-select-port]按输出队列状态选择端口。[编码输出口][sm8750-hfi-port]对应 `BITSTREAM`。[vb2 的启动回调结束后][sm8750-vb2]才设置 streaming 标志，运行中动态修改码率会选 `RAW`。
+
+原驱动在输入口启动前就将 `TOTAL_BITRATE` 交给 `RAW`，随后才在输出口设置 `RATE_CONTROL`。W6G-1 只把初始 `TOTAL_BITRATE` 移到 `BITSTREAM` 的 `RATE_CONTROL` 之后，保留属性编号、默认码率、控制模式和 GOP。
+
+[sm8750-rc]: https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/video-driver/driver/platform/sun/src/msm_vidc_sun.c#L2258-L2264
+
+[sm8750-streamon]: https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/video-driver/driver/vidc/src/msm_venc.c#L978-L1026
+
+[sm8750-select-port]: https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/video-driver/driver/platform/common/src/msm_vidc_platform.c#L514-L531
+
+[sm8750-hfi-port]: https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/video-driver/driver/vidc/src/hfi_packet.c#L34-L43
+
+[sm8750-vb2]: https://github.com/OnePlusOSS/android_kernel_oneplus_sm8750/blob/6028f47faddaa27700f8dd3a1d83906ea8f27170/drivers/media/common/videobuf2/videobuf2-core.c#L2138-L2143
+
+`docs/analysis/local/w6g-iris/20m-hfi.log` 记录到两次 `type=0x0300013b port=1`，前三帧的 `target_bps` 分别是 4,000,000 和 20,000,000。默认和 4 Mb/s 的码流与 W6F 相同，20 Mb/s 的首帧由 93,961 B 增至 237,271 B。调高目标值已能影响编码结果，但最后一秒反而只有 34,209 B。
+
+| 请求 Mb/s | 前 30 帧 B | 中间 30 帧 B | 最后 30 帧 B | 实测 Mb/s | 渐变 Y dB | 动态细节 Y dB | 色度 dB | 切片初始 QP 51 | 动态区宏块 QP 51 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 111,342 | 74,936 | 70,067 | 0.684 | 42.72 | 21.70 | 41.47 | 60/90 | 60.57% |
+| 20 | 276,899 | 60,595 | 34,209 | 0.991 | 45.17 | 24.04 | 44.60 | 49/90 | 3.08% |
+
+### 10.5 CBR 峰值与时间戳单位
+
+SM8750 的 [CBR 峰值设置](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/video-driver/driver/platform/common/src/msm_vidc_platform.c#L1786-L1818)在未单设峰值时沿用平均码率。驱动以 U32 将 [TOTAL_PEAK_BITRATE][sm8750-peak] 送往输出口，属性编号为 `0x0300017c`。
+
+W6G-2 只在目标码率后补发同值峰值。`docs/analysis/local/w6g-peak/last-hfi.log` 中两个会话均向端口 1 依次提交 `0x0300013b` 和 `0x0300017c`。`4m.h264` 与 `20m.h264` 分别和 W6G-1 同档码流逐字节相同，单独补发峰值没有改善图像。
+
+[sm8750-peak]: https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/video-driver/driver/vidc/inc/hfi_property.h#L553
+
+另一个影响帧间码率的输入是原始帧时间戳。SM8750 的 [H.264 配置](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/video-driver/driver/platform/sun/src/msm_vidc_sun.c#L981-L985)默认开启 `TIME_DELTA_BASED_RC`。核对同一版 Linux 和视频驱动的传值过程如下。
+
+| 路径 | 时间戳单位和处理 |
+| --- | --- |
+| [V4L2](https://github.com/OnePlusOSS/android_kernel_oneplus_sm8750/blob/6028f47faddaa27700f8dd3a1d83906ea8f27170/include/media/v4l2-common.h#L550-L558) → [vb2](https://github.com/OnePlusOSS/android_kernel_oneplus_sm8750/blob/6028f47faddaa27700f8dd3a1d83906ea8f27170/include/media/videobuf2-core.h#L244) | 秒乘 10⁹ 加微秒乘 10³，得到纳秒。 |
+| [msm_vidc_vb2.c](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/video-driver/driver/vidc/src/msm_vidc_vb2.c#L672-L686) | 只给自动帧率检测传入除以 1,000 后的微秒值，原缓冲区仍存纳秒。 |
+| [vb2_buffer_to_driver](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/video-driver/driver/vidc/src/msm_vidc_driver.c#L1549-L1570) → [get_hfi_buffer](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/video-driver/driver/vidc/src/hfi_packet.c#L291-L318) | 两层各自原样赋值，`hfi_buffer.timestamp` 仍为纳秒。 |
+| [venus_hfi_queue_buffer](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/video-driver/driver/vidc/src/venus_hfi.c#L1702-L1719) → [hfi_create_packet](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8750/blob/d50b305f7da9e14715a25120a4ac7b1a4b8b97c3/vendor/qcom/opensource/video-driver/driver/vidc/src/hfi_packet.c#L340-L373) | 整个 HFI 缓冲区描述符复制进包，未转换单位。批量帧路径的 `update_timestamp` 在累加微秒后也乘回 1,000。 |
+
+原编码队列按 `index × 10⁶ ÷ fps` 填时间戳，30 fps 时第二帧写入 33,333 ns，只有正常间隔的千分之一。修正后只在编码 RAW 包使用 `index × 10⁹ ÷ fps`，首三帧为 0、33,333,333、66,666,666 ns。输出 BITSTREAM 空缓冲仍传 0，解码输入保留调用方的 `in_tag`。[CMSampleBuffer](../../hackios-xnu-userland/userland/src/inject/videotoolbox_avc.mm#L521) 的 PTS 和时长沿用调用方提供的 CMTime。
+
+[宿主夹具](../../hackios-xnu-kernel/tools/tests/iris-hfi-wire.fixture.c#L911)检查实际 HFI 包，要求在输出口启动前依次写入码率控制模式、目标码率和峰值，码率端口为 1，两个 U32 载荷与请求相符。另取连续两帧的 RAW 包检查时间戳，首帧始终为 0，第二帧能区分微秒和纳秒。逐项回放修改前的实现，4 和 20 Mb/s 用例均能检出对应问题。修改后 `test-iris-hfi-wire.py` 的 242 个常规用例和 24 个诊断用例全部成功。
+
+### 10.6 纳秒时间戳实测（W6G-3）
+
+保留 W6G-2 的初始码率和 CBR 峰值，只改编码 RAW 包的时间单位。`docs/analysis/local/w6g-ns/17m-hfi.log` 记录三次会话，每次均向端口 1 下发目标码率和峰值，前三帧的 `timestamp_ns` 与 §10.5 相符。对应的 `{4m,17m,20m}.{log,h264}` 均选择 Iris 硬编。三组 1920×1080 视频均送入、回调和独立解码 90 帧，关键帧在 0 和 30，错误数为 0。
+
+| 请求 Mb/s | 总字节数 | 最后 30 帧 B | 实测 Mb/s | 渐变 Y dB | 动态细节 Y dB | 色度 dB | 切片初始 QP 范围 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 4 | 1,238,484 | 368,023 | 3.303 | 56.35 | 31.93 | 50.08 | 25～37 |
+| 17 | 6,477,876 | 2,146,539 | 17.274 | 59.33 | 34.07 | 52.29 | 24～28 |
+| 20 | 6,862,746 | 2,235,415 | 18.301 | 59.95 | 34.16 | 53.26 | 22～28 |
+
+按 §10.3 的方法统计，三档共 2,138,400 个完整宏块均未达到 QP 48。用 `ffprobe -show_entries packet=data_hash -show_data_hash sha256` 比较 W6G-2 和 W6G-3，4 和 20 Mb/s 两档都是前三帧完全相同，从序号 3 开始变化。只看驱动打印的前三帧字节数会漏掉这次修复的效果。
+
+上述结果确认了编码器的码率响应和合成图画质改善。17 Mb/s 是参照系统配置手动指定的测试档位。系统相机实际传入的目标值、保存后画面与预览的对照，以及原用户场景中的细节损失仍需单独核对。
+
+### 10.7 MOV 封装与独立回放对照
+
+将 W6G-3 的三份合成 H.264 码流分别按 30 fps 封装成无音轨 MOV。`ffprobe` 均读到单一 1920×1080 视频轨、90 帧、3 秒。FFmpeg 分别解码裸流与 MOV，三档共 270 帧的 YUV 哈希逐帧一致。
+
+另用 macOS `AVAssetReaderTrackOutput` 读取 MOV，按展示时间逐帧核对 NV12 的有效行。各档 279,936,000 个亮度与色度样本均与 FFmpeg 解码原始裸流的结果相同，最大绝对差为 0。复核程序保存在本地 `docs/analysis/local/w6g-checks/read.m`。该对照使用测试视频，未使用手机相册或个人素材。
+
+复测时用 `ffmpeg -r 30 -i "$stream" -map 0:v:0 -an -c:v copy "$work/sample.mov"` 封装，分别对两份输入运行 `ffmpeg -i "$input" -map 0:v:0 -pix_fmt yuv420p -f framehash -`。按帧序比较输出的最后一列，时间戳和文件头单独核对。

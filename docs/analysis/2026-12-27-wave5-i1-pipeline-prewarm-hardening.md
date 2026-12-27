@@ -2,7 +2,7 @@
 
 - **Date**: 2026-12-27
 - **Scope**: `G15` / `G29` (`hackios-xnu-kernel/tools/userland-driver/annibalemetal_prewarm_store.h`, `annibalemetal_prewarm.inc`, `annibalemetal_device.inc`, `annibalemetal_device_caps.inc`; `hackios-xnu-userland/tools/mesa/air/air_metal_nircache.inc`; `tools/k90auto/build-air.py`)
-- **Validation**: Host ASan+UBSan C11/ObjC unit tests, mutation tests, and real iPhoneOS `arm64e` syntax checks; K90 device runtime verification pending next build cycle.
+- **Validation**: Host ASan+UBSan C11/ObjC unit tests, mutation tests, and real iPhoneOS `arm64e` syntax checks; one K90 boot with replay counts in §3.1.
 
 ## 1. Problem Statement
 
@@ -62,3 +62,9 @@ Prewarm replay runs crash recovery before reading any entries, enforcing a stric
 - **`test-metal-prewarm-store.py` (eviction & scheduling)**: Covers compiler-ID quarantine reset vs driver-only preservation, 3-stage LRU pruning with touch survival, `progress`/`stop`, pthread foreground-compile yielding, and 4 source mutations.
 - **`test-air-nircache-key.py`**: C11 ASan+UBSan verifying `RWA_NIR_COMPILER_ID` selection and invalid/missing `LC_UUID` fallback, plus Python tests proving runtime-only edits preserve `nir_compiler_id()` while compiler edits and Mesa version bumps rotate it.
 - **Regression & real target compilation**: Existing Metal/AIR host tests plus real iPhoneOS `arm64e` `-fsyntax-only` checks on `annibalemetal.m` and Mesa 26.2.5 `air_metal.c`.
+
+### 3.1 K90 replay on 2026-12-27
+
+During `reuse-w6c-drx`, SpringBoard replayed 20 of 136 pipelines, found 115 in the cache and counted one entry as `bad`. Backboardd replayed 206 of 313 pipelines and found 107 in the cache. Neither process reported a quarantine. The `bad` counter covers several checks, including metadata parsing, blob loading and key comparison. The log does not identify which check failed.
+
+Local logs are in `docs/analysis/local/w6c-drx/A/applib/pre.log` and `docs/analysis/local/w6c-drx/B/desktop/raw.log`. Both samples came from the same boot. Repeated cold boots remain to be verified.

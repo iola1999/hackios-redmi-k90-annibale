@@ -50,7 +50,7 @@ kernel() (
 
 userland() (
 	cd "$U/userland"
-	IOS=../ios26 COMPILE_ONLY=1 SHARE=1 bash build.sh
+	IOS=../ios26 COMPILE_ONLY=1 SHARE=1 AV_TEST=0 bash build.sh
 	FLASHBOOT=1 FLASHBOOT_ONLY=1 CRYPTEXES=flash bash build.sh
 )
 
@@ -66,7 +66,7 @@ mesa() {
 	python3 tools/k90auto/build-air.py
 }
 
-package() { AX="" SHARE=1 python3 tools/k90auto/package.py; }
+package() { AX="" AV_TEST=0 SHARE=1 python3 tools/k90auto/package.py; }
 
 loader() {
 	# without RELEASE_VERSION, build.sh names the commit (and "-dirty") as the loader's version

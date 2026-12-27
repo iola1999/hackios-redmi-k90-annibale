@@ -2,6 +2,7 @@
 """Host verification tests for tools/k90auto/package_control.py and
 hackios-xnu-userland/userland/compile_targets.py AnnibaleControl targets.
 """
+import os
 from pathlib import Path
 import plistlib
 import struct
@@ -15,6 +16,9 @@ K90AUTO = ROOT / "tools/k90auto"
 USERLAND = ROOT / "hackios-xnu-userland"
 sys.path.insert(0, str(K90AUTO))
 
+sys.path.insert(0, str(USERLAND / "userland"))
+
+import control_ipa  # noqa: E402
 import package_control  # noqa: E402
 
 
@@ -27,16 +31,11 @@ def verify_png(data: bytes, expected_size: int) -> None:
 
 def verify_build_sh_icon_parity(tmpdir: Path) -> None:
     build_sh = (USERLAND / "userland/build.sh").read_text()
-    start = build_sh.index("python3 - obj/AnnibaleControl.app <<-'PY'")
-    body_start = build_sh.index("\n", start) + 1
-    body_end = build_sh.index("\n\t\tPY\n", body_start)
-    script = "\n".join(line[2:] if line.startswith("\t\t") else line for line in build_sh[body_start:body_end].splitlines())
-    icon_dir = tmpdir / "build-sh-icons"
-    icon_dir.mkdir()
-    subprocess.run([sys.executable, "-c", script, str(icon_dir)], check=True)
+    assert "python3 control_ipa.py obj obj" in build_sh
+    icon_dir = tmpdir / "out/AnnibaleControl.app"
     for size, scale in ((120, 2), (180, 3)):
         got = (icon_dir / f"AppIcon60x60@{scale}x.png").read_bytes()
-        want = package_control.render_app_icon_png(size)
+        want = control_ipa.render_app_icon_png(size)
         assert got == want, f"build.sh AppIcon60x60@{scale}x.png differs from package_control.py"
         if sys.platform == "darwin":
             out = subprocess.run(
@@ -64,8 +63,8 @@ def main() -> int:
         assert (USERLAND / rel).is_file(), f"missing source: {rel}"
 
     # 2. Verify generated PNG app icons
-    verify_png(package_control.render_app_icon_png(120), 120)
-    verify_png(package_control.render_app_icon_png(180), 180)
+    verify_png(control_ipa.render_app_icon_png(120), 120)
+    verify_png(control_ipa.render_app_icon_png(180), 180)
     print("  [PASS] package_control.py SOURCES & AppIcon 120x120 / 180x180 PNGs")
 
     # 3. Verify compile_targets.py builds real arm64e annibale-settingsd & annibale_control
@@ -97,6 +96,9 @@ def main() -> int:
                     assert "Payload/AnnibaleControl.app/PkgInfo" in names
                     assert "Payload/AnnibaleControl.app/AppIcon60x60@2x.png" in names
                     assert "Payload/AnnibaleControl.app/AppIcon60x60@3x.png" in names
+                    for name in ("packages.json", "NOTICE.txt"):
+                        assert zf.read("Payload/AnnibaleControl.app/" + name) == (USERLAND / "userland/src/bootstrap" / name).read_bytes()
+                    assert not any(name.endswith((".deb", ".tar.zst")) for name in names)
                     info = plistlib.loads(zf.read("Payload/AnnibaleControl.app/Info.plist"))
                     assert info["CFBundleIdentifier"] == "com.annibale.control"
                     assert info["CFBundleExecutable"] == "AnnibaleControl"
@@ -104,10 +106,20 @@ def main() -> int:
                     assert info["CFBundleIcons"]["CFBundlePrimaryIcon"]["UIPrerenderedIcon"] is True
                     assert info["CFBundleSignature"] == "????"
                     assert info["CFBundleSupportedPlatforms"] == ["iPhoneOS"]
+                # A timestamp or second packaging path must not reinstall an app the user removed.
+                stamp = 1_700_000_000
+                os.utime(obj_dir / package_control.APP_TARGET, (stamp, stamp))
+                subprocess.run([sys.executable, "control_ipa.py", str(obj_dir), str(obj_dir)],
+                               cwd=USERLAND / "userland", check=True)
+                assert (obj_dir / ipa_path.name).read_bytes() == ipa_path.read_bytes()
                 staged = package_control.stage_control_ipa(ipa_path, tmpdir / "staged-root")
                 assert staged == tmpdir / "staged-root/share/AnnibaleControl.ipa"
                 assert staged.read_bytes() == ipa_path.read_bytes()
                 assert (staged.stat().st_mode & 0o777) == 0o644
+                importer = tmpdir / "staged-root/bin" / package_control.IMPORTER
+                assert (importer.stat().st_mode & 0o777) == 0o755
+                subprocess.run(["/usr/bin/codesign", "--verify", str(importer)], check=True)
+                assert str(Path.home()).encode() not in importer.read_bytes()
                 # Cross-check the freshly built arm64e AnnibaleControl.ipa passes ipa-preflight.py
                 subprocess.run(
                     [sys.executable, str(ROOT / "tools/ipa-preflight.py"), str(ipa_path)],
@@ -116,10 +128,11 @@ def main() -> int:
                 print(f"  [PASS] compile_targets.py arm64e build + AnnibaleControl.ipa ({ipa_path.stat().st_size} B) + stage + ipa-preflight")
             else:
                 print("  [SKIP] iPhoneOS SDK unavailable")
+                return 77
         else:
             dummy = tmpdir / "dummy"
             dummy.write_bytes(b"\xfe\xed\xfa\xcf" + b"\x00" * 64)
-            _, ipa_path = package_control.assemble_app_and_ipa(
+            _, ipa_path = control_ipa.assemble_app_and_ipa(
                 dummy,
                 USERLAND / "userland/src/apps/control_app.plist",
                 USERLAND / "userland/src/apps/control_app.entitlements",

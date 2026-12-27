@@ -49,8 +49,8 @@
 - **`#62` `AnnibaleBaseband.cpp` `slot -1` 日志节流**：对照 [265 秒 workqueue 锁超时根因分析 §4](2026-12-27-rca-62-wq-lock-timeout.md#4-事发时间线与放大机制)，MPSS 崩溃后约 600 ms 内 `bb_host_qmux()` 曾连续输出 431 条 `ctl ch 1 msg 0x22 ... slot -1`。现已将单次基带生命周期内 `r.slot < 0` 控制应答日志上限收紧至 `BB_CTL_FAIL_LOG_BUDGET = 16`，超限计入 `bb_ctl_fail_suppressed` 并在 `annibale_bb_report()` 汇总输出，有效客户端（`r.slot >= 0`）日志与 `annibale_bb_modem_reset()` 后的新一轮 16 条诊断配额保持不变（新增 `test-annibale-bb-ctl-log.py` 宿主回归）。
 - **Wave 2 R2 `modem_ssr_force=1` `PS_HOLD@RESET HARD_RESET` 复盘**：`12377-w2a` R2 写入 `sysctl kern.annibale.modem_ssr_force=1` 返回 `0` 后约 0～3 秒触发 `PS_HOLD@RESET type HARD_RESET`，因 `cycle.py` 在 sysctl 前已结束轮询，未采到复位前内核日志。对照 K90 原厂 `ipam.ko`、`annibale.dts.gz` 与 [P13 §9 历史记录](2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)（P14 在 `ipa_data=0` 条件下二次 `PAS_AUTH_AND_RESET` 亦曾发生提前复位）确认三点改进：
   1. `annibale_modem_ssr.inc` 原受控停机仅盲等 50 ms 未等待 `SMP2P_MPSS_STOP_ACK`（`annibale.dts.gz:13514` `stop-ack` bit 3），现改为按 `qcom_q6v5_request_stop()` 轮询等待 `STOP_ACK`（上限 5000 ms）并输出分阶段日志标记。
-  2. `annibale_ipa_q6.inc` 在 `annibale_ipa_q6_halt_all()` 入口补齐停机后二次 `HOL_BLOCK_EN(18..22) = 1` 双写，对齐原厂 `ipam.ko` `ipa3_q6_post_shutdown_cleanup`（`0x5eb8` → `0x5d00` → `0x60f8`）。
-  3. 将 `kern.annibale.modem_ssr_force` 拆为两级二分：`1` 仅执行停机、`STOP_ACK`、`PAS_SHUTDOWN(4/38)` 与 Q6 9 通道停机并保持离线（不调用二次 `modem_start()`），用于安全确认 Q6 停机日志；`2` 再执行含二次 `modem_start()` 的完整 SSR（须先更新 `boot_a` 至 S35 并通过 `1` 级验收）。`ipa_q6_halt` 默认值维持 `0`。
+  2. 原厂 `ipam.ko` 的 `ipa3_q6_post_shutdown_cleanup`（`0x5eb8` → `0x5d00` → `0x60f8`）在停 Q6 前再次双写 `HOL_BLOCK_EN(18..22) = 1`。K90 的调用时机见 §7.5。
+  3. `kern.annibale.modem_ssr_force` 分为仅停机（`1`）和完整重启（`2`），同一硬件配置先验收停机，重新开机后再验证重启。`ipa_q6_halt` 默认值维持 `0`。
 
 ## 7. Wave 5 `r3b` 实测复盘：`llcc=0` 断言与二次拉起复位分析
 
@@ -88,8 +88,8 @@ Wave 5 真机对比轮 `r3b`（内核 `12377-w5a`，启动参数含 `modem=3 ipa
   - 本仓现状：`annibale_modem_boot.inc:944-959` 假设 `qcom_q6v5_pas.c` 仅在 probe 分配一次，二次启动因 `mpss_dsm_assigned` 为真跳过 `HYP_ASSIGN`（`r3b` 启动 1 在 `L2049` 打印 `HYP_ASSIGN(excl) dsm1=(0,0) dsm2=(0,0)`，启动 2 缺失）。`annibale_tz_assign_mem_perms()`（`annibale_ipa.c:1126`）也写死了 `src_vmid = QCOM_VMID_HLOS`。
   - 原厂实现：`qcom_q6v5_pas.ko` 中 `adsp_probe`（`0x924`）不调用 `qcom_scm_assign_mem`。对 `sun_mpss_resource`（`0x5158`，`region_assign_idx=3`、`count=2`、`vmid=0xf`、`shared=0`），`adsp_stop()`（`0x24a8..0x254c`）每次调用 `adsp_unassign_memory_region()`（`0x2d20`）把 `DSM1`（`0x84a00000/0x4900000`）与 `DSM2`（`0x89300000/0xa80000`）由 `VMID_MSS_MSA (15)` 归还 `VMID_HLOS (3, RW=6)`，`adsp_start()`（`0x1bbc..0x1ce8`）每次重启再由 `HLOS` 分配回 `MSA`。
 - **差异 B（`ipa_data=1`：原厂 IPA 5.5 在 `PAS_SHUTDOWN(4)` 之前停 Q6 通道并清理过滤／路由表）**
-  - 原厂实现：`ipam.ko` 的 `ipa3_lcl_mdm_ssr_notifier_cb`（`0xec718`，跳转表 `.rodata+0x8e808`）在 `BEFORE_SHUTDOWN`（`case 2`，早于 `PAS_SHUTDOWN(4)`）先运行 `ipa3_q6_pre_shutdown_cleanup()`（`0x4960`，含 `gsi_flow_control_ee`、`ipa3_q6_avoid_holb`、Q6 过滤与路由 SRAM 表清理、对 Q6 PROD 端点写 `IPA_ENDP_INIT_CTRL_n = 0x100`），随后在 `0xecabc..0xecac8` 对 `ipa_hw_type >= 0xe`（IPA 5.5 为 `0x18`）于 **`PAS_SHUTDOWN(4)` 之前**直接调用 `ipa3_q6_post_shutdown_cleanup()`（`0x5e68` → `ipa3_halt_q6_gsi_channels(1)`）。
-  - 后续阶段与本仓差异：`AFTER_SHUTDOWN`（`case 3`，`0xecdcc..0xecdd4`）对 IPA 5.5 跳过该调用，只按标志位运行 `ipa3_client_prod_post_shutdown_cleanup()`（`0x651c`），`BEFORE_POWERUP`（`case 0`）运行 `ipa3_q6_pre_powerup_cleanup()`（`0x6450`）。本仓 `annibale_modem_ssr.inc` 将 `annibale_ipa_q6_halt_all()` 放在 `PAS_SHUTDOWN(4/38)` 之后，且尚未清理 Q6 过滤／路由表及挂起 Q6 PROD 端点。
+  - 原厂 `ipam.ko` 的 `ipa3_lcl_mdm_ssr_notifier_cb`（`0xec718`）在 `BEFORE_SHUTDOWN`（`case 2`）先运行 `ipa3_q6_pre_shutdown_cleanup()`（`0x4960`），随后在 `0xecabc..0xecac8` 对 `ipa_hw_type >= 0xe` 的硬件调用 `ipa3_q6_post_shutdown_cleanup()`，早于 `PAS_SHUTDOWN(4)`。K90 的硬件版本为 `0x18`，流控分支见 §7.5。
+  - 原厂 `AFTER_SHUTDOWN`（`case 3`，`0xecdcc..0xecdd4`）对 IPA 5.5 跳过 Q6 停机。`9519c0dd` 将 Q6 停机放在 `PAS_SHUTDOWN(4/38)` 之后，缺少清表和 TAG 回执。
 - **差异 C（与 IPA 无关：待核查的 18 MiB 堆尾与 PIL／看门狗项，🔍 未验证/待确认）**：`annibale_ipa_mdt.inc:84-90,195` 将 `setup_size = 0xf600000` 传入 `PAS_MEM_SETUP(4)` 而 `span = highest_off = 0xe400000`，二次装载不会清零 Boot 1 写脏的 18 MiB 尾区 `[0x99e00000..0x9b000000)`（Linux `qcom_mdt_load_no_init` 同样只清零各段 `p_memsz - p_filesz`，TZ 或 MPSS 是否容忍脏尾区待单变量验证）。原厂 `qcom_q6v5_pas.ko` 在 `PAS_AUTH_AND_RESET` 后还会调用 `qcom_pil_info_store`（`0x2150`）与 `qcom_scm_pas_metadata_release`（`0x221c`/`0x1afc`）并监听 `modem_pas` `wdog` 中断（SPI 264），本仓尚未接入。
 
 `v0.3.6` 维持 `ipa_q6_halt=0` 默认值不变（`p13-ipa24-final` 与 `r2b` 已验证崩溃停机无整机复位）。发版后按先剥离 IPA、再对齐 IPA 5.5 时序的顺序分步验证。
@@ -103,4 +103,78 @@ Wave 6B 真机 `r2`（内核 `12377-w6`，`9519c0dd`，参数 `ipa_data=0 ipa_q6
 - **停机与归还**：`SMP2P stop_ack=1 waited=225 ms (val=0x6->0x10e)`、`PAS_SHUTDOWN modem=(0,0) tries=1 dtb=(0,0)`、`HYP_UNASSIGN dsm1=(0,0) dsm2=(0,0) mask=0`、`load_state off=1`、`proxy votes dropped=1`。
 - **二次冷启与恢复**：零整机复位，`SMP2P slave-kernel` 按 `val=0x10e flags=0 (0 ms)` → `val=0 flags=0x1 (650 ms)` → `val=0x6 flags=0x1 (700 ms)` 在 `700 ms` 回到 `READY`；随后 GLINK 与 QMI 服务 `0x09`/`0x03`/`0x0b`/`0x05`/`0x01`/`0x02`/`0x10` 全部重新上线，`QMI LOC` 恢复应答，+16 s 读数 `kern.annibale.modem_state = 4`，`apfs_wstats` 为 `2615` 次提交、0 次失败。
 - **同步证实 `llcc=1` 规避方案**：Wave 6A `reuse-w6-llcc1`（`modem=3 llcc=1`）写入全部 32 项切片表且保持 `GPU`/`GPUHTW` 关闭，全程 `modem_state = 4` 且 0 次 `servreg` SSR，验证 §7.1 建议有效。
-- **下一步（差异 B，`ipa_data=1`）**：在无 IPA 全量 SSR 通过的基础上，按差异 B 将 `annibale_ipa_q6_halt_all()` 前移至 `PAS_SHUTDOWN(4)` 之前并补齐 Q6 过滤／路由表清理与 Q6 PROD 端点挂起，再复测 `ipa_data=1 ipa_q6_halt=1 modem_ssr_force=2`；在此之前 `ipa_q6_halt` 默认值维持 `0`。
+- 差异 B 的 K90 设备树和通道约束见 §7.5。
+
+### 7.5 K90 的 IPA 5.5 停机依赖（2026-12-27）
+
+`docs/analysis/data/annibale.dts.gz` 的 IPA 节点包含 `qcom,ipa-endp-delay-wa-v2`、`qcom,platform-type = <0x01>` 和 `qcom,ipa-hw-ver = <0x18>`。原厂 `ipa_i.h` 将平台 1 定义为 MSM。`ipa.c` 的 `ipa3_q6_pre_shutdown_cleanup()` 在该配置下先打开 Q6 PROD 流控，处理 HOLB，清理过滤与路由表，重设异常包去向，随后关闭流控。直接写 `IPA_ENDP_INIT_CTRL_n = 0x100` 属于其他分支。
+
+`ipam.ko` 的 `0x49d8..0x49f8` 和 `0x54d4..0x5510` 分别对应开启流控、收到 TAG 后解除流控。`ipa_i.h:1576-1577`、`ipa.c:10399-10413` 确认只有平台 2（APQ）才覆盖设备树关闭 v2。以下原厂源码引用均相对于本地 `out/p13-ipa-gsi-transport.al3hLxyA/refs/`。对照模块位于 `out/p13-ipa-vendor-dlkm/`。
+
+| 环节 | 原厂依据与工作树实现 |
+|---|---|
+| EE0 分配 | `gsi.c:2253` 为普通通道分配首个可用事件环。K90 设备树保留 9～11。`docs/analysis/local/w6c-drx/before.log` 第 3087～3088 行记录 `SRAM sz=0x5000 restr=0`、`max_ch=28 max_ev=27`。工作树仍在每次分配前核实通道 14 与事件环 1 均空闲。 |
+| LAN 接收 | `ipa.c:6315-6379`、`ipa_dp.c:5874-5905` 与 `ipa_utils.c:9187-9237` 对应端点 17、2 字节头、按 4 字节对齐、6 KiB 聚合和 500 微秒计时。K90 未设置 `qcom,lan-coal-enable`，使用普通 `APPS_LAN_CONS`。 |
+| 流控 | `gsim.ko:0x116bc..0x11784` 对应 `gsi.c:5219-5276`。在通道 0、1、2、8 上依次发主流控命令，开启和关闭的操作码分别为 3 和 4。原厂等待窗口为 625 jiffies，开启时硬件 pending 可额外等待 5 个窗口。工作树只轮询 EE0，采用原厂最长等待上限，避免访问全局 SHRAM。 |
+| 过滤和路由 | `ipa.c:4864-5316`、`ipam.ko` 的 `ipa_5_5_mem_part`（`.data+0xc970`）。对 IPv4、IPv6 各自的哈希与非哈希表写入空规则地址。过滤头按位图顺序排列，保留位图及 AP 已配置的 WAN 端点 2。路由表只清索引 0～10，保留 11～18。按 `ipahal_reg.c:5004,5063,5826-5837` 关闭端点 23 的聚合帧并以 `0x11` 刷新过滤和路由缓存。 |
+| 异常路径 | `ipa.c:5318-5416` 在 TAG 前关闭 Q6 端点 5、12、13、15 的状态输出。设备树含 `qcom,modem-cfg-emb-pipe-flt`，还需关闭 WAN 端点 2 的状态输出。重新建链后由 `ipa_data_ep_setup()` 恢复 WAN 配置。 |
+| 传输完成 | `ipa_utils.c:10747-10944` 在同一命令链末尾依次清空流水线、指定目的端点 17、设置 `IPA_COOKIE` 和发送 8 字节载荷。`ipa_dp.c:4030-4112` 与 `ipahal_i.h:1001-1038` 对应 32 字节状态、`TAG_VALID` 位和 36 位 `tag_info`。工作树用本轮序号比对载荷，收到匹配包后至少再等 1 毫秒。 |
+
+按[停机设计 §5～§6](../plan/2026-12-20-cellular-p13-remainder-design.md#5-q6-停机与后备实现设计)执行。日常 `ipa_q6_halt=0` 时只使用原有 WAN 路径。`ipa_data=1 ipa_q6_halt=1` 时，工作树增加常驻 LAN 接收并将 Q6 停机前移。K90 停机和重建结果见 §7.7，客户端恢复问题见 §7.8。
+
+2026-12-27 运行 `python3 tools/run-host-tests.py test-annibale-modem- test-annibale-bb- test-annibale-idle-wakeups test-annibale-ipa- test-annibale-chip-sleep`，31 项成功，0 项跳过，0 项失败。`test-annibale-ipa-hw-qmi.py` 模拟 EE0 寄存器和 DMA 完成事件，执行实际清表和收包代码。`test-annibale-modem-ssr.py` 验证 IPA 停机在 PAS 之前，并覆盖只收到 FATAL、DSM 归还不全和离线等待。
+
+### 7.6 基带异常停机与离线工作线程（2026-12-27）
+
+运行 `v0.3.6` 的 K90 开机时 MPSS 在 650 ms 后就绪，随后出现 `modem_state=0`、`mpss_stops=1`、`dms_mode=255`、`loc_reg=0`。现场飞行模式关闭，日志未覆盖停机瞬间。W6 内存启动后 MPSS 在 750 ms 就绪，测试期间状态为 4，停机计数为 0。两次开机的原始记录分别见本地 `docs/analysis/local/w6c-drx/before.log`、`before-bb_sahara.txt`、`before-modem_loc_status.txt` 和 `docs/progress/evidence/k90auto/reuse-w6c-drx/run/s040.log`。
+
+前后两次日志快照分别出现 186 组和 187 组重复的 `qmux1` 计数。停机时基带桥登记待关闭端口，GLINK 离线后工作线程跳过处理端口的 `annibale_bb_poll()`，但仍因待处理标志每 2 ms 唤醒。重复输出会挤掉环形日志里的停机现场。
+
+工作树在 `mpss_offline` 时沿用断链的 200 ms 等待，在线与可重连状态保留快速响应。处理 SSR 后丢弃该轮旧 GLINK 状态。`test-annibale-modem-ssr.py` 已覆盖离线等待与重启后旧连接失效，尚需验证实际唤醒和功耗。此改动只处理停机后的行为，首次停机原因仍待确认。
+
+### 7.7 W6D 带 IPA 的停机和重启（2026-12-27）
+
+K90 使用 `modem=3 bb=1 ipa_data=1 ipa_q6_halt=1` 验证，日志根目录为本地 `docs/progress/evidence/k90auto/`。两轮均收到 LAN TAG，4 个 Q6 PROD 完成流控，9 条 Q6 通道返回 `[1,1,1,2,2,2,2,2,1]`、`retries=0`，AP 停机 `rc=0`。PAS 两项均返回 `(0,0)`，DSM1、DSM2 归还后 `mask=0`。
+
+| 轮次 | 结果 | 原始日志及行号 |
+|---|---|---|
+| A1 `modem_ssr_force=1` | `STOP_ACK` 等待 225 ms，最终 `left off: stop-only diagnostic`，重启计数 0。 | `reuse-w6d-ipa1/run/s010.log` 3158～3159、3558，`s046.log` 21637～21639、21832、22306，`s047.log` 22208～22209。 |
+| A2 `modem_ssr_force=2` | `STOP_ACK` 等待 300 ms，700 ms 后再次 READY。事件环 1、WAN、DPM 和中断恢复，`master_ind=1 modem_cmplt=0 ssr=1`，`stage=11`。 | `reuse-w6d-ipa2/run/s037.log` 23442～23445、23635、23711，`s038.log` 23483～23484、23640、23698～23699、23785、24038～24042。 |
+
+A2 的 `s040.log` 第 23846～23853 行记录 5 次 LOC 成功应答。停机后 16、48、217 秒分别读到 `modem_state=4`、`mpss_stops=1`、`ipa_status ready=1` 和 `loc_reg=1`。APFS 提交数为 3339、4098、7054，失败数均为 0。三次读数的 IPA 收发计数均为 0，未验证蜂窝流量。原始记录在本地 `docs/analysis/local/w6d-ipa2/outcome.log`。
+
+### 7.8 重新公告前的 QMUX 注册失败（2026-12-27）
+
+A2 在基带重启前有 71 个客户端，NAS 两条共享端口各有 10、9 个客户端。重启后 217 秒，`nas_reg` 从 2 变为 -1，`nas_radio` 从 12 变为 0。`nas_reg=-1` 表示基带桥当前没有服务系统报告。`pre-bb_sahara.txt` 与 `plus217-bb_sahara.txt` 中 `dms_sets` 均为 1，`nas_changes` 均为 3，期间未观察到新的 DMS SET 或 NAS 状态变化。
+
+1. `reuse-w6d-ipa2/run/s040.log` 第 21264～21296 行显示旧桥撤销端点后立即发送 CTL Sync。CommCenter 随即请求 WMS、DMS、WDS 和 NAS 客户端。此时节点 0 的服务尚未重新公告，`Get Client ID` 返回 `slot -1`。13 个私有客户端分配成功。
+2. 同一文件第 21789 行才出现 READY，第 22149～22193 行才收到 Voice、NAS、UIM、WDS、WMS、DMS、LOC 七类公告。第 22366～22379 行仍只有 13 个客户端，NAS 两条共享端口关闭。重启前样本见 `s037.log` 第 22028～22040 行。
+3. `modem_loc_status` 的 `dms_mode=5` 来自本轮重新公告后的首次 GET（`s040.log` 第 22251 行）。[libqmi 定义](https://github.com/linux-mobile-broadband/libqmi/blob/main/src/libqmi-glib/qmi-enums-dms.h#L186-L210)中 5 为 `SHUTTING_DOWN`，0 为 `ONLINE`。`bb=1` 时，内核在每次公告后查询一次模式，设置由 CommCenter 发起。`bb_sahara.dms_mode=0` 只记录最后一次 SET 请求，不能据此确认当前射频状态。
+4. `bb=1` 时 UIM 客户端由 CommCenter 管理。`uim_card=255` 表示内核没有取得卡状态。`cellular_sim_state=0` 和卡标识未知也不足以判定卡槽中是否有实体 SIM。本轮未验证实卡业务。
+
+工作树将旧客户端失效和 CTL Sync 发送分开，时序见[停机设计 §6](../plan/2026-12-20-cellular-p13-remainder-design.md#6-mpss-ssr-完整时序)。`test-annibale-bb-mux.py` 在旧代码上复现了服务缺失时提前发送 Sync。修改后，前述宿主命令加 `test-qrtr-node5-publish` 共 32 项成功。重连实测见 §7.9。
+
+### 7.9 W6E-1 QMUX 恢复与射频状态（2026-12-27）
+
+本轮沿用 W6D 根盘和 `ipa_data=1 ipa_q6_halt=1`，内核哈希前缀 `3ae47d74d89347b2`。以下日志路径相对于本地 `docs/progress/evidence/k90auto/reuse-w6e-qmux/run/`。
+
+| 阶段 | 原始记录 | 实测 |
+|---|---|---|
+| MPSS 重启 | `s033.log` 21671、21713、22134～22135、22383 | 基带桥先撤销客户端，`STOP_ACK` 等待 225 ms，DSM 归还后 `mask=0`，两个 PAS 返回 `(0,0)`，700 ms 后 READY。 |
+| 重新发出 CTL Sync | `s034.log` 21882、21892、21907、21922、21925、21991、21999、22023 | 节点 0 的 NAS、UIM、DMS 均已公告，端点就绪后才发同步通知。本轮同步后的 71 次 `Get Client ID` 均分配到有效槽位。 |
+| QMUX 与 NAS | `s034.log` 22283，`s035.log` 22795、22806～22807 | 共 71 个客户端。NAS 主、副订阅共享端口分别有 10、9 个客户端，`registration=2`，`radio=0`。 |
+| DMS | `s034.log` 22105，`s106.log` 18517～18524，`s107.log` 17686 | 重启后首次 GET 返回 5。在 217 秒观察窗口结束后，额外触发一次仅查询模式的 `poll`，MPSS 新应答仍为 `operating_mode=5 offline_reason=0 hw_restr=0`。 |
+
+`docs/analysis/local/w6e-qmux/outcome.log` 中，`nas_changes` 从 3 增至 4，`nas_reg` 为 2，`nas_radio` 从 12 变为 0。`dms_sets` 从重启前到 217 秒后一直为 1。`s034.log` 在 CTL Sync 之后有 5 次 DMS `0x01` 报告注册请求，未见新的 `0x2e` SET。客户端已重建，射频未恢复。
+
+**23G90 原版处理**。`libBasebandCommandDriversQMI.dylib` 的 `radio::QMICommandDriverBase::setupOperatingModeReporting_sync`（`0x2a24a67cc`）构造消息 `0x01` 与 TLV `0x14`。设置模式走 `setOperatingMode_sync`（`0x2a24a8b54`），最终在 `0x2a24a9a48` 构造 `0x2e`。
+
+`0x2a24a6e74` 至 `0x2a24a6e88` 的指示处理先调用 `radio::OpMode::setMode`（`libBasebandCommandDrivers.dylib` 的 `0x2a22e011c`），再把实际模式交给 `radio::CommandDriver::handleOperatingModeChanged_sync`（`0x2a22e2e34`）通知观察者。此处未直接发出 SET。TLV 定义见 [libqmi DMS](https://github.com/linux-mobile-broadband/libqmi/blob/main/data/qmi-service-dms.json#L62-L140)。
+
+`libTelephonyBasebandDynamic.dylib` 在 `0x2a382f464` 注册 `IOGeneralInterest`。`libBasebandManager.dylib` 的 `ResetDetection` 在 `0x2a257e2cc` 区分 `0xe3ff8000`（检测到复位）与 `0xe3ff8001`（基带就绪）。`Baseband Crash Recovery` 回调（`0x2a2606840`）在 `0x2a2606a84` 调用 `BootModule::requestReset`。MPSS 已由内核完成 SSR，此时再发该复位事件有重复重启风险。
+
+另一路 `CPMSKernelClientModule::sKernelEventCallback_sync`（`0x2a27636b8` 至 `0x2a2763720`）只处理 `0xe3ff8014` 至 `0xe3ff8018`，未处理基带离线和上线事件 `0xe3ff8004`、`0xe3ff8005`。
+
+**工作树诊断**。`AnnibaleBasebandRadio.inc` 和 `AnnibaleBasebandPolicy.inc` 在 `bb_lock` 下按请求顺序、客户端代次、事务号、消息号和 MPSS 服务代次核对真实应答。`kern.annibale.bb_sahara` 末尾新增三项只读诊断。`dms_ack` 记录本轮最近一次 SET 成功确认的模式，`dms_seen` 记录同轮 GET 成功应答或真实 `0x14` 模式报告，`dms_prev` 仅在停机前两者一致且为 `ONLINE` 或 `LOW_POWER` 时记录。缺少有效值时返回 -1。新请求会撤销上一选择的确认。此路径不发送 SET，继续由 CommCenter 管理无线模式。
+
+`test-annibale-bb-mux.py` 使用生产桥代码核对事件先于应答、旧应答晚到、拒绝、成功 GET、低功耗选择和后续模式变化。32 项相关宿主测试成功，24 组变异均触发测试失败。仍需实机核对上述新增读数和射频恢复条件。

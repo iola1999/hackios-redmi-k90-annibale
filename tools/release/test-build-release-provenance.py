@@ -106,6 +106,11 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
 
             record()
             BR.verify_app_pack(packed, checkout)
+            # An older pack is no longer sufficient once the checkout ships K90 Control.
+            control_main = fixture(checkout / "hackios-xnu-userland/userland/src/apps/control_app_main.m", b"app")
+            with self.assertRaisesRegex(SystemExit, "package_control_sha256"):
+                BR.verify_app_pack(packed, checkout)
+            control_main.unlink()
             app_net = sources["userland/src/inject/inject_app_network.inc"]
             app_net.write_bytes(b"current network hook source")
             # Old root and root image still agree; the previous release root check accepts it.
@@ -205,21 +210,31 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             input26 = fixture(packed / "root/bin/input26-service", b"input26")
             annsh = fixture(packed / "root/bin/annsh", b"annsh")
             settingsd = fixture(packed / "root/bin/annibale-settingsd", b"settingsd")
-            control_ipa = fixture(packed / "root/share/AnnibaleControl.ipa", b"PK\x03\x04ipa")
+            importer = fixture(packed / "root/bin/annibale-bootstrap", b"importer")
+            control_ipa = packed / "root/share/AnnibaleControl.ipa"
+            control_ipa.parent.mkdir()
             h264h7 = fixture(packed / "root/lib/VideoEncoders/H264H7.videoencoder", b"h264h7")
             bkdm1 = fixture(packed / "root/lib/libBKDM1.dylib", b"bkdm1")
             jetsam = fixture(packed / "root/LaunchDaemons/com.apple.jetsamproperties.V57.plist", b"jetsam")
             package = fixture(checkout / "tools/k90auto/package.py", b"package")
             video = fixture(checkout / "tools/k90auto/package_video.py", b"video")
+            control = fixture(checkout / "tools/k90auto/package_control.py", b"control package builder")
             rels = ("userland/src/inject/inject_app.c", "userland/src/inject/inject_app_network.inc",
                     "userland/compile_targets.py", "userland/src/apps/annsh.c",
                     "userland/src/services/input26_service.c", "userland/src/services/input26_service.entitlements",
-                    "userland/com.annibale.settingsd.plist", "userland/src/apps/annibale_settingsd.c",
-                    "userland/src/apps/annibale_builtin_app.c", "userland/src/apps/control_app_main.m",
-                    "userland/src/apps/control_app.plist",
+                    *BR.package_control.SOURCES,
                     "userland/src/inject/h264h7_plugin.c", "userland/src/inject/videotoolbox_avc.mm",
                     "userland/src/services/bkdm1_mesa.m", "userland/src/apps/fptool.c")
             sources = {rel: fixture(checkout / "hackios-xnu-userland" / rel, rel.encode()) for rel in rels}
+
+            def write_ipa(omit=None, stale=None):
+                with zipfile.ZipFile(control_ipa, "w") as archive:
+                    for name in ("packages.json", "NOTICE.txt"):
+                        if name != omit:
+                            data = sources["userland/src/bootstrap/" + name].read_bytes()
+                            archive.writestr("Payload/AnnibaleControl.app/" + name, b"old" if name == stale else data)
+
+            write_ipa()
             manifest = packed / "manifest.json"
             base_doc = {
                 "root_sha256": BR.digest(image),
@@ -227,6 +242,8 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
                 "input26_sha256": BR.digest(input26),
                 "annsh_sha256": BR.digest(annsh),
                 "settingsd_sha256": BR.digest(settingsd),
+                "package_control_sha256": BR.digest(control),
+                "bootstrap_sha256": BR.digest(importer),
                 "control_ipa_sha256": BR.digest(control_ipa),
                 "jetsam_properties": [jetsam.name],
                 "inject_conf_sha256": BR.digest(config),
@@ -239,8 +256,15 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
 
             # Stale artifacts or sources for Wave 3/5 components must fail verification.
             for target_path, pattern in (
+                (control, "package_control.py"),
+                (settingsd, "annibale-settingsd"),
                 (control_ipa, "AnnibaleControl.ipa"),
+                (importer, "annibale-bootstrap"),
+                (sources["userland/control_ipa.py"], "control_ipa.py"),
+                (sources["userland/src/bootstrap/packages.json"], "packages.json"),
                 (sources["userland/src/apps/control_app.plist"], "control_app.plist"),
+                (sources["userland/src/apps/annibale_settings_catalog.inc"], "annibale_settings_catalog.inc"),
+                (sources["userland/src/apps/control_app_download.inc"], "control_app_download.inc"),
                 (sources["userland/src/inject/h264h7_plugin.c"], "h264h7_plugin.c"),
                 (sources["userland/src/services/bkdm1_mesa.m"], "bkdm1_mesa.m"),
             ):
@@ -250,13 +274,22 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
                     BR.verify_app_pack(packed, checkout)
                 target_path.write_bytes(orig)
 
-            # Missing settingsd_sha256 or control_ipa_sha256 when the binary/IPA is staged must fail.
-            for omit in ("settingsd_sha256", "control_ipa_sha256"):
+            for omit in ("package_control_sha256", "settingsd_sha256", "control_ipa_sha256", "bootstrap_sha256"):
                 doc = dict(base_doc)
                 doc.pop(omit)
                 manifest.write_text(json.dumps(doc))
                 with self.assertRaisesRegex(SystemExit, omit):
                     BR.verify_app_pack(packed, checkout)
+            # A freshly hashed archive can still contain stale resources or omit the license.
+            for name in ("packages.json", "NOTICE.txt"):
+                for fault in ("omit", "stale"):
+                    with self.subTest(name=name, fault=fault):
+                        write_ipa(**{fault: name})
+                        manifest.write_text(json.dumps({**base_doc, "control_ipa_sha256": BR.digest(control_ipa)}))
+                        with self.assertRaisesRegex(SystemExit, name):
+                            BR.verify_app_pack(packed, checkout)
+            write_ipa()
+            base_doc["control_ipa_sha256"] = BR.digest(control_ipa)
             manifest.write_text(json.dumps(base_doc))
 
             # Missing jetsamproperties plist listed in manifest must fail.

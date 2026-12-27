@@ -5,6 +5,7 @@ import io
 from pathlib import Path
 import os
 import runpy
+import struct
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,7 @@ class RecoveryTests(unittest.TestCase):
                android_devices=None, lk_product="annibale", lk_userspace="no",
                lk_b_successful="yes", lk_b_unbootable="no", android_boot_completed="1",
                 loader_image="", android_transition_refused=False, legacy_terminal_recovery=False,
+                os_version=0x1e0001a2,
                  after_boot_devices=None, reboot_lk_refused=False, reboot_lk_stays_loader=False,
                  boot_result="idle", boot_ramdisk="idle 0 0 0", boot_product="xnuloader",
                  reboot_fastboot_unsupported=False, boot_menu=""):
@@ -128,13 +130,19 @@ class RecoveryTests(unittest.TestCase):
                 self.fail(f"Unexpected device command: {argv}")
             return subprocess.CompletedProcess(argv, 0, out)
 
-        with tempfile.TemporaryDirectory() as directory, \
+        with tempfile.TemporaryDirectory() as directory, contextlib.chdir(directory), \
+                patch.object(sys, "path", [str(SOURCE.parent), *sys.path]), \
                 patch.object(sys, "argv", [str(SOURCE), str(Path(directory) / "record")]), \
                 patch.dict(os.environ, {"ANDROID_SERIAL": "test-android", "K90_STOP_WAIT": "5",
                                         "LOADER_IMAGE": loader_image}), \
                 patch("subprocess.run", side_effect=execute), \
                 patch("time.sleep"), patch("time.monotonic", side_effect=range(0, 10000)), \
                 contextlib.redirect_stdout(io.StringIO()) as printed:
+            if loader_image:
+                header = bytearray(2048)
+                struct.pack_into("<8sI", header, 0, b"ANDROID!", 64)
+                struct.pack_into("<III", header, 36, 2048, 1, os_version)
+                Path(loader_image).write_bytes(header + b"\x1f\x8b" + bytes(62))
             try:
                 runpy.run_path(str(SOURCE), run_name="__main__")
             except SystemExit as error:
@@ -263,13 +271,25 @@ class RecoveryTests(unittest.TestCase):
         self.assertIn(["fastboot", "-s", "test-android", "set_active", "a"], sent)
         self.assertFalse(any("flash" in argv for argv in sent))
 
+    def test_missing_os_version_stops_before_any_device_command(self):
+        rc, sent = self.invoke("xnuloader\tfastboot\n", runtime=True, loader_image="no-version.img", os_version=0)
+        self.assertIn("os_version", str(rc))
+        self.assertEqual(sent, [])
+
     def test_android_b_loader_image_uses_temporary_boot(self):
         rc, sent = self.invoke("", android=True, loader_image="test-loader-only.img")
         self.assertEqual(rc, 0)
+        self.assertIn("LOADER_IMAGE sent, idle loader verified", self.printed.splitlines())
         self.assertIn(["fastboot", "-s", "test-android", "boot", "test-loader-only.img"], sent)
         self.assertIn(["fastboot", "-s", "test-android", "getvar", "slot-unbootable:b"], sent)
         self.assertNotIn(["fastboot", "-s", "test-android", "reboot"], sent)
         self.assertFalse(any("flash" in argv or "stage" in argv for argv in sent))
+
+    def test_existing_idle_loader_has_not_booted_the_requested_image(self):
+        rc, sent = self.invoke("xnuloader\tfastboot\n", loader_image="test-loader-only.img")
+        self.assertEqual(rc, 0)
+        self.assertNotIn("LOADER_IMAGE sent, idle loader verified", self.printed.splitlines())
+        self.assertFalse(any("boot" in argv for argv in sent))
 
     def test_identified_lk_can_boot_loader_without_android(self):
         rc, sent = self.invoke("test-android\tfastboot\n", android=True,

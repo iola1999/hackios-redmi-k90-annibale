@@ -96,3 +96,65 @@ AIR 翻译器（`tools/mesa/air/`）：
 - 扩展里 `IOSurfaceSharedEventAddEventListener failed: e00002c7` 与 `kIOSurfaceMethodSetCoreVideoBridgedKeys failed: e00002c7`：MiniIOSurface 没有实现 selector 40（`IOSurfaceSharedEventAddEventListener`）和 54（`IOSurfaceClientSetCoreVideoBridgedKeys`）。同样没有实现、开机过程中被调用的还有 17（`IOSurfaceClientSetSurfaceNotify`）、32（`IOSurfaceGetGraphicsCommPageAddress`）、41（`IOSurfaceSharedEventRemoveEventListener`），不插入 Metal 设备登记库时也会调用。selector 与函数的对应来自 iOS 26 IOSurface 框架的反汇编。
 - 4 倍多重采样的渲染或 resolve 在 A830 上得到全 0，哪一步出错没有查。查时用 `ANNIBALE_MSAA=1` 给扩展打开 4 倍，再用提交末尾的采样读 `res`。
 - Dock 的玻璃在进入桌面后先完整，随后一段时间只剩边缘高光，几分钟后恢复（用户反馈）。一直只剩边缘高光的情况来自 A830 的纹理预取读到全 0，`bo52` 起关掉预取后完整显示（`hackios-xnu-kernel/tools/mesa/rebase-26/README.md` 第 6 项）；时好时坏与预取的关系没有核实。
+
+## 10. G52 通知中心长按黑屏（2026-12-27）
+
+[#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 反馈 `v0.3.6` 在通知中心长按进入锁屏编辑器时立即黑屏，上滑可退出。反馈时段内 SpringBoard 没有重启。与 [G41 从相册选择照片](2026-12-15-rca-g41-photo-wallpaper.md) 分开复验。
+
+### 10.1 23G90 调用栈核对
+
+反馈中的 `pb26 error 151–156` 位于墙纸切换器进入后台后的组件清理路径。`PBFPosterSwitcherSceneDelegate sceneDidEnterBackground:` 在 `0x2206a9ad0` 调用 `0x2206ac008`。`PosterBoard+0x1121a8` 所在函数在 `0x2206ac120` 引用 `Poster Switcher did resign active`，经 `0x22075afdc` 调用 `0x22072bf84`。`PosterBoard+0x19200c` 前向组件容器发送 `invalidate`，随后将容器置空。
+
+`PosterKit` 移除组件控制器，`ChronoUIServices+0x2fc4c` 进入 `_tearDownScene`，`+0x3341c` 前调用 `invalidate:nil`。`FrontBoard` 在 `0x1aa79d990–0x1aa79d9ac` 处理主动失效且无已有错误的场景时，也会构造 `FBSceneErrorDomain 2`（`scene-invalidated`）。这组栈无法说明切换器为何失去活动状态。
+
+### 10.2 复现与对照
+
+报告中的 `SnapshotManagerIngest` 和 `ImageEncoding 4` 出现在首组失效日志约 2.5 秒后。`PBFPosterSnapshotManager` 在 `0x22062e920` 取临时目录前缀，图库控制器则在 `0x22068d688` 用错误码 11 包装取数错误。
+
+`PUIImageEncoder createUIImageWithOrientation:scale:error:` 在路径不可达、读取失败或数据无法转成图片时均可返回错误码 4。报告附带的 `Ensure the path is reachable by this process.` 对应 `0x1aaaab17c` 引用的提示和 `0x1aaaab1d4` 写入的错误码。先核对报错进程访问快照 URL 时的结果，仍需区分文件缺失、访问限制及快照被替换的时序。
+
+K90 的 W6C 正常开机日志 `docs/progress/evidence/k90auto/reuse-w6c-drx/run/s040.log` 第 11599～11605 行也有 `NSCocoaErrorDomain 4099` 和 `Fetch from gallery service failed`，当时尚未长按。第 3040、3446 和 10229 行记录 PosterBoard、SpringBoard 与 MercuryPosterExtension 选择 PNG。该轮没有录到反馈中的黑屏。
+
+### 10.3 W6D-1 真机复现
+
+K90 在 23G90 上从通知中心长按时复现一次黑屏。原始日志位于本地 `docs/progress/evidence/k90auto/reuse-w6d-control/run/`，脱敏图为 `docs/analysis/local/w6d-health/sequence-mask.png`。`s123.log` 和 `s124.log` 中的同一组错误按一次计。
+
+| 事件 | 实测结果 |
+|---|---|
+| 手势与送帧 | `s124.log` 第 16873、18846、23253 行依次为下拉、长按和上滑。长按后 787.572 ms 首次锁存新帧，第 19171～23222 行共锁存 301 帧（6063～6363），相邻锁存最大间隔 33.524 ms。第 23069 行记录 385 帧直出，回退拷贝 0 次。上滑后 426.311 ms 锁存第 6364 帧。 |
+| 快照读取 | `s123.log` 第 21228～21604 行有 19 条 `ImageEncoding 4`，全部在 `PosterUIFoundation+0x721e0` 返回，提示路径不可达。8 条在长按后的首个新提交前出现，另 11 条出现在恢复送帧之后。 |
+| 临时目录与图库 | `s123.log` 第 21053～21055 行 `NSPOSIXErrorDomain -1` 对应 `PosterBoard+0x9493c`。该处调用 `pf_markPurgableInOneHourWithError:nil` 后继续构建快照。第 21313～21319 行记录图库取数错误 `4099` 和包装后的错误码 11。 |
+
+从长按到上滑，日志未见系统进程重启、APFS 报错或 GPU 停止接收提交。切换器主动清理组件时的 `scene-invalidated` 在本轮未出现。日志缺少首次黑帧与录屏帧号的对应关系，尚不能从这次记录判断快照不可达是否导致黑屏。
+
+### 10.4 快照路径复核
+
+打包诊断载荷时在 `JOB_ENV` 中加入 `com.apple.PosterBoard.plist:ANNIBALE_POSTER_SNAPSHOT_DIAG=1`。确认出现 `pb26 snapshot probe enabled` 后，按编号关联 `pb26 error` 和 `pb26 snapshot`。现有错误入口最多记录 300 条，诊断队列最多接收 64 个匹配的快照 URL。
+
+`at_us` 和 `sample_us` 分别记录错误与异步检查开始时的系统运行时间，单位为微秒。探针仅检查当前进程的本地快照缓存，输出目录类别、格式和父目录打开结果 `dir`。`lstat`、`stat`、`open` 各列依次记录错误码、文件类型和字节数。错误码 0 表示成功，−1 表示跳过。文件在两次记录之间可能被替换，核查时须保留时间差。
+
+### 10.5 W6E-2 的 19 次非主图读取与切换器首帧
+
+通知中心长按后两次截图都只有 HUD 可见，两次上滑后回到桌面。本地 `docs/progress/evidence/k90auto/reuse-w6e-safe/run/s107.log` 第 3205 行确认探针已启用。第 17072～17382 行记录 19 条 `ImageEncoding 4`，底层错误均为 `NSCocoaErrorDomain/260`。探针晚 135～758 微秒采样，19 次都是 `area=bundle fmt=atx dir=0`，父目录打开成功，`lstat`、`stat` 和 `open` 都返回 `ENOENT`。日志未见 `scene-invalidated`。
+
+| 23G90 调用位置 | 读取对象 | 失败次数 |
+|---|---|---|
+| `PosterBoard+0x115280` 调用 `prepareForPresentation`，返回地址分别为 `PosterUIFoundation+0x29dd8`、`+0x29df8`、`+0x29e08` | 前景、背景、合成图 | 各 5 次 |
+| 同次预取的 `PosterUIFoundation+0x29de8` | 浮层 | 2 次 |
+| 锁屏卡片调用 `floatingSnapshot` 后返回 `PosterBoard+0x195150` | 浮层 | 2 次 |
+
+第 16540 行长按开始后，第 3699 帧与第 3700 帧之间相隔 481.207 ms，前 8 条快照错误出现在这段时间内。第 17125～21313 行连续锁存 317 帧（3700～4016），相邻锁存最大间隔 25.654 ms。第 22261 行开始上滑，423.020 ms 后锁存第 4017 帧。
+
+第 18262 行记录 PosterBoard 提交的 18 个 Metal 命令缓冲全部完成，错误数为 0。第 21083～21086 行的 5.007 秒统计包含 490 帧，全部直出。直出时内核异步更新截图所用的镜像，发现有下一次交换等待就中断复制，见 `hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDirect.inc` 的 `fbd_mirror`。日志未标记截图对应的帧号。
+
+23G90 的 `PBFPosterSnapshotManager ingestSnapshotCollection:forConfiguration:error:` 在 `0x22062e60c` 检查主图，只为切换器请求主图和浮层。浮层没有 surface 时，`0x22062ec94` 直接跳到下一项。主图用 `allLevelsExceptFloating`，浮层用 `floatingLevelSet`，见 `0x22062ecbc–0x22062ed08`。预取会依次读五种图，单项失败后仍继续。锁屏卡片先在 `0x2206e3d2c` 取主图，随后才在 `0x22072f14c` 取浮层。19 次失败均未落到主图，日志也没有记录主图是否已显示。
+
+`fmt` 仅记录文件后缀。读写双方都用 `0x1aaa61980` 构造组件路径，主图固定名为 `AllLevelsExceptFloating.atx`。写端在 `0x1aaa77c10–0x1aaa77c38` 将格式写入快照元数据，`0x1aaaabd38–0x1aaaabd4c` 按 `typeIdentifier` 调用 `CGImageDestinationCreateWithURL`。读端在 `0x1aaa62b8c` 读取 `PUIPosterSnapshotBundleInfoKeySnapshotImageFormat`。第 3211、3490 行记录 PosterBoard 和 SpringBoard 选择 PNG，PNG 快照同样沿用 `.atx` 后缀。
+
+`PBFPosterSwitcherSceneDelegate` 在 `0x2206ab774–0x2206ab858` 创建窗口、指定根控制器并调用 `makeKeyAndVisible`。宿主 `CSPosterSwitcherViewController` 在 `viewDidAppear:` 和 `sceneHandle:didUpdateContentState:` 检查首次过渡条件。`0x22408199c–0x224081a3c` 要求过渡尚未执行、`_appearState=2`、场景存在且 `isContentReady` 为真，才读取客户端布局并请求切换。
+
+`SBSceneHandle` 在 `0x223b764f8–0x223b76500` 只认 `contentState=2`。FrontBoard 的状态表 `0x1e6d09518` 依次为 `0 notReady`、`1 preparing`、`2 ready`。场景更新成功、场景活跃、前台过渡 ID 相符且仍在前台时才转为 `ready`，见 `0x1aa77fe20–0x1aa77fe68`。
+
+场景就绪后还需核对宿主层。UIKitCore 的 `_UISceneLayerHostContainerView` 在 `0x1891bf9bc` 按 `renderingMode` 选择显示路径。值为 1 时，`0x18a25aa28–0x18a25abdc` 把内部容器挂到远程 `CAContext` 上。普通路径在 `0x1891e4278` 筛选待显示的图层，按图层的 `contextID` 创建宿主并设置透明度。W6E-2 缺少黑屏时的容器状态，尚无法判断切换器在哪一步失去画面。
+
+复验时分别从通知中心和锁屏长按，保留手势前至上滑退出后的非流式录屏和原始日志。对齐首个黑帧、切换器激活与失活、快照写入与读取结果，并核对面板与录屏是否一致。验收要求编辑器可见、能切换和保存墙纸，上滑退出后桌面正常。

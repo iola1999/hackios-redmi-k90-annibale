@@ -2,10 +2,21 @@
 """Converge to idle loader from its runtime, identified LK, or B-slot Android."""
 import json, os, re, subprocess, sys, time
 from pathlib import Path
+from lk_image import IMAGE_SENT, validate_loader_image
+
 # The only argument is a new directory, and every run sends device commands: an option is refused here
 # before it becomes a directory name and a running kernel gets `oem stop'.
 if len(sys.argv)!=2 or sys.argv[1].startswith("-"):
     sys.exit("usage: recover-loader.py NEW_DIR   (records commands and saved logs in NEW_DIR)\n"+__doc__)
+
+
+loader_image = os.environ.get("LOADER_IMAGE")
+if loader_image:
+    try:
+        validate_loader_image(loader_image)
+    except (OSError, ValueError) as error:
+        sys.exit(f"LOADER_IMAGE: {error}")
+
 base=Path(sys.argv[1]);base.mkdir()
 records=[]
 # Bound enumeration, empty-serial polling, and Android boot-completion waits.
@@ -114,10 +125,10 @@ def native_to_loader(from_start=False):
     assert value(call(pre+["getvar","current-slot"]),"current-slot")=="a"
     assert value(call(pre+["getvar","slot-retry-count:a"]),"slot-retry-count:a")=="7"
     assert value(call(pre+["getvar","slot-unbootable:a"]),"slot-unbootable:a")=="no"
-    if os.environ.get("LOADER_IMAGE"):
+    if loader_image:
         # LK drops USB as it jumps to the image, so the client often reports a read failure for a boot that
         # proceeded; the enumeration poll below, not this return code, decides whether the loader came up.
-        call(pre+["boot",os.environ["LOADER_IMAGE"]],60,False)
+        call(pre+["boot",loader_image],60,False)
     else:
         call(pre+["reboot"])
     deadline=time.monotonic()+60
@@ -131,7 +142,10 @@ def native_to_loader(from_start=False):
         # As after a runtime reset: the host sees the loader near the end of its boot-menu window.
         time.sleep(0.05)
     call(["fastboot","-s","xnuloader","oem","recovery"])
-    return idle()
+    build = idle()
+    if loader_image:
+        print(IMAGE_SENT)
+    return build
 def converge_runtime():
     pre=["fastboot","-s","xnuloader"]
     assert value(call(pre+["getvar","product"]),"product")=="xnuloader"
@@ -167,7 +181,7 @@ def converge_runtime():
     call(pre+["oem","log"],8)
     call(pre+["get_staged",str(base/(name+"-serial.log"))],40)
     assert re.fullmatch(terminal,value(call(pre+["getvar","result"]),"result")),"kernel state changed before reset"
-    if os.environ.get("LOADER_IMAGE"):
+    if loader_image:
         assert configured,"runtime recovery with LOADER_IMAGE requires ANDROID_SERIAL"
         # Held resources forbid Android slot writes; reset into LK before selecting the slot.
         if name in ("returned-held","hung-held"):

@@ -23,7 +23,7 @@
 
 | 主线 | 参考章节 | 关联问题 | 目标与主要落点 | 状态 | 提交与验收门禁 |
 |---|---|---|---|---|---|
-| I1 | 对照 §2.1 | G15、G29 | `annibalemetal_prewarm.inc` 崩溃隔离（`current`/`quarantine`）、内容寻址 `blobs/` 去重与 128/96 MiB LRU 裁剪、前台编译队列避让、窄化着色器缓存失效键 | ✅ 已完成（宿主） | 内核 `bbc8d244`、用户态 `87e1225`、顶层 `04ff1f8`（8/8 宿主测试通过）；待 Wave 5 真机连续重启预热验收 |
+| I1 | 对照 §2.1 | G15、G29 | `annibalemetal_prewarm.inc` 崩溃隔离（`current`/`quarantine`）、内容寻址 `blobs/` 去重与 128/96 MiB LRU 裁剪、前台编译队列避让、窄化着色器缓存失效键 | ✅ 已完成（宿主） | 内核 `bbc8d244`、用户态 `87e1225`、顶层 `04ff1f8`（8/8 宿主测试通过）；[W6C 已记录回放](../analysis/2026-12-27-wave5-i1-pipeline-prewarm-hardening.md#31-k90-replay-on-2026-12-27)，仍需连续重启复验 |
 | I2 | 对照 §2.2、§2.3 | G2、G27、G31、G37、G38、G48、U5 | compute `threadgroup` 并行清零、`MTLLoadActionDontCare` 自读清零、scissor 收窄 GMEM `renderArea`、GLES/VFX 边角修复、`CA_VIBRANT_CLAMP_LIMIT` 审计、Metal 探针与 `G31` `surface-cache.html` | ✅ 已实机验收 | 内核 `297dcecc`/`dc35de99`、用户态 `7284154`、顶层 `52c9c03`/`fef00d3`（21/21 宿主测试通过；Wave 5B K90 `metal-contracts-probe` **6/6 PASS**，含 `tg_len=256 static=0 partial=0 dyn=0`） |
 | I3 | 对照 §3.1、§3.3 | M10、P17、P26、G28、#34 | 原生 `/System/Library/VideoEncoders/H264H7.videoencoder`、AirPlay/CarPlay 4 项编码契约、录像建会话捕获池扩容（6→18/32 帧）、预览迟到帧跳过、60 fps 协商、BT.709 色彩矩阵与 `AVGestalt` 单摄对齐 | ✅ 已实机验收 | 用户态 `1a5a106`/`ce76982`/`708e25f`/`677a346`、顶层 `04ff1f8`/`acf9f96`；Wave 5C K90 实录 `IMG_0394.MOV`（`1920x1080` `30 fps` `h264` 152 帧 + `aac` 240 帧 + 4 `mebx`，Iris PAS 9 正常下电），GH `#34` 已关闭 |
 | I4 | 对照 §3.2 | P14、P19、G8 | 显示侧 `IOMobileFramebufferSetMatrix`/`GetMatrix`（selector 55/54）接入 SM8750 DPU 12.0 硬件 PCC；传感器侧接入 `cct_front` 与 Planckian/日光 xy→XYZ 及 `ALSSensorType = 9` | ✅ 已实机验收 | 内核 `92b04761`/`dc35de99`、用户态 `c7d3246`、顶层 `04ff1f8`/`fef00d3`；Wave 5/5B K90 验证 `als_cct=2500`、`fb_pcc=1` 启动与运行时 `sysctl 0->1->0` 零异常（`dspp=0x3`） |
@@ -37,6 +37,8 @@
 | I12 | 对照 §4.2、§5 | ENG-12、ENG-17 | 本总计划、只读 CI 提示词模板（[Issue 分诊](../../.github/prompts/issue-triage.md)、[PR 审查](../../.github/prompts/pr-review.md)）与 [iOS 27 前瞻记录](../analysis/2026-12-27-ios27-forward-notes.md) | ✅ 已完成 | 顶层 `04ff1f8`/`e4de34e`（`check-docs.py` 全仓 0 问题） |
 
 ## 4. 120 Hz 桌面滑动掉帧专项（P-PERF）
+
+[2026-12-27 活跃基带对照](../analysis/2026-12-22-display-clock-and-scroll-power.md#185-2026-12-27-活跃基带下的-gpu-执行时间54)显示两档触摸频率下都存在周期性长批次。该轮触发过温控，下一轮先核对 CPU 温度和频率回读。
 
 用户反馈日常基础桌面滑动相比原厂 Android 120 Hz 仍存在肉眼可见的掉帧。本专项与 `I1`、`I2`、`I5` 协同推进，先以真机逐帧实测归因每一处超过 `8.33 ms` 与 `16.67 ms` 的帧间隔，再按实测收益落地修复，并客观核查 `tiann/iDroid` 的流畅度手段在 K90 裸机路径上的适用性。
 

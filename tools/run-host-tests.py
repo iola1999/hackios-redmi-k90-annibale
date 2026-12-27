@@ -13,7 +13,7 @@ Tests that compare production code with external sources run only when the input
   ADRENO8_VENDOR_KERNEL_DIR  vendor kernel tree containing drivers/clk/qcom (clock)
   ADRENO8_MICODE_DIR         MiCode Xiaomi_Kernel_OpenSource annibale-w-oss tree (aperture, early-tlb)
   ADRENO8_MAINLINE_DIR       Linux adreno sources, pin in test-adreno8-ordinary.py (ordinary)
-  IR3_MESA_ARCHIVE           mesa-26.2.5.tar.xz (ir3 output contracts; Python packages and tools
+  IR3_MESA_ARCHIVE           mesa-26.2.5.tar.xz (ir3 regressions; Python packages and tools
                              are listed in hackios-xnu-userland/tools/mesa/tests/README.md)
 The XNU source that xnu26/apply.sh fetches enables test-video-scroll.py, test-fsid-lookup.py
 and the kernel-flag build of test_mc_ce_crypto.py; APFS_IMAGE enables the image steps of
@@ -36,6 +36,7 @@ SKIP = 77
 TIMEOUT = 600
 
 GPU_INPUTS = [("ADRENO8_GRAPHICS_DIR", "--vendor-dir"), ("ADRENO8_KGSL_MODULE", "--kgsl-module")]
+IR3_TESTS = ("test-ir3-output-contracts.py", "test-ir3-uclz.py", "test-ir3-a830-fixes.py")
 INPUTS = {
     **{name: GPU_INPUTS for name in (
         "test-adreno8-gpu.py", "test-adreno8-global-fault.py", "test-adreno8-halt.py",
@@ -47,9 +48,9 @@ INPUTS = {
     "test-adreno8-aperture.py": [("ADRENO8_MICODE_DIR", "--micode-dir")],
     "test-adreno8-early-tlb.py": [("ADRENO8_MICODE_DIR", "--micode-dir")],
     "test-adreno8-ordinary.py": [("ADRENO8_MAINLINE_DIR", "--mainline-dir")],
-    "test-ir3-output-contracts.py": [("IR3_MESA_ARCHIVE", "--archive")],
+    **{name: [("IR3_MESA_ARCHIVE", "--archive")] for name in IR3_TESTS},
 }
-LONG = {"test-ir3-output-contracts.py": 3600}
+LONG = {name: 3600 for name in IR3_TESTS}
 
 DEVICE_STUB = """#!/bin/sh
 echo "$(basename "$0") $*" >> "$HOST_TESTS_DEVICE_LOG"
@@ -61,7 +62,6 @@ exit 1
 # Non-host CLI probes or tests whose external fixtures/anchors live outside host CI.
 TOP_EXCLUDED = {
     "test-background-urlsession.py",
-    "test-device-boot-once.py",
     "test-metal-texture-lifetime.py",
     "test-package-weatherd-urlsession.py",
     "test-video-combined-nir.py",
@@ -107,8 +107,8 @@ def run(repo, path, scratch, env):
             missing.append(variable)
     if missing:
         return SKIP, "missing " + ", ".join(missing), 0.0
-    if path.name == "test-ir3-output-contracts.py":
-        command += ["--work-dir", str(scratch / "ir3-output-contracts")]
+    if path.name in IR3_TESTS:
+        command += ["--work-dir", str(scratch / path.stem)]
     log = scratch / "device-calls.log"
     log.unlink(missing_ok=True)
     started = time.monotonic()

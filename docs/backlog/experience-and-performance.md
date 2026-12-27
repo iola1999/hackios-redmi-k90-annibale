@@ -19,6 +19,8 @@
 | [G48](graphics.md#1-渲染与资源契约) | OpenGL ES 颜色输出丢失 `yInvert`，导致星露谷、植物大战僵尸横屏画面与网易云自绘歌词层上下镜像；`g48t7` 轮网易云播放页与 GLES 无深度/带深度探针通过，星露谷与植物大战僵尸因未安装待验收 | 待验收 |
 | [G49](graphics.md#1-渲染与资源契约) | 8／16 位整数顶点格式绑定到浮点输入时拒绝创建管线，已按原生 Metal 实测规则修复并通过宿主绘制对照；K90 触发场景未核实 | 待验收 |
 | [G50](graphics.md#1-渲染与资源契约) | 跨线程等待未提交的命令缓冲会丢弃其工作和完成回调，已改为原生的阻塞语义并通过宿主测试；K90 触发场景未核实 | 待验收 |
+| [G51](graphics.md#1-渲染与资源契约) | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70) 半屏视频与控件同时白闪，需同轮录屏确认槽位变化 | 待定位 |
+| [G52](graphics.md#1-渲染与资源契约) | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 通知中心长按进入锁屏编辑器后黑屏，上滑可恢复 | 待定位 |
 | [G42](graphics.md#3-已解决归档) | 从桌面打开设置或 PiliPlus 后画面变白、上滑手势时变暗：已关闭 EDR 余量修复，`reuse-edroff` 轮桌面与应用帧亮度一致；恢复 EDR 的逐帧同步亮度契约见 P19 | 已归档 |
 | [G40](graphics.md#3-已解决归档) | PiliPlus 播放入口 ES3 context 失败与 media_kit 强解包闪退已修复；`g40p6` 播放、音频计数、暂停恢复和退出通过，无新增 `Runner` 崩溃 | 已归档 |
 | [G39](graphics.md#3-已解决归档) | [PiliPlus 文字与图标空白](../analysis/2026-12-14-rca-g39-impeller-binning.md)已在默认硬件分箱下修复。 | 已归档 |
@@ -63,6 +65,7 @@
 | --- | --- | --- |
 | [M1](multimedia.md) | 应用播放兼容与硬解会话恢复 | 待验收 |
 | [M2](multimedia.md) | 持续流、DMA 和后摄亮度循环已有验收。仅余前摄有效照度阶跃及停流复验 | 待验收 |
+| [M22](multimedia.md#1-当前验证) | [#72](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/72) 相机录像保存后出现色带和大块像素，Iris 码率与时间戳修复已通过真机合成图对照，余实拍与回放 | 待验收 |
 | [M18](multimedia.md) | 切换前摄后桌面与相机进程重启 | 待验收 |
 | [M18（相机停止计数）](../analysis/2026-12-01-rca-m2-camera-ae-convergence.md#9-切换前摄后的用户态重启) | 工作线程退出后读取计数，双向切换与重复停止记录均通过 | 已验收 |
 | [M20](multimedia.md#3-已解决归档) | 王者荣耀大厅声音停止、开局卡死。插件 Codec 改为 4 声道后，大厅声音与训练营开局通过 | 已验收 |
@@ -106,7 +109,7 @@
 | [P10](platform.md) | Wave 3 合入 PMIC ADC5 板温（`2aff30d1`）、`Tarc` HID 分发（`b5b64c4`）与 `THERMALMONITORD=1`（`67dffeb`），余高温原生限频动作与 `TN0n` 存储温源 | 待验收 |
 | [P11](platform.md) | `adreno8_governor=1` + `fb_relbuf=1` K90 A/B 验证卡顿归零，Wave 3／5 合入双簇 `D1c`（`c27e664f`）、`FramePhase`／`launch_boost`（`dabcf576`）与 `cpufreq` rush-hold（`602cd550`），待 `fb_overlay=0` 复测 | 待验收 |
 | [P12](platform.md) | TSENS 逐路缓存保护与 Wave 3 T5 GPU ACD／诊断埋点（`c27e664f`）已合入，待交互压力下 ACD 与缺样协同验收 | 待验收 |
-| [P13](platform.md) | 实体 SIM 5G SA／LTE 驻网、IPv4／IPv6 双栈移动数据、VoNR 双向通话、原生短信、QTEE／RPMB 许可校验、[#7](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/7) 4G 切换（`a3147b27`）与 IPA 5.5 Q6 EE 停机（`34c85ad7`，K90 Round 2B `9/9` 停机 `PAS_SHUTDOWN (0,0)` 零 NoC 挂死）均已通过；余 `modem_ssr_force=2` 完整重载、[#66 连续来电](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#928-连续来电与麦克风关闭2026-12-26) 与双卡并发验收 | 待验收 |
+| [P13](platform.md) | 实体 SIM 5G SA／LTE 驻网、IPv4／IPv6 双栈移动数据、VoNR 双向通话、原生短信、QTEE／RPMB 许可校验、[#7](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/7) 4G 切换（`a3147b27`）与 IPA 5.5 Q6 EE 停机（`34c85ad7`，K90 Round 2B `9/9` 停机 `PAS_SHUTDOWN (0,0)` 零 NoC 挂死）均已通过；带 IPA 重启后仍需恢复射频和移动数据，另验、[#66 连续来电](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#928-连续来电与麦克风关闭2026-12-26) 与双卡并发验收 | 待验收 |
 | [P14](platform.md) | SPU 6 轴 `CMDeviceMotion`、自动横屏、室外 GNSS（24 颗卫星）与 Wave 5 Track I4 `cct_front`（`ALSSensorType=9`，`92b04761`／`c7d3246`）已落地；余 `als_cct` 原彩联动、磁力计校准与通话贴耳灭屏 | 待验收 |
 | [P16](platform.md) | Iris VPU 停机与 Wave 3 GBIF／GX／RSCC 恢复路径（`fe075312`）已合入，余 GPU 正常停机全链路释放与再启动 | 待验收 |
 | [P17](platform.md) | 隔空投送默认启用并验收与 Mac 双向传图，Iris 镜像至 Mac／电视通过，无服务 AWDL 离信道 ROC 清零；余首次超时、大文件直连速度与投屏延迟 | 待验收 |
@@ -133,6 +136,7 @@
 | [S32](system.md#3-已解决归档) | [#16](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/16) 还原所有设置后进度条停滞：FrontBoard 重启路径、`com.apple.seld` 屏蔽与还原后引导偏好已修复（`b5b64c4`／`4274585`），K90 验证 `com.apple.seld` 零残留 | 已归档 |
 | [S35](system.md#3-已解决归档) | [#60](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/60) APFS 共享 extent 写时复制克隆（`175179f7`／`e5fbea9`），Wave 3／4 三轮真机累计 15,535 次提交零失败零 EIO，2053 MiB 克隆 23.7 ms | 已归档 |
 | [S36](system.md#3-已解决归档) | [#61](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/61) `mobileassetd` 与 `cryptexd` 在 `libimage4` 初始化时崩溃已修复（`a3147b27`／`f24139c`） | 已归档 |
+| [S37](system.md#2-可选择的后续事项) | [K90 控制](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/73) 已核对独立分组与中文搜索，余单次安全启动、正常重启及[无根环境](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/74)的空白目录安装与停用 | 待验收 |
 | [S34](system.md) | 后台写入与重新锁屏读写已通过，Wave 3 合入 `MiniACM`／`MiniAKSRefKey` 生物认证 ACL（`5c932a39`）；余受保护钥匙串项目实机复核 | 待验收 |
 | [S33](system.md#3-已解决归档) | K90 已通过锁屏密码设置、改密与电源键再次锁屏验收，保护范围见 [S33 分析](../analysis/2026-12-19-s33-passcode-ratchet.md) | 已归档 |
 | [S31](system.md#3-已解决归档) | 确认与 P14 接近服务属性 RPC 超时同源；用户态 `707e95f` 拆分 HID 回调队列与传感器轮询队列后，K90 全轮零 `10004003` 超时且桌面和显示服务无重启 | 已归档 |
@@ -251,4 +255,4 @@
 | 仓库问题 | 已核对的范围 |
 | --- | --- |
 | S7 显示像素格式 | 显示像素格式切换。七步真机对照与返回桌面已通过，见 §1。 |
-| P13 蜂窝与移动数据 | 5G SA／LTE 驻网、IPv4／IPv6 双栈移动数据、VoNR 双向通话、原生短信、QTEE／RPMB `qteels`、[#7](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/7) 4G 切换与 IPA 5.5 Q6 EE 停机（K90 Round 2B `9/9` 通道停机 `PAS_SHUTDOWN (0,0)`）均已验证通过；现行待验项（`modem_ssr_force=2`、[#66 连续来电](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#928-连续来电与麦克风关闭2026-12-26)与双卡并发）见 §3 与[外设待办 P13](platform.md)。 |
+| P13 蜂窝与移动数据 | 5G SA／LTE 驻网、IPv4／IPv6 双栈移动数据、VoNR 双向通话、原生短信、QTEE／RPMB `qteels`、[#7](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/7) 4G 切换与 IPA 5.5 Q6 EE 停机（K90 Round 2B `9/9` 通道停机 `PAS_SHUTDOWN (0,0)`）均已验证通过；现行待验项（带 IPA 重启后的射频与数据恢复、[#66 连续来电](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#928-连续来电与麦克风关闭2026-12-26)与双卡并发）见 §3 与[外设待办 P13](platform.md)。 |

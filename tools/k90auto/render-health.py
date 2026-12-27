@@ -262,7 +262,7 @@ def scan(base, *, collect_traces=True):
         hang = [HANDLE.sub(lambda m: names.get(m.group(0), m.group(0)), line)
                 for line in before_stop[-12:] + sync_draws[-8:] + sync_fails]
     return {"bytes": len(text), "gaps": gaps, "first": first_ts, "last": last_ts, "rows": rows,
-            "unclassified": unclassified, "restarts": restarts, "hang": hang,
+            "unclassified": unclassified, "restarts": restarts, "hang": hang, "cpu_peaks": summary.cpu_peaks(text),
             "g31": g31_lines, "g32": g32_lines}
 
 
@@ -315,6 +315,10 @@ def main():
     old = scan(args.baseline) if args.baseline else None
     print(f"merged log {now['bytes']} bytes, device time {now['first']} .. {now['last']}, "
           f"{now['gaps']} merge gaps")
+    peaks = now["cpu_peaks"]
+    temperatures = [f"domain {d} {peaks[d]:.1f} C" if d in peaks else f"domain {d} unavailable" for d in ("0", "1")]
+    warning = " (WARNING: reached 90 C)" if any(t >= 90 for t in peaks.values()) else ""
+    print("CPU peaks: " + ", ".join(temperatures) + warning)
     for name, ids in now["restarts"].items():
         print(f"restart: {name} ran as {len(ids)} processes {ids}")
     if now["hang"] is not None:

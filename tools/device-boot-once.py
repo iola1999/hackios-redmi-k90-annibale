@@ -22,6 +22,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from k90auto.lk_image import validate_loader_image
 from device_boot_common import (  # noqa: F401  (re-exported for the flows below)
     DEFAULT_LOG_DIR,
     EXIT_DEADLINE,
@@ -200,6 +201,11 @@ def local_checks(args, tool, recorder, hash_now):
             recorder.say("preflight image: %s bytes=%d" % (path, size))
             if size <= 0:
                 problems.append("image is empty: " + str(path))
+            else:
+                try:
+                    validate_loader_image(path)
+                except (OSError, ValueError) as error:
+                    problems.append(f"--image: {error}")
             if hash_now:
                 digest = sha256_file(path)
                 recorder.say("preflight image sha256: " + digest)

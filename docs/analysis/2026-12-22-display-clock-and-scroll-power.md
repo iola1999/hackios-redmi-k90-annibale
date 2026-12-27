@@ -671,5 +671,23 @@ loader 的截图读取内核复制的一份画面。画面以 120 帧/秒连续�
   - `adreno8_cx.c` 的 `adreno8_bcms[]`（`SH0`/`MC0`/`ACV`）与 `CN0` 对齐原厂，但 `ACV`（`1 << 2`）仅在 `bw >= 10,687,500 KB/s`（`bus >= 7`，即 GPU `>= 734 MHz`）才置位；默认触摸档 `adreno8_touch_speed=6`（`525 MHz`，`bus = 4`）与 `annibale_ddr.c` 均投 `ACV = 0`，且 HLOS 在开机时撤回了 `ACV` 票。
   - 原厂 `annibale.dts.gz` 的 `gem_noc`（`0x24100000`）未设 `qcom,skip-qos`，`qnoc-sun` 在探测阶段写入 `QOSGEN_MAINCTL_LO (+0x8)`，含 `qnm_gpu_qos`（`0x24131008`/`0x241b1008`：`prio=0, urg_fwd=1, prio_fwd_disable=1`）与 `alm_gpu_tcu_qos`（`0x2423d008`：`prio=1, urg_fwd=0, prio_fwd_disable=1`），当前 XNU 未映射或编程该区间。
 - **中断、SMMU 与零重编 Wave 6B 真机分阶段探针**：`AnnibaleGPUWait.inc` 在 `IRQ 336` 未到达时每 `2 ms` 轮询内存 EOP，且相邻排队批次在 `15 ms` 释放墙后顺序串行退休，排除了单纯中断延迟；GPU 拥有独立 `kgsl-smmu@3da0000`，且 `llcc=1` 已排除 `GPU`/`GPUHTW` 切片。
-  - 在写入任何内核改动前，应利用现行内核（`dc35de99`／`9519c0dd`）已内置的 `gpu_tl=1`（`adreno8_hfi.c` `TS_RETIRE` `19.2 MHz` 硬件时间戳 `tl: R <ts> ctx <c> sub <us> sop <us> eop <us>`）执行单次开机两段式探测（`modem=3 fb_overlay=0 gpu_tl=1`）：
-  - 第一段保持默认 `kern.annibale.gpu_touch_speed=6`（`ACV=0`）并前后采集 `kern.annibale.ddr_stats`，直接将 `~15 ms` 死区切分为 GMU 派发（`sub - Q`）、CP 启动（`sop - sub`）或活跃 GX 执行（`eop - sop`）三段之一；第二段在同一开机内将 `kern.annibale.gpu_touch_speed=10`（`832 MHz`, `bus=10`, `ACV=1<<2`）复测并复采 `ddr_stats`，一步验证 `ACV` 性能模式能否消除该停顿。
+  - `gpu_tl=1` 记录 GMU 的 `TS_RETIRE` 时间戳。下节用 `sub`、`sop`、`eop` 分别核对提交、开始执行和执行完成。
+
+### 18.5 2026-12-27 活跃基带下的 GPU 执行时间（#54）
+
+W6B 上一轮开着飞行模式，不能检验活跃射频下的周期停顿。`reuse-w6c-drx` 使用 `9519c0dd` 和 `c52e6a6` 的内存载荷，飞行模式关闭，`modem_state=4`，`mpss_stops=0`。同次开机在桌面、资源库、通知中心和控制中心依次采样，`gpu_touch_speed` 从 6 调至 10，结束后恢复 6。
+
+`tl: R clock` 的 AO 时间比 Mach 时间快 773 µs。下表按 `(eop - 773) % 1280000` 计算周期内的结束时间。A 组通知中心缺失第一次按下事件，两组通知中心统一从倒数第 7 个完整手势开始，其余场景从第一次按下开始，均截至最后一次 `tl: Q`。
+
+| 触摸档位 | 已记录的 fence 等待 | 等待 ≥13 / ≥16 ms | GPU 执行 ≥13 / ≥16 ms | ≥13 ms 批次在周期内的结束时间 |
+|---|---:|---:|---:|---|
+| 6 | 3484 | 16 / 11 | 15 / 8 | 648.525～655.294 ms |
+| 10 | 3440 | 9 / 7 | 9 / 5 | 647.515～654.965 ms |
+
+两组都出现 `eop - sop ≥ 13 ms` 的批次，结束时间集中在 1.280 秒周期内的同一时段。第 2443 批的 `sop - sub` 为 14,485 µs，但前一批执行了 17,692 µs，两批之间只空了 4 µs。第 20242 批的间隔也只有 9 µs。部分等待来自前序批次排队。第 7903 批在 EOP 后还等待了 15,099 µs，需另查唤醒和锁等待。
+
+触摸档位改变调频下限，两组都采到过 1100 MHz。提高下限未消除周期停顿，本轮无法单独确认 ACV 的效果。下一步应在默认频率下对照同一周期的总线投票、GPU 执行和调度唤醒。
+
+**温度限制**。大核簇第 1、2、8 个 30 秒窗口分别记录 97.3、100.8、95.8°C。达到 90°C 的采样间隔累计为 458、101、6 ms，限频累计为 3308、253、2391 ms。三个窗口均有温控动作，频率回读分别失败 2、2、1 次。第 8 个窗口覆盖多个场景。实测载荷的 `jobs_effective` 中没有 `com.apple.thermalmonitord`。该轮不能用于无热限制的流畅度验收。
+
+原始记录保存在本地 `docs/progress/evidence/k90auto/reuse-w6c-drx/run/s040.log` 和 `docs/analysis/local/w6c-drx/`。对照使用 `A`、`B` 下各场景的 `pre.log` 与 `raw.log`，温度窗口 2 和 8 分别见 `A/desktop/pre.log`、`B/cc/raw.log`。 本地 `docs/analysis/local/w6c-drx/verify.py` 可重算两组时间窗。

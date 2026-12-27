@@ -42,6 +42,7 @@
 ## 2. 使用、开发与设备操作
 
 - [体验说明](user-guide.md)：Release 合成、安装与日常使用。
+- [K90 控制使用指南](k90-control.md)介绍电源、性能、悬浮窗、指纹和无根环境的用法，以及 iAuth 的版本限制和账户安全。
 - [开发指南](development.md)：源码构建、打包与发布。
 - [Release 执行清单](plan/release-checklist.md)：每次发版的步骤、检查点和历次发版遇到的问题。
 - [容器环境](../docker/README.md)：容器承担的构建步骤和环境要求。

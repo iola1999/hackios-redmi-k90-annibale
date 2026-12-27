@@ -10,7 +10,7 @@
 - **持久化存储与 NVRAM 分区边界**：`darwin_var`（可写 APFS 数据卷，挂载在 `/private/var`）与 `darwin_nvram`（32 MiB 独立分区）均已跨重启持久化。根据[持久化 NVRAM 分析](../analysis/2026-11-16-persistent-nvram.md)及 `xnuloader/loader_04_fault_payload_nvram.inc`，`IODTNVRAM` 占用 `darwin_nvram` 的 `[0x0000, 0x4000)` 双 8 KiB CHRP bank，loader 的一次性 Fastboot 标记 `ANNFAST1` 占用 `[0x4000, 0x5000)`，后续一键切回 Android 标记 `ANNBNXT1` 预留 `[0x5000, 0x6000)`，panic 日志在 `16 MiB` 处；向 `IODTNVRAM` 写入普通键值不会与这些区域冲突。
 - **启动参数覆盖现状与两层落地路径**：实测 `xnuloader/loader_05_layout_run_kernel.inc`（第 715～845 行）与 `xnu26/patches/92-pexpert%gen%bootargs.c.patch` 发现，`xnuloader` 目前已读出 `darwin_nvram` 并注入 `/chosen/nvram-proxy-data`，但尚未把 NVRAM 中的自定义参数合并进内核 `commandLine`。因此系统设置天然分为两层：运行时设置通过 `/private/var/annibale-settings/settings.plist` 持久化，由 root LaunchDaemon 立即生效并在每次开机自动重放；仅在内核早期初始化消费的启动参数则写入白名单化的 NVRAM 变量 `annibale-boot-args`，在 Phase 2 为 `xnuloader` 补齐受控白名单读取器后即可原生跨重启生效。
 - **显示灵动岛与双管合成契约**：实测 `MiniFramebufferIsland.h`、`MiniFramebufferRows.inc` 与 `MiniFramebufferDirect.inc`，K90 在 `1206x2622` 逻辑分辨率上的出厂静息岛坐标为 `x=415, y=44, w=376, h=107, radius=53.5`（对应 `42+2` 顶缩进与 `152-1` 底缩进）。在 `fb_direct=1` 路径下，硬件遮罩位图映射到 `FBD_IOVA_ISLAND`（`0x7fe00000..0x80000000`，总窗口 2 MiB）并由 `vig2`/`vig3` 叠加在左右 LM 接缝（`seam=578` 面板像素）两侧。运行时调整位置与尺寸必须限制在安全盒内，并在单侧越过接缝或关闭时正确卸载／单管编程。
-- **Touch ID 屏下提示契约**：实测 `hackios-xnu-userland/userland/src/inject/inject_sb26_fod.c`，SpringBoard 当前在 `SBStatusBarWindow.layer` 坐标 `(200.74, 663.77) pt` 绘制单一写死样式（Scheme B），由 `com.annibale.fp.hud` 驱动状态 `0/1/2`，同时通过 `sb26_refresh_fod_target()` 向内核写入 `kern.annibale.fp_lock_target`。新增 4 套视觉样式时，即使选择「隐藏（Hidden）」样式，也必须保持 `fp_lock_target` 上报逻辑完整，确保锁屏超声波指纹解锁功能不受视觉开关影响。
+- **Touch ID 屏下提示契约**。`inject_sb26_fod.c` 在 `SBStatusBarWindow.layer` 上绘制指纹提示，`com.annibale.fp.hud` 通知驱动状态 `0/1/2`。四种样式共用 `sb26_refresh_fod_target()`，隐藏提示时仍向内核上报 `kern.annibale.fp_lock_target`。
 
 ## 2. 总体架构与特权安全 IPC
 
@@ -40,14 +40,28 @@ flowchart LR
 
 ## 3. 设置项完整目录与分组
 
-应用按日常使用频率与风险等级分为 5 个独立分区，界面展示清晰的用户语言与实时状态，将实验性内核项严格隔离在「开发者与实验」二级页面并附带二次确认。
+应用设置目录有 44 项，按电源、性能、悬浮窗、显示、指纹、常规和开发者分组。首页和搜索结果使用同一组页面入口。搜索选择先记录目标组，等 `didDismissSearchController:` 后再跳转。
 
-### 3.1 电源与性能悬浮窗（Power & HUD）
+### 3.1 电源、性能和悬浮窗
+
+电源页管理 USB 充电和电池状态。性能页管理 CPU、应用启动提速及帧时序。悬浮窗单独设置样式和内容。服务保留电源分组名 `power_hud`，新增 `performance` 和 `overlay`，所有已保存的设置键不变。
 
 | 键名 | UI 展示 | 类型与范围 | 默认值 | 落地通道 | 跨重启 |
 |---|---|---|---|---|---|
-| `fb_overlay` | 顶部性能悬浮窗 | 枚举 `0` 关 / `1` 完整卡片 / `2` 精简条 | `0` | `kern.annibale.fb_overlay`（Wave 2 支持 `0/1`，Wave 3 扩展 `2`） | 是 |
 | `battery_only` | 仅电池供电（暂停充电） | 布尔 `0/1` | `0` | `kern.annibale.battery_only` | 否（重启自动归 0，防止耗尽后无法充入） |
+| `cpufreq_park` | 空闲停用大核 | 布尔 `0/1` | `1` | `kern.annibale.cpufreq_park` | 是 |
+| `cpufreq_boost` | 触摸升频基线（MHz） | 整数 `600 .. 3000` | `1500` | `kern.annibale.cpufreq_boost` | 是 |
+| `cpufreq_mhz` | CPU 最高频率上限（MHz） | 整数 `0`（不限）或 `1200 .. 4320` | `0` | NVRAM `annibale-boot-args`（需重启） | 是 |
+| `fb_frameinfo` | 帧时序回调 | 布尔 `0/1` | `1` | `kern.annibale.fb_frameinfo` | 是 |
+| `fb_frameinfo_hold` | 早到帧等待刷新 | 布尔 `0/1` | `1` | `kern.annibale.fb_frameinfo_hold` | 是 |
+| `fb_framephase` | 自适应帧时序 | 布尔 `0/1` | `0` | `kern.annibale.fb_framephase` | 是 |
+| `launch_boost` | 应用启动提速 | 布尔 `0/1` | `0` | `kern.annibale.launch_boost` | 是 |
+| `fb_overlay` | 顶部性能悬浮窗 | 枚举 `0` 关 / `1` 完整卡片 / `2` 精简条 | `0` | `kern.annibale.fb_overlay` | 是 |
+| `fb_overlay_items` | 悬浮窗显示内容 | 整数 `0..255` | `0` | `kern.annibale.fb_overlay_items` | 是 |
+
+`fb_overlay_items` 从低位到高位依次控制帧率、帧时间、CPU、GPU、内存、温度、功耗和充电信息。写入 `0` 恢复当前样式的默认内容，完整卡片为 `0xff`，精简条为 `0xe1`。显式选择的内容跨样式保留，至少选择一项。关闭悬浮窗用 `fb_overlay=0`，保留原选择。
+
+开启自适应帧时序需要启动时具备帧回调能力，运行时仍受帧回调开关限制。按组恢复默认时，服务根据目录中是否含启动参数决定是否同步 NVRAM。
 
 - 实时遥测卡片每 1.5 秒直接读取 `kern.annibale.battery_soc`、`battery_voltage_mv`、`battery_current_ma`、`battery_temperature_c`、`battery_charger_present`、`battery_charging`、`battery_cycles`、`battery_full_uah`、`battery_design_uah`，并兼容读取可选的 `kern.annibale.charger_state` 与 `kern.annibale.bl_nits_cap`，实时换算电池净功率（W）与健康度。
 
@@ -62,17 +76,22 @@ flowchart LR
 | `fb_island_h` | 遮罩高度 H（显示像素） | 整数 `24 .. 240` | `107` | 合并写入 `kern.annibale.fb_island_rect` | 是 |
 | `fb_island_r` | 圆角半径 R（显示像素） | 整数 `0 .. (min(w,h)+1)/2` | `54` | 合并写入 `kern.annibale.fb_island_rect`（内核钳位至 `min(w,h)*Q/2 = 53.5`） | 是 |
 | `fb_still` | 静止画面节能 | 枚举 `0` 关 / `1` 暂停送帧 / `2` 暂停且降 60 Hz | `2` | `kern.annibale.fb_still` | 是 |
-| `fb_frameinfo` | 帧时序回调 | 布尔 `0/1` | `1` | `kern.annibale.fb_frameinfo` | 是 |
-| `fb_frameinfo_hold` | 早到帧等待刷新 | 布尔 `0/1` | `1` | `kern.annibale.fb_frameinfo_hold` | 是 |
+| `fb_pcc` | 原彩与夜览色彩调整 | 布尔 `0/1` | `0` | `kern.annibale.fb_pcc` | 是 |
 
 ### 3.3 Touch ID 屏下视觉样式（Touch ID UI）
 
 | 键名 | UI 展示 | 类型与范围 | 默认值 | 落地通道 | 跨重启 |
 |---|---|---|---|---|---|
-| `fod_style` | 指示器视觉样式 | 枚举 `0` 经典指纹纹路 / `1` 极简液态玻璃环 / `2` 柔光定位点 / `3` 隐藏 | `0` | `notifyd` `com.annibale.fod.style` | 是 |
+| `fod_style` | 指示器视觉样式 | 枚举 `0` 经典指纹纹路 / `1` 极简液态玻璃环 / `2` 柔光定位点 / `3` 隐藏 | `1` | `notifyd` `com.annibale.fod.style` | 是 |
 | `fod_scale_pct` | 指示器缩放 | 整数 `70 .. 140`（步进 5%） | `100` | `notifyd` `com.annibale.fod.style` | 是 |
 | `fod_opacity_pct` | 指示器不透明度 | 整数 `20 .. 100`（步进 5%） | `100` | `notifyd` `com.annibale.fod.style` | 是 |
-| `fod_color_preset` | 强调色 | 枚举 `0` 超声波青 / `1` 纯白 / `2` 系统蓝 / `3` 翠绿 / `4` 琥珀 | `0` | `notifyd` `com.annibale.fod.style` | 是 |
+| `fod_color_preset` | 强调色 | 枚举 `0` 超声波青 / `1` 纯白 / `2` 系统蓝 / `3` 翠绿 / `4` 琥珀 | `1` | `notifyd` `com.annibale.fod.style` | 是 |
+
+新配置和恢复默认使用白色极简液态玻璃环。旧版保存设置时会写入全部持久项，无法从 `0/0` 区分默认值与手动选择的经典指纹纹路和超声波青。升级保留已保存的有效值，缺项或越界时仅恢复对应项。
+
+首页搜索同时匹配分组、设置标题、说明、键名和枚举选项。输入「电源」或「玻璃环」可直接进入相应页面。
+
+分组重置与全局重置先读取当前仅运行时有效的值，再应用分组内的默认值，最后写入涉及的启动参数和配置文件。若遇到实际写入错误，服务恢复原配置并重放原来的运行值，回复原错误码与恢复失败数。缺少对应接口时在响应中单独统计跳过项。`test-annibale-settings.py` 覆盖指纹通知失败、悬浮窗写入失败和旧内核缺少选项。
 
 ### 3.4 常规硬件与系统特性（General & Hardware）
 
@@ -81,10 +100,7 @@ flowchart LR
 | `mescal_enabled` | 原生天气本地签名（`sapd`） | 布尔 `0/1` | `1` | 标志文件 `/private/var/annibale-settings/mescal.disabled` + `sapd` 启停 | 是 |
 | `wifi_powersave` | Wi-Fi 省电模式 | 布尔 `0/1` | `1` | `kern.annibale.wifi_powersave` | 是 |
 | `wifi_card_sleep` | Wi-Fi PCIe 待机休眠 | 布尔 `0/1` | `1` | `kern.annibale.wifi_card_sleep` | 是 |
-| `cpufreq_park` | 空闲停用大核 | 布尔 `0/1` | `1` | `kern.annibale.cpufreq_park` | 是 |
-| `cpufreq_boost` | 触摸升频基线（MHz） | 整数 `0` 或 `600 .. 3000` | `1500` | `kern.annibale.cpufreq_boost` | 是 |
 | `torch_max_s` | 手电筒自动限时（秒） | 整数 `0 .. 3600`（`0` 不限时） | `0` | NVRAM `annibale-boot-args`（需重启） | 是 |
-| `cpufreq_mhz` | CPU 最高频率上限（MHz） | 整数 `0`（不限）或 `1200 .. 4320` | `0` | NVRAM `annibale-boot-args`（需重启） | 是 |
 | `nfc_enabled` | NFC 硬件驱动（`nfc`） | 布尔 `0/1` | `0` | NVRAM `annibale-boot-args`（需重启） | 是 |
 | `ir_enabled` | 红外发射驱动（`ir`） | 布尔 `0/1` | `1` | NVRAM `annibale-boot-args`（需重启） | 是 |
 | `mesa_enabled` | Touch ID 指纹驱动（`mesa`） | 布尔 `0/1` | `1` | NVRAM `annibale-boot-args`（需重启） | 是 |
@@ -127,7 +143,7 @@ flowchart LR
 Touch ID 视觉样式由 `annibale-settingsd` 编码为一个 64 位无符号状态字，经 Darwin `notifyd` 通道 `com.annibale.fod.style` 即时广播给 SpringBoard 的 `inject_sb26_fod.c`，零磁盘轮询、毫秒级生效。
 
 - **64 位紧凑编码 ABI**（定义在 `annibale_settings_core.h`）：
-  - `bits [0..3]`：版本魔数 `0x5`（若 `notify_get_state` 读到 `0` 或非 `0x5`，SpringBoard 自动回退到出厂默认：样式 0、缩放 100%、不透明度 100%、青色）。
+  - `bits [0..3]` 的版本魔数为 `0x5`。读到未初始化或格式错误的值时，SpringBoard 使用白色极简液态玻璃环，缩放与不透明度均为 100%。
   - `bits [4..7]`：`style`（`0` 经典指纹纹路 / `1` 极简液态玻璃环 / `2` 柔光定位点 / `3` 隐藏）。
   - `bits [8..15]`：`scale_pct`（钳位 `70..140`）。
   - `bits [16..23]`：`opacity_pct`（钳位 `20..100`）。
@@ -153,27 +169,26 @@ Touch ID 视觉样式由 `annibale-settingsd` 编码为一个 64 位无符号状
   - 在 `xnuloader/loader_05_layout_run_kernel.inc` 中，仅在非最小模式（命令行不含 `boot_defaults=0` 且不含 `annibale_nvram_args=0`）且非五指退回恢复路径时，从已通过 Adler-32 校验的 `nvram_image` 提取 `annibale-boot-args`，逐 token 通过同构白名单与数值范围校验后追加到命令行末尾（使显式工具载荷命令行可通过 `annibale_nvram_args=0` 一键绕过全部用户持久化参数，保证 Fastboot 与恢复链路永远不受影响）。
 - **一键复位安全网**：App 首页底部与开发者页均提供「恢复全部出厂默认（Reset All to Defaults）」操作，经二次确认后由守护进程原子重置 `settings.plist`、立即回写所有运行时 `sysctl`、广播默认 Touch ID 样式、恢复 `MESCAL` 启用，并清空 NVRAM `annibale-boot-args`。
 
-## 7. 分阶段交付与 Phase 2 集成清单
+## 7. 集成和验收
 
-### 7.1 Phase 1（当前阶段，严格仅新增独立文件，零触碰 Wave 2 冻结文件）
+### 7.1 固件内置
 
-- `docs/plan/2026-12-27-ios-control-app-design.md`：本技术设计文档。
-- `hackios-xnu-userland/userland/src/apps/annibale_settings_core.h`、`annibale_settings_catalog.inc` 与 `annibale_settings_core.c`：40 项配置目录、白名单与边界校验、灵动岛几何约束、FOD 64 位编码、纯 C XML plist 原子读写、RPC 协议编解码。
-- `hackios-xnu-userland/userland/src/apps/annibale_settingsd.c` 与 `userland/com.annibale.settingsd.plist`：root 守护进程 + 命令行工具 + LaunchDaemon 定义（支持可插拔宿主测试后端）。
-- `hackios-xnu-userland/userland/src/apps/annibale_fod_render.h`：4 套 Touch ID 样式与 5 套强调色的纯 CoreGraphics/CoreAnimation 路径与色彩生成器。
-- `hackios-xnu-userland/userland/src/apps/control_app_client.{h,m}`、`control_app_fod_vc.m`、`control_app_island_vc.m`、`control_app_main.m`、`control_app.plist`、`control_app.entitlements`：原生 iOS UIKit 控制应用 `AnnibaleControl.app`。
-- `hackios-xnu-userland/tools/tests/test-annibale-settings.py`：ASan+UBSan 宿主回归测试套件（覆盖全量白名单、越界拒绝、plist 原子读写与 `plistlib` 互验、UNIX socket 端到端 RPC、FOD 编解码、岛几何钳位、boot-arg 黑白名单）与真实 iPhoneOS `arm64e` SDK 语法／链接编译验证。
+`userland/compile_targets.py` 编译控制应用和服务，`userland/build.sh` 与 `tools/k90auto/package_control.py` 使用同一份应用资源和软件包清单。安装服务依照 IPA 摘要判断是否更新。签名包、安装程序和根盘内容分别校验。软件包管理与单次安全启动见[控制应用扩展](2026-12-27-control-app-rootless-and-settings-expansion.md)。
 
-### 7.2 Phase 2（待 `@verifier` 完成 Wave 2 提交并解冻后按序集成）
+### 7.2 2026-12-27 真机记录
 
-- **显示灵动岛内核接口**（与 `@display-s7-audit`、`@hud-overlay` 协同排期 `MiniFramebufferSysctls.inc`）：扩展 `MiniFramebufferIsland.h` 支持可配置矩形与圆角，在 `MiniFramebufferRows.inc` / `MiniFramebufferDirect.inc` 加入运行时重算与单／双管安全重编，在 `MiniFramebufferSysctls.inc` 新增 `fb_island` 与 `fb_island_rect`，补充 `test-fb-island.py` 回归。
-- **Touch ID 样式接入**（与 `@peripherals` 协同）：在 `userland/src/inject/inject_sb26_fod.c` 订阅 `com.annibale.fod.style` 并接入 `annibale_fod_render.h` 的 4 套样式，确保 Hidden 样式保留 `fp_lock_target` 上报。
-- **MESCAL 开关与构建打包集成**：在 `inject_mescal.m` 与启动作业检查 `/private/var/annibale-settings/mescal.disabled`；在 `userland/compile_targets.py`、`userland/build.sh` 与 `tools/k90auto/package.py` 注册 `annibale-settingsd`、`com.annibale.settingsd.plist` 与 `AnnibaleControl.app` / `AnnibaleControl.ipa`；在 `xnuloader/loader_05_layout_run_kernel.inc` 接入受控白名单 `annibale-boot-args` 读取并补充 `test-loader-nvram.py` 回归；在 `docs/README.md` 登记本文档入口。
+W6D 首轮自动升级成功，`reuse-w6d-control/run/s052.log` 中 `builtin-app status=installed attempts=1 rc=0`。升级前已在运行的旧应用仍显示 40 项，升级完成后重开显示 44 项。新版确认电源、性能和性能悬浮窗独立，搜索 `Fb` 得到 15 项，副标题为正常中文。
 
-### 7.3 真机验收标准（由 `@device` 在 Phase 2 上机执行）
+通过界面依次切换 `fb_overlay/fb_overlay_items`，内核读数为 `1/0 → 2/0 → 2/229 → 2/0 → 1/0`。精简条增加 CPU 后再恢复默认，最后回到原有完整卡片。两种模式下各 255 组非零掩码的像素检查见内核仓库 `test-fb-direct-hud.py` 与 `test-framebuffer-overlay.py`。
+
+W6G 的宿主测试从 44 项设置中选择了 190 次搜索结果。按「电源」「玻璃环」「纯白」「自定义」检索均能进入对应页面。搜索行显示样式名、颜色和带单位的数值。临时程序和摘要见本地 `docs/analysis/local/w6g-review/`。最后一版结果行的显示只完成了宿主复验。
+
+用户态与日常打包共用 [control_ipa.py](../../hackios-xnu-userland/userland/control_ipa.py) 生成图标、签名和固定时间戳的 IPA。独立构建与发布配置打包的应用、设置服务、软件包导入程序分别逐字节相同。调整代码后需重建旧打包目录，构建检查见[发布清单](release-checklist.md#4-构建与比对)。
+
+### 7.3 验收范围
 
 - 安装并启动 `AnnibaleControl.app`，截取首页与实时电池／充电状态卡片截图，确认 UI 无截断、无开发文案泄漏。
-- 在 Power & HUD 页切换 `fb_overlay`（0 / 1 / 2）与 `battery_only`（0 / 1），确认顶部 HUD 立即切换、`battery_only=1` 后电流转负且重启自动归 0。
+- 在「性能悬浮窗」切换模式和显示内容，确认恢复默认保留当前模式。在「电源」切换 `battery_only`，核对电池电流与重启后恢复充电。
 - 在 Dynamic Island 页实时拖动 X / Y / W / H / R 与开关并点击「恢复出厂默认」，通过 `oem screenshot` 验证面板遮罩即时移动、关闭与精准复位至 `415,44,376,107,54`。
 - 在 Touch ID 页依次切换 4 套视觉样式并截取 App 预览与锁屏实景截图；验证 Hidden 样式下锁屏隐藏图标但指纹解锁仍正常触发。
 - 修改至少一项运行时持久化项与一项安全启动参数后执行 `oem stop` 重启，验证开机后 `settings.plist` 与 `annibale-boot-args` 生效，最后执行「恢复全部出厂默认」并确认所有项恢复基线、NVRAM 覆盖清空。

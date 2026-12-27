@@ -28,6 +28,10 @@
 
 在新克隆根目录执行 `RELEASE_VERSION=vX.Y.Z tools/release/build-all.sh > out-build-all.log 2>&1`，每一步的日志在 `out/release-build/<步骤>.log`。脚本退出码为 0 只说明每一步的命令成功，下面几项还要逐一核对。
 
+「K90 控制」在独立构建和发布构建中共用 `hackios-xnu-userland/userland/control_ipa.py`。检查两条路径用相同输入生成的 IPA 摘要一致，图标与 `CFBundleIcons` 对应，签名验证成功。复用打包目录时，`verify_app_pack` 会核对控制应用、设置服务、软件包导入程序、打包脚本及源码清单，并比对 IPA 内的软件包清单与许可文件。
+
+发布入口将 `AV_TEST` 置为 `0` 并清空 `AX`。验证系统盘不含测试短片和界面诊断库，控制应用只附带下载清单与许可，不内置第三方安装包。
+
 - 每一步的用时与上一版对照，明显偏快或偏慢时先读日志再继续。v0.2.0 在本机（30 核）上内核全量构建约 80 秒、Mesa 37 秒、打包 9 秒；`v0.1.4` 的内核用了约 40 分钟，当时告警屏蔽没有生效，日志约 800 MB。
 - 内核：新克隆的 `hackios-xnu-kernel/out/xnu12377-local.bin` 与最后一次真机验证的内核比 SHA-256。不同时先查清差异来源，不能直接发布。v0.2.0 与 `12377-nvram1` 逐字节相同。日常增量构建按 [k90auto 说明](../../tools/k90auto/README.md)每次换新的 `KERNEL_UUID`，发布构建用 `xnu26/build-macos.sh` 的默认值，两者的 LC_UUID 不同；比对前先把真机内核的 LC_UUID 改成默认值，再比 SHA-256。
 - 组装前核对发布清单中的 `payload/kernel.bin` SHA-256。日常诊断和独立发布载荷均拒绝 `modem_enroll` 参数；该检查与清单摘要校验均不能代替上面的内核构建来源核对。

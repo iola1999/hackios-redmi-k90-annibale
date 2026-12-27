@@ -10,6 +10,7 @@
 | ENG-02 | adreno8 与 ir3 的外部输入对照测试 | 12 月 5 日核对 22 个 Adreno 输入，13 项驱动对照全部成功；Mesa 26.2.5 的 IR3 对照单独复跑成功。 | 本版本宿主对照已完成。 | [输入与验证范围](../analysis/2026-12-01-rca-eng02-adreno8-external-inputs.md#6-12-月-5-日复跑) |
 | ENG-21 | Wi-Fi 下的 SSH 调试 | 11-23 `tgl40` 验证运行期落盘（`oem push` + `annsh pull` 写入 `/var/jb`，sshd、zsh、sftp 均实测可用）；持久化需装进 UFS 系统镜像再刷机一次或每次开机脚本化落盘 | 按需补齐 `zsh/zle` 模块并决定是否编入后续系统盘或 `rc.jobs` 脚本；SSH 仍依赖 iOS 网络栈，不作恢复通道 | [SSH 真机验证记录](../progress/2026-11-23-ssh-over-wifi.md)、[USB 与调试方式核查 §4](../analysis/2026-11-12-usb-debugging.md#4-现有调试方式的可用范围)、[12 月复核](../analysis/2026-12-01-rca-eng21-ssh-wifi.md) |
 | ENG-28 | K90 启动内存窗口按本机容量分配 | 默认请求 13 GiB，USB 运行器可接收较小的有效窗口。16 GB 样机通过 USB 与独立启动、多应用交互和有界内存压力测试 | 在 12 GB 真机记录 UEFI 最大连续区、独立启动的实际窗口与日常操作结果 | [实测与契约](../analysis/2026-12-10-k90-memory-window.md) · [GitHub #11](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/11) |
+| ENG-29 | K90 临时引导与槽位状态 | 开发镜像临时引导后进入对侧 Android，原槽已恢复。宿主已验证头部准入、同轮重复发送保护和 GPT 快照 | 对照真实 LK 与新版 loader 的槽位读数，确认指定镜像只下发一次、引导身份正确及后续常规启动正常 | [#75](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/75) · [现场记录](../analysis/annibale-uefi-build.md#6-w6e-2-临时引导后进入-android2026-12-27) |
 
 ## 2. Mesa、AIR 与代码维护
 

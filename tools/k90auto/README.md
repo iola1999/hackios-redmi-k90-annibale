@@ -205,6 +205,7 @@ python3 tools/k90auto/ui-health.py docs/progress/evidence/k90auto/RUN/device-*.l
 | `DIRTY_REGIONS` | `1` | backboardd 默认只重绘变化区域；`0` 设置 `CA_DISABLE_DIRTY_REGIONS=1`，整帧重绘供对照，定义见 [`package.py`](package.py) |
 | `MSAA` | 关 | `1` 时 backboardd 与 SpringBoard 的渲染 pass 用 4 倍采样 |
 | `WIFI_FW` | 自动 | `out/fw-wifi/` 里有驱动读的四个文件（`amss20.bin`、`regdb.bin`、`bd_p11.elf`、`phy_ucode20.elf`，约 6.9 MB）时放进根盘；`1` 放入全部文件（约 27 MB）；`0` 不放 |
+| `AV_TEST` | `0` | 设为 `1` 时把本地 `hackios-xnu-userland/out/av-test-4s.mp4` 放到测试盘。日常和发布包默认不含该文件。若旧的 `userland/root` 已带样片，先用 `COMPILE_ONLY=1 SHARE=1 AV_TEST=0 bash hackios-xnu-userland/userland/build.sh` 重建。 |
 | `AX` | `SpringBoard Preferences MobileSafari Weather MobileSMS MobileNotes MobileMail MobileCal Files` | 插入 `libannibale-ax.dylib` 的进程，默认列表见 [`package.py`](package.py) 的 `AX_PROCESSES`；空字符串时不插入。供 `ui.py` 按文字查找和点按；发版打包时通过 `AX=""` 剥离。整个注入配置写进 `kern.exec_inject`；`package.py` 要求去掉末尾换行和空格后的 UTF-8 长度至多 4094 字节 |
 | `STATUSBAR` | 同 `AX` 默认列表 | 插入独立状态栏布局库 `/annibale/lib/libannibale-statusbar.dylib`（`statusbar26.m`）的进程，默认列表见 [`package.py`](package.py) 的 `STATUSBAR_PROCESSES`；把状态栏的时间和电池各向屏幕边缘移 12 点（[状态栏布局分析](../../docs/analysis/2026-11-02-status-bar-layout.md) §6），空字符串时不插入 |
 | `AUDIO` | `1` | 放行音频任务（audiomxd 等）并把 `AnnibaleAudio.driver` 按 arm64e 重新编译，音量键、音量条和控制中心的音量滑块可用（还没有声音）；`0` 不放行 |
@@ -378,7 +379,16 @@ python3 tools/k90auto/fb_filmstrip.py --arm 4 --scanout --usb-shots 8 --out-dir 
 
 - `--arm N` 经 `rsh.py` 写 `sysctl kern.annibale.rec_arm=N`，执行 `--cmd`（省略时静置等待 `N` 秒），再置 `0` 停止录制，经 `fastboot oem stage` 拉回 `recording.bin` 与 `loader.log`；加 `--scanout` 时写 `-N`，直接采样 DPU 当前在屏物理扫描缓冲。
 - 留机后使用 `--scanout --usb-shots N`，由同一脚本在录制窗口内采集最多 N 张 USB 截图。`report.json` 的 `usb_overlap` 给出整张匹配同一帧的误差，以及上下两段分别匹配录制帧的误差和分界行。比较使用同轮录制的全部帧；缓冲写满或两个样本相似时须查看原图与帧时间。
-- 自动异常检测覆盖四类规则：整屏瞬态黑闪 `BLACK_FLASH`、中部横向黑带 `HORIZ_BAND`、相邻帧大幅往复跳变 `FLICKER_ALT` 与非全屏边缘暗带 `DARK_FRINGE`，同时收集录制时间窗内的 `annibalemetal` 与 `adreno8` 分配／提交错误。离线单测见 `python3 tools/k90auto/tests/test-fb-filmstrip.py`。
+- 自动异常检测覆盖四类规则：整屏瞬态黑闪 `BLACK_FLASH`、中部横向黑带 `HORIZ_BAND`、相邻帧大幅往复跳变 `FLICKER_ALT` 与非全屏边缘暗带 `DARK_FRINGE`，同时收集输入日志中的 `annibalemetal` 与 `adreno8` 分配／提交错误。离线单测见 `python3 tools/k90auto/tests/test-fb-filmstrip.py`。
+
+分析半屏白闪时，给同一段视频分别保存半屏和全屏的 `--scanout` 短录屏及日志。只有日志时运行 `python3 tools/k90auto/fb_filmstrip.py --log loader.log --out-dir out/rec-log`，读取图层变化和最近一次非流式录制的记录。流式录屏不会逐帧输出 `tl: rec`。
+
+`report.json` 的 `frame_stats` 按 `rec_idx` 和时间戳匹配 `tl: rec`。环形缓冲覆盖旧帧后，`rec_idx` 仍按物理位置编号。只用 `tl_match=matched` 的帧对照画面，核查 `drew`、`set`、`clr` 和 `sids`。`slot0` 的 `submitted`、`omitted`、`cleared` 分别表示提交、未提交和明确清除。组合冲突时保留原始字段，不能据此推断白闪原因。
+
+`layer_changes` 按输入日志的行号列出 `MiniIOMobileFramebuffer: swap #` 记录。只有非零 IOSurface ID 所在的槽位变化时才打印。`layers=0x3` 表示槽 0 和 1 均有 ID，`0x2` 表示只有槽 1 有 ID。后面四个数是各槽的 ID。
+
+- `shown` 取自 `#` 后的处理计数，包含画面未改变的提交。`swap_id` 是该次交换的实际编号。旧行缺少 `swap_id`、`set` 和 `clr`，缺失字段为 `null`，`slot0` 为 `unknown`。
+- `direct` 表示走直出路径，`drew` 表示驱动判定本帧有绘制，`black` 表示执行了空图层清黑。要判断显示时长和白闪，仍须核对锁存记录和同一时段的画面。
 
 ## 10. 长录屏
 

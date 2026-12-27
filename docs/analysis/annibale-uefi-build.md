@@ -44,7 +44,8 @@ PATH="$(brew --prefix llvm)/bin:$PATH" UEFI_TARGET=annibale FD_BASE=0xA7100000 F
 - 第一步生成 `xnuloader/loader-phone.efi`。`BUILD_ID` 的格式要求见 [`xnuloader/build.sh`](../../hackios-xnu-kernel/xnuloader/build.sh)，装好后由 `fastboot getvar build-id` 读出，并与本轮构建记录核对。build-id 只标识 loader，UEFI FD 需另行核对文件摘要。
 - 开机菜单倒计时下方显示 `Loader <版本>` 和 `Kernel <载荷里内核自带的版本串>`，载荷没有内核时显示 `Kernel unknown`；`getvar version-bootloader` 返回同一个 loader 版本，`getvar version` 仍为 `0.5`。以上为 2026-11-29 的源码改动，尚未上机验证。
 - loader 版本来自 `build.sh` 的 `LOADER_VERSION`：未设置时取 `BUILD_ID`（未给出时为 `xnuloader/` 最近一次提交）的前 12 位，`xnuloader/` 相对该提交有改动或未跟踪文件时加 `-dirty`，取不到提交时为 `unknown`。显式设置即覆盖，取值限 1～31 个 `[0-9A-Za-z._+-]` 字符、以字母或数字开头，不合法时在编译前退出。发版由 `tools/release/build-all.sh` 把 `RELEASE_VERSION` 传进来，`tools/release/build-release.py` 从 `loader-phone.efi` 读回并与发布版本号核对。
-- `cycle.py` 通过 `recover-loader.py` 恢复空闲 loader。显式指定 `LOADER_IMAGE=FILE` 或设置 `CYCLE_CHECKPOINT=1` 时执行 LK 检查点；每轮检查 `slot-retry-count:a`，低于 3 时也执行检查点。参数和恢复要求见[真机调试手册 §1](../plan/device-test-playbook.md#1-槽位假设与当前启动方式)。
+- K90 的 `mkxnuimg.py` 在 `UEFI_TARGET=annibale` 时给 `mkbootimg.py` 传入 `--header_version 1 --os_version 15.0.0 --os_patch_level 2026-02`，与 `tools/reseal-loader-img.py` 一致。Android boot 头偏移 40 和 44 的两个小端 32 位值应为 `1` 和 `0x1e0001a2`。构建回归 `tools/tests/test-bootshim-contract.py` 读取生成的镜像头核对这两个值。
+- 临时引导前按[引导目标切换 SOP §4](../plan/device-boot-target-sop.md#4-常见问题与注意事项均为实测)核对完整镜像和槽位。`cycle.py` 通过 `recover-loader.py` 恢复空闲 loader，执行检查点的条件见[连续启动测试轮](../plan/device-boot-target-sop.md#6-连续启动测试轮)。
 - 历史 v16 使用 `a48c7fb` 的 loader 源码，v17 沿用同一个 loader，build-id 无法区分两版 FD。2026-11-05 重建的 `loader.efi` 与 v16 里的那份只差 PE 头里 3 字节的链接时间戳。
 - `mkxnuimg.py` 发现 `Mu-Silicium/BootShim` 时按给定地址重新编译 BootShim，需要 clang 和 `llvm-objcopy`（macOS 上由 Homebrew 的 llvm 提供）；DTB 取 `Mu-Silicium/Resources/DTBs/annibale.dtb`。
 - 设 `PAYLOAD_CAP=0x03700000` 时编出 368 字节的严格版 shim，v17 起使用；`common/build.sh annibale` 从 `annibale.conf` 带上同一个值。不设时编出 176 字节的 shim，与 v6～v16 相同。
@@ -80,5 +81,22 @@ xnuloader 正常运行时不会回到 UEFI：`efi_main` 以 `reboot()` 结束，
 ## 5. 已知事实
 
 - 原厂 `uefi_a` 分区是 AArch64 ELF（入口 `0xa7000000`，单个 RWX LOAD 段 `0x2b3000`），里面的 FV 压缩存放、运行时解出。
-- LK 的 `fastboot boot` 偶尔返回 `Load Error`，与镜像无关，重新进入 LK 的 fastboot 后即可。`fastboot reboot fastboot` 进入的是 Android 用户态的 fastbootd，它拒绝未签名的 boot 镜像；回 LK 用 `fastboot reboot bootloader` 或 `adb reboot bootloader`。
+- LK 的 `fastboot boot` 曾返回 `Load Error`。再次尝试前要核对镜像、设备身份和两槽状态。`fastboot reboot fastboot` 进入 Android 用户态的 fastbootd，临时引导须先确认处于 LK。
 - 同平台的 REDMI K90 Pro Max（myron）有 gbl-chainload-myron，可以从 Android 引导链把自建 UEFI 载入内存。本项目没有采用这条路。
+
+## 6. W6E-2 临时引导后进入 Android（2026-12-27）
+
+K90 本轮从 A 槽的 LK 临时引导新版 loader，随后进入 B 槽 Android。现场记录保存在本地 `docs/analysis/local/w6e-safe/`。
+
+| 本地记录 | 核对结果 |
+|---|---|
+| `lk-boot-run.log` 第 1～24 行 | 引导前 `product=annibale`、`is-userspace=no`、当前槽 A、A 剩余 5 次且可引导，B 已成功启动且可引导。2220 KB 镜像传输完成，随后主机报 `Booting FAILED (usb_read failed with status e00002ed)`。 |
+| `android-gpt-state.json` | LUN 4 和 LUN 0 的 GPT 检查均通过。`boot_a` 属性字节为 `0xea`，非活动、成功位和不可引导位均已置位，重试仍为 5。`boot_b` 为 `0x7f`，活动且可引导。 |
+| `resident-verified.json` | 驻留镜像长 96 MiB，头版本 1，`os_version=0x1e0001a2`，检出 `AVBf` 和 `AVB0`，载荷与发布标识匹配。 |
+| `lk-slot-check.txt` | 返回 LK 时当前槽 B，A 的不可引导位为 `yes`，重试仍为 5。核对后经一次 `set_active a` 恢复，读回当前槽 A、重试 7、不可引导位 `no`。 |
+
+旧构建入口省略 Android 版本和补丁日期，`mkbootimg.py` 会把这两个字段都写成 0。本轮临时镜像的 `os_version` 为 0，与驻留镜像不同。切换前后 A 的重试次数均为 5，排除预算耗尽。现有记录没有 LK 对这份临时镜像的校验结果，也没有新版 loader 的启动记录，尚不能确定 LK 标记 A 不可引导的直接原因。
+
+设备已从 A 槽原有的 `v0.3.6` 驻留 loader 重新启动，恢复过程未刷写分区。本轮没有验证新版 loader 的真机槽位读数。新版的只读快照范围见[引导目标切换 SOP §1](../plan/device-boot-target-sop.md#1-先判当前身份)。
+
+两条临时引导入口现共用 [lk_image.py](../../tools/k90auto/lk_image.py)。它校验 v1 头、非零版本、内核边界和 gzip 起始标记。镜像摘要和实际引导身份由调用方另行核对。宿主用本轮源码分别生成通用和手机版 EFI，手机版封装结果的头部为 `0x1e0001a2`。旧的零版本镜像在本地被拒绝。此次只做离线封装，未用未提交版本替换设备引导程序。

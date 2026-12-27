@@ -6,10 +6,10 @@ usage: tools/k90auto/cycle.py LABEL [--baseline ROUND_DIR] [--seconds N] [--kern
 
   1. package.py with the interactive jobs and annsh (the caller's environment goes through, so
      ICON_METAL=1 and the other package switches work as they do there).
-  2. ensure_loader_idle() uses recover-loader.py to reach an enumerated, idle xnuloader with an
-     empty resident boot image, then checks that state independently.
-     When LOADER_IMAGE or CYCLE_CHECKPOINT=1 is set with ANDROID_SERIAL,
-     checkpoint() resets slot A's retry count at LK and boots the requested loader image.
+  2. recover_loader() uses recover-loader.py to reach an enumerated, idle xnuloader with an
+     empty resident boot image, then checks that state independently. LOADER_IMAGE or
+     CYCLE_CHECKPOINT=1 requests an LK checkpoint with ANDROID_SERIAL. A temporary boot
+     during recovery satisfies that request. The slot A retry budget is checked in either case.
   3. make-payload.py for kernel NAME (default KERNEL) with four cores and the current host UTC.
      round-run.py in the background; once SpringBoard reports the boot unlock, tour.py runs TOUR or --tour
      (only its first step when the GPU has already stopped). By default run-auto.py is then asked to
@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 from boot_profile import boot_options, needs_factory_wifi
+from lk_image import IMAGE_SENT
 
 HERE = Path(__file__).resolve().parent
 WORKSPACE = HERE.parents[1]
@@ -128,22 +129,28 @@ def loader_ready():
     return None
 
 
-def ensure_loader_idle():
-    """Converge a running/held xnuloader or B-slot Android session to an idle xnuloader."""
+def recover_loader():
+    """Return the recovery error, if any, and whether LK already received LOADER_IMAGE."""
     try:
         EVIDENCE.mkdir(parents=True, exist_ok=True)
         rec_dir = EVIDENCE / f"loader-recover-{time.time_ns()}"
         rec = run([sys.executable, HERE / "recover-loader.py", rec_dir], capture_output=True, text=True)
         if rec.returncode:
-            return "recover-loader.py failed; see its command records"
+            return "recover-loader.py failed; see its command records", False
         for line in rec.stdout.splitlines():
             if line.startswith("RESTARTED"):
                 print(f"recover-loader.py: {line} (records in {rec_dir})", flush=True)
-        return loader_ready()
+        problem = loader_ready()
+        return problem, problem is None and IMAGE_SENT in rec.stdout.splitlines()
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError) as error:
         EVIDENCE.mkdir(parents=True, exist_ok=True)
         (EVIDENCE / "cycle-recovery.json").write_text(json.dumps({"error": str(error)}) + "\n")
-        return str(error)
+        return str(error), False
+
+
+def ensure_loader_idle():
+    problem, _ = recover_loader()
+    return problem
 
 
 def checkpoint():
@@ -200,6 +207,20 @@ def unhealthy(run_dir):
     if len(springboards) > 1:
         return f"SpringBoard ran as {len(springboards)} processes"
     return None
+
+
+def write_render_report(round_dir, baseline):
+    report = run([sys.executable, HERE / "render-health.py", round_dir,
+                  *(["--baseline", baseline] if baseline else [])], capture_output=True, text=True)
+    if report.returncode:
+        print(f"render-health.py failed: {report.stderr[-400:]}", file=sys.stderr)
+        return False
+    (round_dir / "render-report.txt").write_text(report.stdout)
+    print(f"report: {round_dir / 'render-report.txt'}  sheet: {round_dir / 'run/tour-sheet.png'}")
+    for line in report.stdout.splitlines():
+        if line.startswith("CPU peaks: "):
+            print(line, flush=True)
+    return True
 
 
 def main():
@@ -282,11 +303,11 @@ def main():
     if args.require_wifi and not needs_factory_wifi(options):
         print("--require-wifi requires a desktop payload with pcie=10")
         return 1
-    problem = ensure_loader_idle()
+    problem, image_sent = recover_loader()
     if problem:
         print(f"loader not ready before the round: {problem}")
         return 1
-    if os.environ.get("LOADER_IMAGE") or os.environ.get("CYCLE_CHECKPOINT") == "1":
+    if not image_sent and (os.environ.get("LOADER_IMAGE") or os.environ.get("CYCLE_CHECKPOINT") == "1"):
         try:
             problem = checkpoint()
         except (OSError, subprocess.SubprocessError, RuntimeError) as error:
@@ -325,10 +346,7 @@ def main():
         else:
             print("Wi-Fi verification failed; the tour was skipped")
         if args.hold:
-            report = run([sys.executable, HERE / "render-health.py", round_dir,
-                          *(["--baseline", args.baseline] if args.baseline else [])], capture_output=True, text=True)
-            (round_dir / "render-report.txt").write_text(report.stdout)
-            print(f"report: {round_dir / 'render-report.txt'}  sheet: {round_dir / 'run/tour-sheet.png'}")
+            write_render_report(round_dir, args.baseline)
             print(f"held: tools/k90auto/respin.py {round_dir} ... (--stop ends it)", flush=True)
         elif args.teardown:
             (round_dir / "run" / "stop-request").write_text("")
@@ -341,11 +359,9 @@ def main():
             (round_dir / "run" / "leave-running").write_text("")
     rounder.wait()
 
-    if not (round_dir / "render-report.txt").exists():
-        report = run([sys.executable, HERE / "render-health.py", round_dir,
-                      *(["--baseline", args.baseline] if args.baseline else [])], capture_output=True, text=True)
-        (round_dir / "render-report.txt").write_text(report.stdout)
-        print(f"report: {round_dir / 'render-report.txt'}  sheet: {round_dir / 'run/tour-sheet.png'}")
+    # --hold keeps sampling after the first report, including later thermal windows.
+    if not write_render_report(round_dir, args.baseline):
+        passed = False
 
     # The round is over: its raw screenshots (11.6 MB each) become lossless PNGs in run/png, which
     # summary.py and visual-audit.py read as well; one round's 13 shots go from 171 MB to 46 MB in 6 s.

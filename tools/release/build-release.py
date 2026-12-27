@@ -42,7 +42,9 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 K = REPO / "hackios-xnu-kernel"
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(REPO / "tools/k90auto"))
 import localfiles  # noqa: E402
+import package_control  # noqa: E402
 from localfiles import file_sha256 as digest  # noqa: E402
 
 PACKED = K / "out/ios26-resume/bbmetal-device"
@@ -432,15 +434,30 @@ def verify_app_pack(packed, source_root, flashboot=None):
         require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
     require(packed / "root/bin/input26-service", record, "input26_sha256")
     require(packed / "root/bin/annsh", record, "annsh_sha256")
-    if record.get("settingsd_sha256") or (packed / "root/bin/annibale-settingsd").is_file():
-        require(packed / "root/bin/annibale-settingsd", record, "settingsd_sha256")
-    if record.get("control_ipa_sha256") or (packed / "root/share/AnnibaleControl.ipa").is_file():
-        require(packed / "root/share/AnnibaleControl.ipa", record, "control_ipa_sha256")
-        if "userland/src/apps/control_app_main.m" in record["sources"]:
-            for rel in ("userland/com.annibale.settingsd.plist", "userland/src/apps/annibale_settingsd.c",
-                        "userland/src/apps/annibale_builtin_app.c", "userland/src/apps/control_app_main.m",
-                        "userland/src/apps/control_app.plist"):
-                require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
+    # The app, daemon and importer are built together. A stale pack can lack all three.
+    userland = source_root / "hackios-xnu-userland"
+    control_ipa = packed / "root" / package_control.IPA_PATH.lstrip("/")
+    control_files = {
+        "package_control_sha256": source_root / "tools/k90auto/package_control.py",
+        "settingsd_sha256": packed / "root/bin" / package_control.DAEMON_TARGET,
+        "bootstrap_sha256": packed / "root/bin" / package_control.IMPORTER,
+        "control_ipa_sha256": control_ipa,
+    }
+    if (any(key in record or path.is_file() for key, path in control_files.items()) or
+            any(rel in record["sources"] or (userland / rel).is_file() for rel in package_control.SOURCES)):
+        for key, path in control_files.items():
+            require(path, record, key)
+        for rel in package_control.SOURCES:
+            require(userland / rel, record["sources"], rel)
+        try:
+            with zipfile.ZipFile(control_ipa) as archive:
+                for name in ("packages.json", "NOTICE.txt"):
+                    rel = f"userland/src/bootstrap/{name}"
+                    resource = archive.read(f"Payload/AnnibaleControl.app/{name}")
+                    if localfiles.sha256(resource) != record["sources"][rel]:
+                        raise SystemExit(f"{control_ipa}: bundled {name} differs from {rel}; {rebuild}")
+        except (KeyError, OSError, zipfile.BadZipFile) as exc:
+            raise SystemExit(f"{control_ipa}: cannot read bundled resources: {exc}; {rebuild}") from exc
     if (packed / "root/lib/VideoEncoders/H264H7.videoencoder").is_file():
         for rel in ("userland/src/inject/h264h7_plugin.c", "userland/src/inject/videotoolbox_avc.mm"):
             require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
