@@ -7,10 +7,12 @@ import sys
 JOB = "com.annibale.settingsd.plist"
 DAEMON_TARGET = "annibale-settingsd"
 APP_TARGET = "annibale_control"
+TWEAKS_TARGET = "libannibale-tweaks.dylib"
 IPA_PATH = "/share/AnnibaleControl.ipa"
 IMPORTER = "annibale-bootstrap"
 IMPORTER_PATH = "/bin/" + IMPORTER
-IPA_PATHS = {"/share", IPA_PATH, IMPORTER_PATH}
+TWEAKS_PATH = "/lib/" + TWEAKS_TARGET
+IPA_PATHS = {"/share", IPA_PATH, IMPORTER_PATH, TWEAKS_PATH}
 
 SOURCES = [
     "userland/control_ipa.py",
@@ -26,9 +28,12 @@ SOURCES = [
     "userland/src/apps/annibale_safemode.h",
     "userland/src/apps/annibale_directory.inc",
     "userland/src/apps/annibale_safemode.c",
+    "userland/src/apps/annibale_jb_daemons.h",
+    "userland/src/apps/annibale_jb_daemons.c",
     "userland/src/apps/annibale_settingsd_ext.inc",
     "userland/src/apps/annibale_settingsd_packages.inc",
     "userland/src/apps/annibale_settingsd.c",
+    "userland/src/inject/inject_tweaks.c",
     "userland/src/apps/annibale_fod_render.h",
     "userland/src/apps/control_app_client.h",
     "userland/src/apps/control_app_client.m",
@@ -54,21 +59,25 @@ def build_control_ipa(src_root: Path, obj_dir: Path, out_dir: Path) -> tuple[Pat
     with (out_dir / f"{IMPORTER}.build.log").open("w") as log:
         subprocess.run(["sh", str(build), str(out_dir / IMPORTER)], check=True,
                        stdout=log, stderr=log, cwd=src_root)
-    cmd = [
-        sys.executable,
-        str(src_root / "userland/compile_targets.py"),
-        "--obj-dir", str(obj_dir),
-        "--target", APP_TARGET,
-    ]
-    with (out_dir / f"{APP_TARGET}.build.log").open("w") as log:
-        subprocess.run(cmd, stdout=log, stderr=log, check=True, cwd=src_root)
+    for target in (APP_TARGET, TWEAKS_TARGET):
+        tcmd = [
+            sys.executable,
+            str(src_root / "userland/compile_targets.py"),
+            "--obj-dir", str(obj_dir),
+            "--target", target,
+        ]
+        with (out_dir / f"{target}.build.log").open("w") as log:
+            subprocess.run(tcmd, stdout=log, stderr=log, check=True, cwd=src_root)
+        if target == APP_TARGET:
+            cmd = tcmd
+    shutil.copy2(obj_dir / TWEAKS_TARGET, out_dir / TWEAKS_TARGET)
     subprocess.run([sys.executable, str(src_root / "userland/control_ipa.py"), str(obj_dir), str(out_dir)],
                    check=True, cwd=src_root)
     return out_dir / "AnnibaleControl.ipa", cmd
 
 
 def stage_control_ipa(control_ipa: Path, dest: Path) -> Path:
-    """Stage AnnibaleControl.ipa into root/share/AnnibaleControl.ipa for boot auto-install."""
+    """Stage AnnibaleControl.ipa, annibale-bootstrap, and libannibale-tweaks.dylib."""
     share = dest / "share"
     share.mkdir(parents=True, exist_ok=True)
     target = share / "AnnibaleControl.ipa"
@@ -78,4 +87,8 @@ def stage_control_ipa(control_ipa: Path, dest: Path) -> Path:
     bindir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(control_ipa.parent / IMPORTER, bindir / IMPORTER)
     (bindir / IMPORTER).chmod(0o755)
+    libdir = dest / "lib"
+    libdir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(control_ipa.parent / TWEAKS_TARGET, libdir / TWEAKS_TARGET)
+    (libdir / TWEAKS_TARGET).chmod(0o755)
     return target

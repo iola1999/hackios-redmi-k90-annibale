@@ -120,6 +120,9 @@ def main() -> int:
                 assert (importer.stat().st_mode & 0o777) == 0o755
                 subprocess.run(["/usr/bin/codesign", "--verify", str(importer)], check=True)
                 assert str(Path.home()).encode() not in importer.read_bytes()
+                tweaks_lib = tmpdir / "staged-root/lib" / package_control.TWEAKS_TARGET
+                assert tweaks_lib.is_file() and (tweaks_lib.stat().st_mode & 0o777) == 0o755
+                subprocess.run(["/usr/bin/codesign", "--verify", str(tweaks_lib)], check=True)
                 # Cross-check the freshly built arm64e AnnibaleControl.ipa passes ipa-preflight.py
                 subprocess.run(
                     [sys.executable, str(ROOT / "tools/ipa-preflight.py"), str(ipa_path)],

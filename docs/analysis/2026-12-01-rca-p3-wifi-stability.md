@@ -273,3 +273,18 @@ W12 在宿主复现了关联请求交叠时丢失回连目标的问题。用 A �
 [扫描与关联回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-scan-queue.py)在 ASan 和 UBSan 下成功，六项变异均被检出。自动回连期间手选其他网络时，旧请求取消，新请求成功后只上报一次 `POWER(1)`，只保存手选网络。[重试回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-join-retry.py)九项成功。用修订前的站点源码运行这两份新夹具，分别在自动回连被接替和等待期间改选网络时触发断言。
 
 W8-3 的真机数据只覆盖 §18.5。W12 仍需在设置中复测自动回连期间手选网络、关联中离开、关闭和快速重开。逐次核对关联完成、链路与电源通知、设置页状态、实际关联目标和联网结果。[Apple80211 事件](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_apple80211.c)不带关联事务号，宿主只能核对站点侧通知。原反馈中重开后搜不到网络的原因仍待现场确认。
+
+### 18.7 排队关联取消、扫描中途硬件中止与息屏唤醒收敛（W13，#40-7 / #54）
+
+在 W12 复核基础上，W13 离线排查确认了两处仍会阻塞设置页 Wi-Fi 关开与关联收敛的缺口，以及三处息屏待机期间未对齐 1000 ms 长节拍的内核定时唤醒：
+
+- **排队中的手动关联被取消时缺少完成事件**：[站点线程](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_sta.c)的 `sta_cancel_join_locked()` 原先清空 `asked_join` 时不通知 Apple80211 侧。手动发起的 `set 20 (ASSOCIATE)` 尚未出队即遭遇关闭 Wi-Fi、离开网络或被下一笔手动关联顶替时，`join_result` 保持 `0xffff`，阻塞 `IO80211._performAssociation`。本次区分手动请求（`asked_join_user`）与内部自动回连，在锁内累计 `cancelled_joins`，由 `sta_runs()` 统一上报 `ANNIBALE_STA_JOIN_DONE(ECANCELED)`；自动回连被取消时不发送多余事件，上电失败沿用原错误码上报。
+- **扫描中途关闭 Wi-Fi 需等待固件自然结束**：§18.5 实测扫描中关闭 Wi-Fi 后固件耗时 1,396 ms 才返回，期间 [mac80211 兼容层](../../hackios-xnu-kernel/wifi/lx/src/lx_80211.c)的 `lx_scan()` 在 100 ms 轮询循环内一直阻塞 `sta_runs()`。本次在 `annibale_sta.c` 新增无锁原子取消标志 `lx_os_scan_cancelled()`（由 `annibale_sta_ask_power(false)` 置位、出队新扫描时清零），`lx_scan()` 仅对站端扫描（`what != NULL`）在 100 ms 内提前跳出循环，在 `hw->wiphy->mtx` 下调用既有 `cancel_hw_scan()` 中止固件扫描，跳过 `lx_country_follow()` 并返回 `ECANCELED`，不影响内部关联扫描（`what == NULL`）。
+- **息屏待机定时唤醒收敛（#54）**：将三处静默息屏下的内核定时等待并入 1000 ms 长节拍，合计减少约 7,200 次/小时未对齐唤醒：
+  - [Wi-Fi 收发桥接](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_lx.c)的 `lx_os_irq_sleep()` 在息屏且等待不低于 1 秒时改用 `annibale_rest_deadline()`，对齐 1 s LPI 监控。
+  - [MHI IPCR 线程](../../hackios-xnu-kernel/xnu/files/bsd/dev/mhi/mhi_pcie_fw.c)将 `IPCR_OFF_MS` 由 500 ms 调至 1000 ms，活跃期仍保持 200 次 × 10 ms 快速探测以承接约 100 ms 的 `M0->M1->M2` 转换。
+  - [网络链路层](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_net.c)的 `net_thread` 60 s 等待改用 `annibale_rest_deadline(60000, 60000)`。
+
+宿主回归在 ASan 与 UBSan 下全部成功，包括[扫描与关联回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-scan-queue.py)（8 项变异）、[LPI 回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-lpi.py)和[发送对齐与扫描中止回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-tx-align.py)（3 项变异），连同其余 28 项无线、MHI 与蓝牙测试合计 31 项。涉及的 4 个 XNU 12377 `arm64` 编译单元与 `lx_80211.c`（`arm64-apple-ios16.5`）语法检查均为 `rc=0`。
+
+因改动涉及 `wifi/lx/src/lx_80211.c` 与 `annibale_lx.h`，真机打包前须先运行 `hackios-xnu-kernel/tools/mk-ath12k.sh` 重建 `ath12k.o`。真机验收需在设置页覆盖扫描中关开与关联中切网，并在息屏静置期间复核唤醒计数。

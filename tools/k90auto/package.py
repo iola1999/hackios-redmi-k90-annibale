@@ -1000,6 +1000,7 @@ def main():
                           ("/bin/video_encode_test", encode_test), ("/lib/libannibalemetal.dylib", driver),
                           ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd), ("/bin/annibale-settingsd", settingsd), (package_control.IPA_PATH, control_ipa),
                           (package_control.IMPORTER_PATH, OUT / package_control.IMPORTER),
+                          (package_control.TWEAKS_PATH, OUT / package_control.TWEAKS_TARGET),
                           ("/lib/libannibale-app.dylib", app), ("/lib/libannibale-media.dylib", media),
                           *([("/lib/libBKDM1.dylib", bkdm1), ("/bin/fptool", fptool)] if package_touchid.ENABLED else ()),
                           *([("/lib/libannibale-mescal.dylib", mescal)] if MESCAL else ())):
