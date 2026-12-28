@@ -3,6 +3,10 @@
 import json, os, re, subprocess, sys, time
 from pathlib import Path
 from lk_image import IMAGE_SENT, validate_loader_image
+try:
+    import usbmux
+except ImportError:
+    usbmux = None
 
 # The only argument is a new directory, and every run sends device commands: an option is refused here
 # before it becomes a directory name and a running kernel gets `oem stop'.
@@ -208,6 +212,34 @@ def converge_runtime():
         # oem recovery must land inside the loader's boot-menu window, which the host sees near its end.
         time.sleep(0.05)
     raise AssertionError("loader did not enumerate after runtime reset")
+def converge_usbmux(dev):
+    started = time.monotonic()
+    try:
+        usbmux.K90SideChannelClient(device=dev).return_loader()
+        rc, out = 0, f"RETURN_LOADER acked (serial={dev.serial})"
+    except Exception as exc:
+        rc, out = 1, str(exc)
+    item = {"argv": ["usbmux", "return_loader", dev.serial], "rc": rc, "output": out,
+            "at": started, "seconds": time.monotonic() - started}
+    records.append(item)
+    (base / "commands.json").write_text(json.dumps(records, indent=2) + "\n")
+    assert rc == 0, item
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        found = fastboots()
+        assert found.count("xnuloader") <= 1, "duplicate loader enumeration after usbmux return"
+        if "xnuloader" in found:
+            assert found == ["xnuloader"], "ambiguous loader enumeration after usbmux return"
+            call(["fastboot", "-s", "xnuloader", "oem", "recovery"])
+            if loader_image:
+                assert configured, "usbmux recovery with LOADER_IMAGE requires ANDROID_SERIAL"
+                call(["fastboot", "-s", "xnuloader", "reboot-bootloader"])
+                return native_to_loader()
+            return idle()
+        time.sleep(0.05)
+    raise AssertionError("loader did not enumerate within 60 seconds after usbmux RETURN_LOADER")
+
+
 configured=os.environ.get("ANDROID_SERIAL")
 assert not configured or (configured!="xnuloader" and not any(c.isspace() for c in configured)),"invalid ANDROID_SERIAL"
 found=fastboots()
@@ -217,6 +249,13 @@ if "xnuloader" in found:
     build=converge_runtime()
     if restarted:print(RESTARTED)
     print("loader Fastboot idle and empty RAM verified (%s)"%build);sys.exit(0)
+if not found and usbmux is not None and os.environ.get("K90_TRANSPORT", "auto").strip().lower() != "fastboot":
+    mux_dev = usbmux.discover(timeout=1.5)
+    if mux_dev is not None:
+        build = converge_usbmux(mux_dev)
+        if restarted: print(RESTARTED)
+        print("loader Fastboot idle and empty RAM verified via usbmux (%s)" % build)
+        sys.exit(0)
 build=native_to_loader(True)
 if restarted:print(RESTARTED)
 print("identified native boot to idle loader; %s"%build)

@@ -267,6 +267,7 @@ display_activity = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebu
 display_autorefresh_probe = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
 dpa_probe = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_dataplane_probe.c" }
 env = { type = "STRING", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
+fastboot_next = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_nvram.inc" }
 fb_color_matrix = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
 fb_frameinfo = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
 fb_frameinfo_hold = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
@@ -283,6 +284,7 @@ fb_pcc = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctl
 fb_pcc_probe = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
 fb_relbuf = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
 fb_relbuf_phase = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
+fb_snapshot = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSnapshot.inc" }
 fb_still = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniFramebufferSysctls.inc" }
 fp_lock_target = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_fp.c" }
 fp_log = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_fp_hw.inc" }
@@ -306,6 +308,7 @@ ipa_status = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_ipa_
 launch_boost = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq_launch.inc" }
 launch_boost_ms = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq_launch.inc" }
 launch_boost_state = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_cpufreq_launch.inc" }
+live_log = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_threads.c" }
 llcc = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_llcc.c" }
 mmio = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_mmio.c" }
 mmio_at = { type = "UINT", source = "xnu/files/bsd/dev/annibale/annibale_mmio.c" }
@@ -384,6 +387,7 @@ ufs_write_refused = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/anniba
 ufs_writes = { type = "QUAD", source = "xnu/files/bsd/dev/annibale/annibale_ufs.c" }
 usbc_state = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_usbc_switch_sysctl.inc" }
 usbc_switch_probe = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_usbc_switch_sysctl.inc" }
+usbmux_peer_verify = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_usbmux_guard.inc" }
 wifi_awdl_listen = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_sta.c" }
 wifi_card = { type = "PROC", source = "xnu/files/bsd/dev/mhi/mhi_pcie_sleep.inc" }
 wifi_card_sleep = { type = "PROC", source = "xnu/files/bsd/dev/mhi/mhi_pcie_sleep.inc" }

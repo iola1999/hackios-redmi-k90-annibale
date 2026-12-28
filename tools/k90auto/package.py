@@ -205,6 +205,7 @@ JOBS_SOURCE_GIVEN = "JOBS_SOURCE" in os.environ
 JOB = "LaunchDaemons/com.apple.backboardd.plist"
 CACHE_KEY = "/System/Library/LaunchDaemons/com.apple.backboardd.plist"
 ORIENTD_JOB = "com.annibale.orientd.plist"
+REMOTED_JOB = "com.annibale.remoted.plist"
 # iconservicesagent renders the icons applications ask IconServices for. Without a Metal device it
 # renders them in software, and IconRendering then refuses to serialize every one of them
 # ("TextureIOError.usingSoftwareRenderer", 230 times in the ffma1 round): the General page of
@@ -250,12 +251,12 @@ EXTRA_JOBS = ["com.apple.chronod.plist", "com.apple.PosterBoard.plist",
               "com.apple.biomed.plist", "com.apple.ReportCrash.plist", "com.apple.linkd.plist",
               "com.apple.contextstored.plist", "com.apple.dasd.plist",
               "com.apple.appprotectiond.plist",
-              *([package_touchid.JOB] if package_touchid.ENABLED else []), ORIENTD_JOB, package_control.JOB, package_video.JPEGD_JOB]
+              *([package_touchid.JOB] if package_touchid.ENABLED else []), ORIENTD_JOB, package_control.JOB, package_video.JPEGD_JOB, REMOTED_JOB]
 # Keep Apple's on-demand MachService/ExceptionServer triggers without forcing RunAtLoad (biomed,
 # ReportCrash, linkd, contextstored, dasd, appprotectiond, biometrickitd.mesa); com.apple.biomesyncd is omitted.
 ON_DEMAND_JOBS = {"com.apple.biomed.plist", "com.apple.ReportCrash.plist", "com.apple.linkd.plist",
                   "com.apple.contextstored.plist", "com.apple.dasd.plist",
-                  "com.apple.appprotectiond.plist", package_touchid.JOB}
+                  "com.apple.appprotectiond.plist", package_touchid.JOB, REMOTED_JOB}
 # installd's stock plist specifies _installd, which is absent in the boot skeleton; run as root so
 # LaunchServices and pluginkit can resolve application and widget extension records.
 JOB_USERS = {"com.apple.mobile.installd.plist": "root"}
@@ -686,8 +687,8 @@ def main():
     reflection_test = OUT / "metal_reflection_test"
     app = OUT / "libannibale-app.dylib"
     input26 = OUT / "input26-obj/input26-service"
-    annsh, orientd, settingsd, jpegd = (input26.with_name("annsh"), input26.with_name("orientd"),
-                                        input26.with_name("annibale-settingsd"), input26.with_name(package_video.JPEGD_TARGET))
+    annsh, orientd, settingsd, jpegd, remoted = (input26.with_name("annsh"), input26.with_name("orientd"),
+                                        input26.with_name("annibale-settingsd"), input26.with_name(package_video.JPEGD_TARGET), input26.with_name("annibale-remoted"))
     package_video.assert_jpeg_header_parity(SRC_ROOT, USERLAND_DIR if USERLAND_DIR.is_dir() else SRC_ROOT)
     assert air.is_file(), (f"{air} is missing; tools/k90auto/build-air.py writes it and signs it, "
                            "and ninja alone does not")
@@ -729,7 +730,7 @@ def main():
                 "metal_reflection_test": build(REFLECTION_TEST_SOURCES, "", REFLECTION_TEST_FLAGS, reflection_test, dynamic=False),
                 "app": build(APP_SOURCES, "/annibale/lib/libannibale-app.dylib", APP_FLAGS, app)}
     encode_test = input26.with_name("video_encode_test")
-    for target, binary in (("input26", input26), ("annsh", annsh), ("orientd", orientd), ("settingsd", settingsd), ("jpegd", jpegd), ("video_encode_test", encode_test)):
+    for target, binary in (("input26", input26), ("annsh", annsh), ("orientd", orientd), ("settingsd", settingsd), ("jpegd", jpegd), ("remoted", remoted), ("video_encode_test", encode_test)):
         commands[target] = [sys.executable, str(SRC_ROOT / "userland/compile_targets.py"),
                             "--obj-dir", str(binary.parent), "--target", binary.name]
         with (OUT / f"{target}.build.log").open("w") as log:
@@ -785,7 +786,7 @@ def main():
                             "userland/src/inject/sb_metal_registration_sequence.inc",
                             "userland/src/inject/sb_metal_compression_policy.inc",
                             *package_video.MEDIA_INPUTS,
-                            "userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/apps/orientd.c", "userland/com.annibale.orientd.plist", *package_control.SOURCES, *package_video.JPEGD_INPUTS, "userland/src/tests/video_encode_test.m",
+                            "userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/apps/orientd.c", "userland/com.annibale.orientd.plist", "userland/src/apps/annibale_remoted.c", "userland/src/apps/annibale_remoted_proto.h", "userland/com.annibale.remoted.plist", *package_control.SOURCES, *package_video.JPEGD_INPUTS, "userland/src/tests/video_encode_test.m",
                             "userland/src/services/input26_service.c",
                             "userland/src/services/annibale_input.h", "userland/src/services/input26_touch.inc",
                             "userland/src/services/input26_ext_hid.c", "userland/src/services/input26_ext_hid.h",
@@ -907,7 +908,7 @@ def main():
         raise SystemExit("rebuild userland/root without AV_TEST=1 to remove the test movie")
     shutil.copy2(reflection_test, dest / "bin/metal_reflection_test")
     shutil.copy2(app, dest / "lib/libannibale-app.dylib")
-    for binary in (input26, annsh, orientd, settingsd, jpegd, encode_test):
+    for binary in (input26, annsh, orientd, settingsd, jpegd, remoted, encode_test):
         shutil.copy2(binary, dest / "bin" / binary.name)
     assert sha(dest / "lib/libannibale.dylib") == sha(userland), \
         "libannibale.dylib in the image is not the one this pack built"
@@ -1002,7 +1003,7 @@ def main():
     # Verify bytes from the finished image, including the control app's package importer.
     for name, product in (("/lib/libannibale.dylib", userland), ("/lib/libannibale-vt.dylib", vt), (package_video.H264H7_PATH, h264h7),
                           ("/bin/video_encode_test", encode_test), ("/lib/libannibalemetal.dylib", driver),
-                          ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd), ("/bin/annibale-settingsd", settingsd), ("/bin/annibale-jpegd", jpegd), (package_control.IPA_PATH, control_ipa),
+                          ("/bin/input26-service", input26), ("/bin/annsh", annsh), ("/bin/orientd", orientd), ("/bin/annibale-settingsd", settingsd), ("/bin/annibale-jpegd", jpegd), ("/bin/annibale-remoted", remoted), (package_control.IPA_PATH, control_ipa),
                           (package_control.IMPORTER_PATH, OUT / package_control.IMPORTER),
                           (package_control.TWEAKS_PATH, OUT / package_control.TWEAKS_TARGET),
                           ("/lib/libannibale-app.dylib", app), ("/lib/libannibale-media.dylib", media),
@@ -1011,7 +1012,7 @@ def main():
         assert after[name]["sha256"] == sha(product), \
             f"{name} in root.apfs is not what this pack built"
     added = (added_job_paths(before)
-             | ({"/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/annibale-jpegd", "/bin/video_encode_test"} - set(before)) | ({"/bin/lsprobe"} if PROBE and "/bin/lsprobe" not in before else set())
+             | ({"/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/annibale-jpegd", "/bin/annibale-remoted", "/bin/video_encode_test"} - set(before)) | ({"/bin/lsprobe"} if PROBE and "/bin/lsprobe" not in before else set())
              | (package_control.IPA_PATHS - set(before))
              | ({"/bin/bluetool", "/bin/bluetoothd"} - set(before) if BLUETOOTH else set()) | ({"/lib/CommCenter"} - set(before) if BB_PATCH_COMM_CENTER else set())
              | ({"/lib/libBKDM1.dylib", "/bin/fptool"} - set(before) if package_touchid.ENABLED else set())
@@ -1040,7 +1041,7 @@ def main():
                 "/lib/AnnibaleMetal.bundle/AnnibaleMetal",
                 "/lib/libannibaleair.dylib", "/lib/libannibale.dylib", "/lib/libannibale-sb26.dylib",
                 "/lib/libannibale-media.dylib", "/lib/libannibale-vt.dylib", *package_video.H264H7_PATHS, "/lib/libannibale-app.dylib",
-                "/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/annibale-jpegd", "/bin/video_encode_test", "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
+                "/bin/input26-service", "/bin/annsh", "/bin/orientd", "/bin/annibale-settingsd", "/bin/annibale-jpegd", "/bin/annibale-remoted", "/bin/video_encode_test", "/bin/video_decode_test", "/bin/video_player_test", "/bin/video_combined_test",
                 "/bin/metal_reflection_test", *package_control.IPA_PATHS, *(["/share/av-test-4s.mp4"] if test_media else []),
                 *("/lib/" + p.filename for p in LOG_PROBES),
                 *(["/lib", "/lib/libannibale-ax.dylib"] if AX_PROCESSES else []), *(["/lib", "/lib/libannibale-statusbar.dylib"] if STATUSBAR_PROCESSES else []),
@@ -1095,8 +1096,9 @@ def main():
             continue
         extra = plistlib.loads(bodies["/LaunchDaemons/" + name])
         if name in ON_DEMAND_JOBS:
-            assert "RunAtLoad" not in extra and extra["EnablePressuredExit"] is (name != package_touchid.JOB), name
-            assert extra["MachServices"], name
+            assert "RunAtLoad" not in extra and extra.get("EnablePressuredExit", False) is (name not in (package_touchid.JOB, REMOTED_JOB)), name
+            assert extra.get("MachServices") or extra.get("Sockets"), name
+            assert cache["LaunchDaemons"][cache_key(name)] == extra, name
             continue
         assert extra["KeepAlive"] is (name in (ORIENTD_JOB, package_control.JOB)), name
         if name in LATE_JOBS:
@@ -1142,7 +1144,7 @@ def main():
         "input26_sha256": after["/bin/input26-service"]["sha256"],
         "bootstrap_sha256": after[package_control.IMPORTER_PATH]["sha256"],
         "tweaks_dylib_sha256": after[package_control.TWEAKS_PATH]["sha256"],
-        "annsh_sha256": after["/bin/annsh"]["sha256"], "orientd_sha256": after["/bin/orientd"]["sha256"], "settingsd_sha256": after["/bin/annibale-settingsd"]["sha256"], "jpegd_sha256": after["/bin/annibale-jpegd"]["sha256"], "control_ipa_sha256": sha(control_ipa),
+        "annsh_sha256": after["/bin/annsh"]["sha256"], "orientd_sha256": after["/bin/orientd"]["sha256"], "settingsd_sha256": after["/bin/annibale-settingsd"]["sha256"], "jpegd_sha256": after["/bin/annibale-jpegd"]["sha256"], "remoted_sha256": after["/bin/annibale-remoted"]["sha256"], "control_ipa_sha256": sha(control_ipa),
         "inject_conf_sha256": after["/etc/inject.conf"]["sha256"],
         "jobs_sha256": hashlib.sha256(jobs).hexdigest(), "probe": PROBE,
         "skeleton_appended": appended, "jobs_dropped": sorted(JOBS_DROP), "job_env": [f"{n}:{k}={v}" for n, k, v in JOB_ENV],

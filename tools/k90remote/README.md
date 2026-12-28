@@ -1,6 +1,6 @@
 # K90Remote — K90 远控小窗
 
-一个 macOS SwiftUI 应用，给正在跑 iOS 的 K90 开一面可点击的镜像窗口：画面走 loader 的 fastboot 扫描输出（`oem screenshot` + `get_staged`，与 `tools/k90auto/shotraw.py` 同路径），输入与命令走 `oem sh` 调设备上的 `annsh`／`anntouch`（与 `tools/k90auto/rsh.py` 直连模式同路径，含 `oem log` + `get_staged` 回读输出）。整机一条 USB 通道由应用内一条任务链串行复用，帧率约 0.7 帧/秒，够点按操作，不看动画。
+一个 macOS SwiftUI 应用，给正在跑 iOS 的 K90 开一面可点击的镜像窗口，支持 `Fastboot` 与 `原生 USB (usbmux)` 自动双通道切换：Fastboot 模式下画面走 loader 的扫描输出（`oem screenshot` + `get_staged`）、输入与命令走 `oem sh` 调设备上的 `annsh`／`anntouch`；启用原生 USB 模式（`annibale_usb=1`）时自动经 macOS `/var/run/usbmuxd` 连接设备侧按需守护进程 `annibale-remoted`（`K90M` v1 协议），支持 `zlib` 压缩截屏、命令执行、文件传输与一键退回引导器，无需额外安装 `iproxy`。整机一条 USB 通道由应用内一条任务链串行复用，够点按操作，不看动画。
 
 ## 1. 构建与启动
 
@@ -13,7 +13,7 @@ open /Applications/K90Remote.app
 
 构建末尾用 rsync --delete 把 bundle 同步进 `/Applications/K90Remote.app` 替换旧版，并强制 `lsregister -f` 重新注册——LaunchServices 按注册缓存图标，早期无图标版本留下的空白缓存不刷新不会消失。只确认能否编译、不替换已安装的应用时，在 `tools/k90remote/` 下执行 `swift build -c release`，产物留在 `.build/release/`。
 
-SwiftPM 包在 `tools/k90remote/`：`Package.swift` + `Sources/K90Remote/`（`Fastboot.swift` 通道、`Scanout.swift` 解码、`RemoteModel.swift` 模型、`PadView.swift` 触屏、`WindowAspect.swift` 窗口比例、`ContentView.swift` 界面、`K90RemoteApp.swift` 入口）。子进程调用用官方 [swift-subprocess](https://github.com/swiftlang/swift-subprocess)（1.0.3），`FilePath` 来自 macOS SDK 的 System 框架。
+SwiftPM 包在 `tools/k90remote/`：`Package.swift` + `Sources/K90Remote/`（`Transport.swift` 通道抽象、`Fastboot.swift` Fastboot 通道、`Usbmux.swift` 原生 USB `usbmux` 通道、`Scanout.swift` 解码、`RemoteModel.swift` 模型、`PadView.swift` 触屏、`WindowAspect.swift` 窗口比例、`ContentView.swift` 界面、`K90RemoteApp.swift` 入口）及 `Tests/K90RemoteTests/`。子进程调用用官方 [swift-subprocess](https://github.com/swiftlang/swift-subprocess)（1.0.3），`FilePath` 来自 macOS SDK 的 System 框架。
 
 fastboot 解析顺序：`FASTBOOT` 环境变量 → `ANDROID_HOME`／`ANDROID_SDK_ROOT` 的 `platform-tools/fastboot` → 登录 shell 的 `command -v fastboot`（5 秒超时）→ homebrew 与 Android Studio 默认 SDK 位置。双击启动的 .app 拿不到终端的 PATH，通常靠登录 shell 这一步找到 fastboot。
 
@@ -28,13 +28,13 @@ fastboot 解析顺序：`FASTBOOT` 环境变量 → `ANDROID_HOME`／`ANDROID_SD
 
 窗口比例跟随设备方向（检测原理见第 6 节）。翻转时画面旋转与窗口变形在同一个 60 fps 时钟下同步推进：角度做 cubic 缓动，宽高比按对数插值（中点恰好过正方形），旋转中段画面按 cover 放大裁边，0.42 秒完成。翻转时窗口面积不变、宽度不超出屏幕。
 
-应用只有一个窗口，关闭窗口即退出；退出时任务链停止，仍在运行的 fastboot 子进程收到 SIGTERM。应用失焦或窗口被完全遮挡时轮询间隔放大 6 倍（下限 9 秒），回到前台恢复。
+应用只有一个窗口，关闭窗口即退出；退出时任务链停止并立即关闭 `usbmux` 连接，仍在运行的 fastboot 子进程收到 SIGTERM。应用失焦或窗口被完全遮挡时，Fastboot 模式将轮询间隔放大 6 倍（下限 9 秒），原生 USB 模式直接暂停自动轮询并主动断开空闲连接（暂停刷新或自动停止时同样立即断连），配合设备侧 `annibale-remoted` 2 秒空闲退出机制实现零额外待机功耗，回到前台即自动恢复。
 
 控件全在原生工具栏里。窗口窄（手机比例），只有高频操作直放按钮，其余收进菜单：
 
 - 左侧直放：解锁上滑、回桌面（`button home`）、横竖屏切换（手动翻转画面，下一次方向探测的结果会覆盖它）。
 - 「手势」菜单：多任务（上滑停住）、通知中心、控制中心（取值与 `cycle.py` 巡屏一致）。
-- 「设备」菜单：`com.annibale.unlock` 通知解锁、锁屏、音量±、存截图（PNG 保存面板）、截一帧。
+- 「设备」菜单：`com.annibale.unlock` 通知解锁、锁屏、音量±、存截图（PNG 保存面板）、截一帧、返回引导器 (Fastboot)（在原生 USB 模式下向设备发送 `RETURN_LOADER` 写入 `ANNFAST1` 并重启回 `xnuloader` Fastboot 空闲态，不清除用户的 `annibale_usb=1` 偏好）。
 - 暂停／恢复按钮：暂停自动刷新，状态存进 `UserDefaults`，下次启动保持。自动刷新自行停止后（第 4 节）也用它恢复。暂停或停止期间画面顶部显示原因，手动操作仍可使用。
 - 终端按钮打开命令台弹窗：输一条 annsh 命令（≤119 字节单行，如 `ls /private/var/mobile`、`/annibale/bin/trollstorehelper list`）回车或点执行，输出从 loader 日志回读进深色回滚框，末行是 `exit 状态 耗时`。最长等 45 s，超时则列出已收到的输出并注明命令没有结束或没有开始。弹窗里还有刷新间隔步进和单行状态，全部固定尺寸，输出到达不会推挤布局。
 - 末尾圆点是健康指示：绿 = 正常，红 = 最近一次截图或命令出错，黄 = 只有方向探测出错。悬停显示当前状态，以及截图、命令、方向探测三类错误各自的最新一条。旁边的 spinner 常驻占位，忙时才显形，不会顶动其它图标。

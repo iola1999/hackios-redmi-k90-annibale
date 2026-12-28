@@ -11,7 +11,11 @@ import Foundation
 import Subprocess
 import System
 
-final class Fastboot: Sendable {
+final class Fastboot: DeviceTransport, Sendable {
+    let kind: TransportKind = .fastboot
+    let maxCommandBytes: Int? = 119
+    let needsMailboxSpacing: Bool = true
+    let supportsReturnToLoader: Bool = false
     enum Failure: Error, CustomStringConvertible {
         case failed(String)
         case timedOut(String)
@@ -143,6 +147,35 @@ final class Fastboot: Sendable {
             $0.split(whereSeparator: \.isWhitespace).first == Substring(Self.serial)
         }
     }
+
+    func isAvailable() async throws -> Bool {
+        try await listed()
+    }
+
+    func isKernelRunning() async -> Bool {
+        guard let reply = try? await run(["getvar", "result"], timeout: .seconds(8)) else {
+            return true
+        }
+        return reply.contains("result: running")
+    }
+
+    func pushFile(_ data: Data, to remotePath: String, mode: UInt32) async throws {
+        _ = mode
+        let dir = (remotePath as NSString).deletingLastPathComponent
+        try await pushInbox(data)
+        for line in ["mkdir -p \(dir)", "pull \(remotePath)"] {
+            let reply = try await command(line)
+            guard reply.status == 0 else {
+                throw Failure.failed("\(line): exit \(reply.status) \(reply.lines.joined(separator: " "))")
+            }
+        }
+    }
+
+    func returnToLoader() async throws {
+        throw Failure.failed("当前已在 Fastboot 通道")
+    }
+
+    func closeIdle() async {}
 
     /// The exclusive tools/k90auto script running now, if any. Only Python
     /// command lines count, so an editor open on a script does not.

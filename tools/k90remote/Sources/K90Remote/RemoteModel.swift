@@ -33,15 +33,39 @@ final class RemoteModel: ObservableObject {
     @Published var autoRefresh = UserDefaults.standard.object(forKey: "autoRefresh") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(autoRefresh, forKey: "autoRefresh")
+            if !autoRefresh { Task { await self.mux.closeIdle() } }
             refreshTimer()
         }
     }
     /// Why automatic refresh stopped by itself; it stays off until resume().
-    @Published var halted: String? { didSet { refreshTimer() } }
+    @Published var halted: String? {
+        didSet {
+            if halted != nil { Task { await self.mux.closeIdle() } }
+            refreshTimer()
+        }
+    }
     @Published var interval = 1.5 { didSet { refreshTimer() } }
     /// The app is inactive or its window is occluded: polling slows to a
-    /// fraction so the device and USB channel are not hammered unseen.
-    @Published var backgrounded = false { didSet { refreshTimer() } }
+    /// fraction on Fastboot, and pauses completely on Native USB so K90 sleeps
+    /// with zero background wakeups.
+    @Published var backgrounded = false {
+        didSet {
+            if backgrounded {
+                Task { await self.mux.closeIdle() }
+                refreshTimer()
+            } else {
+                refreshTimer()
+                if oldValue && autoRefresh && halted == nil && !stopped {
+                    requestFrame()
+                }
+            }
+        }
+    }
+    @Published var activeTransport: TransportKind? {
+        didSet {
+            if oldValue != activeTransport { refreshTimer() }
+        }
+    }
     @Published var busy = false
     /// Kept apart so a good frame does not hide a failed gesture or probe.
     @Published var shotError: String?
@@ -51,6 +75,7 @@ final class RemoteModel: ObservableObject {
     @Published var outputText = ""
 
     private let fb = Fastboot()
+    private let mux = UsbmuxTransport()
     private var timer: Timer?
     private var rotAnim: (from: Double, to: Double, rFrom: Double, rTo: Double, start: Date)?
     private var rotTimer: Timer?
@@ -102,6 +127,7 @@ final class RemoteModel: ObservableObject {
         stopped = true
         timer?.invalidate()
         tail?.cancel()
+        Task { await mux.closeIdle() }
         Fastboot.terminateChildren()
     }
 
@@ -109,9 +135,16 @@ final class RemoteModel: ObservableObject {
         timer?.invalidate()
         timer = nil
         guard autoRefresh, halted == nil, !stopped else { return }
+        if backgrounded && activeTransport == .usbmux { return }
         let effective = backgrounded ? max(interval * 6, 9) : interval
         timer = Timer.scheduledTimer(withTimeInterval: effective, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.requestFrame() }
+        }
+    }
+
+    private func closeMuxIfIdle() async {
+        if !autoRefresh || halted != nil || backgrounded {
+            await mux.closeIdle()
         }
     }
 
@@ -132,7 +165,9 @@ final class RemoteModel: ObservableObject {
     var pauseNote: String? { halted ?? (autoRefresh ? nil : "自动刷新已暂停") }
 
     var statusDetail: String {
-        var lines = [status]
+        var lines: [String] = []
+        if let activeTransport { lines.append("通道：\(activeTransport.rawValue)") }
+        lines.append(status)
         if let halted { lines.append("停止：\(halted)") }
         if let shotError { lines.append("截图：\(shotError)") }
         if let commandError { lines.append("命令：\(commandError)") }
@@ -152,15 +187,42 @@ final class RemoteModel: ObservableObject {
         if "\(error)".contains("no kernel") { halt("设备在 loader，没有内核在跑") }
     }
 
-    /// nil when the device may be used now, else why not.
-    private func blocker() async -> String? {
-        if let tool = await Fastboot.busyTool() { return "\(tool) 正在用设备" }
-        do {
-            if try await fb.listed() { return nil }
-            return "xnuloader 未枚举"
-        } catch {
-            return "\(error)"
+    /// Select active transport (xnuloader Fastboot or Native USB usbmux), or return why blocked.
+    private func resolveTransport() async -> (transport: (any DeviceTransport)?, blocker: String?) {
+        if let tool = await Fastboot.busyTool() {
+            await mux.closeIdle()
+            return (nil, "\(tool) 正在用设备")
         }
+        if activeTransport == .usbmux {
+            do {
+                if try await mux.isAvailable() { return (mux, nil) }
+            } catch {
+                activeTransport = nil
+                return (nil, "\(error)")
+            }
+            await mux.closeIdle()
+        }
+        var fbMissing: String?
+        do {
+            if try await fb.isAvailable() {
+                if activeTransport != .fastboot { await mux.closeIdle() }
+                activeTransport = .fastboot
+                return (fb, nil)
+            }
+        } catch {
+            fbMissing = "\(error)"
+        }
+        do {
+            if try await mux.isAvailable() {
+                activeTransport = .usbmux
+                return (mux, nil)
+            }
+        } catch {
+            activeTransport = nil
+            return (nil, "\(error)")
+        }
+        activeTransport = nil
+        return (nil, fbMissing ?? "未检测到 xnuloader 或原生 USB K90")
     }
 
     func beginInteraction() { interacting = true }
@@ -171,17 +233,19 @@ final class RemoteModel: ObservableObject {
         shotInFlight = true
         enqueue {
             defer { self.shotInFlight = false }
-            if let why = await self.blocker() {
-                self.status = "\(why)，本轮跳过"
+            let (transport, why) = await self.resolveTransport()
+            guard let transport else {
+                self.status = "\(why ?? "设备不可用")，本轮跳过"
+                await self.closeMuxIfIdle()
                 return
             }
             do {
-                let (image, geom) = try await self.fb.screenshot()
+                let (image, geom) = try await transport.screenshot()
                 self.frame = image
                 // The panel's geometry; rotateTo() turns it into the window
                 // ratio. Orientation itself comes from orientprobe.
                 self.frameAspect = Double(geom.width) / Double(geom.height)
-                self.status = "\(geom.width)×\(geom.height) \(geom.format) @ \(Self.timeNow())"
+                self.status = "[\(transport.kind.rawValue)] \(geom.width)×\(geom.height) \(geom.format) @ \(Self.timeNow())"
                 self.shotError = nil
                 self.shotFailures = 0
             } catch {
@@ -189,25 +253,28 @@ final class RemoteModel: ObservableObject {
                 self.shotError = "\(error)"
                 self.shotFailures += 1
                 if self.shotFailures >= 3 { self.halt("连续 3 次截图失败") }
+                await self.closeMuxIfIdle()
                 return
             }
             self.framesSinceProbe += 1
             if self.framesSinceProbe >= 3 {
                 self.framesSinceProbe = 0
-                await self.probeRound()
+                await self.probeRound(using: transport)
             }
+            await self.closeMuxIfIdle()
         }
     }
 
-    private func waitMailbox() async {
+    private func waitMailbox(for transport: any DeviceTransport) async {
+        guard transport.needsMailboxSpacing else { return }
         try? await Task.sleep(until: mailboxFreeAt)
     }
 
-    /// One annsh line with its output read back; annsh is done with it on return.
-    private func annsh(_ line: String) async throws -> (lines: [String], status: Int, ms: Int) {
-        await waitMailbox()
-        defer { mailboxFreeAt = .now }
-        return try await fb.command(line)
+    /// One command with its output read back.
+    private func execCommand(_ line: String, using transport: any DeviceTransport) async throws -> (lines: [String], status: Int, ms: Int) {
+        await waitMailbox(for: transport)
+        defer { if transport.needsMailboxSpacing { mailboxFreeAt = .now } }
+        return try await transport.command(line)
     }
 
     /// One anntouch line, no output read back. `ms` is the gesture's own time
@@ -216,15 +283,20 @@ final class RemoteModel: ObservableObject {
         busy = true
         enqueue {
             defer { self.busy = false }
-            if let why = await self.blocker() {
-                self.status = "未发送：\(why)"
-                self.commandError = "未发送：\(why)"
+            let (transport, why) = await self.resolveTransport()
+            guard let transport else {
+                let msg = "未发送：\(why ?? "设备不可用")"
+                self.status = msg
+                self.commandError = msg
+                await self.closeMuxIfIdle()
                 return
             }
-            await self.waitMailbox()
+            await self.waitMailbox(for: transport)
             do {
-                try await self.fb.sh(line)
-                self.mailboxFreeAt = .now + .milliseconds(ms + Self.mailboxSlackMs)
+                try await transport.sh(line)
+                if transport.needsMailboxSpacing {
+                    self.mailboxFreeAt = .now + .milliseconds(ms + Self.mailboxSlackMs)
+                }
                 self.status = line
                 self.commandError = nil
             } catch {
@@ -232,6 +304,7 @@ final class RemoteModel: ObservableObject {
                 self.commandError = "\(error)"
                 self.noteFailure(error)
             }
+            await self.closeMuxIfIdle()
         }
     }
 
@@ -272,22 +345,21 @@ final class RemoteModel: ObservableObject {
     /// SpringBoardServices' SBGetInterfaceOrientation MIG getter; "0 3" is
     /// success + landscapeRight. The scanout itself never reports this — its
     /// geometry is the panel's at all times.
-    private func probeRound() async {
+    private func probeRound(using transport: any DeviceTransport) async {
         // A loader without a kernel still answers screenshots with the panel's
         // last frame; its result reads "running" exactly while a kernel runs.
-        if let reply = try? await fb.run(["getvar", "result"], timeout: .seconds(8)),
-           !reply.contains("result: running") {
+        if !(await transport.isKernelRunning()) {
             halt("设备在 loader，没有内核在跑")
             return
         }
         guard ContinuousClock.now >= probeRetryAt else { return }
         do {
-            var reply = try await annsh(Self.probePath)
-            // 127: annsh could not spawn it, the file is gone — most often a
+            var reply = try await execCommand(Self.probePath, using: transport)
+            // 127: could not spawn it, the file is gone — most often a
             // reboot cleared /private/var/tmp while this app kept running.
             if reply.status == 127 {
-                try await deployProbe()
-                reply = try await annsh(Self.probePath)
+                try await deployProbe(using: transport)
+                reply = try await execCommand(Self.probePath, using: transport)
             }
             guard let orient = Self.orientation(in: reply.lines) else {
                 throw Fastboot.Failure.failed("exit \(reply.status) \(reply.lines.first ?? "无输出")")
@@ -315,42 +387,63 @@ final class RemoteModel: ObservableObject {
         return nil
     }
 
-    /// build.sh puts orientprobe in the bundle's Resources. annsh `pull PATH`
-    /// writes the inbox to PATH with mode 755; the directory must exist first.
-    private func deployProbe() async throws {
+    /// build.sh puts orientprobe in the bundle's Resources.
+    private func deployProbe(using transport: any DeviceTransport) async throws {
         guard let url = Bundle.main.url(forResource: "orientprobe", withExtension: nil) else {
             throw Fastboot.Failure.failed("bundle 里没有 orientprobe")
         }
-        try await fb.pushInbox(try Data(contentsOf: url))
-        for line in ["mkdir -p \(Self.probeDir)", "pull \(Self.probePath)"] {
-            let reply = try await annsh(line)
-            guard reply.status == 0 else {
-                throw Fastboot.Failure.failed("\(line): exit \(reply.status) \(reply.lines.joined(separator: " "))")
-            }
+        let data = try Data(contentsOf: url)
+        if transport.kind == .usbmux {
+            _ = try? await execCommand("mkdir -p \(Self.probeDir)", using: transport)
         }
+        try await transport.pushFile(data, to: Self.probePath, mode: 0o755)
         status = "orientprobe deployed"
     }
 
-    /// A single annsh command with its output read back from the loader log.
+    /// Request one-shot return to xnuloader Fastboot (preserves user's annibale_usb setting).
+    func returnToLoader() {
+        busy = true
+        enqueue {
+            defer { self.busy = false }
+            let (transport, why) = await self.resolveTransport()
+            guard let transport else {
+                self.status = "未执行：\(why ?? "设备不可用")"
+                return
+            }
+            do {
+                try await transport.returnToLoader()
+                self.activeTransport = nil
+                self.shotFailures = 0
+                self.status = "已请求返回引导器 (Fastboot)"
+                self.commandError = nil
+            } catch {
+                self.status = "return-loader: \(error)"
+                self.commandError = "\(error)"
+            }
+        }
+    }
+
+    /// A single command with its output read back.
     func runCommand() {
         let line = commandText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty else { return }
         commandText = ""
-        if line.utf8.count > 119 || line.contains("\n") {
-            appendOutput("> \(line)\n(超 119 字节或多行：直连模式不支持，走 rsh.py inbox)")
-            return
-        }
         busy = true
         appendOutput("> \(line)")
         status = line
         enqueue {
             defer { self.busy = false }
-            if let why = await self.blocker() {
-                self.appendOutput("未发送：\(why)")
+            let (transport, why) = await self.resolveTransport()
+            guard let transport else {
+                self.appendOutput("未发送：\(why ?? "设备不可用")")
+                return
+            }
+            if let limit = transport.maxCommandBytes, line.utf8.count > limit || line.contains("\n") {
+                self.appendOutput("(Fastboot 直连限制 \(limit) 字节/单行，请改走 rsh.py 或原生 USB)")
                 return
             }
             do {
-                let reply = try await self.annsh(line)
+                let reply = try await self.execCommand(line, using: transport)
                 for l in reply.lines { self.appendOutput(l) }
                 self.appendOutput("exit \(reply.status) \(reply.ms) ms")
                 self.commandError = nil
@@ -362,6 +455,7 @@ final class RemoteModel: ObservableObject {
                 self.commandError = "\(error)"
                 self.noteFailure(error)
             }
+            await self.closeMuxIfIdle()
         }
     }
 

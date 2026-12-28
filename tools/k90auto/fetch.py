@@ -21,11 +21,45 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+try:
+    import usbmux  # noqa: E402
+except ImportError:
+    usbmux = None  # noqa: E402
+
 MAX_RETRIES = 3   # re-reads of one chunk after a dropped console line or a missing footer
 
 
 def fastboot(*args, timeout=60):
     return subprocess.run(["fastboot", "-s", "xnuloader", *args], capture_output=True, text=True, timeout=timeout)
+
+
+def via_usbmux(round_dir, path, out):
+    """Fetch PATH directly over K90M usbmux PULL when in direct mode and usbmux is active."""
+    if usbmux is None:
+        return None
+    if round_dir != "-":
+        try:
+            held = json.loads((Path(round_dir) / "run/reboot.json").read_text()).get("left") == "running-held"
+        except (OSError, ValueError):
+            held = False
+        if not held:
+            return None
+    try:
+        transport, dev = usbmux.select_direct_transport()
+    except usbmux.UsbmuxError as exc:
+        print(f"fetch: {exc}", file=sys.stderr)
+        return 1
+    if transport != "usbmux" or dev is None:
+        return None
+    try:
+        size = usbmux.K90SideChannelClient(device=dev).pull_file(path, out)
+    except Exception as exc:
+        print(f"fetch: usbmux pull failed for {path}: {exc}", file=sys.stderr)
+        return 1
+    print(f"fetch: {path}: {size} bytes to {out} (usbmux)")
+    return 0
 
 
 def via_outbox(round_dir, path, out):
@@ -81,6 +115,9 @@ def main():
         print(__doc__.strip())
         return 1
     round_dir, path, out = sys.argv[1], sys.argv[2], Path(sys.argv[3])
+    done = via_usbmux(round_dir, path, out)
+    if done is not None:
+        return done
     done = via_outbox(round_dir, path, out)
     if done is not None:
         return done

@@ -35,6 +35,14 @@ import subprocess
 import sys
 import time
 
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+try:
+    import usbmux  # noqa: E402
+except ImportError:
+    usbmux = None  # noqa: E402
+
 SEND_TIMEOUT = int(os.environ.get("RSH_SEND_TIMEOUT", "30"))  # run-auto.py looks at requests every half second
 OUTPUT_TIMEOUT = int(os.environ.get("RSH_OUTPUT_TIMEOUT", "40"))  # Native calls and log snapshots can outlast the default wait
 
@@ -115,8 +123,36 @@ def stage_inbox_via_round(run, payload_bytes):
         payload_file.unlink(missing_ok=True)
 
 
+def direct_usbmux(text, dev, observe=None):
+    """Run TEXT over the K90M usbmux side-channel (no 119-byte limit)."""
+    try:
+        client = usbmux.K90SideChannelClient(device=dev)
+        exit_code, elapsed_ms, output = client.exec_cmd(text, timeout_ms=OUTPUT_TIMEOUT * 1000)
+    except Exception as exc:
+        print(f"rsh: usbmux exec failed: {exc}", file=sys.stderr)
+        return usbmux.errno_to_exit_code(exc)
+    decoded = output.decode("utf-8", errors="replace")
+    if decoded:
+        sys.stdout.write(decoded)
+        if not decoded.endswith("\n"):
+            sys.stdout.write("\n")
+    if observe is not None:
+        observe(0, decoded, len(decoded))
+    sys.stdout.flush()
+    print(f"rsh: exit {exit_code} after {elapsed_ms} ms", file=sys.stderr)
+    return int(exit_code) & 0xff
+
+
 def direct(text, observe=None):
-    """Send TEXT with fastboot oem sh (or inbox + 'inbox' when >119 bytes/multi-line) and read output."""
+    """Send TEXT over xnuloader fastboot, or auto-fallback to K90M usbmux side-channel."""
+    if usbmux is not None:
+        try:
+            transport, dev = usbmux.select_direct_transport()
+        except usbmux.UsbmuxError as exc:
+            print(f"rsh: {exc}", file=sys.stderr)
+            return 2
+        if transport == "usbmux" and dev is not None:
+            return direct_usbmux(text, dev, observe)
     raw = text.encode("utf-8")
     wire = text
     if len(raw) > 119 or "\n" in text:

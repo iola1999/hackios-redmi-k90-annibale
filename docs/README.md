@@ -11,6 +11,7 @@
 - [接近传感器近态掩码与模式处理（2026-12-21）](progress/2026-12-21-sensors-proximity-mask.md)：`0x440` 在 passive HID 路径的 near/far 真机结果，模式变化与剩余验收。
 - [UniXNU 参考项吸收进展（2026-12-25）](progress/2026-12-25-unixnu-absorption.md)：图形、无线、相机、亮度、内核与基带共 11 项改动的实现状态、离线验证与真机验收步骤，均未上机。
 - [一加平板 2 Pro macOS 参考项吸收与验证进展（2026-12-25）](progress/2026-12-25-erhai-macos-absorption.md)：参考对照候选项的吸收、跳过与真机验证状态。
+- [v0.3.7 发布记录（2026-12-28）](progress/2026-12-28-release-v0.3.7.md)：钥匙串类密钥 TrustZone 硬件绑定加密、默认实况照片与原彩／夜览硬件 PCC、VP9／AV1 120 FPS、锁屏编辑器与显示修复、120 Hz 默认加速、蓝牙外接 HID 与原生 USB 合成支持，发布包校验与真机验收。
 - [v0.3.6 发布记录（2026-12-27）](progress/2026-12-27-release-v0.3.6.md)：系统相机 1080p 录像、Siri 音频路由、APFS 写时复制克隆、内置 K90 控制应用、一机一码标识、屏下指纹与 120 Hz 流畅度，发布包校验与真机验收。
 - [v0.3.5 发布记录（2026-12-25）](progress/2026-12-25-release-v0.3.5.md)：待机功耗、桌面流畅度、传感器与定位、蓝牙耳机，发布包校验与唤醒回归。
 - [v0.3.4 发布记录（2026-12-20）](progress/2026-12-20-release-v0.3.4.md)：锁屏密码、蓝牙、基带、录屏与游戏渲染的验证范围，发布包构建和合成校验。
@@ -196,6 +197,7 @@
 - [P11 双簇拓扑与线程组调度设计（2026-12-20）](plan/2026-12-20-cpu-cluster-scheduling-design.md) 说明现行单簇限制、MPIDR 到 pset 的映射、Edge 默认矩阵、线程组生命周期与对照验收。
 - [K90 原生 USB 的可行性与门槛（2026-12-25）](analysis/2026-12-25-native-usb-feasibility.md)：能实现哪些 USB 功能、门槛分级、五项已定决策、苹果组件的命名与接入核对、内核空间余量与扩充办法、同 SoC 参考实现、`lockdownd` 连接来源检查和分阶段顺序。
 - [K90 原生 USB 设备模式技术设计（2026-12-20）](plan/2026-12-20-native-usb-design.md)：苹果组件的提取与填入、内核预留段与驻留线、类注册顺序、固件交接与复位、恒等映射、USB2 设备模式及 P26 验收顺序。镜像引用、板级参数和用户态调用见 [S8 静态分析](analysis/2026-12-01-rca-s8-native-usb.md)。
+- [原生 USB（usbmux）零待机功耗运维侧通道设计（2026-12-28）](plan/2026-12-28-usbmux-sidechannel-design.md)：持久 `annibale_usb=1` 下的 `AppleUSBDeviceMux` 内核来源核验、瞬时扫描输出截屏、`ANNFAST1` 单次退回 Fastboot、`launchd` `Sockets` 按需守护进程 `annibale-remoted` 与 `K90M` v1 二进制协议。
 - [Wave 3 专题分析：P25 热插拔轮询、S8 D0／R0 只读硬件契约与 #31 Type-C 耳机路径（2026-12-26）](analysis/2026-12-26-usbc-headset-and-s8-d0-r0.md)：`loader` 热插拔轮询、DWC3／xDCI 硬件与虚表契约及 Type-C 模拟开关路径。
 - [Wave 5 Track I11：外置 HID 外设契约预研与接口设计（2026-12-27）](plan/2026-12-27-external-hid-peripherals-design.md)：键盘、指针、手柄与触控笔的 22 槽位 ABI、防粘键合成、输出反馈去重与 S8／P5 接入路线。
 - [K90 蓝牙 HCI、配对与 A2DP 接入方案与详细设计（2026-12-20）](plan/2026-12-20-bluetooth-design.md) 记录 23G90 的 H4 字节流、Skywalk 选项、配对存储和音频等待判据，附 115200 与 3 Mbaud 同载荷对照、故障定位和回退命令。

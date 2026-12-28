@@ -12,6 +12,7 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var model = RemoteModel()
     @State private var consoleShown = false
+    @State private var confirmReturnLoader = false
     @State private var aspect = WindowAspect()
 
     private func toolButton(_ icon: String, _ help: String, action: @escaping @MainActor () -> Void) -> some View {
@@ -58,10 +59,22 @@ struct ContentView: View {
                         Divider()
                         Button("存截图", action: model.saveShot)
                         Button("截一帧", action: model.requestFrame)
+                        if model.activeTransport == .usbmux {
+                            Divider()
+                            Button("返回引导器 (Fastboot)") { confirmReturnLoader = true }
+                        }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
                     .help("设备")
+                    .confirmationDialog("返回引导器 (Fastboot)",
+                                        isPresented: $confirmReturnLoader,
+                                        titleVisibility: .visible) {
+                        Button("立即重启到 Fastboot", role: .destructive) { model.returnToLoader() }
+                        Button("取消", role: .cancel) {}
+                    } message: {
+                        Text("设备将单次重启进入 xnuloader Fastboot，不会更改持久化原生 USB 设置。")
+                    }
                 }
                 ToolbarItemGroup(placement: .primaryAction) {
                     ProgressView().controlSize(.small).opacity(model.busy ? 1 : 0)

@@ -38,6 +38,13 @@ import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+try:
+    import usbmux  # noqa: E402
+except ImportError:
+    usbmux = None  # noqa: E402
+
 PIECE = 15 << 20      # below the kernel's 16 MB inbox (LOADER_INBOX_SIZE in loader_return.c)
 CMD_LIMIT = 119       # bytes of one "oem sh" command (AGENTS.md section 5)
 UNTAR_WAIT = 300      # seconds for "untar" to report: it reads the archive and writes the tree once
@@ -72,6 +79,21 @@ def channel(round_dir):
     except (OSError, ValueError, AttributeError):
         return None
     return "direct" if left == "running-held" else None
+
+
+def _usbmux_direct_device(round_dir):
+    """Return K90Device when ROUND_DIR is direct and usbmux side-channel is active."""
+    if usbmux is None or channel(round_dir) != "direct":
+        return None
+    mode = os.environ.get("K90_TRANSPORT", "auto").strip().lower()
+    if mode == "fastboot":
+        return None
+    dev = usbmux.discover_with_retry(timeout=1.0, retry_budget=2.0)
+    if dev is None:
+        return None
+    if mode == "usbmux":
+        return dev
+    return None if usbmux.xnuloader_fastboot_present() else dev
 
 
 def push(round_dir, data):
@@ -112,6 +134,27 @@ def push_tree(round_dir, local_root, remote_root, files, force, temp, tag):
         print(f"{tag}: mkdir under {remote_root} failed (rsh exit {made.returncode}):\n"
               f"{(made.stdout + made.stderr)[-300:]}")
         return False
+
+    mux_dev = _usbmux_direct_device(round_dir)
+    if mux_dev is not None:
+        client = usbmux.K90SideChannelClient(device=mux_dev)
+        done = skipped = 0
+        started = time.monotonic()
+        for rel, size in files:
+            if not force and existing.get(rel) == size:
+                skipped += 1
+                continue
+            remote = f"{remote_root}/{rel}"
+            print(f"{tag}: {rel} ({size / 1e6:.1f} MB, usbmux)")
+            try:
+                client.push_file(Path(local_root) / rel, remote)
+            except Exception as exc:
+                print(f"{tag}: usbmux push to {remote} failed: {exc}")
+                return False
+            done += 1
+        rate = sum(s for r, s in files if existing.get(r) != s or force) / 1e6 / max(time.monotonic() - started, 1)
+        print(f"{tag}: {done} files pushed, {skipped} already in place ({rate:.1f} MB/s)")
+        return True
 
     done = skipped = 0
     started = time.monotonic()
@@ -197,41 +240,60 @@ def push_archive(round_dir, local_root, remote_root, entries, owner, temp, tag):
         if counts is None:
             return False
         size = archive.seek(0, os.SEEK_END)
-        widest = f"pull {temp} {(size - 1) // PIECE * PIECE}"
-        if len(widest.encode("utf-8")) > CMD_LIMIT:
-            print(f"{tag}: '{widest}' does not fit one {CMD_LIMIT}-byte oem sh command")
-            return False
-        pieces = (size + PIECE - 1) // PIECE
-        print(f"{tag}: {counts[0]} files and {counts[1]} directories, {counts[2] / 1e6:.1f} MB "
-              f"in a {size / 1e6:.1f} MB archive, {pieces} piece(s)")
-        started = time.monotonic()
-        push_seconds = pull_seconds = 0.0
-        archive.seek(0)
-        crc = 0
-        for at in range(0, size, PIECE):
-            piece = archive.read(PIECE)
-            crc = zlib.crc32(piece, crc)
+        mux_dev = _usbmux_direct_device(round_dir)
+        if mux_dev is not None:
+            print(f"{tag}: {counts[0]} files and {counts[1]} directories, {counts[2] / 1e6:.1f} MB "
+                  f"in a {size / 1e6:.1f} MB archive (usbmux)")
+            started = time.monotonic()
+            archive.seek(0)
             push_start = time.monotonic()
-            if not push(round_dir, piece):
-                print(f"{tag}: the piece at {at} of the archive did not reach the phone")
+            try:
+                crc = usbmux.K90SideChannelClient(device=mux_dev).push_stream(archive, temp, mode=0o644)
+            except Exception as exc:
+                print(f"{tag}: usbmux archive push failed: {exc}")
                 rsh(round_dir, "rm", temp)
                 return False
-            push_seconds += time.monotonic() - push_start
-            # "pull TEMP" answers "... N bytes to TEMP", "pull TEMP AT" "... N bytes to TEMP at AT";
-            # a failed write appends ": <error>" or names only the path
-            words = ("pull", temp) if at == 0 else ("pull", temp, str(at))
-            written = f" {len(piece)} bytes to {temp}" + ("" if at == 0 else f" at {at}")
-            pull_start = time.monotonic()
-            reply = rsh(round_dir, *words)
-            pull_seconds += time.monotonic() - pull_start
-            answer = reply.stdout
-            if reply.returncode or not any(line.endswith(written) for line in answer.splitlines()):
-                print(f"{tag}: the phone did not write the piece at {at} of the archive:\n{answer[-300:]}")
-                rsh(round_dir, "rm", temp)
+            push_seconds = time.monotonic() - push_start
+            pull_seconds = 0.0
+            unpack_start = time.monotonic()
+            unpacked = rsh(round_dir, "untar", temp, remote_root, wait=UNTAR_WAIT)
+            unpack_seconds = time.monotonic() - unpack_start
+        else:
+            widest = f"pull {temp} {(size - 1) // PIECE * PIECE}"
+            if len(widest.encode("utf-8")) > CMD_LIMIT:
+                print(f"{tag}: '{widest}' does not fit one {CMD_LIMIT}-byte oem sh command")
                 return False
-        unpack_start = time.monotonic()
-        unpacked = rsh(round_dir, "untar", temp, remote_root, wait=UNTAR_WAIT)
-        unpack_seconds = time.monotonic() - unpack_start
+            pieces = (size + PIECE - 1) // PIECE
+            print(f"{tag}: {counts[0]} files and {counts[1]} directories, {counts[2] / 1e6:.1f} MB "
+                  f"in a {size / 1e6:.1f} MB archive, {pieces} piece(s)")
+            started = time.monotonic()
+            push_seconds = pull_seconds = 0.0
+            archive.seek(0)
+            crc = 0
+            for at in range(0, size, PIECE):
+                piece = archive.read(PIECE)
+                crc = zlib.crc32(piece, crc)
+                push_start = time.monotonic()
+                if not push(round_dir, piece):
+                    print(f"{tag}: the piece at {at} of the archive did not reach the phone")
+                    rsh(round_dir, "rm", temp)
+                    return False
+                push_seconds += time.monotonic() - push_start
+                # "pull TEMP" answers "... N bytes to TEMP", "pull TEMP AT" "... N bytes to TEMP at AT";
+                # a failed write appends ": <error>" or names only the path
+                words = ("pull", temp) if at == 0 else ("pull", temp, str(at))
+                written = f" {len(piece)} bytes to {temp}" + ("" if at == 0 else f" at {at}")
+                pull_start = time.monotonic()
+                reply = rsh(round_dir, *words)
+                pull_seconds += time.monotonic() - pull_start
+                answer = reply.stdout
+                if reply.returncode or not any(line.endswith(written) for line in answer.splitlines()):
+                    print(f"{tag}: the phone did not write the piece at {at} of the archive:\n{answer[-300:]}")
+                    rsh(round_dir, "rm", temp)
+                    return False
+            unpack_start = time.monotonic()
+            unpacked = rsh(round_dir, "untar", temp, remote_root, wait=UNTAR_WAIT)
+            unpack_seconds = time.monotonic() - unpack_start
     expected = (f"untar: {counts[0]} files, {counts[1]} directories, {counts[2]} bytes from a {size}-byte "
                 f"archive, crc32 {crc:08x}, into {remote_root}")
     if unpacked.returncode == 0 and expected in unpacked.stdout.splitlines():

@@ -6,6 +6,14 @@ import re
 import subprocess
 import sys
 
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+try:
+    import usbmux  # noqa: E402
+except ImportError:
+    usbmux = None  # noqa: E402
+
 DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_STRIDE = 1156, 2510, 1156 * 4
 KNOWN_SIZES = {
     1156 * 2510 * 4: (1156, 2510, 1156 * 4, "bgra"),
@@ -63,6 +71,44 @@ def capture(raw_path, fastboot):
         return True
     finally:
         part.unlink(missing_ok=True)
+
+
+def capture_usbmux(raw_path, device=None, compress=True):
+    """Save one scanout sample over K90M usbmux side-channel with its .raw.json sidecar."""
+    if usbmux is None:
+        return False
+    shot = Path(raw_path)
+    part = shot.with_name(f".{shot.name}.part")
+    try:
+        client = usbmux.K90SideChannelClient(device=device)
+        width, height, stride, fmt, pixels = client.screenshot(compress=compress)
+        part.write_bytes(pixels)
+        write_shot_meta(shot, width, height, stride, fmt)
+        part.replace(shot)
+        return True
+    except Exception:
+        return False
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def capture_auto(raw_path, fastboot=None, compress=True):
+    """Save one scanout sample over xnuloader fastboot or K90M usbmux side-channel."""
+    if usbmux is not None:
+        try:
+            transport, dev = usbmux.select_direct_transport()
+        except usbmux.UsbmuxError as exc:
+            print(f"shotraw: {exc}", file=sys.stderr)
+            return False
+        if transport == "usbmux" and dev is not None:
+            return capture_usbmux(raw_path, device=dev, compress=compress)
+    if fastboot is None:
+        def fastboot(*args, timeout=30):
+            res = subprocess.run(["fastboot", "-s", "xnuloader", *(str(a) for a in args)],
+                                 capture_output=True, text=True, timeout=timeout)
+            out = res.stdout + res.stderr
+            return res.returncode == 0 and "FAILED" not in out, out
+    return capture(raw_path, fastboot)
 
 
 def inspect_shot(raw_path):
@@ -146,7 +192,10 @@ def main(argv=None):
         width, height, stride, fmt = inspect_shot(args[1])
         print(f"{width} {height} {stride} {fmt}")
         return 0
-    raise SystemExit("usage: shotraw.py to-png SRC.raw DST.png | info SRC.raw")
+    if len(args) in (2, 3) and args[0] == "capture" and (len(args) == 2 or args[2] == "--raw"):
+        ok = capture_auto(args[1], compress=(len(args) == 2))
+        return 0 if ok else 1
+    raise SystemExit("usage: shotraw.py to-png SRC.raw DST.png | info SRC.raw | capture DST.raw [--raw]")
 
 
 if __name__ == "__main__":

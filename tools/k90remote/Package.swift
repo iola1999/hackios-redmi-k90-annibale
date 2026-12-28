@@ -13,6 +13,10 @@ let package = Package(
             dependencies: [
                 .product(name: "Subprocess", package: "swift-subprocess"),
             ]
-        )
+        ),
+        .testTarget(
+            name: "K90RemoteTests",
+            dependencies: ["K90Remote"]
+        ),
     ]
 )
