@@ -6,6 +6,8 @@
 
 | 编号 | 事项 | 当前边界 | 下一步与验收 | 来源 |
 |---|---|---|---|---|
+| M24 | 抖音扫一扫取景黑屏 | 本地观察到取景区黑屏，缺少同次采集与显示记录 | 未登录进入扫一扫，核对相机权限、会话类型和首帧交付，确认取景随场景连续变化 | [多摄能力与取帧判据](../analysis/2026-12-27-wave3-camera-video-and-live-photo-audit.md#94-第三方应用的多摄能力查询2026-12-28) |
+| M25 | 抖音登录刷脸闪退 | 反馈发生在进入验证时，本地未复现 | 从脱敏崩溃报告核对退出进程和异常栈，确认前摄取景能启动且验证页面保持运行 | [#88](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/88) |
 | M3（归零） | 媒体音量为零仍出声与 `#31` HAL 静音恢复 | 内核 `21740be0` 补齐无锁 `annibale_audio_reach_wake()`，用户态 `f392282` 补齐 `OBJECT_SPEAKER_MUTE`/`OBJECT_RECEIVER_MUTE` 静音控件、`NaN` 防护、`ControlList` 部分读截断与非实时 `StartIO` 延迟重开恢复；Wave 14 K90 静默 `sound_test activate route level 0 tone 3` 通过（`sent 565 done 565 completion_error 0`） | 人工播放本地媒体用音量键与控制中心归零听辨并复测重启；实体 Type-C 耳机插拔随 `#31` 硬件条件复验 | [音频分析 §8](../analysis/2026-12-12-ux02-speaker-playback.md#8-2026-12-28-m3归零与-m21冷启动音量条延迟静态审计与契约补齐) · [HAL 静音与恢复 §4.4](../analysis/2026-12-27-wave3-audio-call-teardown-ux12-usbc.md#44-hal-静音控件列表截断与延迟打开设备恢复) |
 | M22 | 系统相机录像的空间细节与色带 | 用户态 `58e9c59` 修复 Bayer 边界色度与 `video_storage()` 内存不足回退路径（周期 3 边缘色度最大误差 `15 -> 0`）；K90 后摄实录 1080p 正常解码，GH `#72` 已关闭 | 在系统相机中复验前后摄切换、声音同步与相册回放 | [#72](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/72) · [实录对照](../analysis/2026-12-27-wave3-camera-video-and-live-photo-audit.md#115-k90-后摄实录对照) |
 | M21 | 音量条延迟出现 | 已完成 23G90 `SBVolumeControl`/`SBAVSystemControllerCache` 冷启动静态审计（`§8`），内核 `21740be0` 与用户态 `f392282` 补齐即时静音唤醒与非实时 `StartIO` 延迟重开恢复，消除冷启音频准备期导致的控制阻塞 | 冷启动后在桌面及播放中首次按键核对按键到达、音量条出现与音量变化 | [音频分析 §8](../analysis/2026-12-12-ux02-speaker-playback.md#8-2026-12-28-m3归零与-m21冷启动音量条延迟静态审计与契约补齐) |

@@ -65,11 +65,11 @@ App 资源库进、出、再次进入三段，软件、DPU 整帧、DPU 按行�
 
 ## 10. 跨应用实体屏中央竖缝（#78，2026-12-27）
 
-[用户反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78)中，实体屏正中有带折射感的竖线。主屏、锁屏左侧页面、Safari 网页、照片和第三方应用均可见，K90 Remote 和隔空播放到 Mac 时均未见。[直出镜像](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDirect.inc#L819)复制的是面板缩放之前的源表面。实屏中线同时经过双显示管线的交界和面板 DSC 分片边缘，仅凭两份远端画面无法确定是哪一级引入差异。
+[用户反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78)中，实体屏正中有带折射感的竖线。主屏、锁屏左侧页面、Safari 网页、照片和第三方应用均可见，K90 Remote 和隔空播放到 Mac 时均未见。[直出镜像](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDirect.inc#L882)复制的是面板缩放之前的源表面。实屏中线同时经过双显示管线的交界和面板 DSC 分片边缘，仅凭两份远端画面无法确定是哪一级引入差异。
 
-默认桌面将 1206×2622 映射到 1156×2510。左管线读取源列 0～602，输出列 0～577，右管线读取源列 603～1205，输出列 578～1155。原厂面板配置中的 DSC 分片宽 578、高 10。按[驱动配置](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDpuScale.inc#L204)，横向步长为 2187859/2097152，两个初相分别为 45353 和 45199。交界两列的源坐标为 601.978300 和 603.021553，恰好相隔一个步长。
+默认桌面将 1206×2622 缩放到 1156×2510。左管线读取源列 0～602，输出列 0～577，右管线读取源列 603～1205，输出列 578～1155。面板 DSC 分片宽 578、高 10。按[当前驱动](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDpuScale.inc#L209)的零初相和横向步长 2187859/2097152 计算，输出列 577 和 578 分别取自源坐标 601.956674 和 603。两者间距比一个步长多 154/2097152 个源像素。
 
-[宿主回归](../../hackios-xnu-kernel/tools/tests/test-fb-dpu-scale.py)对照下表四组几何，覆盖全部 1156 列。每列都与整幅统一步长计算一致，双线性取样需要的相邻列均落在对应管线的输入范围内。该检查无法测出实际硬件滤波和面板分片接合处的亮度。
+[宿主回归](../../hackios-xnu-kernel/tools/tests/test-fb-dpu-scale.py#L373)逐列对照整幅统一步长，容差为 1/1024 个源像素，同时检查双线性取样用到的相邻列是否落在各自的输入范围内。下表列出需实拍对照的四组尺寸。
 
 | 输入尺寸 | 输出到面板时的缩放 | 实屏对照目的 |
 | --- | --- | --- |
@@ -80,13 +80,11 @@ App 资源库进、出、再次进入三段，软件、DPU 整帧、DPU 按行�
 
 [离线中线检查页](../../tools/k90auto/fixtures/panel-seam.html)用一张连续画布显示中灰、深灰、渐变和斜线。轻点画面隐藏工具栏，横向滑动并松手后平移图案。对照同一位置的实屏和远程画面，记录竖线是否随图案位移。[K90 控制](../k90-control.md#11-检查屏幕中线)也可直接全屏显示这四种图案。网页和应用只改变内容，表中四组驱动输入尺寸需另行切换。
 
-实屏复验需用同一组纯灰、平滑渐变和跨中线的斜线固定亮度拍摄。平移内容后，若竖线固定在面板中央且仅横向缩放时出现，核对 QSEED 的跨界取样。若无缩放也存在，继续核对两路混合器、显示压缩及面板分片。要确认实体屏成因，仍需有光学对照。
-
 ### 10.1 奇数宽度的取样边界
 
-[整幅直出和裁剪复制回归](../../hackios-xnu-kernel/tools/tests/test-fb-direct.py)发现一处独立的缺列问题。1205 列的输入映射到 1156 列时，左路末点落在源列 601.478773，双线性取样需要列 601 和 602。原先给左路的范围止于列 601。现在按末点的向上取整值计算所需列数。两路只在需要时共用一列输入，输出位置和相位保持不变。
+[整幅直出和裁剪复制回归](../../hackios-xnu-kernel/tools/tests/test-fb-direct.py)发现一处独立的缺列问题。1205 列的输入映射到 1156 列时，按当前零初相计算，左路末点落在源坐标 601.457579，双线性取样需要列 601 和 602。原先给左路的范围止于列 601。现在按末点的向上取整值计算所需列数。两路只在需要时共用一列输入，输出位置和相位保持不变。
 
-[缩放回归](../../hackios-xnu-kernel/tools/tests/test-fb-dpu-scale.py)逐列检查 1156、1205、1206、1207 四种源宽和两种源高。日常 1206 宽仍使用左右各 603 列。已复现的奇数宽缺列无法解释全部应用的固定中线。
+[缩放回归](../../hackios-xnu-kernel/tools/tests/test-fb-dpu-scale.py)逐列检查含 1205 和 1207 在内的八种源宽、两种源高和两种输出切分。日常 1206 宽仍使用左右各 603 列。已复现的奇数宽缺列无法解释全部应用的固定中线。
 
 ### 10.2 斜线实拍与直出源帧（W12-1）
 
@@ -94,16 +92,34 @@ App 资源库进、出、再次进入三段，软件、DPU 整帧、DPU 按行�
 
 同次开机检查 [K90 控制绘制的图案](../../hackios-xnu-userland/userland/src/apps/control_app_system_vc.m#L221)。1206×2622 BGRA 源帧第 420～1939 行中，中灰、深灰、渐变和斜线与公式逐点相符。横移前后斜线相位从 27 变为 2，中央七列各自同相。第 602 与 603 列之间分别出现 95 和 96 次预期明暗变化，跨行沿斜线方向的错配为 0。交换 2458 显示单层直出，随后 228 帧均直出。原始统计见本地 `docs/analysis/local/w12-control/` 下的 `diagonal.json`、`diagonal-shifted.json` 和 `after-diagonal-path.json`。
 
-下一组对照保留同一条斜线，先区分原尺寸与横向缩放。若只在横向缩放时出现，再对照源宽 1204、1206、1208 列，检查右路起始列奇偶和左右取样预载。若原尺寸也出现，核对两侧同一混合级的管线顺序和 DSC 分片。[原厂右管线选择](https://github.com/MiCode/vendor_opensource_display-drivers/blob/annibale-w-oss/msm/sde/sde_hw_sspp.c#L307-L329)与启动时的配置有差异，尚需检查图案显示时的实际状态。本轮未变更右路顺序。
+### 10.3 活动期 DPU 12.0 寄存器与驱动调整（W13～W14）
 
-### 10.3 活动期 DPU 12.0 寄存器读回与相位／右路顺序修复（W13）
+W13 在 K90 实机 `1206×2622 → 1156×2510` 直出期间读到 `QSEED3_HW_VERSION = 0x3004`、`QSEED3_DE_LPF_BLEND = 0x3ff00000`。`LM0/LM1` 输出均为 578×2510，`LM1 OP_MODE = 0x80000000`。`DSC0` 和 `DSC1`（`0x0ae81100`、`0x0ae81200`，共享基址 `0x0ae81000`，`0x0ae81400` 未映射）的参数和 RC 量化表逐字一致。该次读回只核对了配置，未测量两路交界处的输出像素。
 
-W13 在 K90 实机 `1206×2622 → 1156×2510` 直出活动期执行只读 MMIO 读回，确认 `QSEED3_HW_VERSION = 0x3004`、`QSEED3_DE_LPF_BLEND = 0x3ff00000`、`LM0/LM1` 输出均为 `2510×578`（`LM1 OP_MODE = 0x80000000`），且 `DSC0`/`DSC1`（`0x0ae81100`／`0x0ae81200`，共享基址 `0x0ae81000`；`0x0ae81400` 未映射）全部参数与 RC 量化表逐字一致，排除 `LM` 输出与 `DSC` 分片失配。
+`vig1` 的 `SSPP_SRC_OP_MODE` 当时为 `0x80000000`。[设备树](data/annibale.dts.gz)声明 `qcom,sde-pipe-order-version = <0x01>` 和 `qcom,sde-has-src-split`。原厂驱动[按位置选择同级右管线](https://github.com/MiCode/vendor_opensource_display-drivers/blob/annibale-w-oss/msm/sde/sde_crtc.c#L2074-L2119)，并[设置顺序位](https://github.com/MiCode/vendor_opensource_display-drivers/blob/annibale-w-oss/msm/sde/sde_hw_sspp.c#L307-L329)。内核 `df79f460` 给右路 `vig1` 和双管线灵动岛的 `vig3` 设置 `BIT(4)`，退回启动态时按快照恢复。
 
-读回定位到两处与高通 `annibale-w-oss` 及主线 Linux `dpu_plane.c` 的差异。第一处为 `QSEED3_PHASE_INIT_Y_H/V`（21 位有符号 `S5.15` 定点，`1.0 = 1 << 15`）：旧版 [MiniFramebufferDpuScale.inc](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDpuScale.inc) 将 `Q21` 初相（`0x00b129`、`0x00b08f`、`0x00b6c5`）直接写入该寄存器，使双路整体右移 `+1.38` 像素；`vig0`（`src_w = 603`，`SW_PIX_EXT = 0`）在交界末两列 `x = 576, 577` 越过第 602 列发生钳位，`vig1` 从 `604.38` 恢复原斜线走向，与实拍「斜线在中线局部折弯、远离交界恢复、纯灰与平滑渐变不可见」的现象逐条对应。
+同一提交将整除切分时的双路初相置零，非整除时将右路余量从 Q21 舍入到 S5.15。[原厂寄存器写入](https://github.com/MiCode/vendor_opensource_display-drivers/blob/annibale-w-oss/msm/sde/sde_hw_util.c#L617-L637)和 [Linux 主线实现](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.c#L346-L366)对初相取低 21 位，对步长取低 24 位。掩码无法确定初相有多少位小数。[宿主测试](../../hackios-xnu-kernel/tools/tests/test-fb-dpu-scale.py#L411)按 S5.15 解读旧初相后算出的 1.38 像素偏移仍需硬件验证。
 
-第二处为 `vig1` 的 `SSPP_SRC_OP_MODE` 读回 `0x80000000`（`BIT(4)` 为 `0`）。设备树 `annibale.dts.gz` 声明 `qcom,sde-pipe-order-version = <0x01>` 与 `qcom,sde-has-src-split`，原厂 `sde_crtc.c` 对同级双 VIG 右路置位 `MDSS_MDP_OP_SPLIT_ORDER`（`BIT(4)`）。
+[W14 的 K90 日志](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78#issuecomment-8126352435)记录 `vig0 op=80000000 init=0/0`、`vig1 op=80000010 init=0/0`。[日志代码](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDpuScale.inc#L376)只在首次配置时打印 `plan` 中的值。它没有从硬件读回这些寄存器，也没有测量实屏。
 
-修复后，[MiniFramebufferDpuScale.inc](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDpuScale.inc) 在对称整除切分（含日常 `1206 → 603+603`、`1204`、`1208`）下将双路 `QSEED3_PHASE_INIT_*` 置零，对齐主线 `dpu_plane.c` 与高通 `sde_plane.c` 默认双线性路径。奇数宽残余相位按 `S5.15`（`>> 6`）编码，避免第 20 位符号溢出。
+### 10.4 发布后实屏复测与斜线对照（#84，2026-12-28）
 
-双路右管线同步补齐 `BIT(4)`（含缩放 `vig1` 与 [MiniFramebufferDirect.inc](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDirect.inc) 双管线灵动岛 `vig3`），并在退回启动态时按快照恢复。宿主回归 [test-fb-dpu-scale.py](../../hackios-xnu-kernel/tools/tests/test-fb-dpu-scale.py) 与 [test-fb-direct.py](../../hackios-xnu-kernel/tools/tests/test-fb-direct.py) 已覆盖验证，实体屏斜线实拍复验待下一轮 K90 构建验收。
+[#84](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/84) 反馈从 `v0.3.6` 升级到 `v0.3.8-bb.1` 并重启后，实体屏中央仍有竖缝。反馈未附新照片或斜线平移结果。`v0.3.7`、`v0.3.8-bb.1` 和 `v0.3.9` 的内核分别为 `f6772ccc`、`6267be2e` 和 `2e41e149`，三版的 `MiniFramebufferDpuScale.inc` 与 `df79f460` 完全相同。主干 `193d91cc` 把双路寄存器写入提取到 `dpu_program_pair`，沿用相同的取样计算。
+
+宿主分别编译调整前的 `e95d3706`、反馈版 `6267be2e` 和主干 `193d91cc` 的缩放代码。用 `AnnPanelPixels` 绘制 W12 的两组斜线，从模拟寄存器读取取样参数。双路模型把取样范围限制在各自的输入列，整幅模型从左路初相连续取样。两者都做双线性插值，最后四舍五入到 8 位灰度。结果见本地 `docs/analysis/local/g54-84/host.json`。
+
+| 1206×2622 输入，输出列 574～581，共 20,080 个像素 | 横移量 27 的差异像素数 | 横移量 2 的差异像素数 | 两次最大灰度差 |
+| --- | ---: | ---: | ---: |
+| `e95d3706`，假设初相有 15 位小数 | 1,209 | 1,182 | 140 |
+| `e95d3706`，假设初相有 21 位小数 | 0 | 0 | 0 |
+| `6267be2e` 与 `193d91cc`，初相均为零 | 6 | 5 | 1 |
+
+反馈版与主干在其余三组尺寸下，中央八列均与整幅模型一致。缩放、直出和双图层宿主测试均成功。反馈版的双线性模型未复现实拍中的折弯，模型也未模拟硬件内部滤波、混合器及 DSC 编解码。
+
+### 10.5 保持同一源帧的横向缩放对照
+
+在宿主模拟寄存器上，用 `193d91cc` 的 `dpu_scale_plan` 和 `dpu_program_pair` 对照两种读法。第一组读取完整的 1206×2622 斜线图。第二组从同一帧左右各裁去 25 列，读取源列 25～602 和 603～1180，使横向步长从 `0x216253` 变为 `0x200000`（1:1）。两组的中央源列仍为 602 和 603，行距均为 4864 字节，纵向步长均为 `0x216d8a`，双路各输出 578×2510。模拟结果见本地 `docs/analysis/local/g54-84/crop.json`。
+
+实屏对照需要在驱动内切换取样范围。[单层直出](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDirect.inc#L783)只接收整幅源表面，应用提交裁剪矩形会改走复制路径。只设 `fb_dpu_scale=0` 时，[`fb_direct=1` 仍会启用硬件缩放](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDpuScale.inc#L25)。
+
+实拍时固定亮度和机位，确认两组都在直出，分别记录斜线平移前后的交界。若只有整幅缩放时折弯，优先检查双路水平取样和边缘处理。若横向 1:1 时仍有竖缝，再测 1156×2510 原尺寸。原尺寸下仍可见时，继续核对双路拼接、混合器和 DSC 分片输出。

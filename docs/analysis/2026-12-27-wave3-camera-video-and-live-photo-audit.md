@@ -223,6 +223,18 @@ K90 内核驱动 `/dev/annibale-camera` 单次仅允许一路活动传感器打�
 - **`hackios-xnu-userland/tools/tests/test-camera-video-caps.py`**：新增 23G90 `AVGestaltGetBoolAnswer` 14 字精确指令解码、指令篡改失败回退、全部 6 个 4K 键清零与布尔表 MultiCam／FRSV 对齐测试（ASan+UBSan）。
 - **验证结果**：`test-camera-video-caps.py` 与其余相机／编码宿主单测（ASan+UBSan）及 iPhoneOS `arm64e` `-Wall -Wextra -Werror` 交叉编译全部通过。
 
+### 9.4 第三方应用的多摄能力查询（2026-12-28）
+
+[M24、M25](../backlog/multimedia.md#1-当前验证) 分别跟踪抖音扫一扫取景黑屏和 [#88](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/88) 登录刷脸闪退。后者报告的版本为 `v0.3.8-bb.1`（内核 `6267be2e`，用户态 `39cace5`），缺少崩溃报告。两个场景都缺少抖音的会话类型和取帧记录，尚无法判断是否同因。
+
+23G90 的 `+[AVCaptureMultiCamSession isMultiCamSupported]`（`0x1ab031ec8`）直接查询进程内的 `AVGQCaptureSessionSupportsMultiCamCapture`。用 [dsc.py](../../hackios-xnu-kernel/tools/dsc/dsc.py) 核对 AVFCapture，V57 表项 `0x1e6d3e130` 指向 `0x1e6d40230`，偏移 5 的值为 1。`0x1aaf79f84` 读取该字节，随后以此键写入布尔表。
+
+[打包配置](../../tools/k90auto/package.py#L185) 和本地根盘 `etc/inject.conf` 均只给指定进程加载 `libannibale-vt.dylib`，包含系统相机和相机服务，未列入抖音。[能力修正](../../hackios-xnu-userland/userland/src/inject/avfcapture_caps.inc) 只作用于加载它的进程。若应用据此选择多摄会话，需核对 §9.1 的预设限制。若尝试同时采集前后摄，[启动第二路时会停掉第一路](../../hackios-xnu-userland/userland/src/services/camera_device_stream.inc#L963)。仅查询多摄能力或使用单个输入无法证明触发了任一条件。
+
+本地根盘 `lib/CMCaptureResources/V57/` 中的 `AVCaptureSession.plist`、前置虚拟相机和前置超广角相机配置均有 640×480、1280×720 和 1920×1080 预设。两份前摄配置的 `640x480` 条目都声明宽 480、高 640，并通过 `CaptureStreamFormat` 引用低分辨率视频格式。[驱动格式表](../../hackios-xnu-userland/userland/src/services/camera_formats_ios26.inc)列出传感器尺寸、1920×1080 和 1280×720。此处只核对配置，尚未验证应用实际收到的图像尺寸。
+
+复测时按相机服务 PID 和采集时间核对 [G56 的内存告警](2026-12-27-idroid-reference-review.md#106-重复启动的相机服务)。[启动采集](../../hackios-xnu-userland/userland/src/services/camera_device_stream.inc#L972) 时 `frames` 归零，同一流对象的 `pictures given` 累计主输出回调次数。复用流时看本次增量，另查应用是否收到图像。服务端回调返回后才[记录首帧](../../hackios-xnu-userland/userland/src/services/camera_device_stream.inc#L729)，同一格式重开时可能没有新首帧日志。
+
 ## 10. 录像色带、马赛克与细节损失
 
 ### 10.1 分开看采样清晰度和编码失真

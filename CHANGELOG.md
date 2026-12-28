@@ -89,7 +89,8 @@
 #### 图形、显示与色彩
 
 - 原彩显示与夜览默认启用：默认开启 SM8750 DPU 硬件色彩矩阵，「设置 → 显示与亮度」原生提供「原彩显示」与「夜览」开关，K90 实测切换过程顺滑且零闪烁。[硬件 PCC 色彩矩阵](docs/analysis/2026-12-27-wave5-hardware-pcc-color-matrix.md)
-- 锁屏编辑与显示合成修复 [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71)、[#76](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/76)、[#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78)：修复通知中心长按进入编辑锁屏黑屏、半屏视频遮挡评论标题、偏离面板裁剪残留及跨应用实体屏中央竖缝。
+- 修复通知中心长按进入锁屏编辑时黑屏、半屏视频遮挡评论标题及画面超出面板时的裁剪残留。见 [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 和 [#76](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/76)。
+- 调整双路显示的缩放初相和右侧管线顺序。[#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) 反馈的实体屏中央竖缝在 [v0.3.8-bb.1 实屏复测](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/84)中仍可见。
 - 系统着色器全量编译通过：补齐 32 槽变元打包与计算着色器检查，21 份系统着色器库全部已翻译模块（`1,587/1,587`）零失败编译并运行于 K90。
 
 #### 流畅度与调度

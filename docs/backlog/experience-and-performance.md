@@ -22,7 +22,7 @@
 | [G51](graphics.md#1-渲染与资源契约) | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70) 抖音半屏和全屏复测通过，Wave 22 内核 `9f098177` 修复偏离面板裁剪回绕与旧底层残留并在 Wave 23 K90 零残影；余红果与 `#82` 复核 | 待验收 |
 | [G52](graphics.md#3-已解决归档) | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 顶层 `c0b5d8b` 将 `PosterBoard` 迁至 `LaunchAngels` 消除重复黑色视图，合入 `0ab1744a`/`58e9c59`/`2461816` 视图别名与单面深度／模板掩码；Wave 15 `metal-contracts-probe` 8/8 通过，Wave 21 K90 锁屏编辑器全彩渲染正常（108/120 FPS、零 GPU 故障），GH `#71` 已关闭 | 已归档 |
 | [G53](graphics.md#3-已解决归档) | [#76](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/76) 半屏视频遮挡评论标题。两层 BGRA 组合已在 K90 展开、滚动、收起评论复验 | 已归档 |
-| [G54](graphics.md#1-渲染与资源契约) | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) 内核 `df79f460` 修复 QSEED3 S5.15 初相与右侧 `SPLIT_ORDER`，Wave 14 K90 直扫确认 `init=0/0`、`op=80000000/80000010`，待实体屏斜线复核 | 待验收 |
+| [G54](graphics.md#1-渲染与资源契约) | 跨应用实体屏中央竖缝 [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) 在 [#84](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/84) 的 `v0.3.8-bb.1` 实屏复测中仍可见 | 待定位 |
 | [G55](graphics.md#2-显示完成与性能) | 双 BGRA 硬件合成已验证图层更新和锁存，待实拍缩放边缘及核对静态功耗 | 待验收 |
 | [G56](graphics.md#2-显示完成与性能) | 桌面空闲时相机服务反复建管线，转入非活跃状态时内存占用超限 | 待定因 |
 | [G57](graphics.md#2-显示完成与性能) | 首次建管线与预热。待核对跨开机回放及控制中心长帧 | 待验收 |
@@ -70,6 +70,8 @@
 | --- | --- | --- |
 | [M1](multimedia.md) | 应用播放兼容与硬解会话恢复 | 待验收 |
 | [M2](multimedia.md) | 持续流、DMA 和后摄亮度循环已有验收。仅余前摄有效照度阶跃及停流复验 | 待验收 |
+| [M24](multimedia.md#1-当前验证) | 抖音扫一扫取景黑屏 | 待定因 |
+| [M25](multimedia.md#1-当前验证) | [#88](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/88) 抖音登录刷脸闪退 | 待定因 |
 | [M22](multimedia.md#1-当前验证) | [#72](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/72) 用户态 `58e9c59` 修复 Bayer 边界色度与内存不足回退，GH `#72` 已关闭；余系统相机前后摄切换与音画同步复核 | 待验收 |
 | [M23](multimedia.md#3-已解决归档) | [#77](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/77) 用户态 `fc3c675` 补齐 `iris_sps_geometry_ok()` 前置准入与多数组 `hvcC` 解析，Wave 14 K90 `FormatSwitch` 18/18 `W12SW` 通过 `check.py`（`verified=96`），GH `#77` 已关闭 | 已归档 |
 | [M18](multimedia.md) | 切换前摄后桌面与相机进程重启 | 待验收 |
