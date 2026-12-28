@@ -35,14 +35,22 @@ public class RootCommandsTest {
     }
 
     private static byte[] makeBootHeader(int version, int pageSize, boolean gzipKernel) {
-        byte[] b = new byte[Math.max(4096, pageSize + 16)];
+        byte[] b = new byte[8192];
         byte[] magic = "ANDROID!".getBytes(StandardCharsets.US_ASCII);
         System.arraycopy(magic, 0, b, 0, magic.length);
-        putLE32(b, 36, pageSize);
+        putLE32(b, 8, 1024);
+        if (version == 1) {
+            putLE32(b, 36, pageSize);
+        } else {
+            putLE32(b, 16, 0x1e0001a2);
+            putLE32(b, 20, version == 3 ? 1580 : 1584);
+            if (!gzipKernel) putLE32(b, pageSize + 56, 0x644d5241);
+        }
         putLE32(b, 40, version);
         if (gzipKernel && pageSize + 2 <= b.length) {
             b[pageSize] = 0x1f;
             b[pageSize + 1] = (byte)0x8b;
+            b[pageSize + 2] = 8;
         }
         return b;
     }
@@ -56,11 +64,23 @@ public class RootCommandsTest {
         byte[] loaderV1 = makeBootHeader(1, 4096, true);
         byte[] nonGzipV1 = makeBootHeader(1, 4096, false);
         check(RootCommands.classifyBootHeader(androidV4) == BootSlotKind.ANDROID_V4, "v4");
-        check(RootCommands.classifyBootHeader(loaderV1) == BootSlotKind.XNULOADER_V1_GZIP, "v1 gzip");
+        check(RootCommands.classifyBootHeader(loaderV1) == BootSlotKind.XNULOADER, "v1 gzip");
         check(RootCommands.classifyBootHeader(nonGzipV1) == BootSlotKind.UNKNOWN, "v1 non-gzip");
         check(RootCommands.classifyBootHeader(new byte[16]) == BootSlotKind.UNKNOWN, "short");
 
-        SwitchPlan ok = RootCommands.planSwitchToIos("_b", BootSlotKind.XNULOADER_V1_GZIP, BootSlotKind.ANDROID_V4, false, false);
+        for (int version : new int[]{3, 4}) {
+            byte[] modern = makeBootHeader(version, 4096, true);
+            check(RootCommands.classifyBootHeader(modern) == BootSlotKind.UNKNOWN, "unmarked gzip");
+            byte[] marker = "hackios.loader=xnuloader".getBytes(StandardCharsets.US_ASCII);
+            System.arraycopy(marker, 0, modern, 44, marker.length);
+            BootSlotKind kind = RootCommands.classifyBootHeader(modern);
+            check(kind == BootSlotKind.XNULOADER, "modern loader");
+            check(RootCommands.planSwitchToIos("a", BootSlotKind.ANDROID_V4, kind, false, false).allowed, "modern switch");
+            check(!RootCommands.planSwitchToIos("a", BootSlotKind.UNKNOWN, kind, false, false).allowed, "ambiguous peer");
+            putLE32(modern, 16, 0);
+            check(RootCommands.classifyBootHeader(modern) == BootSlotKind.UNKNOWN, "zero version");
+        }
+        SwitchPlan ok = RootCommands.planSwitchToIos("_b", BootSlotKind.XNULOADER, BootSlotKind.ANDROID_V4, false, false);
         check(ok.allowed && "a".equals(ok.targetSlot) && ok.targetSlotIndex == 0, "switch b->a");
         int aidlSetIdx = ok.shellCommand.indexOf("service call \"$svc\" 9 i32 0");
         int aidlGetIdx = ok.shellCommand.indexOf("service call \"$svc\" 1");
@@ -70,17 +90,17 @@ public class RootCommandsTest {
         check(ok.shellCommand.contains("00000000"), "slot 0 readback hex");
         check(bootctlIdx > aidlGetIdx, "bootctl fallback after AIDL");
 
-        SwitchPlan okB = RootCommands.planSwitchToIos("_a", BootSlotKind.ANDROID_V4, BootSlotKind.XNULOADER_V1_GZIP, false, false);
+        SwitchPlan okB = RootCommands.planSwitchToIos("_a", BootSlotKind.ANDROID_V4, BootSlotKind.XNULOADER, false, false);
         check(okB.allowed && "b".equals(okB.targetSlot) && okB.targetSlotIndex == 1, "switch a->b");
         check(okB.shellCommand.contains("service call \"$svc\" 9 i32 1"), "AIDL set slot 1");
         check(okB.shellCommand.contains("00000001"), "slot 1 readback hex");
         check(okB.shellCommand.contains("bootctl set-active-boot-slot 1"), "bootctl slot 1 fallback");
 
-        check(!RootCommands.planSwitchToIos("_b", BootSlotKind.XNULOADER_V1_GZIP, BootSlotKind.ANDROID_V4, true, false).allowed, "ota busy");
-        check(!RootCommands.planSwitchToIos("_b", BootSlotKind.XNULOADER_V1_GZIP, BootSlotKind.ANDROID_V4, false, true).allowed, "darwin_var mounted");
-        check(!RootCommands.planSwitchToIos("_b", BootSlotKind.XNULOADER_V1_GZIP, BootSlotKind.XNULOADER_V1_GZIP, false, false).allowed, "both loader");
+        check(!RootCommands.planSwitchToIos("_b", BootSlotKind.XNULOADER, BootSlotKind.ANDROID_V4, true, false).allowed, "ota busy");
+        check(!RootCommands.planSwitchToIos("_b", BootSlotKind.XNULOADER, BootSlotKind.ANDROID_V4, false, true).allowed, "darwin_var mounted");
+        check(!RootCommands.planSwitchToIos("_b", BootSlotKind.XNULOADER, BootSlotKind.XNULOADER, false, false).allowed, "both loader");
         check(!RootCommands.planSwitchToIos("_b", BootSlotKind.ANDROID_V4, BootSlotKind.ANDROID_V4, false, false).allowed, "no loader");
-        check(!RootCommands.planSwitchToIos("_a", BootSlotKind.XNULOADER_V1_GZIP, BootSlotKind.ANDROID_V4, false, false).allowed, "same slot");
+        check(!RootCommands.planSwitchToIos("_a", BootSlotKind.XNULOADER, BootSlotKind.ANDROID_V4, false, false).allowed, "same slot");
 
         check("24:aa:bb:cc:dd:ee".equals(RootCommands.parsePermanentMac("Permanent address: 24:AA:BB:CC:DD:EE\n")), "valid mac");
         check(RootCommands.parsePermanentMac("Permanent address: 00:00:00:00:00:00") == null, "zero mac");

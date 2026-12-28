@@ -83,6 +83,8 @@ adb -s "$ANDROID_SERIAL" pull "$IRIS_FIRMWARE_PATH" fw/vpu35_4v.mbn
 
 ## 6. 合成引导镜像
 
+REDMI K90 默认用 v1。全球版 POCO F8 Pro（2510DPC44G）可先按第 7 节临时启动 v3。确认菜单显示正常且能回到 Android 后，在下面的 `build` 命令中加上对应的 `--header-version` 参数。
+
 ```sh
 python3 tools/release/assemble.py build --ipsw ipsw --modem fw/modem_a.img.gz \
   --bluetooth fw/bluetooth_a.img.gz --zap fw/gen80000_zap.mbn --iris fw/vpu35_4v.mbn --camera fw/camera \
@@ -95,7 +97,15 @@ python3 tools/release/assemble.py build --ipsw ipsw --modem fw/modem_a.img.gz \
 
 ## 7. 临时启动，检查屏幕
 
-划分分区前，先从内存临时启动 Release 包里的 loader 外壳 `payload/loader-shell.img`，确认这台手机的屏幕能显示开机菜单。外壳里只有 loader，不带内核，这一步不写入手机：
+划分分区前，先在内存中启动发布包里的 loader，检查菜单显示和返回 Android 的操作。临时镜像只带启动菜单。按下表选择镜像和第 6 节的合成参数，升级时沿用同一版本。
+
+| 镜像头 | 临时启动文件 | 合成参数 |
+|---|---|---|
+| v1 | `payload/loader-shell.img` | 默认值 |
+| v3 | `payload/loader-shell-v3.img` | `--header-version 3` |
+| v4 | `payload/loader-shell-v4.img` | `--header-version 4` |
+
+下面以 v1 为例。选用 v3 或 v4 时，将第二条命令末尾的文件名替换为表中对应的文件。
 
 ```sh
 adb -s "$ANDROID_SERIAL" reboot bootloader
@@ -104,7 +114,7 @@ fastboot -s "$ANDROID_SERIAL" boot payload/loader-shell.img
 
 - 约 20 秒后屏幕出现「HACKIOS K90 BOOT MENU」和 5 秒倒计时，菜单项后面不显示槽位，因为两个 `boot` 分区里都还没有 loader 镜像。
 - 在倒计时内选「[2] BOOT ANDROID」并按电源键确认，手机重启回到 Android。不操作时倒计时结束后屏幕显示「NO KERNEL - FASTBOOT MODE」，进入 USB 调试模式，执行 `fastboot -s xnuloader reboot` 或长按电源键重启，同样回到 Android。
-- 屏幕一直黑屏或花屏时停止后续步骤，长按电源键回到 Android，并在 Issues 里附上手机型号与 Android 版本。loader 里的屏幕配置取自测试机，其他批次的屏幕可能不兼容。
+- 如果黑屏、花屏或无法正常返回 Android，停止分区和刷写。长按电源键重启后，记录手机型号、Android 版本和所用镜像头版本，附在 Issue 中。
 
 ## 8. 划分分区
 
@@ -127,7 +137,7 @@ python3 hackios-xnu-userland/tools/apfs/annfs-to-apfs.py --serial "$ANDROID_SERI
 
 ## 10. 刷入引导镜像
 
-先查当前 Android 所在的槽位，再把引导镜像刷进另一个槽位。下面以 Android 在 `b` 槽为例；Android 在 `a` 槽时改用 `boot_b` 与 `set_active b`：
+先确认第 6 节合成时使用的镜像头版本与临时启动成功的版本一致。查清当前 Android 所在的槽位后，把引导镜像刷进另一个槽位。下面以 Android 在 `b` 槽为例；Android 在 `a` 槽时改用 `boot_b` 与 `set_active b`：
 
 ```sh
 adb -s "$ANDROID_SERIAL" reboot bootloader
@@ -157,7 +167,7 @@ fastboot -s "$ANDROID_SERIAL" reboot
 
 ## 12. 升级
 
-先在[更新日志与升级说明](../CHANGELOG.md#1-升级说明)中查找已安装的版本。Release 的版本号是 `v主版本.次版本.修订号`，升级方式取决于哪一段变了。
+自行重封过 v3 或 v4 的设备，使用带对应临时镜像的发布包重新合成 `boot-ios.img`，更新其中的 loader。先在[更新日志与升级说明](../CHANGELOG.md#1-升级说明)中查找已安装的版本。Release 的版本号是 `v主版本.次版本.修订号`，升级方式取决于哪一段变了。
 
 - 只有修订号变化（例如 `v0.1.0` → `v0.1.1`）：按第 3、5、6 步合成新的 `boot-ios.img`，按第 10 步刷进 loader 所在的槽位即可，数据保留。第 4 步的 `ipsw/` 可以沿用。
 - 次版本号或主版本号变化：可能需要重写系统盘、调整分区或清空数据盘，按该版本的发布说明操作。
@@ -178,5 +188,5 @@ Android 系统更新对双系统的影响分三种情况。
 
 - 钥匙串类密钥已启用本机硬件绑定加密，但 K90 没有 Apple SEP，iOS 数据卷未启用原生逐文件数据保护，照片与普通应用文件仍可从数据分区离线读取。[保护范围](plan/2026-12-25-keychain-class-key-design.md)
 - 熄屏时五指退出手势无效，先点亮屏幕再操作。
-- 只在一台 256 GB 测试机上完成完整验证；其他容量或屏幕批次的机器切分区前先按第 7 步用 `loader-shell.img` 检查显示。
+- 只在一台 256 GB 测试机上完成完整验证；其他容量或屏幕批次的机器切分区前先按第 7 步检查菜单显示和返回 Android 的操作。
 - 当前开放问题见 [GitHub Issues](https://github.com/iola1999/hackios-redmi-k90-annibale/issues)，功能完成情况见 [README](../README.md)，排查方法见[排查与协作手册](plan/debugging-and-collaboration.md)。

@@ -10,7 +10,7 @@
 - `k90prep decrypt-aea --in FILE.aea -o OUT [--key-b64 KEY | --key-pem FILE]`：完整校验并解密 AEA1 Profile 1 归档（验证根头、每簇头、每分段、尾部填充 HMAC-SHA256 与分段 SHA-256）；未压缩分段纯 Go 直接解密，LZFSE 分段可经外部 `lzfse` 可执行程序或现有 `tools/ipsw/aea.py` 处理。
 - `k90prep extract-fw (--modem IMG | --bluetooth IMG) -o DIR`：纯 Go FAT16 提取器（支持 `.img` 与 `.img.gz`），包含 BPB 合法性检查、FAT32 显式拒绝、0 字节文件支持与簇链成环检测，输出与 `mk-fw-wifi.py`／`mk-fw-bt.py` 同格式的 `manifest.json`。
 - `k90prep wifi-mac (--mac ADDR -o FILE | --check FILE)`：按 `xnuloader/wifi_mac.py` 规则校验单播非零出厂 MAC 并以 `0600` 权限原子写入。
-- `k90prep assemble --release DIR --ipsw DIR --modem IMG --bluetooth IMG --zap FILE [...]`：串联发布包核验、固件提取和 `tools/release/assemble.py build`，支持 `--progress` 结构化进度行输出。
+- `k90prep assemble --release DIR --ipsw DIR --modem IMG --bluetooth IMG --zap FILE [...]`：串联发布包核验、固件提取和 `tools/release/assemble.py build`，支持 `--progress` 结构化进度行输出。默认使用 v1，临时启动使用 v3 或 v4 时指定 `--header-version 3` 或 `--header-version 4`。
 
 ## 2. 编译与测试
 

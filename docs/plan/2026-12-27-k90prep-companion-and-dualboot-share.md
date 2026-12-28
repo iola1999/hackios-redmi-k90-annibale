@@ -24,8 +24,8 @@ REDMI K90 运行裸机 A/B 槽位双系统，Android 侧只需要轻量 Root 切
 
 ### 2.2 核心安全门控
 
-- **槽位识别**：`RootCommands.classifyBootHeader()` 按[双系统部署手册 §5](dual-boot-setup.md#5-刷入双启动-loader-与切换系统) 的判据读取 `boot_a`／`boot_b` 前 2 页，`header_version == 1` 且第 1 页为 gzip 魔数（`0x1f 0x8b`）记为 `xnuloader`，`header_version == 4` 记为原厂 Android。
-- **切槽前置拒绝**：`RootCommands.planSwitchToIos()` 在任一不安全条件成立时禁用切槽按钮：当前活动槽未知、`update_engine` 处于下载／合并期、`darwin_var` 已在 Android 侧挂载、双槽均为 `xnuloader`、或双槽均无 `xnuloader`。
+- `RootCommands.classifyBootHeader()` 按[双系统部署手册 §5](dual-boot-setup.md#5-刷入双启动-loader-与切换系统)识别 v1、v3、v4 loader 和 Android。两侧各读取 8192 字节。
+- **切槽前置拒绝**：`RootCommands.planSwitchToIos()` 在任一不安全条件成立时禁用切槽按钮：当前活动槽或任一镜像身份未知、`update_engine` 处于下载／合并期、`darwin_var` 已在 Android 侧挂载、双槽均为 `xnuloader`、或双槽均无 `xnuloader`。
 - **AIDL 优先切槽与回读校验**：弹窗二次确认后优先经 `/system/bin/service` 调用 Stable AIDL `android.hardware.boot.IBootControl/default`（事务 `9` 切槽并校验 `Parcel(00000000...)`，再调事务 `1` 回读确认活动槽位已切到目标编号），仅在 AIDL 不可用或回读不符时回退 `bootctl set-active-boot-slot <idx>`，任一路径确认生效后才执行 `reboot`；失败时合并标准错误并展示给用户而不重启。
 - **只读自检**：按需检查 `darwin`／`darwin_var`／`darwin_nvram` 分区节点、`/proc/mounts`、`ethtool -P wlan0` 出厂 MAC 可读性与固件源存在性，不向任何分区执行写操作。
 

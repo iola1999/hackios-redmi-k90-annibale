@@ -19,6 +19,14 @@
 
 ## 2. v0.3.x
 
+### [v0.3.8-boot.1](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.8-boot.1)（2026-12-28，预发布）
+
+本测试包基于正式版 `v0.3.8`，供 [#80](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/80) 复测引导与语言切换。只检查全球版 POCO F8 Pro 的启动菜单可下载 `loader-shell-v3.img.gz`，解压后临时启动。安装或升级下载 `hackios-k90-v0.3.8-boot.1.tar.gz`，其中包含三种临时镜像。
+
+- REDMI K90 沿用默认的 `loader-shell.img` 和 v1。选用 v3 或 v4 时，按[临时启动说明](docs/user-guide.md#7-临时启动检查屏幕)选择对应的合成参数。手工重封的旧镜像要用新包重新合成，才能识别带标识的 loader 槽位。
+- SpringBoard 保留用户选择的系统语言和地区。旧版本已改回简体中文的设备，升级后需在设置中重新选择首选语言。
+- 从 `v0.3.8` 升级可沿用分区和系统卷。设备端的双向切换和语言保持待真机复测，离线结果见[镜像检查](docs/analysis/annibale-uefi-build.md#73-三种镜像头的离线回归)与[语言偏好检查](docs/analysis/rootfs-strategy.md#62-英文首选语言在-springboard-启动时被改写2026-12-28)。
+
 ### [v0.3.8](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.8)（2026-12-28）
 
 [主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.7...v0.3.8) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.7...v0.3.8) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.7...v0.3.8)

@@ -101,6 +101,7 @@ BUNDLED_TOOLS = ["tools/release/assemble.py", "tools/release/localfiles.py",
                  "hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h",
                  "hackios-xnu-kernel/xnuloader/wifi_mac.py",
                  "hackios-xnu-kernel/xnuloader/loader-phone.efi",
+                 "hackios-xnu-kernel/tools/loader_image.py",
                  "hackios-xnu-kernel/tools/reseal-loader-img.py", "hackios-xnu-kernel/prebuilt/uefi/mkbootimg.py",
                  "hackios-xnu-kernel/tools/mk-fw-wifi.py", "hackios-xnu-kernel/tools/mk-fw-bt.py",
                  "hackios-xnu-kernel/tools/camsensor.py", "hackios-xnu-kernel/tools/camsensor_profile.py",
@@ -323,13 +324,20 @@ def volume_name():
     return match.group(1)
 
 
-def boot_image(work, kernel, root_image, flashboot, loader_image, name):
-    payload = work / f"{name}-payload.bin"
-    run([sys.executable, K / "xnuloader/mkstandalone.py", "--kernel", kernel, "--ramdisk", root_image,
-         "--boot-image", flashboot, "-o", payload, "--no-lz4"], stdout=subprocess.DEVNULL)
-    out = work / f"{name}.img"
-    run([sys.executable, K / "tools/reseal-loader-img.py", loader_image, payload, "-o", out], stdout=subprocess.DEVNULL)
-    return out
+def seal_variants(bundle, work, loader_image, minimal, payload):
+    reseal = [sys.executable, K / "tools/reseal-loader-img.py"]
+    hashes = {}
+    for version, (filename, key) in localfiles.BOOT_HEADERS.items():
+        shell = bundle / "payload" / filename
+        flags = ["--header-version", str(version)]
+        run([*reseal, loader_image, minimal, *flags, "-o", shell], stdout=subprocess.DEVNULL)
+        boot, reference = work / "boot.img", work / "reference.img"
+        run([*reseal, shell, payload, "-o", boot], stdout=subprocess.DEVNULL)
+        run([*reseal, loader_image, payload, *flags, "-o", reference], stdout=subprocess.DEVNULL)
+        hashes[key] = digest(boot)
+        if hashes[key] != digest(reference):
+            raise SystemExit(f"boot image sealed with {filename} differs from --loader-image (v{version})")
+    return hashes
 
 
 def loader_version(loader_efi):
@@ -605,8 +613,13 @@ def private(bundle):
         if ".ssh" in path.parts or path.name.startswith("ssh_host_"):
             raise SystemExit(f"{path}: an ssh key; build the userland with SHARE=1")
         if path.is_file() and not path.is_symlink():
-            if home in path.read_bytes():
-                raise SystemExit(f"{path}: carries this machine's home directory path")
+            with path.open("rb") as stream:
+                tail = b""
+                for chunk in iter(lambda: stream.read(1 << 20), b""):
+                    block = tail + chunk
+                    if home in block:
+                        raise SystemExit(f"{path}: carries this machine's home directory path")
+                    tail = block[-len(home):]
             if path.suffix == ".ipa":
                 with zipfile.ZipFile(path) as zf:
                     for member in zf.namelist():
@@ -626,15 +639,15 @@ def write_tar(bundle, archive):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("version", help="vMAJOR.MINOR.PATCH, see docs/development.md")
+    ap.add_argument("version", help="vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-topic.N")
     ap.add_argument("--kernel", type=Path, required=True)
     ap.add_argument("--loader-image", type=Path, required=True)
     ap.add_argument("--expect-boot", type=Path)
     ap.add_argument("-o", "--output", type=Path, default=REPO / "out/release")
     ap.add_argument("--allow-dirty", action="store_true")
     args = ap.parse_args()
-    if not re.fullmatch(r"v\d+\.\d+\.\d+", args.version):
-        raise SystemExit("version must look like v0.1.0")
+    if len(args.version) > 31 or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z][a-z0-9]*\.[1-9][0-9]*)?", args.version):
+        raise SystemExit("expected v0.1.0 or v0.1.0-topic.1 (up to 31 characters)")
 
     commits = sources(args.allow_dirty)
     root, root_image = PACKED / "root", PACKED / "root.apfs"
@@ -699,19 +712,15 @@ def main():
         run([sys.executable, K / "xnuloader/mkpayload.py", "-o", minimal, f"loader.efi={loader_efi}",
              "--identity", "v57", "--usb"], stdout=subprocess.DEVNULL)
         (bundle / "payload").mkdir()
-        shell = bundle / "payload/loader-shell.img"
-        run([sys.executable, K / "tools/reseal-loader-img.py", args.loader_image, minimal, "-o", shell],
-            stdout=subprocess.DEVNULL)
         boot_kernel = work / "kernel-usb.bin"
         run([sys.executable, K / "tools/usb_inject.py", "inject", "--kc", kernelcache, "--bind", usb_bind_path,
              "--kernel", args.kernel, "-o", boot_kernel], stdout=subprocess.DEVNULL)
-        boot = boot_image(work, boot_kernel, root_image, flashboot, shell, "boot")
-        reference = boot_image(work, boot_kernel, root_image, flashboot, args.loader_image, "reference")
-        if digest(boot) != digest(reference):
-            raise SystemExit("a boot image sealed in the loader shell differs from one sealed in --loader-image")
-        if args.expect_boot and digest(boot) != digest(args.expect_boot):
-            raise SystemExit(f"the boot image made here differs from {args.expect_boot}")
-        boot_sha = digest(boot)
+        payload = work / "standalone.bin"
+        run([sys.executable, K / "xnuloader/mkstandalone.py", "--kernel", boot_kernel, "--ramdisk", root_image,
+             "--boot-image", flashboot, "-o", payload, "--no-lz4"], stdout=subprocess.DEVNULL)
+        boot_hashes = seal_variants(bundle, work, args.loader_image, minimal, payload)
+        if args.expect_boot and boot_hashes["boot_sha256"] != digest(args.expect_boot):
+            raise SystemExit(f"the v1 boot image made here differs from {args.expect_boot}")
 
     shutil.copyfile(args.kernel, bundle / "payload/kernel.bin")
     shutil.copyfile(flashboot, bundle / "payload/flashboot.apfs")
@@ -750,7 +759,7 @@ def main():
         "requires_factory_wifi_mac": True,
         "root": {"entries": [list(e) for e in entries]},
         "expected": {"tree_sha256": localfiles.tree_digest(root), "root_sha256": digest(root_image),
-                     "boot_sha256": boot_sha, "zlib": zlib.ZLIB_RUNTIME_VERSION,
+                     **boot_hashes, "zlib": zlib.ZLIB_RUNTIME_VERSION,
                      "firmware_sha256": {r["name"]: r["sha256"] for r in recipes.values() if r["kind"] == "firmware"}},
         "files": {},
     }
@@ -775,7 +784,7 @@ def main():
                     for e in r["edits"] if e[0] in ("set", "insert"))
     print(f"build-release: {archive} ({archive.stat().st_size} bytes)")
     print(f"build-release: local files by kind {sizes}; property list edits carry {published} bytes of values")
-    print(f"build-release: expected root.apfs {manifest['expected']['root_sha256']}, boot image {boot_sha}")
+    print(f"build-release: expected root.apfs {manifest['expected']['root_sha256']}, boot images {boot_hashes}")
     for rel in review:
         print(f"build-release: review: {rel} is in the release under an Apple name")
 

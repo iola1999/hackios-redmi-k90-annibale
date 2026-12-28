@@ -120,7 +120,11 @@ fastboot -s "$ANDROID_SERIAL" set_active "<loader_slot>"
 fastboot -s "$ANDROID_SERIAL" reboot
 ```
 
-`xnuloader` 启动时读取 `boot_a` 与 `boot_b` 开头的镜像头：header v1 且 kernel 段为 gzip 的是 loader 镜像，原厂 Android 的 boot 镜像是 header v4。只有一侧是 loader 镜像时，那一侧记为自身槽位（`loader_slot`），另一侧记为 Android 槽位（`android_slot`），不需要固定哪个槽位是 A 或 B。两侧均非 loader 镜像（从 LK 用 `fastboot boot` 临时启动）或两侧都是时，loader 不改动任何槽位属性，菜单不显示槽位，「Boot Android」直接重启进入当前活动槽位，USB 刷写命令也会拒绝执行。刷入后的启动与切换方式（详见[引导目标切换 SOP](device-boot-target-sop.md)）：
+`xnuloader` 和 Android 助手读取 `boot_a`、`boot_b` 的前 8192 字节。旧版 v1 以页首的 gzip 标记识别。v3、v4 使用 4096 字节页，要求头部大小与版本相符、保留字段为零、系统版本非零、命令行为 `hackios.loader=xnuloader` 且内核段为 gzip。Android 侧要求 v4 头和未压缩内核的 arm64 Image 标记。
+
+只有两侧分别识别为 loader 与 Android 时才确定槽位。两侧相同、读取失败或镜像身份不明时，菜单不显示槽位，loader 保留原槽位属性并拒绝刷写，「Boot Android」直接重启到当前活动槽。临时引导时活动槽可能仍是 Android。手工重封的无标识 v3、v4 需要用新发布包重新合成，见[体验说明 §12](../user-guide.md#12-升级)。
+
+刷入后的启动与切换方式见[引导目标切换 SOP](device-boot-target-sop.md)。
 
 - **日常开机进 iOS 26**：按电源键开机，`xnuloader` 自动维护自身槽位的 `slot-retry-count`，显示启动菜单并倒计时 5 秒；倒计时结束后自动加载内核、挂载 `darwin` 与 `darwin_var` 进入 iOS 26 桌面。
 - **从开机菜单切回 Android 或调试模式**：在 5 秒倒计时内按音量上／下键移动光标，按电源键确认，可选「Boot iOS 26」、「Boot Android」（自动将活动槽位切换到另一侧的 `android_slot` 并重启）或「USB Fastboot Debug Mode」。

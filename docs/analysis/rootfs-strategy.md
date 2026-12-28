@@ -90,6 +90,14 @@ K90 loader 在 USB 单次/分块接收和 DSU 接收入口检查启动卷上限�
 | 主屏第一页 | FaceTime、照片、相机、邮件、提醒事项、App Store、地图、设置的图标在前后截图中各自匹配到同一行列。 |
 | 日历通知 | 归档字段 `showsInLockScreen` 两次均为 1。此次没有触发通知投递。 |
 
+### 6.2 英文首选语言在 SpringBoard 启动时被改写（2026-12-28）
+
+[#80](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/80#issuecomment-8131756529) 反馈切换英文后大部分界面仍显示中文。第 6.1 节测的是键盘选择。`v0.3.6` 的系统首选语言由 [inject_sb26.c](../../hackios-xnu-userland/userland/src/inject/inject_sb26.c) 的 `sb26_ensure_chinese_preferences()` 在每次 SpringBoard 进程启动时检查。首项为英文时，函数将两项简体中文移到最前面，写回 `.GlobalPreferences.plist`，并向 CFPreferences 写入 `AppleLocale=zh_CN`。
+
+`v0.3.6` 用户态 `677a3464` 与 `2aee11e` 的该函数和文件写入函数相同。用 macOS CoreFoundation 运行这两段源码，将偏好文件定向到临时目录，模拟进程名，记录 CFPreferences 写入请求。输入 `[en-US, zh-Hans-CN]`，文件变为 `[zh-Hans-CN, zh-Hans, en-US]`。对照组 `[zh-Hans-CN, en-US]` 保持原顺序。原始输出在本地 `docs/analysis/local/issue-80-20261228/language.txt`，真机切换语言后的界面待复测。
+
+[修复后的初始化逻辑](../../hackios-xnu-userland/userland/src/inject/inject_sb26_loc.inc)只在用户尚未设置语言和地区时通过 CFPreferences 写入默认值。应用名称查询按当前首选语言决定是否读取简体中文名称。宿主测试覆盖首次启动、切换英文、保留地区及重复初始化，iPhoneOS 动态库编译成功。已被旧版改写的语言顺序需在升级后重新选择。
+
 ## 7. 完整原版系统卷部署
 
 后续设备部署使用原版 `os.dmg`、`systemos.dmg` 与 `appos.dmg` 三个 APFS 容器，按 4096 字节边界顺序写入 `darwin`。内核继续按需读取系统文件，启动卷与辅助盘提供移植所需的引导、驱动和运行时挂载。完整提取目录用于生成启动任务和分析，设备镜像保留原版 APFS 压缩、文件与元数据。

@@ -28,6 +28,12 @@ import stat
 from pathlib import Path
 
 FORMAT = 4
+# Each loader shell is paired with the digest of its generic (pre-personalization) image.
+BOOT_HEADERS = {
+    1: ("loader-shell.img", "boot_sha256"),
+    3: ("loader-shell-v3.img", "boot_v3_sha256"),
+    4: ("loader-shell-v4.img", "boot_v4_sha256"),
+}
 CACHE_JOB_PREFIX = "/System/Library/LaunchDaemons/"
 CACHE_ANGEL_PREFIX = "/System/Library/LaunchAngels/"
 JETSAM_PROPERTIES_PREFIX = "com.apple.jetsamproperties."

@@ -134,7 +134,7 @@ class RecoveryTests(unittest.TestCase):
                 patch.object(sys, "path", [str(SOURCE.parent), *sys.path]), \
                 patch.object(sys, "argv", [str(SOURCE), str(Path(directory) / "record")]), \
                 patch.dict(os.environ, {"ANDROID_SERIAL": "test-android", "K90_STOP_WAIT": "5",
-                                        "LOADER_IMAGE": loader_image}), \
+                                        "LOADER_IMAGE": loader_image, "K90_TRANSPORT": "fastboot"}), \
                 patch("subprocess.run", side_effect=execute), \
                 patch("time.sleep"), patch("time.monotonic", side_effect=range(0, 10000)), \
                 contextlib.redirect_stdout(io.StringIO()) as printed:

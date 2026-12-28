@@ -136,6 +136,7 @@
 
 | 编号 | 问题 | 状态 |
 | --- | --- | --- |
+| [S38](../analysis/annibale-uefi-build.md#7-poco-f8-pro-的启动镜像与槽位识别2026-12-28) | [#80](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/80#issuecomment-8131756529) 全球版 POCO F8 Pro 临时引导黑屏，手工重封 v3 后无法从菜单切回 Android。三种格式的宿主合成、识别和拒写检查成功，待验 POCO 临时引导、驻留双向切换和 K90 v1 回归 | 待验收 |
 | [S32](system.md#3-已解决归档) | [#16](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/16) 还原所有设置后进度条停滞：FrontBoard 重启路径、`com.apple.seld` 屏蔽与还原后引导偏好已修复（`b5b64c4`／`4274585`），K90 验证 `com.apple.seld` 零残留 | 已归档 |
 | [S35](system.md#3-已解决归档) | [#60](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/60) APFS 共享 extent 写时复制克隆（`175179f7`／`e5fbea9`），Wave 3／4 三轮真机累计 15,535 次提交零失败零 EIO，2053 MiB 克隆 23.7 ms | 已归档 |
 | [S36](system.md#3-已解决归档) | [#61](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/61) `mobileassetd` 与 `cryptexd` 在 `libimage4` 初始化时崩溃已修复（`a3147b27`／`f24139c`） | 已归档 |
@@ -159,6 +160,7 @@
 | [S13](system.md) | 裁剪系统卷引起的 Spotlight 崩溃已归档；仅余 ScreenContinuity 功能验证 | 待验收 |
 | [S15](system.md) | 键盘选择、Wi-Fi 重连及八个图标位置跨重启通过，实际通知投递与显示待验 | 待验收 |
 | [S16](system.md) | 中文界面、原六语种字体与日历通知权限已验收 | 已归档 |
+| [S16（首选语言）](../analysis/rootfs-strategy.md#62-英文首选语言在-springboard-启动时被改写2026-12-28) | #80 首选语言与地区保留的宿主回归成功。待分别选择英文和简体中文，重启桌面与整机后核对语言顺序、地区和系统界面 | 待验收 |
 | [S4](system.md) | 原生应用卸载和重装已验收 | 已归档 |
 | [S14](system.md) | TrollStore 卸载重装已验；只保留真实多个应用共用容器的验收 | 待验收 |
 | [S10](system.md) | 五条 System/Data/Preboot 路径文件身份往返通过 | 已归档 |
@@ -215,6 +217,7 @@
 | UX-15 | TrollStore 等待确认后安装返回 166：`e5fbea9`（`3a20766`）启用原地打开并通过 K90 立即／取消／等待 125 s 三组回归（零 166 报错），Wave 5 Track I7 补充 `ipa-preflight.py` 与诊断导出 | [原地打开与确认期间的文件访问](../analysis/2026-11-30-ro-freeze-sample-analysis.md#73-原地打开与确认期间的文件访问) | 已归档 |
 | P19（SDR 调光） | 设置转场短暗与低亮度滑块异常按历史修复记录和用户确认归档。HBM 与面板硬件渐变继续按 P19 跟踪 | [根因与修复](../plan/2026-11-06-issues-and-followup.md#14-进入设置子页面时背光短暂变暗再恢复与低亮度滑块线性区间) · [滑块回归](../progress/2026-11-10-arch-review-execution.md#4-屏幕高亮度与控制中心滑块低位不同步的根因与修复方案) | 已归档 |
 | P1（解锁亮度） | 历史解锁亮度重置已修；40.513 nits 跨两次重启和解锁保留 | [原场景与验收](../plan/2026-11-16-followup.md) | 已归档 |
+| P1（POCO F8 Pro） | #80 重启后亮度重置。待核对正常重启前后的两项背光值、NVRAM bank 代数和解锁后亮度。SpringBoard 读不到 `annibale-bl-restored=true` 时会将亮度偏好写为 1.0 | [背光保存](../analysis/2026-11-16-persistent-nvram.md#5-背光) · [启动时的亮度设置](../../hackios-xnu-userland/userland/src/inject/inject_sb26_loc.inc) | 待确认 |
 | P19（开机抖动） | 已修复并通过开机与交互真机验收；现行内核含 `c89bca38`，DCS 读回 8/8 匹配 | [真机验收](../progress/2026-11-27-batch8-opening.md#5-b5r24-判决11-27-凌晨flipwd13-组合轮) | 已归档 |
 | G33（已修复场景） | Safari 新建标签页整屏闪烁、长按菜单收起黑块和后摄预览黑白闪已在 s2d 逐项确认消失。G33 继续跟踪残余大块分配失败 | [批 29 真机结果](../progress/2026-11-29-batch29-results.md#4-gpu-地址空间耗尽后摄预览闪烁长按菜单黑块safari-闪烁) | 已归档 |
 | P5/P17（开关与发现） | 核对设置和控制中心的蓝牙状态在冷启动及多次关开后是否一致；单独验证 AirDrop「所有人」的状态变化和真实 iPhone 发现 | [历史复核](../analysis/2026-11-08-issue-reassessment.md) · [开关实测](../progress/2026-11-05-bluetooth-persistence-brightness.md) | 待验收 |

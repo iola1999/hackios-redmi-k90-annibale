@@ -1,6 +1,6 @@
 # annibale UEFI 与 loader 镜像构建
 
-驻留 loader 镜像（`hackios-xnu-kernel/out/handoff-loader-vN.img`）是 header v1 的 Android boot 镜像：kernel 段为 `gzip(BootShim + UEFI FD + XNUP 容器)`，后接合并设备树。UEFI FD 用 Mu-Silicium 构建，XNUP 容器里是 `xnuloader/` 编出的 loader。`out/` 是 Git 忽略的本地构建目录，镜像需要按本文自己构建。
+驻留 loader 使用 Android boot 镜像，支持 v1、v3、v4。kernel 段为 `gzip(BootShim + UEFI FD + XNUP 容器)`，后接合并设备树。UEFI FD 用 Mu-Silicium 构建，XNUP 容器里是 `xnuloader/` 编出的 loader。`out/` 是 Git 忽略的本地构建目录，镜像需要按本文自己构建。
 
 ## 1. 源码
 
@@ -37,25 +37,25 @@ python3 build_uefi.py -d annibale
 ```sh
 EXTRA_CFLAGS=-DDIRECT_PHONE_PLAT BUILD_ID="${BUILD_ID:?填写本轮源码提交}" xnuloader/build.sh
 python3 xnuloader/mkpayload.py -o out/loader-payload.bin loader.efi=xnuloader/loader-phone.efi --identity v57 --usb
-PATH="$(brew --prefix llvm)/bin:$PATH" UEFI_TARGET=annibale FD_BASE=0xA7100000 FD_SIZE=0x300000 PAYLOAD_BASE=0xF0000000 PAYLOAD_CAP=0x03700000 \
-  python3 mkxnuimg.py -p out/loader-payload.bin -o out/handoff-loader.img
+PATH="$(brew --prefix llvm)/bin:$PATH" UEFI_TARGET=annibale FD_BASE=0xA7100000 FD_SIZE=0x300000 PAYLOAD_BASE=0xF0000000 PAYLOAD_CAP=0x08000000 \
+  python3 mkxnuimg.py -p out/loader-payload.bin -o out/handoff-loader-limit.img
 ```
 
 - 第一步生成 `xnuloader/loader-phone.efi`。`BUILD_ID` 的格式要求见 [`xnuloader/build.sh`](../../hackios-xnu-kernel/xnuloader/build.sh)，装好后由 `fastboot getvar build-id` 读出，并与本轮构建记录核对。build-id 只标识 loader，UEFI FD 需另行核对文件摘要。
 - 开机菜单倒计时下方显示 `Loader <版本>` 和 `Kernel <载荷里内核自带的版本串>`，载荷没有内核时显示 `Kernel unknown`；`getvar version-bootloader` 返回同一个 loader 版本，`getvar version` 仍为 `0.5`。以上为 2026-11-29 的源码改动，尚未上机验证。
 - loader 版本来自 `build.sh` 的 `LOADER_VERSION`：未设置时取 `BUILD_ID`（未给出时为 `xnuloader/` 最近一次提交）的前 12 位，`xnuloader/` 相对该提交有改动或未跟踪文件时加 `-dirty`，取不到提交时为 `unknown`。显式设置即覆盖，取值限 1～31 个 `[0-9A-Za-z._+-]` 字符、以字母或数字开头，不合法时在编译前退出。发版由 `tools/release/build-all.sh` 把 `RELEASE_VERSION` 传进来，`tools/release/build-release.py` 从 `loader-phone.efi` 读回并与发布版本号核对。
-- K90 的 `mkxnuimg.py` 在 `UEFI_TARGET=annibale` 时给 `mkbootimg.py` 传入 `--header_version 1 --os_version 15.0.0 --os_patch_level 2026-02`，与 `tools/reseal-loader-img.py` 一致。Android boot 头偏移 40 和 44 的两个小端 32 位值应为 `1` 和 `0x1e0001a2`。构建回归 `tools/tests/test-bootshim-contract.py` 读取生成的镜像头核对这两个值。
+- `mkxnuimg.py` 默认生成 v1，`reseal-loader-img.py` 默认沿用参考镜像头版本。两者均接受 `--header-version 1|3|4`。v1 系统版本在偏移 44，v3、v4 在偏移 16，默认值为 `0x1e0001a2`。用 v3 或 v4 参考镜像重封现代格式时沿用其非零系统版本。工具通过 [loader_image.py](../../hackios-xnu-kernel/tools/loader_image.py) 共享头部布局和打包参数。
 - 临时引导前按[引导目标切换 SOP §4](../plan/device-boot-target-sop.md#4-常见问题与注意事项均为实测)核对完整镜像和槽位。`cycle.py` 通过 `recover-loader.py` 恢复空闲 loader，执行检查点的条件见[连续启动测试轮](../plan/device-boot-target-sop.md#6-连续启动测试轮)。
 - 历史 v16 使用 `a48c7fb` 的 loader 源码，v17 沿用同一个 loader，build-id 无法区分两版 FD。2026-11-05 重建的 `loader.efi` 与 v16 里的那份只差 PE 头里 3 字节的链接时间戳。
 - `mkxnuimg.py` 发现 `Mu-Silicium/BootShim` 时按给定地址重新编译 BootShim，需要 clang 和 `llvm-objcopy`（macOS 上由 Homebrew 的 llvm 提供）；DTB 取 `Mu-Silicium/Resources/DTBs/annibale.dtb`。
-- 设 `PAYLOAD_CAP=0x03700000` 时编出 368 字节的严格版 shim，v17 起使用；`common/build.sh annibale` 从 `annibale.conf` 带上同一个值。不设时编出 176 字节的 shim，与 v6～v16 相同。
+- `common/build.sh annibale` 从 `annibale.conf` 读取 `PAYLOAD_CAP=0x08000000`，允许 128 MiB 的 XNUP 载荷。封装完整 iOS 镜像使用同一上限的 `handoff-loader-limit.img`。
 - 2026-11-05 去掉 `PAYLOAD_CAP`、用 v16 的载荷和本地 `loader-v16` 状态的 FD 重建 v16，kernel 段（BootShim、FD、XNUP 容器）和 DTB 与 v16 逐字节相同，只有 gzip 压缩流和头部 id 不同。
 - 已经有一份 loader 镜像、只换 loader 时，用 `python3 tools/reseal-loader-img.py 参考镜像 新载荷 -o 新镜像`，它原样保留参考镜像的 shim、FD、DTB 和 ramdisk。
 - 若构建免连电脑独立启动的双系统引导镜像（`out/boot-a-ios.img`，内含已链接 `ath12k.o` 的内核与合并了 `out/fw-wifi` 固件的 `root.apfs`），先在顶层工作区执行 `python3 tools/k90auto/package.py`，再在 `hackios-xnu-kernel/` 下执行：
 
 ```sh
 python3 xnuloader/mkstandalone.py -k out/xnu12377-s1110-v6.bin -r out/ios26-resume/bbmetal-device/root.apfs -o out/standalone-payload.bin --no-lz4
-python3 tools/reseal-loader-img.py out/handoff-loader-v19.img out/standalone-payload.bin -o out/boot-a-ios.img
+python3 tools/reseal-loader-img.py out/handoff-loader-limit.img out/standalone-payload.bin -o out/boot-a-ios.img
 ```
 
 装进手机的方法见[真机调试手册](../plan/device-test-playbook.md)。
@@ -99,4 +99,40 @@ K90 本轮从 A 槽的 LK 临时引导新版 loader，随后进入 B 槽 Android
 
 设备已从 A 槽原有的 `v0.3.6` 驻留 loader 重新启动，恢复过程未刷写分区。本轮没有验证新版 loader 的真机槽位读数。新版的只读快照范围见[引导目标切换 SOP §1](../plan/device-boot-target-sop.md#1-先判当前身份)。
 
-两条临时引导入口现共用 [lk_image.py](../../tools/k90auto/lk_image.py)。它校验 v1 头、非零版本、内核边界和 gzip 起始标记。镜像摘要和实际引导身份由调用方另行核对。宿主用本轮源码分别生成通用和手机版 EFI，手机版封装结果的头部为 `0x1e0001a2`。旧的零版本镜像在本地被拒绝。此次只做离线封装，未用未提交版本替换设备引导程序。
+本轮两条临时引导入口共用 [lk_image.py](../../tools/k90auto/lk_image.py)。它校验 v1 头、非零版本、内核边界和 gzip 起始标记。镜像摘要和实际引导身份由调用方另行核对。宿主用本轮源码分别生成通用和手机版 EFI，手机版封装结果的头部为 `0x1e0001a2`。旧的零版本镜像在本地被拒绝。此次只做离线封装，未用未提交版本替换设备引导程序。
+
+## 7. POCO F8 Pro 的启动镜像与槽位识别（2026-12-28）
+
+[#80 的真机反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/80#issuecomment-8131756529)来自一台全球版 POCO F8 Pro（2510DPC44G，512 GB，PredatorOS 1.0 Apex）。`v0.3.6` 的 `loader-shell.img` 临时引导黑屏，v1 改页大小和加载地址仍黑屏。同一内核段改用 v3、v4 头后均能显示菜单。现有面板配置在这台设备上可用。缺少 ABL 日志和各次重封参数，尚不能确定 v1 失败在哪一步。
+
+报告者将 v3 写入 `boot_b` 后能从分区进入菜单，选择 Android 却又回到菜单。完整的 `boot-ios.img` 重封为 v3 时还匹配了 Android 系统版本并重建 AVB 页脚，随后成功启动 iOS 26.6.2。v4 只验证了临时引导。
+
+### 7.1 修改前的宿主对照
+
+主仓 `c4dc7d7`，内核仓 `1a682468`。`slot_choice.h`、`mkbootimg.py` 和 `reseal-loader-img.py` 与 `v0.3.6` 的 `dc35de99` 逐字节一致。宿主用 `handoff-loader-v19.img` 的同一内核段和 ramdisk 重封，逐份核对两段内容，固定 `os_version=0x1e0001a2`。假定 A 槽为 Android，按 B 槽前 8192 字节运行原版 C 和 Java 判定函数。原始输出在本地 `docs/analysis/local/issue-80-20261228/host.txt`，本轮只检查镜像格式和识别结果。
+
+| B 槽镜像 | xnuloader 识别的 loader / Android 槽 | 临时引导预检 | 重封工具读取参考镜像 | Android 助手 |
+|---|---|---|---|---|
+| v1，2048 或 4096 字节页 | B / A | 通过 | 成功 | `XNULOADER_V1_GZIP` |
+| v3，4096 字节页 | 均未知 | 拒绝 | 解压失败 | `UNKNOWN` |
+| v4，4096 字节页 | 均未知 | 拒绝 | 解压失败 | `ANDROID_V4` |
+
+[slot_choice.h](../../hackios-xnu-kernel/xnuloader/slot_choice.h) 只认 v1 加 gzip。两侧均未识别出 loader 时，[slot_set_active_other](../../hackios-xnu-kernel/xnuloader/loader_06b_android_slot.inc) 直接返回，跳过 GPT 和 UFS Boot LUN 更新。[菜单](../../hackios-xnu-kernel/xnuloader/loader_06_usb_entry.inc)随后重启到原活动槽。临时引导时活动槽仍是 Android，驻留启动时活动槽是 B，因而两种启动方式的返回结果不同。
+
+槽位未知时，[slot_maintain_current](../../hackios-xnu-kernel/xnuloader/loader_slots.inc) 也会跳过 GPT 维护。这台设备的剩余重试次数未知，需在 LK 读取。旧版 loader 返回固定值，见[引导目标切换 SOP §1](../plan/device-boot-target-sop.md#1-先判当前身份)。
+
+### 7.2 原实现的格式差异与误判风险
+
+[mkbootimg.py](../../hackios-xnu-kernel/prebuilt/uefi/mkbootimg.py) 写入 v3、v4 时固定使用 4096 字节页，ramdisk 长度与系统版本分别在偏移 12 和 16。[重封工具](../../hackios-xnu-kernel/tools/reseal-loader-img.py) 沿用 v1 的偏移 16 和 36 读取 ramdisk 长度和页大小，将 v3、v4 的保留字段读成页大小 0，从镜像开头解压。输出也固定为 v1。[发布打包](../../tools/release/build-release.py)和[本地合成](../../tools/release/assemble.py)共用此工具，后者按发布清单核对通用镜像摘要。
+
+[mkstandalone.py](../../hackios-xnu-kernel/xnuloader/mkstandalone.py) 将发布包里的 `loader-phone.efi` 写入载荷。只改外层镜像头会保留原有的槽位判断。修改前的 [USB 刷写校验](../../hackios-xnu-kernel/xnuloader/loader_06a_screen_ui.inc)还从偏移 44 读取 v1 的系统版本。[Android 助手](../../tools/android-companion/src/org/hackios/k90/companion/RootCommands.java)将所有 v4 头归为 Android。
+
+宿主用普通 gzip 数据替换 v4 的内核段后，同样能在偏移 4096 读到 gzip 标记。仅凭版本和压缩格式区分不了两者，误判会影响切槽与刷写目标。
+
+### 7.3 三种镜像头的离线回归
+
+2026-12-28 用本地 `handoff-loader-limit.img`、新编译的手机版 EFI 与 [SpringBoard 语言修复库](rootfs-strategy.md#62-英文首选语言在-springboard-启动时被改写2026-12-28)合成三种格式。发布工具逐份比较直接封装与经临时镜像重封的结果，再用发布包所带脚本重新合成。三份完整镜像均为 96 MiB，摘要与各自的发布参考相同，`avbtool verify_image` 均成功。相同输入下，v1 临时镜像与原重封工具的输出逐字节一致。
+
+用 K90 的 `boot_a`、`boot_b` 备份头与三份完整镜像头交换 A/B 位置，C 和 Java 均识别出六组正确槽位。双 loader、双 Android 均未选出写入目标。分别破坏 v3、v4 的标识、系统版本、头长度、保留字段、内核长度、ramdisk 长度和 gzip 前缀，三处检查均拒绝这 14 份输入。宿主记录见本地 `docs/analysis/local/issue-80-20261228/verified.txt`。
+
+[双系统部署手册 §5](../plan/dual-boot-setup.md#5-刷入双启动-loader-与切换系统)列出识别条件。上述测试未操作手机。全球版设备的临时引导、驻留启动与双向切换，以及 K90 v1 真机回归由 [S38](../backlog/experience-and-performance.md#4-系统存储与应用) 跟踪。

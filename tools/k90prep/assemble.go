@@ -20,11 +20,15 @@ func cmdAssemble(args []string) error {
 	iris := fs.String("iris", "", "optional vpu35_4v.mbn file")
 	camera := fs.String("camera", "", "optional camera sensor/tuning directory")
 	wifiMAC := fs.String("wifi-mac-file", "", "optional factory Wi-Fi MAC file")
+	header := fs.Int("header-version", 1, "Android boot header version (1, 3 or 4)")
 	outDir := fs.String("o", "out", "output directory for root.apfs and boot-ios.img")
 	skipPython := fs.Bool("skip-python", false, "verify inputs and extract firmware only, skipping assemble.py sealing")
 	prog := fs.Bool("progress", false, "emit machine-readable step/progress lines")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *header != 1 && *header != 3 && *header != 4 {
+		return fmt.Errorf("unsupported Android boot header version %d", *header)
 	}
 	if *ipswDir == "" || *modem == "" || *bt == "" || *zap == "" {
 		return errors.New("assemble requires --ipsw, --modem, --bluetooth, and --zap")
@@ -109,6 +113,9 @@ func cmdAssemble(args []string) error {
 		"--bluetooth", *bt,
 		"--zap", *zap,
 		"-o", *outDir,
+	}
+	if *header != 1 {
+		pyArgs = append(pyArgs, "--header-version", fmt.Sprint(*header))
 	}
 	if *iris != "" {
 		pyArgs = append(pyArgs, "--iris", *iris)

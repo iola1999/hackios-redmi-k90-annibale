@@ -136,16 +136,18 @@ class AssembleWifiTest(unittest.TestCase):
         self.address.write_text(self.example + "\n")
         output = self.work / "out"
         args = SimpleNamespace(ipsw=self.work, modem=self.address, bluetooth=self.address, zap=self.address,
-                               iris=None, output=output, wifi_mac_file=self.address)
+                               iris=None, output=output, header_version=1, wifi_mac_file=self.address)
         empty = self.work / "empty"
         empty.mkdir()
         expected = dict(tree_sha256=assemble.localfiles.tree_digest(empty), root_sha256=assemble.localfiles.sha256(b"root"),
                         boot_sha256=assemble.localfiles.sha256(b"generic"), firmware_sha256={})
         manifest = {"requires_factory_wifi_mac": True, "root": {"entries": []}, "volume": "test",
+                    "files": {"payload/loader-shell.img": "fixture"},
                     "ios": {"dmg_bytes": dict.fromkeys(assemble.DMGS, 1)}, "expected": expected}
         def make_root(command, **kw):
             Path(command[command.index("-o") + 1]).write_bytes(b"root")
-        def seal(root, payload, image, address=None):
+        def seal(root, payload, image, address=None, **options):
+            self.assertEqual(options["header_version"], args.header_version)
             image.write_bytes(b"generic" if address is None else b"personal")
         with (patch.object(assemble, "load_release", return_value=(manifest, [])),
               patch.object(assemble, "seven_zip", return_value="7zz"), patch.object(assemble, "extract_ios"),
@@ -162,6 +164,14 @@ class AssembleWifiTest(unittest.TestCase):
             self.assertEqual(sealer.call_count, 1)
             self.assertEqual((output / "boot-ios.img").read_bytes(), b"personal")
 
+            manifest["files"] = {"payload/loader-shell-v3.img": "fixture"}
+            args.header_version = 3
+            with self.assertRaisesRegex(SystemExit, "no verified v3"):
+                assemble.build(args)
+            expected["boot_v3_sha256"] = assemble.localfiles.sha256(b"generic")
+            assemble.build(args)
+            self.assertEqual((output / "boot-ios.img").read_bytes(), b"personal")
+
     def test_build_under_umask_077_keeps_root_inode_0755_and_child_modes(self):
         apfs_dir = str(assemble.U / "tools/apfs")
         if apfs_dir not in sys.path:
@@ -173,13 +183,14 @@ class AssembleWifiTest(unittest.TestCase):
         self.address.write_text(self.example + "\n")
         output = self.work / "out"
         args = SimpleNamespace(ipsw=self.work, modem=self.address, bluetooth=self.address, zap=self.address,
-                               iris=None, output=output, wifi_mac_file=None)
+                               iris=None, output=output, header_version=1, wifi_mac_file=None)
         ref = self.work / "ref"
         (ref / "etc/secret").mkdir(parents=True)
         (ref / "etc").chmod(0o755)
         (ref / "etc/secret").chmod(0o700)
         manifest = {
             "requires_factory_wifi_mac": False,
+            "files": {"payload/loader-shell.img": "fixture"},
             "root": {"entries": [["etc", "dir", 0o755, ""], ["etc/secret", "dir", 0o700, ""]]},
             "volume": "test",
             "ios": {"dmg_bytes": dict.fromkeys(assemble.DMGS, 1)},
@@ -196,7 +207,7 @@ class AssembleWifiTest(unittest.TestCase):
             with (patch.object(assemble, "load_release", return_value=(manifest, [])),
                   patch.object(assemble, "seven_zip", return_value="7zz"), patch.object(assemble, "extract_ios"),
                   patch.object(assemble, "var_skeleton"), patch.object(assemble, "firmware", return_value={}),
-                  patch.object(assemble, "seal_boot", side_effect=lambda r, p, img, a=None: img.write_bytes(b"boot")),
+                  patch.object(assemble, "seal_boot", side_effect=lambda r, p, img, a=None, **kw: img.write_bytes(b"boot")),
                   contextlib.redirect_stdout(io.StringIO())):
                 assemble.build(args)
         finally:

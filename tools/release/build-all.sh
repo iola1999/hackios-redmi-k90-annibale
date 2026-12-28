@@ -80,7 +80,7 @@ loader() {
 	python3 "$K/xnuloader/mkstandalone.py" --no-lz4 --kernel "$K/out/xnu12377-local-usb.bin" \
 		--ramdisk "$K/out/ios26-resume/bbmetal-device/root.apfs" --boot-image "$U/userland/flashboot.apfs" \
 		-o "$K/out/standalone-payload.bin"
-	python3 "$K/tools/reseal-loader-img.py" "$LOADER_IMAGE" "$K/out/standalone-payload.bin" -o "$K/out/boot-a-ios.img"
+	python3 "$K/tools/reseal-loader-img.py" "$LOADER_IMAGE" "$K/out/standalone-payload.bin" --header-version 1 -o "$K/out/boot-a-ios.img"
 }
 
 android() { bash "$K/tools/android/build.sh"; }

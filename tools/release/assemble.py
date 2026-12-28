@@ -7,7 +7,7 @@ usage: assemble.py ipsw DIR
        assemble.py wifi-mac --serial SERIAL -o FILE
            saves wlan0's permanent address from the phone running Android
        assemble.py build --ipsw DIR --modem IMG --bluetooth IMG --zap FILE [--iris FILE] [--camera DIR]
-                         [--wifi-mac-file FILE] [-o DIR]
+                         [--wifi-mac-file FILE] [--header-version {1,3,4}] [-o DIR]
            makes DIR/root.apfs and DIR/boot-ios.img (default DIR: ./out)
 
 Run it from the unpacked release (hackios-k90-vX.Y.Z/tools/release/assemble.py). --modem and
@@ -233,14 +233,16 @@ def export_wifi_mac(serial, output):
     say("saved the permanent wlan0 address")
 
 
-def seal_boot(root_image, payload, image, wifi_mac_file=None, kernel_path=None):
+def seal_boot(root_image, payload, image, wifi_mac_file=None, kernel_path=None, header_version=1):
     kernel = RELEASE / "payload/kernel.bin" if kernel_path is None else kernel_path
     command = [sys.executable, K / "xnuloader/mkstandalone.py", "--kernel", kernel,
                "--ramdisk", root_image, "--boot-image", RELEASE / "payload/flashboot.apfs", "-o", payload, "--no-lz4"]
     if wifi_mac_file is not None:
         command.extend(["--wifi-mac-file", wifi_mac_file])
     run(command, stdout=subprocess.DEVNULL)
-    reseal = [sys.executable, K / "tools/reseal-loader-img.py", RELEASE / "payload/loader-shell.img", payload, "-o"]
+    shell, _ = localfiles.BOOT_HEADERS[header_version]
+    reseal = [sys.executable, K / "tools/reseal-loader-img.py", RELEASE / "payload" / shell,
+              payload, "--header-version", str(header_version), "-o"]
     if wifi_mac_file is None:
         run([*reseal, image], stdout=subprocess.DEVNULL)
         return
@@ -268,6 +270,9 @@ def check_wifi_mac_input(manifest, path):
 def build(args):
     manifest, recipes = load_release()
     check_wifi_mac_input(manifest, args.wifi_mac_file)
+    shell, boot_key = localfiles.BOOT_HEADERS[args.header_version]
+    if boot_key not in manifest["expected"] or f"payload/{shell}" not in manifest["files"]:
+        raise SystemExit(f"release has no verified v{args.header_version} loader")
     seven = seven_zip()
     for name in DMGS:
         dmg = args.ipsw / f"{name}.dmg"
@@ -323,7 +328,7 @@ def build(args):
         if same_fw and tree_sha != expected["tree_sha256"]:
             raise SystemExit("the firmware is the release's, but the root image's files differ from the release's")
         root_sha = digest(root_image)
-        say("sealing the boot image")
+        say(f"sealing the boot image with {shell} (v{args.header_version})")
         usb_bind = manifest.get("usb_bind")
         boot_kernel = None
         if usb_bind:
@@ -336,13 +341,13 @@ def build(args):
             run([sys.executable, K / "tools/usb_inject.py", "inject",
                  "--kc", kc_path, "--bind", RELEASE / usb_bind,
                  "--kernel", RELEASE / "payload/kernel.bin", "-o", boot_kernel])
-        seal_kw = {"kernel_path": boot_kernel} if boot_kernel is not None else {}
+        seal_kw = {"kernel_path": boot_kernel, "header_version": args.header_version}
         payload = work / "payload.bin"
         boot = args.output / "boot-ios.img"
         if root_sha == expected["root_sha256"]:
             reference = work / "reference.img"
             seal_boot(root_image, payload, reference, **seal_kw)
-            if digest(reference) != expected["boot_sha256"]:
+            if digest(reference) != expected[boot_key]:
                 raise SystemExit("generic boot image SHA-256 differs from the release reference")
             if args.wifi_mac_file is None:
                 shutil.copyfile(reference, boot)
@@ -376,6 +381,8 @@ def main():
     p.add_argument("--serial", required=True, help="Android device serial for adb")
     p.add_argument("-o", "--output", type=Path, required=True, help="local address file, created with mode 0600")
     p = sub.add_parser("build", help="make root.apfs and boot-ios.img")
+    p.add_argument("--header-version", type=int, choices=tuple(localfiles.BOOT_HEADERS), default=1,
+                   help="match the loader shell tested on this phone (default: 1)")
     p.add_argument("--ipsw", type=Path, required=True)
     p.add_argument("--wifi-mac-file", type=Path, help="file containing the phone's factory Wi-Fi address")
     p.add_argument("--modem", type=Path, required=True)

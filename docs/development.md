@@ -138,10 +138,12 @@ python3 hackios-xnu-kernel/xnuloader/mkstandalone.py --no-lz4 \
 
 # 3. 用参考 loader 镜像封装 boot-a-ios.img
 python3 hackios-xnu-kernel/tools/reseal-loader-img.py \
-  hackios-xnu-kernel/out/handoff-loader-v19.img \
+  hackios-xnu-kernel/out/handoff-loader-limit.img \
   hackios-xnu-kernel/out/standalone-payload.bin \
   -o hackios-xnu-kernel/out/boot-a-ios.img
 ```
+
+`reseal-loader-img.py` 默认沿用参考镜像的头版本。指定 `--header-version 3` 或 `--header-version 4` 可改用对应格式，须配套构建识别该格式的 `loader-phone.efi`。详见[镜像装配](analysis/annibale-uefi-build.md#3-装配-loader-镜像)。
 
 开机菜单 `Loader` 一行和 `getvar version-bootloader` 显示的版本来自 `build.sh` 的 `LOADER_VERSION`。未设置时取 `BUILD_ID`（未给出时为 `xnuloader/` 最近一次提交）的前 12 位，`xnuloader/` 与该提交不一致（含未跟踪文件）时加 `-dirty`，取不到提交时为 `unknown`。设置 `LOADER_VERSION=<版本>` 可以覆盖，取值为 1～31 个 `[0-9A-Za-z._+-]` 字符、以字母或数字开头，不合法时 `build.sh` 在编译前退出。发版时由第 10 节的 `RELEASE_VERSION` 传入。
 

@@ -13,7 +13,7 @@ public final class RootCommands {
 
     public enum BootSlotKind {
         ANDROID_V4,
-        XNULOADER_V1_GZIP,
+        XNULOADER,
         UNKNOWN
     }
 
@@ -71,31 +71,54 @@ public final class RootCommands {
                 | ((buf[off + 3] & 0xff) << 24);
     }
 
-    /**
-     * Classify a boot_a / boot_b header dump using the same rule as xnuloader (dual-boot-setup.md §5):
-     * header v1 with gzip-compressed kernel payload at page 1 is xnuloader; header v4 is stock Android.
-     */
+    private static final byte[] LOADER_MARKER = "hackios.loader=xnuloader\0".getBytes(StandardCharsets.US_ASCII);
+    private static final long BOOT_BYTES = 96L << 20;
+
+    // Same 8 KiB partition prefix and Android arm64 Image magic as xnuloader/slot_choice.h.
     public static BootSlotKind classifyBootHeader(byte[] head) {
-        if (head == null || head.length < 44) {
+        if (head == null || head.length < 48) return BootSlotKind.UNKNOWN;
+        for (int i = 0; i < ANDROID_BOOT_MAGIC.length; i++) {
+            if (head[i] != ANDROID_BOOT_MAGIC[i]) return BootSlotKind.UNKNOWN;
+        }
+        int version = readLE32(head, 40);
+        int page = readLE32(head, 36);
+        long kernel = Integer.toUnsignedLong(readLE32(head, 8));
+        long ramdisk = Integer.toUnsignedLong(readLE32(head, version == 1 ? 16 : 12));
+        long signature = 0;
+        if (version == 1) {
+            if (page != 2048 && page != 4096) return BootSlotKind.UNKNOWN;
+        } else if (version == 3 || version == 4) {
+            int size = version == 3 ? 1580 : 1584;
+            if (head.length < size || readLE32(head, 20) != size) return BootSlotKind.UNKNOWN;
+            for (int i = 24; i < 40; i += 4) {
+                if (readLE32(head, i) != 0) return BootSlotKind.UNKNOWN;
+            }
+            page = 4096;
+            if (version == 4) signature = Integer.toUnsignedLong(readLE32(head, 1580));
+        } else {
             return BootSlotKind.UNKNOWN;
         }
-        for (int i = 0; i < ANDROID_BOOT_MAGIC.length; i++) {
-            if (head[i] != ANDROID_BOOT_MAGIC[i]) {
-                return BootSlotKind.UNKNOWN;
+        long rd = page + (kernel + page - 1) / page * page;
+        if (kernel < 3 || page + 3 > head.length || page + kernel > BOOT_BYTES
+                || (ramdisk > 0 && rd + ramdisk > BOOT_BYTES)
+                || (signature > 0 && rd + (ramdisk + page - 1) / page * page + signature > BOOT_BYTES)) {
+            return BootSlotKind.UNKNOWN;
+        }
+        boolean gzip = head[page] == 0x1f && head[page + 1] == (byte) 0x8b;
+        if (version == 1) return gzip ? BootSlotKind.XNULOADER : BootSlotKind.UNKNOWN;
+        boolean marked = true;
+        for (int i = 0; i < LOADER_MARKER.length; i++) {
+            if (head[44 + i] != LOADER_MARKER[i]) {
+                marked = false;
+                break;
             }
         }
-        int headerVersion = readLE32(head, 40);
-        if (headerVersion == 4) {
-            return BootSlotKind.ANDROID_V4;
+        if (marked) {
+            return gzip && head[page + 2] == 8 && readLE32(head, 16) != 0
+                    ? BootSlotKind.XNULOADER : BootSlotKind.UNKNOWN;
         }
-        if (headerVersion == 1) {
-            int pageSize = readLE32(head, 36);
-            if (pageSize >= 2048 && pageSize + 2 <= head.length
-                    && (head[pageSize] & 0xff) == 0x1f
-                    && (head[pageSize + 1] & 0xff) == 0x8b) {
-                return BootSlotKind.XNULOADER_V1_GZIP;
-            }
-        }
+        if (version == 4 && !gzip && kernel >= 60 && head.length >= page + 60
+                && readLE32(head, page + 56) == 0x644d5241) return BootSlotKind.ANDROID_V4;
         return BootSlotKind.UNKNOWN;
     }
 
@@ -136,13 +159,16 @@ public final class RootCommands {
         if (darwinVarMounted) {
             return new SwitchPlan(false, null, -1, null, "darwin_var is mounted in Android; unmount before switching.");
         }
-        boolean aIsLoader = slotA == BootSlotKind.XNULOADER_V1_GZIP;
-        boolean bIsLoader = slotB == BootSlotKind.XNULOADER_V1_GZIP;
+        boolean aIsLoader = slotA == BootSlotKind.XNULOADER;
+        boolean bIsLoader = slotB == BootSlotKind.XNULOADER;
         if (aIsLoader && bIsLoader) {
             return new SwitchPlan(false, null, -1, null, "Both boot_a and boot_b contain xnuloader; refusing ambiguous switch.");
         }
         if (!aIsLoader && !bIsLoader) {
             return new SwitchPlan(false, null, -1, null, "No xnuloader image found in boot_a or boot_b.");
+        }
+        if ((aIsLoader ? slotB : slotA) != BootSlotKind.ANDROID_V4) {
+            return new SwitchPlan(false, null, -1, null, "Unable to identify the Android boot image.");
         }
         String target = aIsLoader ? "a" : "b";
         int idx = aIsLoader ? 0 : 1;
