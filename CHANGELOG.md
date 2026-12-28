@@ -8,7 +8,7 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.6`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.7`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
@@ -18,6 +18,24 @@
 `v0.3.6` 起 `darwin_var` 启用 APFS 写时复制克隆（共享块引用计数），首次以 `v0.3.6` 挂载后请勿再降级刷回 `v0.3.5` 或更早内核直接挂载同一数据卷，详见[兼容性不变量](docs/analysis/2026-11-16-apfs-write-path.md#53-s35-与旧内核的兼容性不变量及防混挂约束2026-12-27)。
 
 ## 2. v0.3.x
+
+### [v0.3.8](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.8)（2026-12-28）
+
+[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.7...v0.3.8) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.7...v0.3.8) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.7...v0.3.8)
+
+沿用 iOS 26.6.2（23G90）。从 `v0.3.7` 升级可直接复用已有 `ipsw/` 目录（含 `kernelcache.macho`）、本机固件与 Wi-Fi 出厂地址重新合成并刷入 `boot-ios.img`；从 `v0.3.6` 及更早版本升级前请先对已有 `ipsw/` 目录补跑一次 `assemble.py ipsw ipsw` 拉取 `kernelcache`。首次以 `v0.3.6` 及以上版本挂载过的数据卷请勿降级刷回 `v0.3.5` 及更早内核。
+
+#### 原生 USB 运维侧通道与远控双通道
+
+- 原生 USB（`usbmux`）零待机功耗运维侧通道：新增按需拉起的设备端守护进程 `annibale-remoted`（`launchd` 套接字按需激活、无常驻进程、全部断开 2 秒后自动退出、`ThrottleInterval=0` 支持 0.085～0.114 秒即时重拉）及 `K90M` v1 二进制协议，使开启原生 USB 模式后仍可经 macOS `/var/run/usbmuxd` 执行多行命令、抓取 `zlib` 压缩截屏（0.35 秒）、收发文件（2.9 MB/s）与抓取实时内核日志。[设计说明](docs/plan/2026-12-28-usbmux-sidechannel-design.md)
+- 本机沙盒隔离与一键退回引导器：内核在接收连接时核验对端套接字必须来自内核态 USB 复路器，直接重置本机普通应用或第三方沙盒应用的回环连接；新增一键写入单次 Fastboot 标记并重启退回 `xnuloader` 空闲态的能力，退回期间保留用户的原生 USB 模式偏好。
+- `K90Remote` 与 `tools/k90auto/` 自动双通道支持：`K90Remote` 支持在 `Fastboot` 与 `原生 USB (usbmux)` 之间自动切换（无需安装 `iproxy`，失焦／暂停／退出即主动断连以保持零额外待机功耗），「设备」菜单新增「返回引导器 (Fastboot)」入口；`rsh.py`、`shotraw.py`、`push-tree.py`、`devpush.py`、`fetch.py` 与 `recover-loader.py` 均支持原生 USB 自动切换并消除无 `xnuloader` 时的 `fastboot` 挂起回退，K90 实机完成 26.97 秒无人值守退回 `xnuloader idle`。[K90Remote 说明](tools/k90remote/README.md)
+
+#### 已知限制与兼容性提醒
+
+- 升级至 `v0.3.6` 及以上版本挂载 `darwin_var` 后请勿降级刷回 `v0.3.5` 或更早内核。
+- 原生 USB 设备模式继续默认关闭（维持 Fastboot 调试通道），开启后可通过 `K90Remote`、`recover-loader.py`、安全模式或开机菜单随时切回 Fastboot。
+- 其余安全边界（无 Apple SEP、数据卷未启用逐文件数据保护）与 SM8750 活跃基带 1.280 秒周期性 GPU 短暂停顿同 `v0.3.7`。
 
 ### [v0.3.7](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.7)（2026-12-28）
 
