@@ -135,4 +135,12 @@ K90 本轮从 A 槽的 LK 临时引导新版 loader，随后进入 B 槽 Android
 
 用 K90 的 `boot_a`、`boot_b` 备份头与三份完整镜像头交换 A/B 位置，C 和 Java 均识别出六组正确槽位。双 loader、双 Android 均未选出写入目标。分别破坏 v3、v4 的标识、系统版本、头长度、保留字段、内核长度、ramdisk 长度和 gzip 前缀，三处检查均拒绝这 14 份输入。宿主记录见本地 `docs/analysis/local/issue-80-20261228/verified.txt`。
 
-[双系统部署手册 §5](../plan/dual-boot-setup.md#5-刷入双启动-loader-与切换系统)列出识别条件。上述测试未操作手机。全球版设备的临时引导、驻留启动与双向切换，以及 K90 v1 真机回归由 [S38](../backlog/experience-and-performance.md#4-系统存储与应用) 跟踪。
+[双系统部署手册 §5](../plan/dual-boot-setup.md#5-刷入双启动-loader-与切换系统)列出识别条件。上述宿主回归未操作手机。
+
+### 7.4 真机复测结果（2026-12-29）
+
+[#80 报告者](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/80#issuecomment-8158445770)在同台全球版 POCO F8 Pro（2510DPC44G，512 GB）上完成 `v0.3.9` 实机复测，并补充了此前 `v0.3.6` 手工重封 v3 的参数（原样保留 42,957,317 字节内核与 ramdisk、镜像总长 100,663,296 字节、匹配 Android `os_version`、沿用原 salt 与 rollback 重算 AVB 页脚）。
+
+- **内存临时启动**：`v0.3.9` 的 `loader-shell-v3.img` 在 A 槽活动状态下可正常打开启动菜单，且「Boot Android」正常返回 Android。
+- **驻留刷入与切槽**：使用 `--header-version 3` 合成全量 `v0.3.9` 并刷入 `boot_b` 后，菜单正确显示 `iOS Slot B` 与 `Android Slot A`，从菜单选择「Boot Android」可无需电脑直接返回 Android。
+- **偏好与指纹**：升级 `v0.3.9` 后，切换英文和调整屏幕亮度在重启 iOS 后均保留；设置数字密码并重启后，Touch ID 录入与解锁正常。REDMI K90 的 v1 驻留刷入已随 [v0.3.10 发布记录](../progress/2026-12-29-release-v0.3.10.md#3-真机验收) 验证通过，[S38](../backlog/experience-and-performance.md#4-系统存储与应用) 归档关闭。

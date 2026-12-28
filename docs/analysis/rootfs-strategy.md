@@ -96,7 +96,7 @@ K90 loader 在 USB 单次/分块接收和 DSU 接收入口检查启动卷上限�
 
 `v0.3.6` 用户态 `677a3464` 与 `2aee11e` 的该函数和文件写入函数相同。用 macOS CoreFoundation 运行这两段源码，将偏好文件定向到临时目录，模拟进程名，记录 CFPreferences 写入请求。输入 `[en-US, zh-Hans-CN]`，文件变为 `[zh-Hans-CN, zh-Hans, en-US]`。对照组 `[zh-Hans-CN, en-US]` 保持原顺序。原始输出在本地 `docs/analysis/local/issue-80-20261228/language.txt`，真机切换语言后的界面待复测。
 
-[修复后的初始化逻辑](../../hackios-xnu-userland/userland/src/inject/inject_sb26_loc.inc)只在用户尚未设置语言和地区时通过 CFPreferences 写入默认值。应用名称查询按当前首选语言决定是否读取简体中文名称。宿主测试覆盖首次启动、切换英文、保留地区及重复初始化，iPhoneOS 动态库编译成功。已被旧版改写的语言顺序需在升级后重新选择。
+[修复后的初始化逻辑](../../hackios-xnu-userland/userland/src/inject/inject_sb26_loc.inc)只在用户尚未设置语言和地区时通过 CFPreferences 写入默认值。应用名称查询按当前首选语言决定是否读取简体中文名称。宿主测试覆盖首次启动、切换英文、保留地区及重复初始化，iPhoneOS 动态库编译成功。已被旧版改写的语言顺序需在升级后重新选择。2026-12-29，[#80 报告者](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/80#issuecomment-8158445770)升级 `v0.3.9` 后切换英文并重启 iOS，确认英文语言设置与亮度跨重启保留，S16 首选语言项归档关闭。
 
 ## 7. 完整原版系统卷部署
 

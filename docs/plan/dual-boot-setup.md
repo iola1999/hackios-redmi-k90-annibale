@@ -54,6 +54,8 @@ adb -s "$ANDROID_SERIAL" shell "dd if=/data/local/tmp/gpt-tail.new of=/dev/block
 
 如果工作目录里同时放了 `segment_info-before.txt` 且 `userdata-dual-carve.py` 报 `segments past new boundary` 退出，表示待划出区域对应的 f2fs 尾部主段里还有有效数据块，直接缩容会丢失这部分数据。遇到这种情况时，可以先在 Android 下清理 `/data` 空间后执行 `fstrim /data` 并等待 f2fs GC 腾空尾部主段再重新导出 `segment_info-before.txt`，也可以改用更小的 `--var-gib`（如 `--var-gib 48`）避开尾部占用，或在备份后格式化 `userdata` 再重新划分。
 
+部分第三方 Android 17 ROM 的 SELinux 策略会拒绝 root 进程对 `/dev/block/sda`（`vendor_gpt_block_device`）的裸写，且内核禁止 `setenforce 0`。遇到 `Permission denied` 时，需先通过 Magisk 模块的 `sepolicy.rule` 为对应 root 域放行 `vendor_gpt_block_device` 和 `block_device` 的块设备读写与 `ioctl` 权限后再写入；如果分段写入主备 GPT 在第二段被拒，可改为单次 `dd` 写入主表前 4 块（`LBA 0..3`）和备表末尾 8 块，并在写入后整段读回比对校验。
+
 ## 3. 写入 iOS 系统盘
 
 `darwin` 分区支持直接写入苹果原版未裁剪的 3 个 iOS 26 APFS 容器镜像（`os.dmg` 9.76 GB、`systemos.dmg` 5.26 GB、`appos.dmg` 14.68 MB，按 4096 字节块边界顺序拼接，总计 15.03 GB），也支持写入合成单容器镜像 `system26.apfs`。未重启前以脚本输出的 `darwin` 起始 LBA 为 `seek`（256 GB 机型示例为 `32584704`），重启后可直接按块偏移写入 `/dev/block/by-name/darwin`（`/dev/block/sda35`）：

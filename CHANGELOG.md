@@ -8,7 +8,7 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.9`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.10`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
@@ -20,6 +20,22 @@
 `v0.3.6` 起 `darwin_var` 启用 APFS 写时复制克隆（共享块引用计数），首次以 `v0.3.6` 挂载后请勿再降级刷回 `v0.3.5` 或更早内核直接挂载同一数据卷，详见[兼容性不变量](docs/analysis/2026-11-16-apfs-write-path.md#53-s35-与旧内核的兼容性不变量及防混挂约束2026-12-27)。
 
 ## 2. v0.3.x
+
+### [v0.3.11](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.11)（2026-12-29）
+
+[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.10...v0.3.11) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.10...v0.3.11) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.10...v0.3.11)
+
+沿用 iOS 26.6.2（23G90）。从 `v0.3.7`～`v0.3.10` 升级，复用同一台手机的固件、Wi-Fi 出厂地址和含 `kernelcache.macho` 的 `ipsw/` 目录，重新合成并刷入 `boot-ios.img`。保留原分区、系统盘和数据卷。更早版本的升级步骤见[升级说明](#1-升级说明)。
+
+#### Irisin RootHide 原生适配与 OwnGoal 基础包
+
+- 完整适配 RootHide 原生目录与运行契约：`annibale-bootstrap` 与 `annibale-settingsd` 将受管 RootHide 环境安装至 `/private/var/containers/Bundle/Application/.jbroot-<16HEX>`（符合 `roothideinit.dylib` 校验和规则并带 `.annibale-bootstrap` 归属标记），自动补齐 `.jbroot` 符号链接（含 OwnGoal 安装后的嵌套 Mach-O 目录补链）、`rootfs`/`dev`/`var/tmp`、`etc/{passwd,group,master.passwd}`、`pwd_mkdb` 账户库与 `ssh-keygen -A` 主机密钥；同时兼容清除 `v0.3.10` 落在 `procursus` 的旧 RootHide 目录且不触碰其他 App 容器。
+- 内核 `MiniAMFI`（`kern_minimac.c`）为校验通过的 `.jbroot-<16HEX>` 路径及声明 `platform-application` 的 `ldid` 签名程序（如 `icli`）授予 `CS_PLATFORM_BINARY`，保持 UUID 第三方 App 容器的原有非平台策略不变，解决 `wiki.qaq.fila.postinst` 调用 `icli svc load` 触发 `launchd status 154` 的问题。K90 实测完成 `INSTALL_IRISIN_ROOTHIDE`、`INSTALL_OWNGOAL`（`owngoal-bootstrap-vphone 1.2.0` 全量 95 步 `irisin-install exit 0`）、`id`/`jbroot`/`jbrand`/`sudo` 与 `WIPE_JB` 全流程验收。
+
+#### 「K90 控制」1.4（5）双语本地化与原生 USB 守卫策略
+
+- 「K90 控制」1.4（5）新增完整英文与简体中文本地化（`en.lproj`、`zh-Hans.lproj`，697 项文案全部覆盖并通过静态与运行时测试），升级固件后自动更新内置应用。
+- 原生 USB 120 秒启动守卫改为仅在开发版/预发布版 loader 且未设置锁屏密码时生效，正式版 `vMAJOR.MINOR.PATCH` 或已设锁屏密码（BFU）开机不再触发自动回退重启。
 
 ### [v0.3.10](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.10)（2026-12-29）
 

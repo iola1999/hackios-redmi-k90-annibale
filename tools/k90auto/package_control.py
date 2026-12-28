@@ -28,6 +28,7 @@ SOURCES = [
     "userland/src/apps/annibale_builtin_app.h",
     "userland/src/apps/annibale_builtin_app.c",
     "userland/src/apps/annibale_safemode.h",
+    "userland/src/apps/annibale_roothide.inc",
     "userland/src/apps/annibale_directory.inc",
     "userland/src/apps/annibale_safemode.c",
     "userland/src/apps/annibale_jb_daemons.h",
@@ -41,6 +42,7 @@ SOURCES = [
     "userland/src/apps/annibale_fod_render.h",
     "userland/src/apps/annibale_usbc_parse.h",
     "userland/src/apps/annibale_ipa_preflight.h",
+    "userland/src/apps/control_app_l10n.h",
     "userland/src/apps/control_app_client.h",
     "userland/src/apps/control_app_client.m",
     "userland/src/apps/control_app_fod_vc.m",
@@ -57,9 +59,13 @@ SOURCES = [
     "userland/src/apps/control_app_main.m",
     "userland/src/apps/control_app.plist",
     "userland/src/apps/control_app.entitlements",
+    "userland/src/apps/control_l10n/en.lproj/InfoPlist.strings",
+    "userland/src/apps/control_l10n/en.lproj/Localizable.strings",
+    "userland/src/apps/control_l10n/zh-Hans.lproj/InfoPlist.strings",
+    "userland/src/apps/control_l10n/zh-Hans.lproj/Localizable.strings",
     *["userland/src/bootstrap/" + name for name in (
         "ellekit.gpg", "havoc.gpg", "chariz.gpg", "memo.gpg",
-        "build.sh", "packages.json", "irisin.json", "irisin.go", "irisin_service.go", "archive.go", "metadata.go", "install.go", "go.mod", "go.sum", "NOTICE.txt",
+        "build.sh", "packages.json", "irisin.json", "irisin.go", "irisin_service.go", "roothide.go", "archive.go", "metadata.go", "install.go", "go.mod", "go.sum", "NOTICE.txt",
     )],
 ]
 

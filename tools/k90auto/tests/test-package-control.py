@@ -102,12 +102,22 @@ def main() -> int:
                     assert "Payload/AnnibaleControl.app/PkgInfo" in names
                     assert "Payload/AnnibaleControl.app/AppIcon60x60@2x.png" in names
                     assert "Payload/AnnibaleControl.app/AppIcon60x60@3x.png" in names
+                    for lproj in (
+                        "en.lproj/InfoPlist.strings",
+                        "en.lproj/Localizable.strings",
+                        "zh-Hans.lproj/InfoPlist.strings",
+                        "zh-Hans.lproj/Localizable.strings",
+                    ):
+                        assert "Payload/AnnibaleControl.app/" + lproj in names
+                        assert zf.read("Payload/AnnibaleControl.app/" + lproj) == (USERLAND / "userland/src/apps/control_l10n" / lproj).read_bytes()
                     for name in ("packages.json", "irisin.json", "NOTICE.txt"):
                         assert zf.read("Payload/AnnibaleControl.app/" + name) == (USERLAND / "userland/src/bootstrap" / name).read_bytes()
                     assert not any(name.endswith((".deb", ".tar.zst")) for name in names)
                     info = plistlib.loads(zf.read("Payload/AnnibaleControl.app/Info.plist"))
                     assert info["CFBundleIdentifier"] == "com.annibale.control"
                     assert info["CFBundleExecutable"] == "AnnibaleControl"
+                    assert info["CFBundleDevelopmentRegion"] == "en"
+                    assert info["CFBundleLocalizations"] == ["en", "zh-Hans"]
                     assert info["CFBundleIcons"]["CFBundlePrimaryIcon"]["CFBundleIconFiles"] == ["AppIcon60x60"]
                     assert info["CFBundleIcons"]["CFBundlePrimaryIcon"]["UIPrerenderedIcon"] is True
                     assert info["CFBundleSignature"] == "????"

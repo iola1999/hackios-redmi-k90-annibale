@@ -252,3 +252,13 @@ v0.13.0 之后，旧导入工具修正了[跨段沿用包名](https://github.com
 随后停用无根环境并执行「彻底清除」时，界面提示清除未完成。真机复测 `/annibale/bin/trollstorehelper remove org.coolstar.SileoStore` 返回 1，日志为注销失败。根因是 `uikittools` 升级时触发 `uicache -a`，将 LaunchServices 中 `org.coolstar.SileoStore` 的已注册路径改写为 `/private/var/annibale-jb/procursus/Applications/Sileo.app`；`TrollStore` 的 `immutableAppBundleIdentifiers()` 仅排除了 `/private/var/containers` 前缀，误将 `/var/containers/` 及受管无根目录下的应用判为不可变系统应用而拒绝注销。
 
 修复 `TrollStore` 的路径前缀判断，统一识别 `/[private/]var/containers/` 与 `/[private/]var/annibale-jb/`、`/var/jb/` 下的应用，并在卸载时先注销 LaunchServices 当前记录的 `bundleURL`。在 K90 实测新版 `trollstorehelper remove org.coolstar.SileoStore` 退出 0 并移除应用容器，随后执行 `WIPE_JB` 返回 `OK wiped=1`（耗时 8.75 秒），`jb_present=0`、`jb_conflict=0`，原有 `previous` 备份目录保留完整。
+
+### 7.11 RootHide 原生契约适配与 OwnGoal 真机验收（2026-12-29）
+
+在 `v0.3.10` 的 K90 上实测 Irisin RootHide 安装 OwnGoal 基础包时，第 58 步 `openssh-server.extrainst_` 执行 `dash` 因找不到 `@loader_path/.jbroot/usr/lib/libiosexec.1.dylib` 中止（退出码 134）。反编译真机 `roothideinit.dylib` 与 `irisin-install` 确认上游 RootHide 存在两项目录契约：`roothideinit.dylib` 构造函数断言根目录名为 `.jbroot-<16HEX>`（末字节为前 7 字节异或且非零）并将 `___roothideinit_JBROOT` 拼为 `/var/containers/Bundle/Application/.jbroot-<16HEX>`；`irisin-install` 仅在路径含 `.jbroot-` 或 `rootfs == "/rootfs"` 时按 RootHide 模式运行。
+
+按上游契约重构 RootHide 安装与管理路径：`annibale-bootstrap`（新增 `roothide.go`）与 `annibale-settingsd`（新增 `annibale_roothide.inc`）将 RootHide 安装至 `/private/var/containers/Bundle/Application/.jbroot-<16HEX>` 并以 `.annibale-bootstrap`（`3\n`）标定归属，补齐标准及嵌套 Mach-O 目录的 `.jbroot` 符号链接、`rootfs -> /`、`dev -> /dev`、`var/tmp -> ../tmp`、`/etc/{passwd,group,master.passwd}`、`pwd_mkdb` 账户库与 `ssh-keygen -A` 主机密钥，`WIPE_JB` 仅删除受管目录并兼容清除旧版 `procursus` 残留。
+
+K90 首次全量配置时，80 个包全部解包通过，但在第 85 步 `wiki.qaq.fila.postinst` 调用 `icli svc load` 报 `launchd status 154 (Requestor is not a platform binary)`。检查 `com.icli.icli 1.2.1` 签名确认 `ldid` 生成的 `CodeDirectory` 未置 `CS_ADHOC`（`flags=0x0`）且路径位于 `/private/var/containers/Bundle/Application/.jbroot-<16HEX>/` 下，被内核 `kern_minimac.c` 排除在平台二进制之外。
+
+修正 `kern_minimac.c` 对 `.jbroot-<16HEX>` 路径及声明 `platform-application` 的 `ldid` 程序的判定后，K90 实测完成 `INSTALL_IRISIN_ROOTHIDE`、`INSTALL_OWNGOAL`（95/95 步、`irisin-install exit 0`）、`id root`/`id mobile`、`jbroot`/`jbrand`、`sudo -V`、账户库与 SSH 主机密钥检查以及完整 90 包环境的 `WIPE_JB`（`OK wiped=1`，25.3 秒，无残留 `.jbroot-*` 且同级 UUID 容器完好）。
