@@ -11,6 +11,7 @@
 - [接近传感器近态掩码与模式处理（2026-12-21）](progress/2026-12-21-sensors-proximity-mask.md)：`0x440` 在 passive HID 路径的 near/far 真机结果，模式变化与剩余验收。
 - [UniXNU 参考项吸收进展（2026-12-25）](progress/2026-12-25-unixnu-absorption.md)：图形、无线、相机、亮度、内核与基带共 11 项改动的实现状态、离线验证与真机验收步骤，均未上机。
 - [一加平板 2 Pro macOS 参考项吸收与验证进展（2026-12-25）](progress/2026-12-25-erhai-macos-absorption.md)：参考对照候选项的吸收、跳过与真机验证状态。
+- [v0.3.11 发布记录（2026-12-29）](progress/2026-12-29-release-v0.3.11.md)。Irisin RootHide 原生 `.jbroot` 契约适配与 OwnGoal 实测跑通、内核 `MiniAMFI` 支持、「K90 控制」1.4（5）中英文双语与原生 USB 守卫策略更新。
 - [v0.3.10 发布记录（2026-12-29）](progress/2026-12-29-release-v0.3.10.md)。#90 第三方 VPN 认证修复、Sileo 安装与「彻底清除」修复、「K90 控制」1.3 与 Irisin 入口、图形合成优化及真机刷入验收。
 - [v0.3.9 发布记录（2026-12-28）](progress/2026-12-28-release-v0.3.9.md)。蜂窝、指纹和原生 USB 保护的验收范围，三种引导格式与公开附件校验。
 - [v0.3.8-bb.1 蜂窝网络预发布记录（2026-12-28）](progress/2026-12-28-release-v0.3.8-bb.1.md)。#83 首次连接时序、诊断和原机复测范围。
