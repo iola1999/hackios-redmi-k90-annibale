@@ -112,6 +112,10 @@ Wave 27 对 `annibale_modem*`、`annibale_ipa*`、`AnnibaleBaseband.cpp`、`anni
 
 Wave 32 内核 `74e53185` 对齐 XNU `sched_vm_group` 语义，仅在 `removed == TRUE` 或严格静止的 `TH_WAIT` 状态下写入 `bound_processor`，并在 `test-annibale-launch-boost.py` 补充 9 组 ASan+UBSan 与 XNU 12377 `arm64` 编译回归；Wave 32 K90 纯默认启动连续启动多应用与滑动复测零 panic、零崩溃、零 GPU／APFS 错误，空闲回落 `cpufreq_parked=0x35`。
 
+### 4.7 iDroid v0.13.0 图形与显示对照
+
+已完成[离线实现与宿主验证](../analysis/2026-12-27-idroid-reference-review.md#9-k90-离线实现与验收范围2026-12-28)。下一轮按[真机对照方法](../analysis/2026-12-27-idroid-reference-review.md#94-后续真机对照方法)分别验证桌面与应用切换的片上渲染、临时纹理初始化和管线首次使用时间，再核对半屏视频的合成开销。双 BGRA 硬件直出以 `fb_planes=1` 显式启用，需核对界面与视频独立更新、缩放边缘、缓冲释放和静态功耗。
+
 ## 5. 明确排除项与原因
 
 与 [iDroid 参考对照 §6](../analysis/2026-12-27-idroid-reference-review.md#6-不建议照搬的部分) 保持一致，以下四类机制在本波与后续批次均明确排除，不得合入任何子模块。

@@ -2,7 +2,7 @@
 
 本文对照 [tiann/iDroid](https://github.com/tiann/iDroid) 的整体架构与图形补丁，同时梳理其 iOS 用户态适配、固件制备工具和测试工程体系，结合 REDMI K90（SM8750，iOS 26.6.2 / 23G90）的当前源码与[体验与性能问题清单](../backlog/experience-and-performance.md)，列出可借鉴项、对应的问题编号以及明确不采用的部分。
 
-核对方式为静态阅读双方源码、提交说明与工程文档，未运行 `iDroid` 脚本，也没有改动 K90 代码。
+§1～7 记录 12 月 27 日的初次对照，实施结果见[吸收计划](../plan/2026-12-27-idroid-absorption-plan.md)。[§8](#8-idroid-v0130-显示与渲染性能2026-12-28) 对照正式版的 AHB 直出与硬件合成，并复算 K90 已有真机记录。[§9](#9-k90-离线实现与验收范围2026-12-28) 记录 K90 本轮离线实现、验证结果和真机验收条件。
 
 ## 1. 核对基准与路线差异
 
@@ -135,3 +135,125 @@ K90 本身保留已 root 的原厂 Android 双系统，具备两条渐进路线�
 1. **近期（紧扣当前未结主线）**：在 `annibalemetal_prewarm.inc` 补充 `current`/`quarantine` 崩溃隔离与编译队列避让；核查 `air_entry.inc` compute `threadgroup` 内存清零及 `DontCare` 附件语义（对应 `G29`、`G37`、`G38`）；对照 `H264H7.videoencoder` 原生路径与四项编码契约推进 `M10`、`P17`、`P26`；补充本仓的日志分诊脚本与交替基准对比脚本。
 2. **中期（体验与回归体系完善）**：打通前置色温传感器、selector 55 与硬件 PCC 实现原生原彩显示与夜览；在 `AnnibaleControl.app` 纳入一键导出脱敏诊断包与 IPA 静态预检；将 APFS 写路径与 `AnnibaleMetal` 的 Mac 对照测试固化为类 `tests/abi/` 回归集，并评估冷启动大核提速与 `FramePhase` 自适应相位。
 3. **中长期（生态与维护降本）**：优化固件制备工具的分发形态并评估 Android 侧双系统安装／升级向导 App；引入自动 Issue 分诊与第三方许可扫描脚本。
+
+## 8. iDroid v0.13.0 显示与渲染性能（2026-12-28）
+
+建议 K90 优先测量两处开销。半屏视频叠加界面时，处理器仍要合成整幅画面。桌面和应用切换时，驱动可能在创建临时渲染纹理时多清零一次。前者有逐帧记录，后者已核对调用路径，实际触发频率未知。
+
+本轮对照 [v0.13.0](https://github.com/tiann/iDroid/releases/tag/v0.13.0)（`4303b0f1`），比 §1 的 `1a7bdada` 多 54 个提交。本地 `main`（`9f9c4308`）另有 60 个提交，`gpu/patches`、`gpu/host` 和 `app/jni/display.c` 与标签一致。K90 源码基准为顶层 `59eb323`、内核 `2e41e149` 与用户态 `760a3f5`。本节分别注明上游自测和 K90 历史样本。
+
+### 8.1 小米 17 上哪些场景变快了
+
+上游在小米 17（SM8850、Adreno 840、Android 16）上以 3×、120 Hz 测试。各 PR 的基线和温控条件不同，增幅不能相加。
+
+| 上游改动 | 测量范围 | 改动前 → 改动后 |
+| --- | --- | --- |
+| [#5233](https://github.com/tiann/iDroid/pull/5233) 与 [#5301](https://github.com/tiann/iDroid/pull/5301) 异步释放、共享内存通信和显示表面复用 | 热启动应用并打断动画 | 88.0 → 105.3～109.1 fps。发布说明中的这组数据测到 #5301，早于 AHB 直出 |
+| [#5328](https://github.com/tiann/iDroid/pull/5328) AHB 直出 | 10 秒内送显调用累计耗时、重负载滑动 | 1567.3 → 49.7～59.7 ms，单次最大 38.8 → 0.7 ms。重负载滑动 101.8 → 107.3 fps，显示缓冲约 134 → 97 MiB |
+| [#5483](https://github.com/tiann/iDroid/pull/5483) 保留 HWC 硬件合成并优化送显绘制 | 开启原彩，GPU 上限 726 MHz，热启动应用并打断动画 | 第一轮 78.4 → 88.7 fps，第二轮 69.4 → 100.2 fps。第二轮超过 25 ms 的帧从 28 降到 7，送显绘制平均 1.393 → 0.657 ms |
+| 同一组 #5483 测试 | 桌面滑动 | 113.1 → 113.2 fps，最长帧 49.9 → 33.3 ms |
+
+**AHB 直出。** 旧路径已把 Android 硬件缓冲交给 SurfaceFlinger，但 Vulkan 先经过 `AImageReader` 的 BufferQueue，渲染线程会在送显时等待前一帧的 GPU 栅栏。[新路径](https://github.com/tiann/iDroid/blob/v0.13.0/gpu/host/display_out.hpp#L73-L87)把一组 AHardwareBuffer（AHB）直接用作 Vulkan 输出图像。提交时通过 `SYNC_FD` 把写入完成栅栏交给合成器，复用时将释放栅栏导回 GPU。来宾画面到 AHB 仍有一次显示绘制。
+
+**硬件合成。** 开启原彩或夜览后，旧版为使色彩矩阵生效，给画面加上 1 像素圆角，迫使 SurfaceFlinger 用 GPU 重新合成。新版把矩阵放进已有的送显绘制，Android 端保持中性，最终画面可由 HWC 直接叠加。屏幕静止且 50 ms 没有新帧时，系统才对变化的色彩做相对校正。该优化针对 [Android 最终输出层](https://github.com/tiann/iDroid/blob/v0.13.0/docs/architecture.md#L395-L409)。来宾内部的 [Composer::shown()](https://github.com/tiann/iDroid/blob/v0.13.0/kernel/iokit.cpp#L3126-L3185) 遇到 YCbCr 图层仍先由 CPU 合成一张 RGB 图。
+
+**Mali 取决于驱动。** [#5429](https://github.com/tiann/iDroid/pull/5429) 在一台使用自编 PanVK 的 Mali-G610 手机上测得，桌面滑动启用直出后从约 49 降至 27 fps。代码显示原先由读图线程承担的栅栏等待转到了渲染线程。改回读图路径后测得 49.3～51.2 fps。[发布版默认选择](https://github.com/tiann/iDroid/blob/v0.13.0/gpu/host/display_out.hpp#L193-L204)按 PanVK 驱动区分。该样本未覆盖其他 Mali 驱动，#5483 只在 Adreno 上验过。
+
+### 8.2 K90 直出覆盖范围与双层合成
+
+K90 已默认启用 [IOSurface 直出](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDirect.inc)。[showDirect()](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferPacing.inc) 要求槽 0 单层、完整源图覆盖全屏，接受 BGRA 或 `l10r`。DPU 直接读取映射后的像素页并缩放。
+
+灵动岛与[性能浮层](2026-12-19-framebuffer-performance-overlay.md#21-fb_direct1-下的-dpu-120-dma0-硬件叠加层)可独立叠加。[原彩和夜览](../backlog/graphics.md)默认由 [DPU PCC](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferPCC.inc) 调色。单层稳定翻页已有 [119.5～120.0 fps](2026-12-22-display-clock-and-scroll-power.md#6-零拷贝扫描输出) 的记录。
+
+复算 [W10-2 半屏与 10 位视频](2026-10-28-iomfb-selector-names.md#108-视频遮挡评论头76w10)。在本地 `docs/analysis/local/w10-mix/` 下，按各场景 `geometry.json` 留存的交换号和时间戳匹配 `tl.log` 的 [`tl: rec`](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferRecord.inc) 与 `tl: l`，核对锁存计数后按 `direct` 分组。
+
+| 场景 | 留存且锁存 | 直出 | 软件合成 | 只更新界面 |
+| --- | ---: | ---: | ---: | ---: |
+| 展开评论 `comments` | 471 | 104 | 367 | 120 |
+| 半屏滚动 `scroll` | 419 | 0 | 419 | 122 |
+| 收起后 `closed` | 744 | 744 | 0 | 0 |
+| 10 位视频 `main10` | 153 | 0 | 153 | 24 |
+
+半屏滚动的 122 帧沿用槽 0 的 BGRA 视频，仅更新槽 1 的预乘透明界面，仍记录为 `band 0..2510 all 1`。10 位视频由槽 2 的 `x420` 与槽 1 的界面叠加。[showLayers()](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferYuv.inc) 根据保留后的图层组合重新绘制。驱动的 `fbd.fallbacks` 只在离开直出时累加一次，无法据此计算软件合成帧数。上述记录可确认路径，未测出各层占用的 CPU 时间和实际内存流量。
+
+建议优先在这两种组合上测量合成耗时、访存量和功耗，再判断 DPU 能否同时扫描视频与界面。主画面和灵动岛已使用 `VIG0～3`，性能浮层所在的 `DMA0` 没有缩放器。需核对可用通道、裁剪与缩放、预乘透明度和 YUV 色彩转换。仅更新界面、显式移除视频及切回单层时，逐帧核对遮挡、旧缓冲释放、截图与录屏。双层直出是 K90 的候选方案，尚无真机收益数据。
+
+### 8.3 桌面与应用切换的 GPU 开销
+
+**优先查临时纹理创建时的清零。** [#5478](https://github.com/tiann/iDroid/pull/5478) 对池内 `Memoryless` 附件省去创建时的整面清零，小米 17 桌面滑动 10 秒内的清零指令覆盖量由 27,094 MB 降至 5 MB。K90 [已省去第二附件的逐帧读回和写回](2026-12-22-display-clock-and-scroll-power.md#132-整屏通道的第二附件)。创建时是否清零由另一段代码决定。
+
+[Metal 设备](../../hackios-xnu-kernel/tools/userland-driver/annibalemetal_device.inc)先调用 `mesa.texture_create`，[创建参数](../../hackios-xnu-userland/tools/mesa/air/air_metal.h)未传存储模式，随后才在[纹理对象](../../hackios-xnu-kernel/tools/userland-driver/annibalemetal_texture.inc)中记录 `_memoryless`。[texture_start_zeroed()](../../hackios-xnu-userland/tools/mesa/air/air_metal_resource_private.h) 会对支持清零的单采样渲染和深度目标逐级清零。Mesa 26.2.5 的 `fd6_clear_texture()` 在满足硬件清零条件时单独分配并提交一个批次。
+
+先统计临时颜色附件的创建次数、清零字节数、额外批次和 GPU 时间。只在首用覆盖或通道内清零有保证时评估省略创建期清零。普通纹理曾读到旧图标阴影，还需保留显式 `Clear` 和 [`DontCare` 附件首次自读清零](../../hackios-xnu-userland/tools/mesa/air/air_metal_clear.inc)，验证分批绘制、非分块绘制与局部覆盖。
+
+**单独评估主附件带宽。** #5483 只对由宿主控制且覆盖全部像素的送显绘制保留 `DontCare`，并查询驱动支持的 AHB 用途，在小米 17 上得到 UBWC 压缩布局。K90 的[主附件](2026-12-22-display-clock-and-scroll-power.md#134-尚未实现)声明 `Load`，历史读回时间约占该通道的 15%。需要证明首次读取前已经覆盖全部像素才能省去读回。评估 UBWC 时须一起核对 GPU 写入、DPU 读取以及截图和软件合成对线性像素的依赖。
+
+**按需核对管线首次使用。** [#5382](https://github.com/tiann/iDroid/pull/5382) 与 [#5402](https://github.com/tiann/iDroid/pull/5402) 在进程内保留已解码的翻译结果并提前加载常用记录。K90 已有[整条管线预热](2026-12-27-wave5-i1-pipeline-prewarm-hardening.md)，新管线仍可能从[磁盘缓存](../../hackios-xnu-userland/tools/mesa/air/air_metal_nircache.inc)重复读取同一着色器并反序列化 NIR。先按缓存键统计重复次数与阻塞时间。若复用解码结果，[链接阶段](../../hackios-xnu-userland/tools/mesa/air/air_metal_render_create.inc)仍需独立副本来改写输入输出位置。
+
+### 8.4 送显等待与共享纹理刷新
+
+复算 [W6C](2026-12-22-display-clock-and-scroll-power.md#185-2026-12-27-活跃基带下的-gpu-执行时间54) 旧载荷 `9519c0dd` / `c52e6a6` 的桌面、资源库、通知中心和控制中心记录。本地数据位于 `docs/analysis/local/w6c-drx/` 的 A、B 两组。本轮有温控，统计仅用于区分耗时来源。
+
+**等待与锁存。** K90 在 [GPU 提交](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleGPUSubmit.inc)时登记写入栅栏。[送显线程](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniIOMobileFramebuffer.cpp)等画面完成，再由 [flip_target()](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferFlip.inc) 确认上一帧锁存，按 `SwapWait` 语义归还旧缓冲。这里没有 Android 等待前一帧的 EGL 队列，K90 的 `present()` 只在送显队列已满时等空位。
+
+按 [gpu-stalls.py](../../tools/k90auto/gpu-stalls.py) 的配对窗口，通知中心取最后 7 次按下，其余从首次新触摸开始。6,924 次栅栏等待中有 25 次达到 13 ms，8 次涉及当前长批次，15 次涉及前序长批次，2 次由较短批次累积。这 25 次从 GPU 完成到等待返回最长 434 µs。[后续分组实测](../plan/2026-12-27-idroid-absorption-plan.md#46-wave-2732-基带ipa-共存边界收口与-launch_boost-p0-竞态修复)将 1.28 秒周期停顿定位到活跃射频下的总线写保持，需与送显排队分开统计。
+
+同一窗口内，各场景 `raw.log` 按交换号去重后有 6,864 条从 `ready` 到 `done` 都落在窗口内的 `tl: v`。以 `done - shown` 计，671 条达到 1 ms，其中 658 条在这段时间内观测到前一交换的 `CTL_FLUSH` 锁存。这 658 条从前帧锁存观测到本帧 `done` 的中位时间为 20 µs，前后两帧的面板计数均只差 1 拍。该区间包含等上一帧锁存的时间，统计复制开销需另计实际绘制区间。
+
+**共享纹理刷新。** [#5338](https://github.com/tiann/iDroid/pull/5338) 让来宾映射 GPU 共享缓冲，[#5405](https://github.com/tiann/iDroid/pull/5405) 记录 CPU 改写的页，减少无法原位绑定的纹理重复上传。K90 已能[导入 IOSurface 像素页](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleGPUMemory.inc)。[纹理刷新](../../hackios-xnu-userland/tools/mesa/air/air_metal_texture.inc)在无法共享时仍会遍历复制纹理，等待写入完成并计算整段哈希，内容相同则跳过上传。
+
+每个场景只取 `raw.log` 中晚于对应 `pre.log` 最后一条的 `backboardd` [`tl: mt` 汇总](../../hackios-xnu-kernel/tools/userland-driver/annibalemetal_timing.inc)，按时间戳去重。99 个区间共 8,419 次提交，`refresh` 累计 113,595 µs，占含刷新在内的 [`encode`](../../hackios-xnu-kernel/tools/userland-driver/annibalemetal_commandbuffer_submit.inc) 累计 18,107,501 µs 的 0.63%，刷新单次最高 2,966 µs。汇总区间包含手势以外的活动，未覆盖其他进程。若当前载荷出现刷新尖峰，先分开统计扫描字节、实际上传字节和等待时间，再评估缩小扫描范围。
+
+## 9. K90 离线实现与验收范围（2026-12-28）
+
+本节以 §8 的 K90 源码为基准，改动见[内核 `193d91cc`](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/commit/193d91cce8bbb1292b27706e7419da8512258f88)和[用户态 `31f21d6`](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/commit/31f21d65779b594074e979ad06081838db340167)。已编译 XNU、用户态和 arm64e 图形库，并用宿主回放核对行为。下列性能数字只描述宿主上的操作次数或查询时间。本轮未连接 K90 运行新载荷。
+
+### 9.1 单层送显与片上渲染
+
+[W6C](2026-12-22-display-clock-and-scroll-power.md#185-2026-12-27-活跃基带下的-gpu-执行时间54) 的 `A/desktop/raw.log` 中，`backboardd` 导入 1206×2622 的 BGRA 纹理，行距 4864 字节，从偏移 0 开始。此前 [0049](../../hackios-xnu-userland/tools/mesa/rebase-26/0049-fd-linear-import-unpadded-sysmem.patch) 对高度未对齐到 4 行的线性纹理统一使用系统内存渲染，以免 GMEM 读写多触及末尾的行。该限制晚于 12 月 22 日的整屏通道测试。
+
+[Metal 导入](../../hackios-xnu-kernel/tools/userland-driver/annibaledrawable.m)现核对实际描述符、IOSurface 逻辑长度和内核分配。仅当整幅单平面 BGRA 或 `l10r` 的逻辑末端恰好是像素末端，且页尾能容纳按 4 行补齐的布局时，才调用 [`rwa_texture_from_padded_surface`](../../hackios-xnu-userland/tools/mesa/air/air_metal_allocation.inc)。Mesa 仍校验实际布局与缓冲大小。行距和用户可见的宽高保持原值。旧库继续使用原导入入口。
+
+[实际 A830 布局函数的宿主回归](../../hackios-xnu-userland/tools/mesa/tests/fd6-a830-fixes.cc)得到以下结果。像素占 12,753,408 字节，对齐到 2624 行后为 12,763,136 字节。此前设备日志未输出逻辑分配长度，实际命中率需另测。
+
+| 条件 | 布局或缓冲大小 | 结果 |
+| --- | ---: | --- |
+| 明确可用页尾的线性表面 | 12,763,136 B | 允许 GMEM，最终渲染模式由驱动选择 |
+| 同样大小，无页尾授权或绑定为缓冲别名 | 12,763,136 B | 仅系统内存渲染 |
+| 已授权但缓冲不足 | 12,754,944 B | 仅系统内存渲染 |
+| 直接将线性缓冲按 UBWC 导入 | 12,763,136 B | 导入失败 |
+| 为 UBWC 元数据另留 86,016 B | 12,849,152 B | 宿主接受布局，未验证压缩像素和显示扫描 |
+
+共享 IOSurface 仍采用线性格式。[持久映射](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniIOSurface.cpp)、[截图](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferSnapshot.inc)和软件合成都按行访问像素。端到端 UBWC 还需要向 CPU 读者提供正确像素，并让显示管线识别元数据与像素地址。Mesa 继续为支持压缩的 GPU 私有资源选择布局。
+
+### 9.2 视频与界面叠加
+
+**双 BGRA 硬件合成。** [双层扫描](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferPlanes.inc)由 `fb_direct=1 fb_planes=1` 启用。`fb_planes` 默认值为 0。槽 0 是跨面板中缝的 BGRA 底图，槽 1 是全屏预乘透明界面。`VIG0/1` 扫描界面，`VIG2/3` 负责底图裁剪与缩放，灵动岛使用空闲的 `DMA1/2`，`DMA0` 仍供性能浮层使用。遇到资源占用、布局不符、GPU 未完成或寄存器校验失败时不提交这组双层直出。
+
+只更新界面时沿用视频扫描地址。只更换视频时，`SwapWait` 继续保护仍在扫描的界面缓冲。切回单层或软件合成时，保留上一帧的映射直到新画面锁存。[宿主回放](../../hackios-xnu-kernel/tools/tests/test-fb-planes.py)覆盖 W10 的两层几何、图层独立更新、硬件资源冲突、寄存器读回和退出。截图、录屏及交回引导程序时按逻辑坐标采样合成，缩放边缘与 DPU 双线性采样的差异待真机核对。
+
+**YUV 与界面一次合成。** [软件路径](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferYuv.inc)在槽 2 为双平面视频、槽 1 为完整 BGRA 界面时，先判断界面透明度。不透明处直接输出界面，其他位置按需转换视频后混合。每个目标像素只写一次。局部界面和其他组合保留原路径。
+
+[96 组逐像素对照](../../hackios-xnu-kernel/tools/tests/test-framebuffer-p010.py)覆盖 `420v`、`420f`、`x420`、`xf20` 及不同色彩矩阵，面板、浮层镜像、录屏和更新序号一致。在 48×30 的带边距混合透明度用例中，视频转换从 1,050 次降到 701 次，合成阶段的面板读取从 720 次降到 0，含清空的像素写入从 3,690 次降到 1,440 次。计数不含截图和录屏。
+
+### 9.3 临时纹理、全屏绘制与着色器复用
+
+- [临时颜色附件](../../hackios-xnu-userland/tools/mesa/air/air_metal_clear.inc)仅对符合条件的单采样、单层、单级 2D `Memoryless` 目标延迟初始化。显式 `Clear` 或首次使用时的通道清零可以完成初始化。无读写的附件继续等待。读回、视图或局部覆盖等需要初值的操作会先独立清零。普通纹理沿用原行为。
+- [全屏免读回](../../hackios-xnu-userland/tools/mesa/air/air_metal_coverage.inc)只识别顶点编号生成的固定全屏三角形，要求全视口、全裁剪范围、完整写入且无混合、自读、丢弃或深度测试。对声明 `Load` 的导入主附件，[0040](../../hackios-xnu-userland/tools/mesa/rebase-26/0040-fd-cbufs-undefined.patch) 在程序可用并发出绘制后才取消本批次的读回，且只处理没有先前绘制或清屏的批次。反向输出只在显式清屏时省去拷入。见[真实 Metal 着色器对照](../../hackios-xnu-userland/tools/mesa/tests/test-air-coverage.py)。
+- [NIR 复用](../../hackios-xnu-userland/tools/mesa/air/air_metal_nircache.inc)沿用管线预热线程。每个设备最多保留 16 条记录，按序列化输入计总量 256 KiB、单条 64 KiB。命中时核对文件状态，克隆 NIR 并重建反射数据，链接时各自改写。此预算限制输入规模，解码后的常驻内存需另测。
+
+[宿主着色器对照](../../hackios-xnu-userland/tools/mesa/tests/test-air-nircache.py)每种模式、每个阶段各查 1,024 次，磁盘与内存命中的 NIR 反序列化次数分别为 1,024 和 0。一次运行中计算、顶点和片元阶段的平均查询时间分别从 39.25、36.62、38.86 µs 降至 15.97、12.73、13.26 µs。测试还覆盖并发替换、缓存损坏、设备重建和链接结果一致性。原始结果保存在本地 `out/graphics-013/nircache.log`。
+
+### 9.4 后续真机对照方法
+
+- 维持温度、基带和刷新率条件一致。分别采集桌面翻页、应用启动打断、半屏评论与 10 位视频。记录单拍比例、P95/P99 帧间隔、合成 CPU 时间和功耗。基带周期长等待沿用 §8.4 的方法另计。
+- 双层实验只改变 `fb_planes`。核对 `planes:` 的 `single`、`paired`、`copied`、`skipped`，`retained_video` 是双层帧子集。另测评论展开与收起、半透明边缘、暂停视频时连续滚动、截图和退出，检查 SMMU 故障计数。
+- 对 1206×2622 画面，先从导入日志的 `padded` 标记确认页尾可用，再用 `ANNIBALE_PASS_TIMES` 核对实际采用 GMEM 的通道占比和耗时。对照原路径逐像素检查画面底边，尤其是最后两行，核对有无缺行、错色或残留。
+- 按 [JOB_ENV](../../tools/k90auto/README.md) 对 `com.apple.backboardd.plist` 设置 `RWA_MEMORYLESS_TRACE=1`，用 `eager` 对照创建时清零。`defer`、`pass`、`fallback` 和 `eager` 记录逻辑字节数。
+
+### 9.5 离线验证记录
+
+- [宿主测试入口](../../tools/run-host-tests.py)运行 86 个图形和显示相关脚本，全部成功。另用固定版本 Mesa 26.2.5 归档运行 [ir3 与 A830 专项](../../hackios-xnu-userland/tools/mesa/tests/test-ir3-a830-fixes.py)，复现原有 11 个基线问题，补丁后 12 项检查均成功。原始记录见本地 `out/graphics-013/` 的 `host.log`、`ir3-after.log`、`ubwc.log` 和 `yuv.log`。
+- [AIR 检查](../../hackios-xnu-userland/tools/air/check.sh)的首轮失败来自[采样器测试](../../hackios-xnu-userland/tools/air/sampcheck.py)。旧断言要求拒绝在深度采样器下绑定颜色纹理，与用户态 `5135c76` 及[原生对照](../../hackios-xnu-userland/docs/air.md)冲突。改用 `Depth32Float` 核对全部 16 个深度输入和每组 16 个 RGBA 输出，41 组深度比较均匹配，41 组颜色绑定均完成绘制及读回。两条路径都校验 `compare_func::none` 的拒绝原因。
+- `tools/air/check.sh -q` 最终退出码为 0。456 个模块的读取结果与 `llvm-dis` 一致，321 个可翻译。Mesa 26.x 已移除原离线 `ir3_cmdline`，本轮跳过这 321 个模块的独立 ir3 编译。内建函数统计中有 46 份库无法读取。没有真机计算日志可比对。见本地 `out/graphics-013/check-air-final.log`。
+- XNU、用户态及 arm64e 图形库编译成功。两个新增 AIR 入口均已导出，驱动和库通过签名校验。已离线生成默认载荷 `12377-idr013-offline`，核对内核、根盘与载荷的 SHA-256。构建记录见本地 `out/graphics-013/` 下的 `xnu.log`、`userland.log`、`air.log`、`package.log` 及 `docs/progress/evidence/k90auto/kernel-12377-idr013-offline/manifest.json`。

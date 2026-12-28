@@ -38,7 +38,7 @@ TARGET = "src/gallium/drivers/freedreno/libannibaleair.dylib"
 # what fixes the refused fragment pipeline: any file the build reads from this directory that is not
 # listed would be copied by hand and silently left out of the library.
 FILES = ["air_metal.c", "air_metal.h", "air_metal_render.h", "air_clear_plan.h", "air_metal_clear.inc",
-         "air_zero_shared.h", "air_render_area.h",
+         "air_zero_shared.h", "air_render_area.h", "air_metal_coverage.inc",
          "air_to_nir.c", "air_globals.inc", "air_instruction.inc", "air_entry.inc", "air_private.h",
          "air_cfg.inc", "air_interface.inc", "air_ops.inc", "air_sampler.inc",
          "air_bitcode.c", "air_bitcode.h", "air_layout.c", "air_metallib.c",
@@ -232,8 +232,10 @@ def main():
 
     exports = subprocess.run(["/usr/bin/nm", "-gU", str(OUT)],
                              capture_output=True, text=True, check=True).stdout
-    assert any(line.split()[-1:] == ["_rwa_compute_get_reflection"]
-               for line in exports.splitlines()), "compute reflection query is missing from the AIR library"
+    required = {"_rwa_compute_get_reflection", "_rwa_texture_create_memoryless",
+                "_rwa_texture_from_padded_surface"}
+    missing = required - {line.split()[-1] for line in exports.splitlines() if line.strip()}
+    assert not missing, f"AIR library is missing exports: {sorted(missing)}"
 
     text = strings(OUT)
     record.update({

@@ -277,7 +277,7 @@
 - [一加平板 2 Pro macOS 移植（v0.6～v0.15.0）与 TurnipMetal 对 K90 iOS 26 的参考对照（2026-12-24）](analysis/2026-12-24-erhai-macos-reference.md)：分层评估 TurnipMetal 在 iOS 26 上的参考价值（Mesa `ir3` 补丁、内核 GPU 单一所有权与 512 GiB VA、`A830Governor`、`MTLCompilerService` 边界），并汇总蓝牙、Iris 视频、Wi-Fi／AWDL、ARM64 微架构、调度与 `s2idle` 休眠的可借鉴项及 12-25 吸收结果。
 - [UniXNU NativeMetal 核查与对 K90 的参考价值（2026-12-25）](analysis/2026-12-25-unixnu-nativemetal.md)：NativeMetal 的构成、支持范围、A830 与 iOS 26 移植现状和第三方实测，建议保留现有驱动并按项吸收；含 G49、G50 两处行为差异和 UniXNU 本地仓库的路径约定。
 - [UniXNU 近期更新与 K90 对照（2026-12-25）](analysis/2026-12-25-unixnu-changelog-review.md)：逐项核对 12 条更新日志，并补查 11-29～12-25 的显示、内核、多媒体、无线、基带与账号服务改动，列出已吸收项、立项与约束例外和仍待核查的候选。
-- [iDroid 参考对照与对 K90 的借鉴建议（2026-12-27）](analysis/2026-12-27-idroid-reference-review.md)：对照 `tiann/iDroid`（`1a7bdada`，iOS 27.2.1）的图形补丁与原生框架契约，以及固件制备和测试工程体系，按 K90 当前问题清单列出可借鉴项、不采用项与分阶段落地顺序。
+- [iDroid 参考对照与对 K90 的借鉴建议（2026-12-27）](analysis/2026-12-27-idroid-reference-review.md) 涵盖图形、原生框架、固件制备和测试。[12 月 28 日的 v0.13.0 对照](analysis/2026-12-27-idroid-reference-review.md#8-idroid-v0130-显示与渲染性能2026-12-28)核对 AHB 直出与硬件合成。[K90 离线实现](analysis/2026-12-27-idroid-reference-review.md#9-k90-离线实现与验收范围2026-12-28)记录双层显示、视频合成、GMEM、临时纹理和着色器复用的验证范围。
 - [NX789J 零虚拟机 Apple 服务、APNs 与原厂运行环境对齐方案分析（2026-12-27）](analysis/2026-12-27-nx789j-zero-vm-apple-services-review.md)：拆解 `GIT-LINCC/nx789j-hakios-ios26`（`ddd2fa2`）机内 FairPlay 凭证自生成（`appleseum`）、端侧 arm64 `redwood_nacd`、零虚拟机独立 APNs 自动签发、`/dev/hakios_fp` 按页透明解密与 Wave 57 银行应用运行环境对齐的实现机制、许可与风险边界，并给出对 K90 的分层参考路径。
 
 ## 9. 跨主题问题与阶段交接
