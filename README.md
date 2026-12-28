@@ -4,9 +4,7 @@
 
 # REDMI K90 运行原生 iOS 26
 
-**`hackios-redmi-k90-annibale` · XNU 12377 + 原版 iOS 26.6.2 (23G90)**
-
-将 [HackiOS](https://github.com/oosexgang/hackios-xnu-kernel)（XNU + 未修改的 iOS 用户态）移植到 **REDMI K90（骁龙 8 至尊版 / SM8750，代号 `annibale`）**，保留原厂 Android 双系统切换。
+[HackiOS](https://github.com/oosexgang/hackios-xnu-kernel) 让 **REDMI K90（骁龙 8 至尊版，代号 `annibale`）** 直接运行 iOS 26.6.2。保留原厂 Android，开机时可选择系统。
 
 [![release](https://img.shields.io/badge/release-v0.3.9-blue)](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/latest) ![iOS](https://img.shields.io/badge/iOS-26.6.2%20(23G90)-lightgrey) [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -18,62 +16,58 @@
 
 ## 1. 亮点
 
-- **真机直接运行 iOS 26**：直接在手机硬件上运行原版 iOS 26.6.2，锁屏、控制中心、主屏天气小组件以及 Safari、照片、天气和地图等系统应用均可正常使用，支持截屏与电量、储存空间统计。
-- **120 Hz 高刷、原彩显示与芯片级待机**：支持 120 Hz 硬件渲染、零拷贝扫描输出、原彩显示与夜览硬件色彩调节，桌面流畅翻页并支持锁屏自定义编辑，可运行常见 Metal 与 OpenGL ES 3D 应用和游戏；熄屏空闲时整颗芯片休眠，测试机待机平均约 0.29 W。
-- **5G 通话上网与跨设备互联**：插卡可使用 5G 上网、VoNR 通话和短信；支持 Wi-Fi 自动重连、蓝牙耳机播放通话、蓝牙键鼠外设、室外卫星定位，以及与 Mac 的隔空投送和无线投屏。
-- **屏下指纹、钥匙串加密与系统控制**：支持锁屏密码、TrustZone 硬件绑定的钥匙串类密钥加密、超声波屏下指纹（Touch ID）录入与熄屏按压解锁；内置「K90 控制」应用随刷机开机自动安装，可实时调节灵动岛遮罩、性能悬浮窗、可选原生 USB 模式与启动选项，并支持本地 IPA 预检与脱敏诊断导出；同时支持红外遥控与 NFC 门禁卡功能。
-- **拍照、实况照片与细腻震感**：前后摄像头均可预览拍照（后摄支持自动对焦与闪光灯）、实况照片（Live Photo）拍摄与 1080p 30 fps 录像，配双扬声器外放与通话听筒，支持内置麦克风录音和对齐 iPhone 的系统触觉反馈。
-- **双系统一键切换，重启保留数据**：Android 保留在另一槽位，开机菜单无需连电脑即可自由切换；独立 APFS 数据卷支持写时复制克隆，应用、设置与屏幕亮度跨重启自动保存。
-- **自由安装应用，上手门槛低**：预装 `TrollStore`，可从「文件」App 原地打开并安装第三方 `.ipa`／`.tipa` 应用；刷机准备只需常见工具，安装过程不需要 Xcode 和 Docker。
+- **开机时切换 iOS 和 Android**，无需连接电脑。重启后保留应用、设置和数据。
+- **120 Hz 屏幕**支持原彩显示和夜览，熄屏时也能用屏下指纹解锁。
+- 插入实体 SIM 卡即可使用 **5G 上网、VoNR 通话和短信**。还能与 Mac 互传照片、无线投屏。
+- 前后摄像头均可拍摄**实况照片和 1080p 30 fps 视频**。
 
 ## 2. 支持状态
 
-✅ 支持　🟡 部分支持　❌ 暂不支持 / 不列入目标
-
 ### 系统、存储与安全
 
-| 状态 | 功能 | 说明 |
-| :---: | --- | --- |
-| ✅ | 系统与基础应用 | 支持锁屏、锁屏自定义编辑、主屏、控制中心、通知中心及设置、Safari、照片、天气、地图、日历等系统应用，内置「K90 控制」应用用于系统调节、本地 IPA 预检与诊断导出 |
-| ✅ | 天气与小组件 | 天气搜城预报与主屏天气小组件均可正常定位、取数与刷新 |
-| ✅ | 双系统与数据保留 | 开机菜单无需电脑自由切换 iOS 或 Android；独立 APFS 数据卷支持写时复制克隆，系统设置、已安装应用与偏好配置跨重启保留 |
-| ✅ | 应用安装 | 预装 TrollStore，支持直接导入或从「文件」App 原地打开安装解密后的 `.ipa`／`.tipa` 应用 |
-| 🟡 | 锁屏密码与钥匙串 | 支持设置、更改密码与锁屏验证，钥匙串类密钥采用本机硬件密钥与密码加密；缺少 Apple SEP 硬件隔离与原生逐文件数据保护。[保护范围](docs/plan/2026-12-25-keychain-class-key-design.md) |
-| 🟡 | 屏下指纹（Touch ID） | 默认启用超声波屏下指纹，支持指纹录入、亮屏与熄屏按压解锁及 5 套指示动效切换；依赖软件信任、无 Apple SEP。[实现与边界](docs/analysis/2026-12-25-touchid-feasibility.md) |
-| ❌ | FairPlay 与 App Store | 原生 FairPlay 与 App Store 不列入项目目标，离线解密经 TrollStore 安装的可行性见[专题调研](docs/analysis/2026-11-27-fairplay-appstore-feasibility.md) |
+| 功能 | 状态 | 说明 |
+| --- | :---: | --- |
+| 系统与内置应用 | ✅ 支持 | 可自定义锁屏、截屏，使用主屏、控制中心、通知中心和常用系统应用。天气和主屏小组件会按当前位置更新。 |
+| K90 控制 | ✅ 支持 | 可调整灵动岛遮罩、性能悬浮窗、USB 模式和启动选项，检查本地 IPA 并导出脱敏诊断信息。[使用指南](docs/k90-control.md) |
+| 双系统 | ✅ 支持 | 开机时选择系统，iOS 应用和设置保存在独立数据卷中。 |
+| 应用安装 | ✅ 支持 | 可在预装的 TrollStore 中导入已解密的 `.ipa` 或 `.tipa`，也可从「文件」打开。 |
+| 锁屏密码与钥匙串 | 🟡 部分支持 | 可设置和更改锁屏密码。钥匙串类密钥由设备硬件密钥和锁屏密码共同保护。iOS 数据卷缺少原生逐文件保护，照片和普通应用文件仍可从数据分区离线读取。[保护范围](docs/plan/2026-12-25-keychain-class-key-design.md) |
+| 屏下指纹（Touch ID） | 🟡 部分支持 | 可录入指纹，在亮屏或熄屏时按压解锁。指纹验证依赖软件，缺少 Apple 安全隔区（SEP）的硬件隔离。[安全边界](docs/analysis/2026-12-25-touchid-feasibility.md) |
+| App Store 与 FairPlay | ❌ 不支持 | 无法直接从 App Store 安装应用，系统不提供原生 FairPlay 授权。 |
 
 ### 显示、图形与交互
 
-| 状态 | 功能 | 说明 |
-| :---: | --- | --- |
-| ✅ | 图形与显示 | 支持 120 Hz 硬件渲染与零拷贝扫描输出，可运行常见 Metal 与 OpenGL ES 3D 应用和游戏，支持深色模式图标、实时调节灵动岛遮罩与性能悬浮窗 |
-| ✅ | 亮度、色彩与手电筒 | 亮度滑块、跨重启亮度记忆、原彩显示与夜览硬件色彩调节、电池温控背光上限及手电筒档位调节均可用 |
-| ✅ | 触摸与按键 | 多点触控、电源键和音量键可用，支持自动锁屏计时与熄屏单击唤醒 |
-| ✅ | 声音与触感 | 双扬声器外放、通话听筒与音量调节可用，支持内置麦克风录音与对齐 iPhone 的系统触觉反馈 |
+| 功能 | 状态 | 说明 |
+| --- | :---: | --- |
+| 图形与显示 | ✅ 支持 | 支持 120 Hz 刷新率和硬件加速，可运行常见的 Metal 与 OpenGL ES 应用和游戏。 |
+| 亮度与色彩 | ✅ 支持 | 支持自动亮度、原彩显示和夜览，重启后保留亮度设置。 |
+| 触摸与按键 | ✅ 支持 | 支持多点触控、电源键、音量键、自动锁屏和轻点唤醒。 |
+| 声音与触感 | ✅ 支持 | 支持双扬声器外放、听筒通话、麦克风录音和系统触觉反馈。 |
 
 ### 网络、通信与外设
 
-| 状态 | 功能 | 说明 |
-| :---: | --- | --- |
-| ✅ | Wi-Fi | 正常联网并在重启后自动重连已保存网络，支持加密与开放无线网络接入 |
-| ✅ | 蜂窝网络 | 插入实体 SIM 卡后支持 5G SA／LTE 移动数据、VoNR 双向通话与短信收发，状态栏与设置正常显示运营商和信号格，支持双卡槽位管理 |
-| ✅ | 蓝牙 | 支持蓝牙耳机配对、音乐播放、通话与自动重连，以及蓝牙键盘、鼠标等外接 HID 外设 |
-| ✅ | 卫星定位 | 室外支持卫星定位，可在地图和天气等应用中获取当前位置 |
-| ✅ | 隔空投送与无线投屏 | 隔空投送默认开启，支持与 Mac 配对双向传图；控制中心屏幕镜像支持将画面无线投屏到同一局域网内的 Mac |
-| ✅ | 无线 CarPlay | 支持无线 CarPlay 配件发现与投屏服务，可在设置中搜索并连接车辆 |
-| ✅ | 红外遥控 | 内置常见家电与空调码库，可遥控电视、机顶盒、空调等设备 |
-| 🟡 | USB 设备模式 | 默认保持 Fastboot 调试连接；可在「K90 控制」中开启可选的原生 USB 设备模式（保留安全模式与开机菜单恢复 Fastboot）。[说明](docs/plan/2026-12-20-native-usb-design.md) |
-| 🟡 | NFC | 支持模拟 Android 侧预置门禁卡与普通标签读取（需手动开启），不支持 Apple Pay／Apple Wallet。[说明](docs/analysis/2026-12-25-nfc-access-card-feasibility.md) |
+| 功能 | 状态 | 说明 |
+| --- | :---: | --- |
+| Wi-Fi | ✅ 支持 | 可连接开放或加密网络，重启后自动重连已保存的网络。 |
+| 蜂窝网络 | ✅ 支持 | 实体 SIM 卡支持 5G SA／LTE 上网、VoNR 通话和短信收发，可管理两个卡槽。 |
+| 蓝牙 | ✅ 支持 | 蓝牙耳机支持播放、通话和自动重连，可连接蓝牙键盘和鼠标。 |
+| 卫星定位 | ✅ 支持 | 地图等应用可在室外获取当前位置。 |
+| 隔空投送 | ✅ 支持 | 默认开启，可与 Mac 双向传送照片。 |
+| 屏幕镜像 | ✅ 支持 | 可从控制中心无线投屏到同一局域网内的 Mac。 |
+| 无线 CarPlay | ✅ 支持 | 可在设置中搜索并连接车辆，在车载屏幕上使用 CarPlay。 |
+| 红外遥控 | ✅ 支持 | 可遥控电视、机顶盒、空调等家电。 |
+| USB 设备模式 | 🟡 部分支持 | 默认使用 Fastboot。可在「K90 控制」中启用原生 USB 模式，通过安全模式或开机菜单恢复 Fastboot。[说明](docs/plan/2026-12-20-native-usb-design.md) |
+| NFC | 🟡 部分支持 | 手动开启后可读取普通标签，模拟在 Android 中预先配置的门禁卡。不支持 Apple Pay 或 Apple Wallet。[使用条件](docs/analysis/2026-12-25-nfc-access-card-feasibility.md) |
 
 ### 媒体、传感与电源
 
-| 状态 | 功能 | 说明 |
-| :---: | --- | --- |
-| ✅ | 相机 | 前后摄预览、切换、闪光灯、自动对焦、曝光调节、拍照、实况照片（Live Photo）与 1080p 30 fps 录像可用 |
-| ✅ | 屏幕录制 | 控制中心可录制屏幕并直接保存到相册 |
-| ✅ | 视频播放与网页 | 支持 H.264、HEVC 10-bit、VP9 与 AV1 硬件解码，Safari 与第三方应用可正常浏览网页并播放带音频的在线视频 |
-| ✅ | 传感器 | 支持加速度计、陀螺仪、磁力计、计步器、横竖屏切换、环境光自动亮度、原彩显示与通话贴耳接近感应 |
-| ✅ | 电池与温控 | 支持电量与充电管理、80% 充电上限、温控保护与整颗芯片熄屏休眠（测试机待机平均约 0.29 W） |
+| 功能 | 状态 | 说明 |
+| --- | :---: | --- |
+| 相机 | ✅ 支持 | 前后摄像头支持拍照、实况照片、曝光调节和 1080p 30 fps 录像。后摄支持自动对焦和闪光灯。 |
+| 屏幕录制 | ✅ 支持 | 从控制中心录屏并保存到相册。 |
+| 视频播放 | ✅ 支持 | 支持 H.264、10 位 HEVC、VP9 和 AV1 硬件解码，可在浏览器和应用中播放在线视频。 |
+| 传感器 | ✅ 支持 | 支持加速度计、陀螺仪、磁力计、计步、屏幕旋转和通话贴耳感应。 |
+| 电池与温控 | ✅ 支持 | 可将充电上限设为 80%。支持温控保护和熄屏空闲时的芯片休眠。 |
 
 [下载最新版](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/latest) · [更新日志与升级说明](CHANGELOG.md)
 
@@ -83,47 +77,44 @@
 
 ### 让 AI Agent 引导体验
 
-直接把下面这段话发给 AI 编程助手，引导完成下载、合成与安装：
+把下面这段话发给 AI 编程助手。
 
 ```text
-请先阅读 https://github.com/iola1999/hackios-redmi-k90-annibale 中的 docs/user-guide.md，先向我确认电脑系统、手机容量和 iOS 数据盘大小，只读检查设备并提醒备份后，引导我完成下载、合成与安装；每次分区或刷机写入前先等我确认。
+请按 https://github.com/iola1999/hackios-redmi-k90-annibale 的 docs/user-guide.md 引导我安装。先确认电脑系统、手机型号、存储容量和 iOS 数据盘大小。只读核对设备与 Android 槽位，提醒我备份。下载并校验发布包，合成镜像。分区前先临时启动，确认菜单显示正常且能返回 Android。每次改分区、写入镜像或切换槽位前，说明目标、风险和恢复方法，等我确认。
 ```
 
 ### 准备与流程概览
 
-- **手机**：已解锁 bootloader 并获取 root（Magisk / KernelSU）的 REDMI K90；`/data` 剩余空间需留出 iOS 系统盘（16 GiB）与自选大小的数据盘（末尾 32 MiB 为 `darwin_nvram`），写入阶段还需在 `/data/local/tmp` 暂存单个约 9.8 GB 的镜像文件。
-- **电脑**：macOS 或 Linux，装有 Python 3.10+、`cryptography`、7-Zip 23+、`adb` 与 `fastboot`，并预留约 30 GB 空闲空间（Linux 另需 `liblzfse1`）。
-- **安装步骤**见[体验说明](docs/user-guide.md)。先备份数据，用本机固件和 iPhone 17 的系统镜像生成引导镜像。[启动检查](docs/user-guide.md#7-临时启动检查屏幕)通过后，再按[双系统部署手册](docs/plan/dual-boot-setup.md)为 iOS 分配空间并安装。
+- **手机**需要解锁 bootloader 并取得 root 权限。解锁会清空用户数据，请先备份。为 iOS 预留 16 GiB 系统空间和自选大小的数据空间，写入时还需要约 9.8 GB 临时空间。
+- **电脑**需要 macOS 或 Linux、约 30 GB 可用空间，以及能保留 POSIX 权限和符号链接的文件系统。工具和安装命令见[准备条件](docs/user-guide.md#2-准备条件)。
+- **安装前**先[备份分区和个人数据](docs/backup/README.md)，确认 Android 所在槽位。合成镜像后[临时启动](docs/user-guide.md#7-临时启动检查屏幕)，确认菜单显示正常且能返回 Android，再按[部署手册](docs/plan/dual-boot-setup.md)划分分区并安装。
 
 ## 4. 常见问题
 
-- **支持哪些机型？** 主要支持 REDMI K90。[社区用户已在 1 TB 版 K90 上进入 iOS 桌面](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/58#issuecomment-8149782719)。全球版 POCO F8 Pro（2510DPC44G）也可以试装，但尚未经过详细测试。
+- **支持哪些机型？** 主要支持 REDMI K90。全球版 POCO F8 Pro（2510DPC44G）可试装，先按[临时启动说明](docs/user-guide.md#7-临时启动检查屏幕)试用 v3 镜像。
 - **安装后还能保留 Android 和原来的数据吗？** 正常安装会保留 Android 和已有数据，从剩余空间里划出一部分给 iOS。分区操作有丢失数据的风险，请先[做好备份](docs/backup/README.md)。如需恢复原有空间和系统，请按[卸载说明](docs/user-guide.md#13-卸载)还原分区表和原厂引导镜像。
-- **为什么不直接提供完整刷机包下载？** 仓库和 Release 不包含任何 iOS 系统文件与手机厂商固件，系统盘由使用者在本地从 Apple IPSW 下载提取，固件与 Wi-Fi 出厂地址从本人手机读取后合成，见[体验说明 · 准备 iOS 系统镜像](docs/user-guide.md#4-准备-ios-系统镜像)。
-- **如何升级到新版本？** 只有修订号变化时，通常可沿用已提取的固件与 IPSW 重新合成并刷入 `boot-ios.img` 保留数据；跨次版本或早期 `ANNFS001` 数据盘的迁移步骤见[更新日志与升级说明](CHANGELOG.md#1-升级说明)。
-- **能用 App Store 吗，怎么安装应用？** 原生 FairPlay 与 App Store 不列入项目目标；系统预装 `TrollStore`，可通过「文件」App 或直接导入安装解密后的 `.ipa`／`.tipa` 应用，说明见[应用安装指南](docs/user-guide.md#11-日常使用与切换)。
-- **遇到卡死怎么退出恢复？** 连电脑运行时，亮屏状态下五指长按屏幕 1.5 秒可落盘并退回 `xnuloader`；更多已知问题见 [GitHub Issues](https://github.com/iola1999/hackios-redmi-k90-annibale/issues) 与[体验说明 · 已知问题](docs/user-guide.md#14-已知问题)。
+- **为什么要在本地合成镜像？** 发布包不含 iOS 系统文件和厂商固件。安装工具从 [Apple 的 iPhone 17 IPSW](docs/user-guide.md#4-准备-ios-系统镜像) 和你的手机提取所需文件，生成这台手机专用的引导镜像。
+- **如何升级？** 先备份数据，按[升级说明](CHANGELOG.md#1-升级说明)查找当前安装的版本，确认能否保留数据及是否需要迁移数据卷。
+- **怎样安装应用？** 在「文件」中用 TrollStore 打开已解密的 `.ipa` 或 `.tipa`。[安装与管理应用](docs/user-guide.md#11-日常使用与切换)
+- **手机卡住时怎么退出？** 如果开机前已连接电脑并保持连接，亮屏时用五指同时按住屏幕 1.5 秒，可退回 Fastboot 调试模式。[重启与切换系统](docs/user-guide.md#11-日常使用与切换) · [已知问题](docs/user-guide.md#14-已知问题)
 
 ## 5. 工作原理
 
-主机侧通过 Release 中的 `tools/release/assemble.py` 在本地下载并解密 Apple 官方 iPhone 17 IPSW 镜像，读取用户手机上已有的 GPU、Wi-Fi、蓝牙、Iris 视频与相机固件及 Wi-Fi 出厂地址，与预构建内核、loader 和根盘合成为该设备专用的 `boot-ios.img`。
-
-手机端保留原厂高通 LK 引导程序及另一槽位的 Android 系统；从 iOS 槽位开机时，LK 从 96 MiB `boot` 分区启动 Mu-Silicium UEFI 与 `xnuloader`，经开机菜单进入本项目维护的 XNU 12377 内核与原版 iOS 26.6.2 用户态。UFS LUN 0 末尾划分的 `darwin`（16 GiB）挂载为只读系统卷，`darwin_var` 挂载为 `/private/var` 可写 APFS 数据卷，`darwin_nvram`（32 MiB）保存 NVRAM 与内核 panic 日志；完整架构见[架构总览](docs/plan/architecture.md)。
+Android 和 iOS 使用不同的启动槽位。选择 iOS 时，引导程序启动适配 K90 的 XNU 内核，运行原版 iOS 用户态。iOS 系统卷只读，应用和个人数据保存在独立的可写 APFS 卷中。[架构总览](docs/plan/architecture.md)
 
 ## 6. 开发与仓库
 
-从源码构建内核、用户态和引导镜像需要 Mac（Xcode）和 Docker，步骤见[开发指南](docs/development.md)，生成 Release 的流程也在其中。排查与测试前先读[排查与协作手册](docs/plan/debugging-and-collaboration.md)和[真机调试手册](docs/plan/device-test-playbook.md)。
+从源码构建需要装有 Xcode 和 Docker 的 Mac。参阅[开发指南](docs/development.md)、[排查与协作手册](docs/plan/debugging-and-collaboration.md)和[真机调试手册](docs/plan/device-test-playbook.md)。
 
-- [文档入口](docs/README.md)：集中索引[进度表](docs/plan/2026-10-23-tracking.md)、[待办与候选](docs/backlog/README.md)、[路线图](docs/plan/2026-10-26-roadmap.md)、[架构总览](docs/plan/architecture.md)、调研与实测（`docs/analysis/`）及运行记录（`docs/progress/`）。
-- `tools/`：主机脚本与远控工具，无人值守测试见 [k90auto 说明](tools/k90auto/README.md)，生成 Release 与本地合成见 `tools/release/`；在 Mac 上点按操作设备用 [K90Remote 远控小窗](tools/k90remote/README.md)（fastboot 扫描输出出画面、`anntouch` 注入输入，横竖屏自动跟随）。
+[文档目录](docs/README.md) · [自动化测试](tools/k90auto/README.md) · [Mac 远程控制](tools/k90remote/README.md)
 
 | 仓库 | 内容 | 分支 |
 |---|---|---|
-| [hackios-redmi-k90-annibale](https://github.com/iola1999/hackios-redmi-k90-annibale) | 本仓库：文档、脚本，以及三个子模块的版本 | `main` |
-| [hackios-xnu-kernel-redmi-k90-annibale](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale) | XNU、loader、Metal 驱动（本地子模块目录 `hackios-xnu-kernel/`） | `k90-port` |
-| [hackios-xnu-userland-redmi-k90-annibale](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale) | 用户态适配、镜像与图形工具（本地子模块目录 `hackios-xnu-userland/`） | `k90-port` |
-| [TrollStore-redmi-k90-annibale](https://github.com/iola1999/TrollStore-redmi-k90-annibale) | TrollStore 应用安装器与 `trollstorehelper`（本地子模块目录 `TrollStore/`） | `k90-port` |
-| [hackios-mu-silicium-redmi-k90-annibale](https://github.com/iola1999/hackios-mu-silicium-redmi-k90-annibale) | loader 镜像里的 annibale UEFI（Mu-Silicium 副本，单独克隆） | `k90-port` |
+| [hackios-redmi-k90-annibale](https://github.com/iola1999/hackios-redmi-k90-annibale) | 文档、脚本和子模块版本 | `main` |
+| [hackios-xnu-kernel-redmi-k90-annibale](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale) | XNU、引导程序与 Metal 驱动 | `k90-port` |
+| [hackios-xnu-userland-redmi-k90-annibale](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale) | 用户态适配、镜像与图形工具 | `k90-port` |
+| [TrollStore-redmi-k90-annibale](https://github.com/iola1999/TrollStore-redmi-k90-annibale) | 应用安装器 | `k90-port` |
+| [hackios-mu-silicium-redmi-k90-annibale](https://github.com/iola1999/hackios-mu-silicium-redmi-k90-annibale) | K90 的 UEFI，需单独克隆 | `k90-port` |
 
 本项目基于 [OOSEX GANG](https://github.com/oosexgang) 的 HackiOS 内核与用户态仓库，感谢原作者开放 XNU 移植、loader、用户态适配和图形工具；UEFI 基于 [Project Silicium](https://github.com/Project-Silicium) 的 Mu-Silicium，原有许可证和版权声明保留在各仓库中。
 
