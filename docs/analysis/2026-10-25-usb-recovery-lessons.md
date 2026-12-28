@@ -61,7 +61,23 @@ GPU 初始化可能已经把内存交给设备或安全固件。日志 `GPU prob
 
 [loader](../../hackios-xnu-kernel/xnuloader/loader_04a_usb_handoff.inc) 在持久化交接时设置 `deadline_ticks=0` 并停止处理固件 USB 请求。[内核](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleUsbRuntime.inc) 跳过诊断模式的定时复位。只有主机枚举到原生 USB 设备后，才能通过 [usbmux 运维通道](../plan/2026-12-28-usbmux-sidechannel-design.md)请求返回 loader。单凭菜单结束时的断开无法判定 iOS 是否成功启动。
 
-`v0.3.8` 与首份候选包的 USB 交接源码、注入配方、设备端运维程序及启动配置、主机传输脚本一致。已验证设备专用镜像中的内核与通过注入检查的内核逐字节一致。仍需核对手机屏幕状态。能进入 iOS 时，先保留「K90 控制」中 USB 状态及脱敏诊断，再验证重新插线能否枚举。若需单独验证 Fastboot，保持镜像不变，只关闭持久化原生 USB 并重启。
+`v0.3.8` 与首份候选包的 USB 交接源码、注入配方、设备端运维程序及启动配置、主机传输脚本一致。已验证设备专用镜像中的内核与通过注入检查的内核逐字节一致。
+
+同日晚间在同一 USB-A 端口复查。内核记录的开机时间为 18:43:56，Mac 的 `usbmuxd` 在 18:44:12 记录连接，19:58 通过 K90M 读到系统状态。中午未枚举的原因和 18:43 这次启动的触发条件仍不清楚。
+
+20:07:18 从驻留 loader（`v0.3.9`，`build-id=26ac1beb`）重启，保持线缆、镜像和 USB 偏好不变。全程无需手动点屏或上滑。
+
+| 观察点 | 结果 |
+|---|---|
+| 重启后 34.48 秒 | 菜单退出，Mac 失去 Fastboot 连接 |
+| 重启后 50.79 秒 | IORegistry 和 `usbmuxd` 都发现原生 USB 设备 |
+| 重启后 50.81 秒 | K90M 返回内核运行时间 16 秒 |
+| 内核运行 115 秒 | 亮度请求已降至 0，USB 仍可用 |
+| 20:20:23 | 下一轮图形测试主动退回 loader，Mac 记录断开 |
+
+这台设备未设置锁屏密码（`has_pin=0`）。[MiniAKS](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniAKSV2Runtime.h) 加载无密码的密钥包时将 `unlocked_since_boot` 设为真。本轮 `bluetoothd` 在 20:08:00 已报告 `fDeviceFirstUnlocked:1 fDeviceLocked:0`，之后 USB 控制器解除 `lockdownd` 的限制，注册 `AppleUSBMux` 并完成配置。设置密码后首次输入密码前的连接情况仍待验证。
+
+本地记录见 `docs/analysis/local/usb-039-reconnect/` 下的 `host-times.json`、`device/timeline.jsonl`、`device/first.log` 和 `device/stable-*.txt`。
 
 ### 4.2 持久模式启动保护
 
@@ -72,6 +88,62 @@ GPU 初始化可能已经把内存交给设备或安全固件。日志 `GPU prob
 超时后，内核复查枚举状态、外部供电和数据连接。UCSI 确认设备模式，或近期充电控制器读数同时满足 SDP／CDP 与 VBUS 高于 4 V 时，才允许请求恢复。内核将 `ANNFAST1` 写入独立的单次启动块，刷盘并读回确认后走正常重启。引导器消费标记后停在 Fastboot，用户的原生 USB 偏好保留。内核无法运行、存储不可用或连接条件无法确认时，这条路径无法保证恢复。
 
 `kern.annibale.usbc_state` 中的 `guard` 依次用 0～5 表示未启用、等待枚举、已配置、已取消、请求恢复和恢复失败。宿主回归见 [test-annibale-usb-boot-guard.py](../../hackios-xnu-kernel/tools/tests/test-annibale-usb-boot-guard.py) 和 [test-loader-usb-handoff.py](../../hackios-xnu-kernel/tools/tests/test-loader-usb-handoff.py)。超时退回和热拔插仍需真机验收。
+
+### 4.3 原生 USB 退回引导器时的内核崩溃（2026-12-28）
+
+`RETURN_LOADER` 收到确认、引导器回到空闲态时，上一轮内核仍可能在退出过程中崩溃。下列三次退回都通过了空闲态检查，`panic.log` 均记录 `invalid commandSleep while not holding the gate @IOCommandGate.cpp:319`，进程均为 `annibale-remoted`。中午启动时未枚举的原因仍待确认。
+
+| 运行镜像 | `Boot` | `Calendar` |
+|---|---|---|
+| `v0.3.8` | 12:51:36 | 12:52:48 |
+| `v0.3.9` 首份候选包 | 18:43:56 | 20:06:13 |
+| 同一候选包再次启动 | 20:07:53 | 20:20:25 |
+
+#### 退出时的锁要求
+
+用首份候选镜像的内核符号还原 20:06:13 的调用栈。下表按调用顺序列出关键位置，偏移量只适用于该镜像。
+
+| 函数 | 偏移 | 调用行为 |
+|---|---|---|
+| [`loader_return_for`](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/loader_return.c) | `+0x10` | 通过 `annibale_usb_graceful_quiesce` 停止原生 USB |
+| [`annibale_usb_quiesce_worker`](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleUsbRuntime.inc) | `+0x11c` | 释放 `state_lock` 后直接调用 `xdci->stop(nub)` |
+| [`annibale_xdci_ov_stop`](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleUsbDwc3Platform.h) | `+0xa0` | 关闭会话并屏蔽中断后调用父类 `stop` |
+| `IOCommandGate::commandSleep` | `+0x4c` | 检测到当前线程未持有工作循环的锁，触发 panic |
+
+23G90 的 `IOUSBDeviceController::start` 用虚表槽 111 的 `getWorkLoop()` 取得控制器工作循环，将 `IOCommandGate` 注册到该循环并保存到对象偏移 `0x88`。`stop` 调用 `thread_call_enter1` 后可能在同一个命令门上调用 `commandSleep`。`v0.3.9` 正式版仍直接调用 `stop`。
+
+内核 `b6dc4ba9` 在释放 `state_lock` 后，调用控制器自身的 `IOWorkLoop::runAction` 执行 `stop`，并保留工作循环的引用直到 `runAction` 返回。停核后的 `annibale_usb_return_quiesce` 保留无锁硬件操作。
+
+#### 回归方法
+
+[宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-usb-quiesce.py)从 `AnnibaleUsbRuntime.inc` 提取退出代码，用模拟工作循环检查调用线程是否持锁。两条退出路径在旧代码上都触发断言，修复后 21 项相关测试全部成功。
+
+| 场景 | 检查项 |
+|---|---|
+| 正常退出 | 调用 `stop` 时持有控制器工作循环的锁，已释放运行状态锁 |
+| `start` 完成前已开始退出 | 在工作循环内停止刚启动的控制器，禁止再次发布该实例 |
+| 重复退出 | `stop` 只执行一次，工作循环退出后引用计数归零 |
+
+真机验收通过 [usbmux 运维通道](../plan/2026-12-28-usbmux-sidechannel-design.md)发送退回请求，分三步核对结果。
+
+1. 退出前记录 `kern.bootargs`、`kern.annibale.usbc_state` 和 `/private/var/db/panic.log`。同时记录设备的运行时间，区分旧日志和本轮新增崩溃。
+2. 用 [recover-loader.py](../../tools/k90auto/recover-loader.py) 发送一次 `RETURN_LOADER`。确认收到应答，核对 `product=xnuloader`、`result=idle` 和 `ramdisk-state=idle 0 0 0`。限时诊断还要核对实际返回时间，排除定时复位。
+3. 再次启动 iOS 后读取同一份日志，比对完整内容和 `Boot`、`Calendar`。若时间落在退出窗口，按本轮崩溃排查。
+
+#### 真机复测
+
+21:29 从空闲 loader 临时启动内核 `193d91cc` 加本次 USB 修复，沿用首份候选包的根盘和启动卷。`device-hs` 限时交接的内核返回期限为 180 秒，引导器复位期限为 210 秒。
+
+| 从 `oem run` 起算 | 观察结果 |
+|---|---|
+| 43.75 秒 | IORegistry 和 `usbmuxd` 识别原生 USB |
+| 43.77 秒 | K90M 可达，`stage=3 pers=0 q=0 guard=0` |
+| 44.00 秒 | 发出一次退回请求，2.95 秒后收到应答 |
+| 71.54 秒 | 退回完成，距发出请求 27.54 秒，早于两项期限 |
+
+从原驻留镜像重启后，持久模式（`pers=1`）恢复，K90M 在 75.62 秒时可达。退出前后 `panic.log` 均为 262,079 字节，内容逐字节相同，最近一次崩溃时间仍为 20:20:25。两次采样间隔 8.19 秒，10 个系统进程的 PID 均未变化，未见 GPU 拒绝提交。此次只验证了临时内核主动退回引导器，驻留镜像保持原样。
+
+旧版崩溃与符号解析见本地 `docs/analysis/local/usb-039-reconnect/` 下的 `device/pre-panicraw.txt`、`device/first-panicraw.txt` 和 `return-loader-stack.json`。第三次崩溃记录见 `out/graphics-013/device/a-panic.log`。修复后的构建、注入校验与宿主测试见 `docs/analysis/local/usb-exit-039/`，真机时间线及退出前后日志见该目录下的 `device/one-run/`。
 
 ## 5. 把恢复纳入每轮验收
 
