@@ -1,5 +1,7 @@
 <div align="center">
 
+**简体中文** · [English](README.en.md)
+
 # REDMI K90 运行原生 iOS 26
 
 **`hackios-redmi-k90-annibale` · XNU 12377 + 原版 iOS 26.6.2 (23G90)**
@@ -12,7 +14,7 @@
 
 </div>
 
-> **实验阶段**：项目目前仅在一台 256 GB 的 REDMI K90 上完成完整验证，其他存储容量或屏幕批次的机型需自行核对兼容性。首次安装会在线缩容 Android 的 `userdata` 分区，操作前请先备份个人数据，并阅读文末的[免责声明](#7-免责声明)。
+> **本项目仍处于实验阶段。** 安装 iOS 后，Android 可用的存储空间会减少（[可卸载恢复](docs/user-guide.md#13-卸载)）。请先备份重要数据并阅读[风险说明](#7-免责声明)。
 
 ## 1. 亮点
 
@@ -77,7 +79,7 @@
 
 ## 3. 体验与安装
 
-从 [Releases](https://github.com/iola1999/hackios-redmi-k90-annibale/releases) 下载预构建包，按[体验说明](docs/user-guide.md)合成引导镜像并写入手机，全程不需要 Xcode 和 Docker。
+从 [Releases](https://github.com/iola1999/hackios-redmi-k90-annibale/releases) 下载主包 `hackios-k90-<版本号>.tar.gz` 和同名的 `.sha256` 校验文件，按[体验说明](docs/user-guide.md)合成引导镜像并写入手机，全程不需要 Xcode 和 Docker。
 
 ### 让 AI Agent 引导体验
 
@@ -91,13 +93,13 @@
 
 - **手机**：已解锁 bootloader 并获取 root（Magisk / KernelSU）的 REDMI K90；`/data` 剩余空间需留出 iOS 系统盘（16 GiB）与自选大小的数据盘（末尾 32 MiB 为 `darwin_nvram`），写入阶段还需在 `/data/local/tmp` 暂存单个约 9.8 GB 的镜像文件。
 - **电脑**：macOS 或 Linux，装有 Python 3.10+、`cryptography`、7-Zip 23+、`adb` 与 `fastboot`，并预留约 30 GB 空闲空间（Linux 另需 `liblzfse1`）。
-- **步骤**：先按[分区备份与恢复](docs/backup/README.md)备份原厂 `boot` 与个人数据 → 下载 Release 并准备 iPhone 17 IPSW 与本机固件合成 `out/boot-ios.img` → [临时启动对应的 loader](docs/user-guide.md#7-临时启动检查屏幕)，确认菜单显示和返回 Android 正常 → 按[双系统部署手册](docs/plan/dual-boot-setup.md)缩容划分分区、写入系统盘、建立 APFS 数据卷并将 `boot-ios.img` 刷入闲置槽位。详细命令见[体验说明](docs/user-guide.md)。
+- **安装步骤**见[体验说明](docs/user-guide.md)。先备份数据，用本机固件和 iPhone 17 的系统镜像生成引导镜像。[启动检查](docs/user-guide.md#7-临时启动检查屏幕)通过后，再按[双系统部署手册](docs/plan/dual-boot-setup.md)为 iOS 分配空间并安装。
 
 ## 4. 常见问题
 
-- **会清空 Android 数据吗，能卸载恢复吗？** 使用在线缩容划分独立分区以保留 Android 数据，操作前仍需按[分区备份与恢复](docs/backup/README.md)做好备份；卸载时写回备份的 GPT 分区表与原厂 `boot` 即可恢复原有空间与系统，见[体验说明 · 卸载](docs/user-guide.md#13-卸载)。
+- **支持哪些机型？** 主要支持 REDMI K90，完整测试使用的是 256 GB 机型。全球版 POCO F8 Pro（2510DPC44G）也可以试装，但尚未经过详细测试。
+- **安装后还能保留 Android 和原来的数据吗？** 正常安装会保留 Android 和已有数据，从剩余空间里划出一部分给 iOS。分区操作有丢失数据的风险，请先[做好备份](docs/backup/README.md)。如需恢复原有空间和系统，请按[卸载说明](docs/user-guide.md#13-卸载)还原分区表和原厂引导镜像。
 - **为什么不直接提供完整刷机包下载？** 仓库和 Release 不包含任何 iOS 系统文件与手机厂商固件，系统盘由使用者在本地从 Apple IPSW 下载提取，固件与 Wi-Fi 出厂地址从本人手机读取后合成，见[体验说明 · 准备 iOS 系统镜像](docs/user-guide.md#4-准备-ios-系统镜像)。
-- **支持哪些机型与容量？** 完整验证使用 256 GB 的 REDMI K90。全球版 POCO F8 Pro（2510DPC44G）已有 [512 GB 设备用 v3 启动 iOS 的反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/80#issuecomment-8131756529)。切分区前先按[体验说明](docs/user-guide.md#7-临时启动检查屏幕)检查启动菜单，按实际容量和可用空间选择 `--var-gib`。
 - **如何升级到新版本？** 只有修订号变化时，通常可沿用已提取的固件与 IPSW 重新合成并刷入 `boot-ios.img` 保留数据；跨次版本或早期 `ANNFS001` 数据盘的迁移步骤见[更新日志与升级说明](CHANGELOG.md#1-升级说明)。
 - **能用 App Store 吗，怎么安装应用？** 原生 FairPlay 与 App Store 不列入项目目标；系统预装 `TrollStore`，可通过「文件」App 或直接导入安装解密后的 `.ipa`／`.tipa` 应用，说明见[应用安装指南](docs/user-guide.md#11-日常使用与切换)。
 - **遇到卡死怎么退出恢复？** 连电脑运行时，亮屏状态下五指长按屏幕 1.5 秒可落盘并退回 `xnuloader`；更多已知问题见 [GitHub Issues](https://github.com/iola1999/hackios-redmi-k90-annibale/issues) 与[体验说明 · 已知问题](docs/user-guide.md#14-已知问题)。
