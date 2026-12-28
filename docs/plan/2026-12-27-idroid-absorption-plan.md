@@ -102,7 +102,15 @@ Wave 24 内核 `53f78beb` 修复 `park_heavy_set()` 6 核不驱逐突发逻辑�
 | Wave 26B Step B R1（基线） | `ddr_acv=0`、`cb0_actlr=0`、`gmu_ab=0` | `tl: Rs 29` 条（`16 >=13 ms`，`26 ram>=1M`）；`ho_rd + ho_wr == M0_STALL` | 多数停顿 `99.6%～99.99%` 为 `CH0_HELD_OFF_WR_ALL` |
 | Wave 26B Step B R2（组合） | `ddr_acv=1`、`cb0_actlr=0x32b`、`gmu_ab=1` | 三项均确认生效（`acv=0/62/0`、`0x32b`、`HFI_VALUE_GMU_AB_VOTE=1`），仍出现 `19/25` 次 `>=13 ms` | 排除 `ACV`/`CB0 ACTLR`/`GMU AB` 独立消停，维持默认关闭 |
 
-`ho` 拆分计数精确到单周期证明 `ho_rd + ho_wr == M0_STALL`，其中绝大多数活跃射频停顿（含 `ifpc=0` 场景如 `Rs 8213`：`ram 14,653,645`、`ho 1,169/14,652,476`）几乎全部来自 `CH0_HELD_OFF_WR_ALL`（AXI 写通道保持），其余 `ifpc=0` 批次呈约 55%/45% 读写并存保持。至此 APSS／GPU／DDR／NoC 侧全部候选开关均已实测证伪，后续转入 MPSS／IPA 在 `1.280 s` DRX 窗口内的行为核查。
+`ho` 拆分计数精确到单周期证明 `ho_rd + ho_wr == M0_STALL`，其中绝大多数活跃射频停顿（含 `ifpc=0` 场景如 `Rs 8213`：`ram 14,653,645`、`ho 1,169/14,652,476`）几乎全部来自 `CH0_HELD_OFF_WR_ALL`（AXI 写通道保持），其余 `ifpc=0` 批次呈约 55%/45% 读写并存保持。
+
+### 4.6 Wave 27～32 基带／IPA 共存边界收口与 `launch_boost` P0 竞态修复
+
+Wave 27 对 `annibale_modem*`、`annibale_ipa*`、`AnnibaleBaseband.cpp`、`annibale_llcc.c`、`annibale_ddr.c` 与 `w6c-drx`/`w26b` 原始日志的只读审计排除了全部内核基带／IPA／`CommCenter` 软件路径：MPSS 交接后已撤销全部 5 项代理投票（`cx.lvl`/`mss.lvl`/`CE0`/`SH0`/`MC0`），`ipa_data=1` 在 `DMS LPM=1` 下停顿为 `0/5,325` 且运行期无周期轮询，`QMI_NAS_SIG_INFO_IND (0x51)` 仅在 DRX 唤醒起点偶发出现。由此确认该 `1.280 s` 周期 `14～18 ms` AXI 保持属于 SM8750 MPSS 自主射频共存硬件边界，仅保留实卡在网（`nas_reg=1`）对比无卡应急 LTE（`nas_reg=2`）的人工复核。
+
+在默认开启 `launch_boost=1` 与 `cpufreq_park=1` 的 Wave 31 K90 验证中，CPU 2 在 `sched_prim.c:3053`（`thread_invoke`）触发断言 panic：单簇分支的 `annibale_thread_launch_place()` 在 `thread_run_queue_remove()` 返回 `FALSE` 且 `TH_RUN` 置位时仍修改了 `thread->bound_processor`，与远端核芯 `thread_select()`／`handoff` 窗口产生竞态。
+
+Wave 32 内核 `74e53185` 对齐 XNU `sched_vm_group` 语义，仅在 `removed == TRUE` 或严格静止的 `TH_WAIT` 状态下写入 `bound_processor`，并在 `test-annibale-launch-boost.py` 补充 9 组 ASan+UBSan 与 XNU 12377 `arm64` 编译回归；Wave 32 K90 纯默认启动连续启动多应用与滑动复测零 panic、零崩溃、零 GPU／APFS 错误，空闲回落 `cpufreq_parked=0x35`。
 
 ## 5. 明确排除项与原因
 

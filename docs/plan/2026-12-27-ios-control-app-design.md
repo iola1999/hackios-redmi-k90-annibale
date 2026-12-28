@@ -35,7 +35,7 @@ flowchart LR
   - 每次 `accept()` 后通过 `LOCAL_PEERCRED`（`struct xucred`）校验对端 UID，仅放行 `uid == 0`（root 工具）或 `uid == 501`（mobile 应用），拒绝其余用户。
   - 守护进程内置静态编译期配置表（`annibale_settings_core.c`），所有 `SET` 请求必须命中已登记键名并满足类型与上下界校验；任何未登记键、越界值、非法字符或禁止的引导参数均返回 `EINVAL`/`EACCES` 并拒绝落盘。
 - **原子持久化与损坏自愈**：
-  - 配置文件固定位于 `/private/var/annibale-settings/settings.plist`（标准 Apple XML 1.0 plist，权限 `0644`，root 属主），写入时先写临时文件、`fsync()` 后 `rename()` 原子替换并刷父目录。
+  - 配置文件固定位于 `/private/var/annibale-settings/settings.plist`（标准 Apple XML 1.0 plist，权限 `0644`，root 属主），自 `44df1c2` 起采用 `schema_version=2` 稀疏覆盖格式（仅落盘偏离 `default_val` 的键，写入时先写临时文件、`fsync()` 后 `rename()` 原子替换并刷父目录）；正常启动遇到旧版 `schema_version=1` 文件时自动丢弃陈旧的已提升默认零值（`fb_pcc`、`adreno8_governor`、`fb_relbuf`、`fb_framephase`、`launch_boost`），保留真实用户修改并原子升级至 `v2`，避免固件升级回滚新默认开关。
   - 启动加载时若文件缺失、截断或语法损坏，自动回退全量出厂默认值并记录日志，不阻断开机流程；若某项运行时 `sysctl` 在旧版内核上返回 `ENOENT` 或 `ENOTSUP`，仅记录跳过并继续恢复其余项。
 
 ## 3. 设置项完整目录与分组
@@ -54,8 +54,8 @@ flowchart LR
 | `cpufreq_mhz` | CPU 最高频率上限（MHz） | 整数 `0`（不限）或 `1200 .. 4320` | `0` | NVRAM `annibale-boot-args`（需重启） | 是 |
 | `fb_frameinfo` | 帧时序回调 | 布尔 `0/1` | `1` | `kern.annibale.fb_frameinfo` | 是 |
 | `fb_frameinfo_hold` | 早到帧等待刷新 | 布尔 `0/1` | `1` | `kern.annibale.fb_frameinfo_hold` | 是 |
-| `fb_framephase` | 自适应帧时序 | 布尔 `0/1` | `0` | `kern.annibale.fb_framephase` | 是 |
-| `launch_boost` | 应用启动提速 | 布尔 `0/1` | `0` | `kern.annibale.launch_boost` | 是 |
+| `fb_framephase` | 自适应帧时序 | 布尔 `0/1` | `1` | `kern.annibale.fb_framephase` | 是 |
+| `launch_boost` | 应用启动提速 | 布尔 `0/1` | `1` | `kern.annibale.launch_boost` | 是 |
 | `fb_overlay` | 顶部性能悬浮窗 | 枚举 `0` 关 / `1` 完整卡片 / `2` 精简条 | `0` | `kern.annibale.fb_overlay` | 是 |
 | `fb_overlay_items` | 悬浮窗显示内容 | 整数 `0..255` | `0` | `kern.annibale.fb_overlay_items` | 是 |
 
@@ -76,7 +76,7 @@ flowchart LR
 | `fb_island_h` | 遮罩高度 H（显示像素） | 整数 `24 .. 240` | `107` | 合并写入 `kern.annibale.fb_island_rect` | 是 |
 | `fb_island_r` | 圆角半径 R（显示像素） | 整数 `0 .. (min(w,h)+1)/2` | `54` | 合并写入 `kern.annibale.fb_island_rect`（内核钳位至 `min(w,h)*Q/2 = 53.5`） | 是 |
 | `fb_still` | 静止画面节能 | 枚举 `0` 关 / `1` 暂停送帧 / `2` 暂停且降 60 Hz | `2` | `kern.annibale.fb_still` | 是 |
-| `fb_pcc` | 原彩与夜览色彩调整 | 布尔 `0/1` | `0` | `kern.annibale.fb_pcc` | 是 |
+| `fb_pcc` | 原彩与夜览色彩调整 | 布尔 `0/1` | `1` | `kern.annibale.fb_pcc` | 是 |
 
 ### 3.3 Touch ID 屏下视觉样式（Touch ID UI）
 
@@ -110,7 +110,7 @@ flowchart LR
 | 键名 | UI 展示 | 类型与范围 | 默认值 | 落地通道 | 跨重启 |
 |---|---|---|---|---|---|
 | `gpu_log` | GPU 提交诊断日志 | 布尔 `0/1` | `0` | NVRAM `annibale-boot-args`（需重启） | 是 |
-| `adreno8_governor` | GPU 调频策略 | 枚举 `0` 经典负载 / `1` 周期动态 | `0` | `kern.annibale.adreno8_governor` | 是 |
+| `adreno8_governor` | GPU 调频策略 | 枚举 `0` 经典负载 / `1` 周期动态 | `1` | `kern.annibale.adreno8_governor` | 是 |
 | `gpu_target` | GPU 负载目标（‰） | 整数 `200 .. 950` | `600` | `kern.annibale.gpu_target` | 是 |
 | `cpufreq_ddr_mhz` | 触摸内存频率下限（MHz） | 整数 `0 .. 4224` | `4224` | `kern.annibale.cpufreq_ddr_mhz` | 是 |
 | `cpufreq_get_ms` | SCMI 周期回读间隔（ms） | 整数 `0 .. 5000`（`0` 关闭） | `500` | `kern.annibale.cpufreq_get_ms` | 是 |
@@ -119,7 +119,7 @@ flowchart LR
 | `battery_unplugged` | 模拟拔出 USB 线缆 | 布尔 `0/1` | `0` | `kern.annibale.battery_unplugged` | 否（重启归 0） |
 | `ddr_sleep_mode` | DDR 睡眠 TCS 模式 | 枚举 `0` 安全 / `1` MC0+SH0 / `2` LDO / `3` 组合 | `0` | `kern.annibale.ddr_sleep_mode` | 否（重启归 0，防异常锁死） |
 | `syssleep` | PSCI 系统休眠（`syssleep`） | 布尔 `0/1` | `0` | NVRAM `annibale-boot-args`（需重启） | 是 |
-| `fb_relbuf` | 显示 RelbufInfo 回调 | 布尔 `0/1` | `0` | NVRAM `annibale-boot-args`（需重启） | 是 |
+| `fb_relbuf` | 显示 RelbufInfo 回调 | 布尔 `0/1` | `1` | NVRAM `annibale-boot-args`（需重启） | 是 |
 | `ipa_q6_halt` | 基带 SSR 停机 IPA Q6 | 布尔 `0/1` | `0` | NVRAM `annibale-boot-args`（需重启） | 是 |
 | `fb_dim_dcs` | 面板 DCS 渐变位 | 布尔 `0/1` | `0` | NVRAM `annibale-boot-args`（需重启） | 是 |
 | `annibale_usb` | 原生 USB 骨架（仅 S8 注入内核） | 布尔 `0/1` | `0` | NVRAM `annibale-boot-args`（需重启） | 是 |
@@ -186,7 +186,15 @@ W6G 的宿主测试从 44 项设置中选择了 190 次搜索结果。按「电�
 
 用户态与日常打包共用 [control_ipa.py](../../hackios-xnu-userland/userland/control_ipa.py) 生成图标、签名和固定时间戳的 IPA。独立构建与发布配置打包的应用、设置服务、软件包导入程序分别逐字节相同。调整代码后需重建旧打包目录，构建检查见[发布清单](release-checklist.md#4-构建与比对)。
 
-### 7.3 验收范围
+### 7.3 2026-12-28 稀疏配置迁移、硬件 PCC 默认启用与无根注入验收（Wave 27～32）
+
+Wave 27A 在 K90 上确认 `设置 -> 显示与亮度` 原生显示「原彩显示」与「夜览」开关，切换操作触发 `266` 次 DPU `DSPP_{0,1}` 硬件 PCC 写入（`pcc=0x1,0x1`、零故障零闪烁）。随后内核 `4c88e4f6` 将 `fb_pcc` 默认提升为 `1`（受 `boot_defaults=0` 与安全图形模式守卫），用户态 `c1b769c` 与 `44df1c2` 同步 5 项目录默认值并实现 `settings.plist` `schema_version=2` 稀疏覆盖与 `v1 -> v2` 自动迁移。
+
+Wave 30 与 Wave 32 纯默认启动在 K90 实测 `/private/var/annibale-settings/settings.plist` 由 `1,945 B`（`v1`）自动收敛至 `335 B` 稀疏 `v2`（仅保留用户覆盖项 `fb_overlay=1`、`fb_overlay_items=225`），`annibale-settingsd` `boot-apply ok=4 skipped=0 err=0`，开机即保持 `kern.annibale.fb_pcc=1`（`mode=1 ready=1 dspp=0x3`）、`launch_boost=1`、`adreno8_governor=1`、`fb_relbuf=1`、`fb_framephase=1` 与 `cpufreq_park=1`。
+
+同批用户态 `c1b769c` 修复无根插件注入 4 项缺陷：纠正 `Filter` `Mode`（默认／`All` 为 AND、`Any` 为 OR）与半开区间 `CoreFoundationVersion` 校验；在 `annibale-settingsd` 加入受 21 进程黑名单与 `4094 B` 上限约束的 `kern.exec_inject` 动态目标同步（停用或安全模式自动剥离）；在 SpringBoard 增加单次非阻塞安全模式 `CFUserNotification`；并将 `count_installed_tweaks()` 统一为双目录 `.plist` 配对去重计数。
+
+### 7.4 验收范围
 
 - 安装并启动 `AnnibaleControl.app`，截取首页与实时电池／充电状态卡片截图，确认 UI 无截断、无开发文案泄漏。
 - 在「性能悬浮窗」切换模式和显示内容，确认恢复默认保留当前模式。在「电源」切换 `battery_only`，核对电池电流与重启后恢复充电。

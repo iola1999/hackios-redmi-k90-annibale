@@ -35,12 +35,12 @@
 | [G31](graphics.md) | Safari 八标签概览实测 10 张 BGRA 全图 Alpha 为 255；Wave 5 Track I2（`52c9c03`）新增 `surface-cache.html` 回归用例，历史格栅待同帧实屏复核 | 待验收 |
 | [G33](graphics.md) | `8b7953f6` 的等待后回收已过宿主。普通负载下 40 MiB GPU 写入回读通过。`s2d` 高占用场景仍待验 | 待验收 |
 | [G34](graphics.md) | 23G90 已通过归零、父子计数与注销回归。小组件已采进程和全局读数，RenderBox 池内回收时间待测 | 待验收 |
-| [S7](graphics.md) | 合成节拍已对齐面板，零拷贝扫描输出已启用，翻页稳定段 119.5～120.0 fps。日常使用待验收 | 待验收 |
+| [S7](graphics.md) | 合成节拍已对齐面板，零拷贝扫描输出已启用，翻页常规段 119.5～120.0 fps；Wave 27A～32（`4c88e4f6`/`44df1c2`）实测原彩／夜览驱动 `266` 次 DPU `DSPP_{0,1}` 硬件 PCC 写入（`pcc=0x1,0x1`）并将 `fb_pcc` 默认开启（纯默认启动 `mode=1 ready=1 dspp=0x3`），余 HBM 与硬件 DCS 渐变验收 | 待验收 |
 | [G10](graphics.md) | 1216×1536 的 Clear／Load 已取得独立 pass 时间，整图像素符合预期。原页面的长帧归属待验 | 待验收 |
 | [G11](graphics.md) | GPU 挂起判据（真机自然挂起观察） | 待验收 |
 | [G12](graphics.md) | 当前画布同龄对照已完成，可选画布待目标尺寸；资源库掉帧见 G27 | 条件待办 |
 | [G27](graphics.md) | 四线程未减少资源库三拍，融合缩放在宿主更慢。保留行绘制定时用于下一候选对照 | 待验收 |
-| [G29](graphics.md) | Wave 24（`53f78beb`）使开机 `max_queue_us` 降至 `3.4～4.3 ms`；Wave 26A/26B（`31d5958a`）排除 DDR 3187/4224/4761 MHz、`gemnoc_qos=1`、`ddr_acv=1`、`cb0_actlr=0x32b` 与 `gmu_ab=1`，定位活跃 `modem=3` 14～18 ms 停顿 99.6%～99.99% 为 `CH0_HELD_OFF_WR_ALL`（AXI 写保持），转入 MPSS／IPA 排查 | 待验收 |
+| [G29](graphics.md) | Wave 24（`53f78beb`）使开机 `max_queue_us` 降至 `3.4～4.3 ms`；Wave 32（`74e53185`）修复 `annibale_thread_launch_place()` `bound_processor` 竞态（`sched_prim.c:3053`），K90 默认 `launch_boost=1` + `cpufreq_park=1` 零 panic；Wave 26A～27 排除全部软件路径，将活跃射频 `1.280 s` `CH0_HELD_OFF_WR_ALL` 停顿收口为 SM8750 MPSS 硬件共存边界（仅余实卡 `nas_reg=1` 人工复核） | 待验收 |
 | [G35](graphics.md) | 键盘拖动最长交帧间隔为 233.8 ms，输入继续到达。工作队列锁与单帧的因果关系待核对 | 待验收 |
 | [G6](graphics.md) | 可清除纹理状态、清空重建和像素读回已通过 | 已归档 |
 | [G14](graphics.md) | 地图四模式缩略图恢复，`SnapshotService` 无绘制失败 | 已归档 |
@@ -110,14 +110,14 @@
 | [S8](platform.md) | 原生 USB 设备模式：Wave 15～25 在 K90 通过 D0／R1／D1／D2-Full（`bd24e0ef` `rc=0`）与 Stage D4 `AnnibaleControl` USB 页冷启开关可用（`145bc8e`，120/120 FPS），合入 Stage D3 持久可选模式（`01547d23`），维持默认 `annibale_usb=0` | 待验收 |
 | [P9](platform.md) | 面板休眠、整片睡眠与 `syssleep=1`（`d1e68d09`，K90 Round 2B `sys_sleep_arm=1` 零 panic）已落地；余拔线物理按键唤醒与系统休眠长测 | 待验收 |
 | [P10](platform.md) | PMIC ADC5 板温（`2aff30d1`/`df79f460`）、`THERMALMONITORD=1` 与 UFS `TN0n` 存储温度（`0ab1744a`/`58e9c59`，Wave 14 K90 `ufs_temp` `52.0 C` 与 `"NAND CH0 temp"` 注册通过）已落地；余高温原生限频动作验收 | 待验收 |
-| [P11](platform.md) | Wave 24（`53f78beb`）修复 `park_heavy_set()` 6 核不驱逐突发并默认开启 4 项 `P-PERF` 开关；Wave 25 K90 开机 `max_queue_us` 降至 `3.4～4.3 ms`（`-92%`）、空闲恢复 `0x35` | 待验收 |
+| [P11](platform.md) | Wave 24（`53f78beb`）修复 `park_heavy_set()` 6 核不驱逐突发并默认开启 4 项 `P-PERF` 开关（开机 `max_queue_us` 降至 `3.4～4.3 ms`，`-92%`）；Wave 32（`74e53185`）修复 `sched_prim.c:3053` 在途线程绑定竞态，K90 连续启应用滑动零 panic、空闲恢复 `0x35` | 待验收 |
 | [P12](platform.md) | TSENS 逐路缓存保护与 Wave 3 T5 GPU ACD／诊断埋点（`c27e664f`）已合入，待交互压力下 ACD 与缺样协同验收 | 待验收 |
 | [P13](platform.md) | 实体 SIM 驻网、数据、VoNR、短信及 Wave 14 带 `ipa_data=1` 完整 MPSS SSR（`0ab1744a`/`d3539463`：Q6 9 通道停机、`HYP_UNASSIGN`、800 ms 重启并自动将 `DMS=5` 恢复至 `ONLINE (0)`、`modem_state=4`、APFS 5,916 次提交零失败）均已通过；余 `#66` 连续来电、双卡并发与弱网切网 | 待验收 |
-| [P14](platform.md) | SPU 6 轴、室外 GNSS、`cct_front` 色温、ADSP `mag_cal` 与 `input26_mag` 球面拟合回退（`db28d4af`/`fe5d140`）及计步器（`21740be0`/`f392282`，Wave 14 K90 均已注册并有读数）均已落地；余原彩联动与通话贴耳灭屏 | 待验收 |
+| [P14](platform.md) | SPU 6 轴、室外 GNSS、`cct_front` 色温、ADSP `mag_cal` 与计步器均已落地；Wave 27A～32（`4c88e4f6`/`44df1c2`）K90 实测「原彩显示」与「夜览」驱动 `266` 次 DPU `DSPP_{0,1}` 硬件 PCC 写入（`pcc=0x1,0x1`）并将 `fb_pcc` 默认开启；余通话贴耳灭屏与动态采样率功耗 | 待验收 |
 | [P16](platform.md) | 内核 `d2411558` 完成 `AnnibaleGPUStop()`／`AnnibaleGPURestart()` 全链路停机重启（Wave 14 K90 Round 1/2 退回引导器均干净停机），余系统休眠唤醒循环复测 | 待验收 |
 | [P17](platform.md) | 隔空投送默认启用并验收与 Mac 双向传图，Iris 镜像至 Mac／电视通过，无服务 AWDL 离信道 ROC 清零；余首次超时、大文件直连速度与投屏延迟 | 待验收 |
 | [P18](platform.md) | USB 当次 UTC 与越界年份拦截已验；余无 USB 独立上电、联网 NTP 校时及跨重启保持 | 待验收 |
-| [P19](platform.md) | 背光板温采样（`289163f7`）、`fb_pcc_probe`（`dspp=0x3`）与 Wave 5 Track I4 DPU 12.0 硬件 PCC 矩阵（`92b04761`）已合入；余夜览／原彩实屏复核、HBM 温控限幅与逐帧 EDR 契约 | 待验收 |
+| [P19](platform.md) | 背光板温采样（`289163f7`）与 DPU 12.0 硬件 PCC 矩阵（`92b04761`）已落地；Wave 27A～32（`4c88e4f6`/`44df1c2`）K90 实测 `266` 次 `DSPP_{0,1}` 写入零闪烁并将 `fb_pcc` 默认开启；余 HBM 温控限幅、原生 DCS 渐变与逐帧 EDR 契约 | 待验收 |
 | [P20](platform.md) | APFS 卸载阻塞已修，USB 载荷重启交回 loader 通过；余独立启动关机与自动复位重入验证 | 待验收 |
 | [P22](platform.md) | 翻页功耗降至 3.1～3.3 W，Wave 3 合入 TSENS／P22 诊断（`c27e664f`）；余当前日常载荷固定起始温度基线复测 | 待验收 |
 | [P23](platform.md) | 息屏整片睡眠平均 0.29 W，[#37](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/37) 已关闭；Wave 4 `29f6504e` 合入 DDR LDO 休眠（K90 验证 `ddr_sleep_mode=12`）与空闲唤醒收敛，Track I6 `32ac7bdc` 降低麦克风唤醒；余 Wi-Fi 下 DDR 休眠长测与后台唤醒继续收敛 | 待验收 |
@@ -129,7 +129,7 @@
 | [P33](platform.md) | 亮屏黑屏与拔线复位：[#63](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/63) 已关闭，Wave 3 合入暗拍控制台合并（`5711ac76`）与 CTL 限流（`34c85ad7`），三次唤醒与 USB 休眠通过，余拔线 30 分钟长测与 `#62` 锁超时核对 | 待验收 |
 | [P34](platform.md#3-已解决归档) | 红外遥控默认启用（`817bbefa`），配套 `AnnibaleRemote` 与 `irtool` 已实机控制小米电视与移动机顶盒 | 已归档 |
 | [P35](platform.md) | `/dev/annibale-nfc`、`nfctool` 与 `ce-stop` 后 `IO_ERROR` 修复已落地；Wave 22 K90 无卡回归 `ce-start -> ce-stop -> read` 零 `IO_ERROR` 通过，余实体门禁刷卡 | 待验收 |
-| [P25](platform.md) | Wave 26B K90 Phase 2A（`MiniIOHIDResource` + `exthidtool`）端到端全过（38 ms，`kbd_slot=0(batt=85,din=5) mouse_slot=0(btn=3,scr=1,din=4)`、`dropped=0`）；余 Phase 2B 真实蓝牙键鼠／手柄接入与不插线热插拔复核 | 待验收 |
+| [P25](platform.md) | Wave 26B／32 K90 Phase 2A（`exthidtool userdevice-smoke`）持续通过（`38～39 ms`，`dropped=0`）；Wave 27～31（`c1b769c`/`44df1c2`/`0386a80`）补齐 23G90 `GameController` 虚拟属性与 `gamepad-smoke`（`bid=com.annibale.exthidtool`、`hid_svcs=1`、`gamecontrollerd` `_GCDefaultPhysicalDevice` 匹配通过，无 UIKit 命令行 `gc_sess=-1`），余 UIKit 应用／Phase 2B 接入与不插线热插拔 | 待验收 |
 | [P26](platform.md) | CarPlay 无线车辆搜索与 Wave 5 Track I3 原生 `H264H7.videoencoder`／`ftvc`（`1a5a106`）已合入，待独立接收端验证配对、iAP2 与交互 | 待验收 |
 
 ## 4. 系统、存储与应用
@@ -139,14 +139,14 @@
 | [S32](system.md#3-已解决归档) | [#16](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/16) 还原所有设置后进度条停滞：FrontBoard 重启路径、`com.apple.seld` 屏蔽与还原后引导偏好已修复（`b5b64c4`／`4274585`），K90 验证 `com.apple.seld` 零残留 | 已归档 |
 | [S35](system.md#3-已解决归档) | [#60](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/60) APFS 共享 extent 写时复制克隆（`175179f7`／`e5fbea9`），Wave 3／4 三轮真机累计 15,535 次提交零失败零 EIO，2053 MiB 克隆 23.7 ms | 已归档 |
 | [S36](system.md#3-已解决归档) | [#61](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/61) `mobileassetd` 与 `cryptexd` 在 `libimage4` 初始化时崩溃已修复（`a3147b27`／`f24139c`） | 已归档 |
-| [S37](system.md#2-可选择的后续事项) | Wave 22/25 K90 验证 `LIST_JB_DAEMONS`、`SET_SAFEMODE`、`RESPRING` 及 `145bc8e` 冷启 USB 开关页（120/120 FPS）与只读「本地 IPA 预检」页（103/120 FPS）通过；余空白前缀在线安装 Sileo 与清除复核 | 待验收 |
+| [S37](system.md#2-可选择的后续事项) | Wave 22／25 K90 验证 `LIST_JB_DAEMONS`、`SET_SAFEMODE`、`RESPRING` 与 USB／本地 IPA 预检页；Wave 27（`c1b769c`）合入 4 项无根插件注入修复，Wave 29～32（`44df1c2`）K90 完成 `settings.plist` `v1 -> v2` 稀疏迁移（`1,945 B -> 335 B`）；余空白前缀在线安装 Sileo、动态注入与清除复核 | 待验收 |
 | [S34](system.md) | 后台写入与重新锁屏读写已通过，Wave 3 合入 `MiniACM`／`MiniAKSRefKey` 生物认证 ACL（`5c932a39`）；余受保护钥匙串项目实机复核 | 待验收 |
 | [S33](system.md#3-已解决归档) | K90 已通过锁屏密码设置、改密与电源键再次锁屏验收，保护范围见 [S33 分析](../analysis/2026-12-19-s33-passcode-ratchet.md) | 已归档 |
 | [S31](system.md#3-已解决归档) | 确认与 P14 接近服务属性 RPC 超时同源；用户态 `707e95f` 拆分 HID 回调队列与传感器轮询队列后，K90 全轮零 `10004003` 超时且桌面和显示服务无重启 | 已归档 |
-| [S1](system.md) | 普通退出刷新已验收。测试卷仍需分开验证 drain 超时、checkpoint 错误及最终提交失败 | 待验收 |
+| [S1](system.md) | 普通退出刷新已验收；Wave 29（`4c88e4f6`）补齐 `apfs_warm()` 重试重臂、`apfs_wtx_poison()` 全量回滚、`MNT_RDONLY` 传播与 `test-apfs-fault-injection.py`（Wave 30／32 K90 零 APFS 错误）；真实测试卷仍需分开验证 drain 超时与 checkpoint 介质错误 | 待验收 |
 | [S2](system.md) | 常规刷写已回归，专项验证 FUA 与写回超时。任意原位更新的掉电原子性按需求触发 | 待验收 |
 | [S5](system.md) | 设置图标切回已验，原第三方应用因签名加载失败还没有可复用进程 | 待验收 |
-| [S9](system.md) | 可写 APFS 的同步 CPU、实际 `ENOSPC` 及事务回滚 | 待验收 |
+| [S9](system.md) | Wave 29（`4c88e4f6`）修复 2 槽 IP 位图环堆越界与 `apfs_wresize()` 尾清零回滚并补齐 `test-apfs-fault-injection.py`（Wave 30／32 K90 零 APFS 错误）；可控测试卷仍需验证同步 CPU、实际 `ENOSPC` 与事务开销 | 待验收 |
 | [S11](system.md) | 后台服务剩余尾项：Wave 5 Track I6 合入无 SEP 守护进程屏蔽、非 iOS 变体过滤与 `com.apple.jetsamproperties.V57.plist`（`511afbd`／`611c3e4`／`81862b1`），余 `mediaanalysisd` 与 `bluetoothd` 观察 | 待验收 |
 | [S12](system.md#3-已解决归档) | `input26-service` 属性并发修复加 `libannibale-mescal.dylib` 20 字节 `SHA-1` 摘要转发内置 `sapd`（默认开启），K90 桌面天气小组件冷启动显示与主程序搜新城市即时返回均验收通过，见 [S12 设计](../plan/2026-12-20-s12-mescal-forwarding-design.md#11-天气签名本机化方案已定进程内就地改写) | 已归档 |
 | [S17](system.md) | 已核对 JIT 相关内核行为，等明确需验收的 LiveContainer 版本与应用 | 条件待办 |
