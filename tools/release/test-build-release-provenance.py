@@ -551,6 +551,10 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 BR.verify_release_root(root)
 
+    def test_root_image_reader_bundled_for_assemble(self):
+        for module in ("apfs.py", "apfs_reader.py", "apfs_super.py"):
+            self.assertIn(f"hackios-xnu-userland/tools/apfs/{module}", BR.BUNDLED_TOOLS)
+
     def test_boot_defaults_header_bundled_for_mkstandalone(self):
         # assemble.py runs mkstandalone.py from the release tree, which reads this header there
         spec = importlib.util.spec_from_file_location("mkstandalone", BR.K / "xnuloader/mkstandalone.py")

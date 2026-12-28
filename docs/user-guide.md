@@ -4,7 +4,7 @@
 
 本文面向想在自己的 REDMI K90 上体验 iOS 26 的用户：从 Release 下载预构建包，在电脑上用自己的 IPSW 和手机固件合成引导镜像，再划分分区、写入系统盘并刷入引导镜像。全程不需要 Xcode 和 Docker。
 
-项目处于实验阶段，目前只在一台 256 GB 的 K90 上验证过。写分区和刷机有风险，开始前请备份个人数据。
+项目处于实验阶段。[社区用户已在 1 TB 版 K90 上进入 iOS 桌面](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/58#issuecomment-8149782719)。写分区和刷机有风险，开始前请备份个人数据。
 
 ## 1. 交给 AI Agent
 
@@ -27,6 +27,7 @@
 - 7-Zip 23 或更新版本：macOS 用 `brew install sevenzip`，Ubuntu 24.04／Debian 12 用 `apt install 7zip`。
 - Linux 另外需要 LZFSE 库，用于解密 IPSW：`apt install liblzfse1`。
 - `adb` 与 `fastboot`，以及约 30 GB 空闲磁盘空间。
+- 解包目录和合成时的临时目录都需要保留 POSIX 权限和符号链接。使用 WSL 时，建议在 Linux 文件系统内解包和合成，例如在 `~/hackios` 下操作，临时目录使用 `/tmp`。
 
 开始前按[分区备份与恢复](backup/README.md)备份两个槽位的 `boot` 等分区和个人数据。下文命令里的 `$ANDROID_SERIAL` 是手机的序列号（`adb devices` 第一列），每条设备命令都带上它。
 
@@ -91,7 +92,9 @@ python3 tools/release/assemble.py build --ipsw ipsw --modem fw/modem_a.img.gz \
   --wifi-mac-file fw/wifi-mac.txt -o out
 ```
 
-脚本从 IPSW 取出系统配置并合并手机固件，生成 `out/root.apfs`。固件与发布参考相同时，脚本核对根盘文件；根盘字节也相同时，另行构建通用引导镜像并比对发布参考的 SHA-256。固件版本有差异时，输出列出具体文件。
+脚本从 IPSW 取出系统配置并合并手机固件，生成 `out/root.apfs`。封装引导镜像前，脚本会回读根盘，按发布清单核对文件类型、文件和目录的权限以及符号链接目标。核对失败时，先检查解包目录和临时目录所在的文件系统，再重新解包和合成。
+
+固件与发布参考相同时，脚本还会核对根盘文件内容。根盘字节也相同时，脚本另行构建通用引导镜像并比对发布参考的 SHA-256。固件版本有差异时，输出列出具体文件。
 
 最终的 `out/boot-ios.img` 包含这台手机导入的 Wi-Fi 出厂地址，供 Wi-Fi 固件未提供地址时使用。请将设备专用镜像保存在本机。升级时可复用这台手机的地址文件，更换手机则重新执行第 5 节。
 
@@ -188,5 +191,5 @@ Android 系统更新对双系统的影响分三种情况。
 
 - 钥匙串类密钥已启用本机硬件绑定加密，但 K90 没有 Apple SEP，iOS 数据卷未启用原生逐文件数据保护，照片与普通应用文件仍可从数据分区离线读取。[保护范围](plan/2026-12-25-keychain-class-key-design.md)
 - 熄屏时五指退出手势无效，先点亮屏幕再操作。
-- 只在一台 256 GB 测试机上完成完整验证；其他容量或屏幕批次的机器切分区前先按第 7 步检查菜单显示和返回 Android 的操作。
+- 不同容量或屏幕批次的机器在划分分区前，都要按第 7 步确认菜单显示正常，并能返回 Android。
 - 当前开放问题见 [GitHub Issues](https://github.com/iola1999/hackios-redmi-k90-annibale/issues)，功能完成情况见 [README](../README.md)，排查方法见[排查与协作手册](plan/debugging-and-collaboration.md)。

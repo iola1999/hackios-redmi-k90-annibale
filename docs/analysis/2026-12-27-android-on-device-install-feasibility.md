@@ -58,7 +58,7 @@
 脱离电脑且没有第二台支持 OTG Fastboot 的设备时，五类操作存在硬性限制。
 
 1. **无法不修改闪存直接试启 `loader-shell.img` 检验屏幕**：
-   - [体验说明 §14 已知问题](../user-guide.md#14-已知问题)说明当前仅在一台 256 GB REDMI K90 上完成完整验证，不同屏幕批次或 512 GB／1 TB 机型在改写分区前必须先用 `fastboot boot payload/loader-shell.img` 从内存试启确认开机菜单可见。
+   - 改写分区前，必须按[体验说明第 7 节](../user-guide.md#7-临时启动检查屏幕)从内存临时启动 loader，确认开机菜单显示正常，并能返回 Android。
    - 纯 Android 无法让 LK 从内部存储 RAM 启动临时镜像。若改为写入闲置 `boot` 分区再切槽试机，一旦屏幕黑屏，[loader_06_usb_entry.inc](../../hackios-xnu-kernel/xnuloader/loader_06_usb_entry.inc) 会在 5 秒倒计时后调用 `slot_maintain_current()` 将 loader 槽位重置为 `active=1, tries=7, successful=1`，高通 LK 的重试耗尽自动回退机制随之失效，单机只能尝试在 5 秒窗口内盲按音量下与电源键切回 Android。
 2. **刷机异常或黑屏后缺乏单机救砖通道**：如果出现屏幕不兼容黑屏、开机菜单按键失效、误覆盖当前 Android `boot` 槽位、双槽均为 loader（[slot_choice.h](../../hackios-xnu-kernel/xnuloader/slot_choice.h) 拒绝切槽），或者缩容与写 GPT 中途出错导致 `/data` 无法挂载，设备虽然可通过按键进入 LK Fastboot，但单机环境下没有客户端能发送 `fastboot set_active` 或 `fastboot flash`，小米原厂 Recovery 也不支持 A/B 切槽或写回 GPT。提前安装支持切槽的第三方 Recovery（如 TWRP）仅可部分缓解切槽类故障，超出纯原厂系统范围。
 3. **无法使用 USB 调试通道、抓早期日志与五指退回驻留**：`fastboot -s xnuloader oem log`、`oem screenshot`、`oem stop`、`oem recovery` 全部依赖外部 USB 主机。未连接电脑时，亮屏五指长按 1.5 秒退回驻留手势被禁用（[引导目标切换 SOP §2](../plan/device-boot-target-sop.md#2-五条切换路径)），内核异常返回后 [loader_06_usb_entry.inc](../../hackios-xnu-kernel/xnuloader/loader_06_usb_entry.inc) 也会直接复位重启而不停留在 Fastboot。首次启动若在 panic 日志落盘到 `darwin_nvram`（16 MiB 偏移）之前停住，单机拿不到任何早期日志。

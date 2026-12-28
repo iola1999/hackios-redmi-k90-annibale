@@ -97,7 +97,7 @@
 
 ## 4. 常见问题
 
-- **支持哪些机型？** 主要支持 REDMI K90，完整测试使用的是 256 GB 机型。全球版 POCO F8 Pro（2510DPC44G）也可以试装，但尚未经过详细测试。
+- **支持哪些机型？** 主要支持 REDMI K90。[社区用户已在 1 TB 版 K90 上进入 iOS 桌面](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/58#issuecomment-8149782719)。全球版 POCO F8 Pro（2510DPC44G）也可以试装，但尚未经过详细测试。
 - **安装后还能保留 Android 和原来的数据吗？** 正常安装会保留 Android 和已有数据，从剩余空间里划出一部分给 iOS。分区操作有丢失数据的风险，请先[做好备份](docs/backup/README.md)。如需恢复原有空间和系统，请按[卸载说明](docs/user-guide.md#13-卸载)还原分区表和原厂引导镜像。
 - **为什么不直接提供完整刷机包下载？** 仓库和 Release 不包含任何 iOS 系统文件与手机厂商固件，系统盘由使用者在本地从 Apple IPSW 下载提取，固件与 Wi-Fi 出厂地址从本人手机读取后合成，见[体验说明 · 准备 iOS 系统镜像](docs/user-guide.md#4-准备-ios-系统镜像)。
 - **如何升级到新版本？** 只有修订号变化时，通常可沿用已提取的固件与 IPSW 重新合成并刷入 `boot-ios.img` 保留数据；跨次版本或早期 `ANNFS001` 数据盘的迁移步骤见[更新日志与升级说明](CHANGELOG.md#1-升级说明)。

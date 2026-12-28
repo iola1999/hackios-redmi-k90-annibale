@@ -139,20 +139,21 @@ class AssembleWifiTest(unittest.TestCase):
                                iris=None, output=output, header_version=1, wifi_mac_file=self.address)
         empty = self.work / "empty"
         empty.mkdir()
-        expected = dict(tree_sha256=assemble.localfiles.tree_digest(empty), root_sha256=assemble.localfiles.sha256(b"root"),
+        reference = self.work / "root.apfs"
+        assemble.run([sys.executable, assemble.U / "tools/apfs/mkapfs.py", "-z", "-o", reference, f"test={empty}"],
+                     stdout=subprocess.DEVNULL)
+        expected = dict(tree_sha256=assemble.localfiles.tree_digest(empty), root_sha256=assemble.digest(reference),
                         boot_sha256=assemble.localfiles.sha256(b"generic"), firmware_sha256={})
         manifest = {"requires_factory_wifi_mac": True, "root": {"entries": []}, "volume": "test",
                     "files": {"payload/loader-shell.img": "fixture"},
                     "ios": {"dmg_bytes": dict.fromkeys(assemble.DMGS, 1)}, "expected": expected}
-        def make_root(command, **kw):
-            Path(command[command.index("-o") + 1]).write_bytes(b"root")
         def seal(root, payload, image, address=None, **options):
             self.assertEqual(options["header_version"], args.header_version)
             image.write_bytes(b"generic" if address is None else b"personal")
         with (patch.object(assemble, "load_release", return_value=(manifest, [])),
               patch.object(assemble, "seven_zip", return_value="7zz"), patch.object(assemble, "extract_ios"),
               patch.object(assemble, "var_skeleton"), patch.object(assemble, "firmware", return_value={}),
-              patch.object(assemble, "run", side_effect=make_root), patch.object(assemble, "seal_boot", side_effect=seal) as sealer,
+              patch.object(assemble, "seal_boot", side_effect=seal) as sealer,
               contextlib.redirect_stdout(io.StringIO())):
             assemble.build(args)
             self.assertEqual(sealer.call_count, 2)
@@ -172,10 +173,60 @@ class AssembleWifiTest(unittest.TestCase):
             assemble.build(args)
             self.assertEqual((output / "boot-ios.img").read_bytes(), b"personal")
 
+    def test_build_checks_packed_metadata_before_sealing(self):
+        for name in assemble.DMGS:
+            (self.work / f"{name}.dmg").write_bytes(b"x")
+        root = self.work / "root"
+        (root / "sbin").mkdir(parents=True)
+        program = root / "sbin/init"
+        program.write_bytes(b"init")
+        program.chmod(0o755)
+        (root / "driver").symlink_to("lib/driver")
+        args = SimpleNamespace(ipsw=self.work, modem=program, bluetooth=program, zap=program, iris=None,
+                               output=self.work / "out", header_version=1, wifi_mac_file=None)
+        expected = dict(tree_sha256=assemble.localfiles.tree_digest(root), root_sha256="different", zlib="test",
+                        boot_sha256="unused", firmware_sha256={"fw": assemble.localfiles.sha256(b"reference")})
+        manifest = {"root": {"entries": assemble.localfiles.tree(root)}, "volume": "test", "expected": expected,
+                    "files": {"payload/loader-shell.img": "fixture"}, "ios": {"dmg_bytes": dict.fromkeys(assemble.DMGS, 1)}}
+        run = assemble.run
+
+        def pack(command, **kw):
+            # Reproduce a writer seeing different metadata after the parent hashed the staging tree.
+            tree = Path(command[-1].split("=", 1)[1])
+            self.assertEqual(assemble.localfiles.tree_digest(tree), expected["tree_sha256"])
+            if change == "mode":
+                (tree / "sbin/init").chmod(0o644)
+            elif change == "missing":
+                (tree / "sbin/init").unlink()
+            elif change in ("file", "target"):
+                link = tree / "driver"
+                link.unlink()
+                if change == "file":
+                    link.write_text("lib/driver")
+                else:
+                    link.symlink_to("lib/other")
+            return run(command, **kw)
+
+        with (patch.object(assemble, "RELEASE", self.work), patch.object(assemble, "load_release", return_value=(manifest, [])),
+              patch.object(assemble, "seven_zip"), patch.object(assemble, "extract_ios"), patch.object(assemble, "var_skeleton"),
+              patch.object(assemble, "firmware") as firmware, patch.object(assemble, "run", side_effect=pack),
+              patch.object(assemble, "seal_boot", side_effect=lambda r, p, img, *a, **kw: img.write_bytes(b"boot")) as seal,
+              contextlib.redirect_stdout(io.StringIO())):
+            for fw in (b"reference", b"local"):
+                firmware.return_value = {"fw": fw}
+                for change, error in [("mode", "/sbin/init: expected file 0755, got file 0644"),
+                                      ("missing", "/sbin/init: expected file 0755, got missing"),
+                                      ("file", "/driver: expected link -> 'lib/driver', got file"),
+                                      ("target", "/driver: expected link -> 'lib/driver', got link -> 'lib/other'")]:
+                    with self.subTest(fw=fw, change=change), self.assertRaisesRegex(SystemExit, error):
+                        assemble.build(args)
+                    seal.assert_not_called()
+                change = None
+                assemble.build(args)
+                seal.assert_called_once()
+                seal.reset_mock()
+
     def test_build_under_umask_077_keeps_root_inode_0755_and_child_modes(self):
-        apfs_dir = str(assemble.U / "tools/apfs")
-        if apfs_dir not in sys.path:
-            sys.path.insert(0, apfs_dir)
         import apfs
 
         for name in assemble.DMGS:

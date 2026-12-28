@@ -102,7 +102,7 @@ Read docs/user-guide.md in https://github.com/iola1999/hackios-redmi-k90-annibal
 
 **Which phones can run this port?**
 
-The REDMI K90 is the primary target. We tested the 256 GB model in full. You can also try the global POCO F8 Pro (2510DPC44G), though testing on that model has been limited.
+The REDMI K90 is the primary target. [A community member booted the 1 TB model to the iOS Home Screen](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/58#issuecomment-8149782719). You can also try the global POCO F8 Pro (2510DPC44G), though testing on that model has been limited.
 
 **Can I keep Android and my data?**
 
