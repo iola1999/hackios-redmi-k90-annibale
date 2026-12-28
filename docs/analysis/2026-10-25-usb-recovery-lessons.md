@@ -81,7 +81,7 @@ GPU 初始化可能已经把内存交给设备或安全固件。日志 `GPU prob
 
 ### 4.2 持久模式启动保护
 
-[引导器](../../hackios-xnu-kernel/xnuloader/loader_04a_usb_handoff.inc)将交接时的 USB 连接状态记在 `ANNUSBH1` 的标志位 4。只有从闪存启动、启用持久化原生 USB 且固件报告已连接时，[内核](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleUsbBootGuard.inc)才启动一次 120 秒计时。起点是内核开始处理原生 USB 交接，启动菜单倒计时不计入。默认 Fastboot 和限时诊断路径保持原有行为。
+[引导器](../../hackios-xnu-kernel/xnuloader/loader_04a_usb_handoff.inc)将交接时的 USB 连接状态记在 `ANNUSBH1` 的标志位 4（`FW_CONNECTED`），并将开发/预发布版本标识记在标志位 5（`DEV_BUILD`，仅当引导器版本不是纯 `vX.Y.Z` 正式发布标签时置位）。只有从闪存启动、启用持久化原生 USB、固件报告已连接且属于开发/预发布构建时，[内核](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleUsbBootGuard.inc)才启动一次 120 秒计时。正式发布版默认不启用该超时重启，避免影响日常用户；在开发版中，一旦检测到设备设置了锁屏密码（`MiniAppleKeyStoreHasPasscode()` 为真），保护会主动取消并不再触发重启，防止 BFU 锁屏等待输入密码期间误重启。默认 Fastboot 和限时诊断路径保持原有行为。
 
 现有 UCSI 线程检查 DWC3 地址和非控制端点。地址非零且 IN、OUT 端点均启用，或收到已验证的原生 usbmux 连接，均结束本次保护。有效的拔线通知或关机也会取消保护，同一次启动中重新插线不会再次计时。
 
