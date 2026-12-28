@@ -19,6 +19,12 @@
 
 ## 2. v0.3.x
 
+### [v0.3.8-bb.1](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.8-bb.1)（#83 蜂窝网络测试版）
+
+针对 [#83](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/83) 的开机或重启后无服务问题，系统在基带的设备管理、网络注册和读卡服务就绪后再开放首次连接。K90 控制的脱敏诊断报告增加基带、射频和数据通道状态。宿主回归已通过，[原机复测](docs/analysis/2026-12-27-wave3-cellular-p66-ipa-audit.md#713-83-首次连接与重启复测2026-12-28)待完成。
+
+从 v0.3.8 测试此版可复用同机的系统镜像和固件，重新合成并只刷入引导镜像，保留原分区、系统盘及数据卷。
+
 ### [v0.3.8](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.8)（2026-12-28）
 
 [主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.7...v0.3.8) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.7...v0.3.8) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.7...v0.3.8)

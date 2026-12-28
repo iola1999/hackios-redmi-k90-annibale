@@ -626,15 +626,15 @@ def write_tar(bundle, archive):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("version", help="vMAJOR.MINOR.PATCH, see docs/development.md")
+    ap.add_argument("version", help="vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-topic.N")
     ap.add_argument("--kernel", type=Path, required=True)
     ap.add_argument("--loader-image", type=Path, required=True)
     ap.add_argument("--expect-boot", type=Path)
     ap.add_argument("-o", "--output", type=Path, default=REPO / "out/release")
     ap.add_argument("--allow-dirty", action="store_true")
     args = ap.parse_args()
-    if not re.fullmatch(r"v\d+\.\d+\.\d+", args.version):
-        raise SystemExit("version must look like v0.1.0")
+    if len(args.version) > 31 or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[a-z][a-z0-9]*\.[1-9][0-9]*)?", args.version):
+        raise SystemExit("expected v0.1.0 or v0.1.0-topic.1 (up to 31 characters)")
 
     commits = sources(args.allow_dirty)
     root, root_image = PACKED / "root", PACKED / "root.apfs"
