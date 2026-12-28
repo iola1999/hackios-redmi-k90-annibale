@@ -62,6 +62,12 @@ def main() -> int:
     for rel in package_control.SOURCES:
         assert (USERLAND / rel).is_file(), f"missing source: {rel}"
 
+    irisin_job = plistlib.loads((USERLAND / "userland" / package_control.IRISIN_JOB).read_bytes())
+    assert irisin_job["MachServices"] == {"wiki.qaq.irisin.service": True}
+    assert irisin_job["ProgramArguments"] == ["/annibale/bin/annibale-bootstrap", "serve-irisin"]
+    assert not irisin_job.get("KeepAlive") and not irisin_job.get("RunAtLoad")
+    assert package_control.IRISIN_JOB in (USERLAND / "userland/build.sh").read_text()
+
     # 2. Verify generated PNG app icons
     verify_png(control_ipa.render_app_icon_png(120), 120)
     verify_png(control_ipa.render_app_icon_png(180), 180)
@@ -96,7 +102,7 @@ def main() -> int:
                     assert "Payload/AnnibaleControl.app/PkgInfo" in names
                     assert "Payload/AnnibaleControl.app/AppIcon60x60@2x.png" in names
                     assert "Payload/AnnibaleControl.app/AppIcon60x60@3x.png" in names
-                    for name in ("packages.json", "NOTICE.txt"):
+                    for name in ("packages.json", "irisin.json", "NOTICE.txt"):
                         assert zf.read("Payload/AnnibaleControl.app/" + name) == (USERLAND / "userland/src/bootstrap" / name).read_bytes()
                     assert not any(name.endswith((".deb", ".tar.zst")) for name in names)
                     info = plistlib.loads(zf.read("Payload/AnnibaleControl.app/Info.plist"))

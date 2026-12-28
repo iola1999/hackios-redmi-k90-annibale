@@ -7,20 +7,20 @@
 截至 `v0.3.6` 准备基线，K90 已具备机内控制应用、特权守护进程、持久化数据卷与 NVRAM 启动参数合并能力，详细契约见[K90 原生 iOS 系统控制与持久化设置 App 技术设计](2026-12-27-ios-control-app-design.md)。
 
 - 首次开机时，`annibale-settingsd` 会安装 `/annibale/share/AnnibaleControl.ipa`。设置保存在 `/private/var/annibale-settings/settings.plist`。允许写入的 12 项启动参数经 `annibale-boot-args` 与 loader 跨重启生效。
-- 固件包含 K90 控制、安装程序、软件包清单和许可声明。Procursus 与 Sileo 的安装包由用户首次确认后下载，清单里的 URL、长度和 SHA-256 与 [iDroid `1a7bdada` 的输入](https://github.com/tiann/iDroid/blob/1a7bdada/tools/fwprep/sileo.go) 一致。运行时只接受这两份固定文件。
+- 固件包含 K90 控制、安装程序、软件包清单和许可声明。首次安装按第 7.5 节选择 Irisin 布局。原有 Procursus 与 Sileo 环境沿用第 2.2 节的清单和目录规则。
 - 无根环境和插件开关默认关闭。停用时移除由控制服务管理的链接，保留已安装软件包、软件源与配置。
 
-## 2. 可选无根越狱环境（`/var/jb` + Procursus + Sileo）架构
+## 2. 无根环境的存储与安装
 
 早期实验脚本（`hackios-xnu-userland/tools/mk-jb.sh`）与挂载逻辑（`userland/src/boot/init_mount.inc`）是在 `/private/var` 仍为易失 `ramfs` 的阶段编写的，需要把只读 `/jb` 符号链接嫁接到 `/private/preboot/jb-rw/procursus`。K90 当前已由 UFS `darwin_var`（`/dev/disk1s2`）提供支持 S35 写时复制的可写 APFS `/private/var`，无根前缀可以直接持久化落盘。
 
 ### 2.1 存储布局与激活切换
 
 - 软件包、包数据库和相关配置保存在 `/private/var/annibale-jb/procursus`，随 APFS 数据卷跨重启和固件更新保留。
-- `annibale-settingsd` 仅在正常启动且用户已开启时维护 `/private/var/jb` 到持久化目录的链接。已有文件或其他链接时保留原内容。空目录和可备份的旧目录按第 7.2 节分别处理。
-- 控制应用和服务分开检查。控制应用在下载前核对可用状态，服务按请求方身份和实时文件状态复核。明确清除时，只有安装记录与现有容器路径、程序摘要相符才会移除 Sileo。
+- `annibale-settingsd` 仅在正常启动且用户已开启 Sileo 或 Irisin Rootless 时维护 `/private/var/jb` 到持久化目录的链接。已有文件或其他链接时保留原内容。空目录和可备份的旧目录按第 7.2 节分别处理。
+- 控制应用和服务分开检查。控制应用在下载前核对可用状态，服务按请求方身份和实时文件状态复核。明确清除时，安装记录与当前容器路径、程序摘要都相符时才会移除软件包管理器。
 
-### 2.2 官方输入与安装过程
+### 2.2 Procursus 与 Sileo 安装过程
 
 1. 用户确认来源、许可和空间后，应用通过 `NSURLSession` 依次获取 `apt.procurs.us` 的 1900 系列 bootstrap 和 GitHub 上的 Sileo 2.5.1。下载目录为 `/private/var/tmp/annibale-jb-stage`，由 `mobile` 持有，权限为 `0700`。取消或失败时清理不完整的文件，重试时逐份校验。
    - GitHub 在收到首个字节前发生连接超时、解析或建连失败时，只向清单内的 `apt.procurs.us` 请求一次同名包。两份 `.deb` 在宿主上逐字节相同。TLS、重定向或文件校验失败会中止下载。
@@ -28,13 +28,14 @@
    - 校验下载目录的属主、权限和打开前后的文件身份。归档须为单链接普通文件。使用安装目录前核验 `.annibale-bootstrap` 版本标记、属主和包数据库，来源不明时停用安装与清除操作。
 3. `archive.go` 将文件展开至 `procursus.new`。只允许 `var/jb` 下的目录、普通文件和留在前缀内的链接。拒绝路径穿越、非目录父节点、设备文件和重复文件，去除特殊权限位。指向系统时区的外部链接不随归档写入。
 4. `metadata.go` 从系统卷的 `SystemVersion.plist` 读取版本，登记固件、架构和 Swift 运行时，写入 Sileo 软件包记录及文件列表。TLS 使用归档内的证书集合。依赖 iPhone 内核访问接口的三个组件不参与这个环境，软件包记录也同步处理。
+   - 首次创建 `ellekit.sources` 时，导入程序将 [Procursus 的 dhinakg-keyring 2023.04.02](https://apt.procurs.us/pool/main/iphoneos-arm64-rootless/1900/dhinakg-keyring/dhinakg-keyring_2023.04.02_all.deb) 中的公钥写入 `/var/jb/etc/apt/keyrings/ellekit.gpg`，通过 `Signed-By` 限定给 ElleKit 源使用。已有环境遇到 `NO_PUBKEY 015D4A9B1D4A2370` 时，可从 Procursus 安装 `dhinakg-keyring` 后刷新软件源。
 5. 首次安装在仅 root 可进入的暂存目录创建用户数据库。Sileo 通过现有应用安装服务注册，同名应用已在设备上时跳过注册。成功后将暂存目录改名为正式目录，由控制服务启用；已存在的正式目录不重复解包。
 
 ### 2.3 构建与回归
 
 [应用打包](../../tools/k90auto/package_control.py)和[用户态构建](../../hackios-xnu-userland/userland/build.sh)共用 [packages.json](../../hackios-xnu-userland/userland/src/bootstrap/packages.json)。导入程序使用 Go 1.25.5、`klauspost/compress` 和 `ulikunitz/xz` 处理 zstd 和 xz。23G90 的 `libarchive.2.dylib` 在 `0x1c1f8fb98` 引用 `Using external zstd program for zstd decompression`，系统库本身不能完成该归档的解压。
 
-`test-control-download.py` 使用隔离网络请求测试取消、重试、长度和摘要，`test-annibale-bootstrap.py` 支持通过 `ANNIBALE_BOOTSTRAP_INPUTS` 从本地加载清单对应的两份上游文件。`test-annibale-safemode.py` 用临时目录验证服务的安装请求、启停、配置保留、异常恢复和清除。
+`test-control-download.py` 使用隔离网络请求测试取消、重试、长度和摘要，`test-annibale-bootstrap.py` 支持通过 `ANNIBALE_BOOTSTRAP_INPUTS` 从本地加载 Procursus 和 Sileo 发行包。`ANNIBALE_IRISIN_INPUTS` 指向两份 Irisin 发行包所在的目录。`test-annibale-safemode.py` 用临时目录验证服务的安装请求、启停、配置保留、异常恢复和清除。
 
 ## 3. 独立插件注入开关（`插件注入`）与 ElleKit 兼容性
 
@@ -169,3 +170,85 @@ K90 上的 `/private/var/jb` 是非空实体目录，顶层只有 `usr`、`etc` 
 | 发布与隐私 | 上游项目标注 [GPL-3.0](https://github.com/tiann/iauth/blob/main/LICENSE)。本次只核对公开文档，固件未捆绑该组件。K90 控制不采集账户凭据，测试中未登录真实账户。 |
 
 用户入口见[K90 控制使用指南](../k90-control.md#4-apple-账户和-iauth)。无根环境由 [#74](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/74) 跟踪，账户组件的兼容性需求记录在 [#46](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/46#issuecomment-8115655088)。
+
+### 7.4 iDroid 包管理更新对照（2026-12-29）
+
+[iDroid v0.12.0 的 Android 设置页](https://github.com/tiann/iDroid/blob/v0.12.0/app/src/dev/idroid/panel/SettingsActivity.java#L1496-L1497)依次下载 Procursus 和 Sileo 2.5.1。[两份文件的主地址、长度和 SHA-256](https://github.com/tiann/iDroid/blob/v0.12.0/tools/fwprep/sileo.go#L43-L56) 与 K90 一致。K90 另有第 2.2 节所述的 Sileo 备用地址。
+
+[v0.13.0 的 iPhone 安装入口](https://github.com/tiann/iDroid/blob/v0.13.0/app/src/dev/idroid/panel/SettingsActivity.java#L1677-L1745)默认选择 RootHide 并勾选 OwnGoal。用户仍可选择 Rootless，界面会提示新版 iOS 的兼容性风险。Android 设置页将安装请求交给 iOS 内的服务处理。
+
+安装服务查询 [Irisin 的 GitHub 最新发布信息](https://github.com/tiann/iDroid/blob/v0.13.0/guest/daemon/Daemon/Bootstrap/GuestIrisinInstaller+Release.swift#L42-L63)，按布局选择软件包并校验 SHA-256。勾选 OwnGoal 时，服务还会安装 [`owngoal-bootstrap-vphone`](https://github.com/tiann/iDroid/blob/v0.13.0/guest/daemon/Daemon/Bootstrap/GuestIrisinInstaller+InitialPackages.swift#L9-L11)。主分支 `adfd4294` 沿用这条流程。
+
+K90 的安装和卸载依赖第 2.1 节的持久化目录。iDroid 在[清理 Rootless 环境](https://github.com/tiann/iDroid/blob/v0.13.0/guest/daemon/Daemon/Bootstrap/Rootless/GuestIrisinInstaller+Rootless.swift#L8-L27)时只接受指向 `/private/preboot/` 下的 `/var/jb` 链接。两者的目录规则不同。采用 Irisin 前需明确旧环境的识别、保留与卸载方式，并重新验证第 7 节的包管理验收项。
+
+v0.13.0 之后，旧导入工具修正了[跨段沿用包名](https://github.com/tiann/iDroid/commit/a38266ef)和[硬链接复制时的权限](https://github.com/tiann/iDroid/commit/bf755ec8)。K90 的 [metadata.go](../../hackios-xnu-userland/userland/src/bootstrap/metadata.go) 按包名字段拆分记录，[archive.go](../../hackios-xnu-userland/userland/src/bootstrap/archive.go) 拒绝硬链接条目，两项修复都没有对应的执行路径。
+
+### 7.5 Irisin 安装方案与验收条件
+
+首次安装页列出 Irisin 版本、两种布局和 OwnGoal 选项。新装时选择一种布局。默认选中 RootHide，明确需要 Rootless 软件包时可改选 Rootless。沿用 iDroid 的 OwnGoal 基础包选项，默认勾选。确认页列出所选布局、软件来源、版本、许可、Irisin 下载量与空间需求，另行提示基础包及依赖会增加用量。
+
+| 设备状态 | 预期行为 |
+|---|---|
+| 首次安装 | 选择布局后显示匹配的安装包。切换布局时更新包信息，返回上一步时保留选择。 |
+| 已安装 Sileo 或 Irisin | 显示现有管理器和布局。停用后再次开启时复用原环境，保留软件包、软件源和配置。 |
+| 已有目录与安装记录不符 | 停止安装，保留原目录，按第 7.2 节处理。 |
+| 变更布局 | 先提示备份范围及清除影响。只有用户单独确认清除且原环境已清理，才重新开放布局选择。 |
+
+2026-12-29 在宿主上核对 [Irisin v5.2.2](https://github.com/Lakr233/Irisin/releases/tag/v5.2.2) 的两个发行包。RootHide 对应 `iphoneos-arm64e`（5,048,612 字节），Rootless 对应 `iphoneos-arm64`（5,046,132 字节）。两个文件的长度和 SHA-256 均与发布信息一致，包名均为 `wiki.qaq.irisin`。两者声明的最低固件版本均为 15.0。
+
+上线前，两种布局都要在 K90 上验证首次安装、打开 Irisin、软件源刷新、普通包安装与卸载、重启、停用和清除。分别检查勾选和跳过 OwnGoal 的结果。核对 OpenSSH 等可选服务首次安装后的运行状态，按现有规则保持默认关闭。另用已有 Sileo 环境验证升级后仍能打开原应用，停用和重新启用后保留原配置。第 7.2 节的临时目录测试只覆盖原有导入器。
+
+### 7.6 2026-12-29 安装页验证与服务依赖
+
+[原生设置页](../../hackios-xnu-userland/userland/src/apps/control_app_irisin.inc)在 iOS 27 模拟器的独立测试应用中验证了默认选择、切换布局、兼容性提示和 OwnGoal 选择保留。两个安装包由宿主执行实际下载代码，校验后与第 7.5 节的发行包逐字节相同。控制应用的 arm64e 构建、签名和 IPA 检查通过。界面与打包记录见本地 `docs/analysis/local/irisin-20261229/`。
+
+控制应用随固件携带[固定版本清单](../../hackios-xnu-userland/userland/src/bootstrap/irisin.json)。[下载回归](../../hackios-xnu-userland/tools/tests/test-control-download.py)覆盖两种布局的独立选包、重定向、校验失败、取消、超时与已验证文件复用。控制应用 1.3 在安装服务声明支持 Irisin 且未安装其他环境时打开布局选择页。控制应用和安装程序各自核对文件大小与摘要。
+
+两个发行包的 `wiki.qaq.irisind.plist` 都声明了 Mach 服务 `wiki.qaq.irisin.service`。[K90 的可选服务管理器](../../hackios-xnu-userland/userland/src/apps/annibale_jb_daemons.h)只负责启动和停止进程。iOS 26 启动时从[构建生成的缓存](../../hackios-xnu-userland/userland/mkcache.py)读取服务声明。完整构建和临时载荷都将 [Irisin 按需任务](../../hackios-xnu-userland/userland/wiki.qaq.irisind.plist) 写入缓存。启动程序核对受管目录、工具摘要、环境状态和安全模式，满足条件时才启动服务。停用时先撤销启用状态，再停止服务。
+
+[OwnGoal 软件包索引](https://apt.owngoal.dev/Packages)中的 `owngoal-bootstrap-vphone` 1.2.0 在两个 iPhone 架构上都依赖 `openssh-server` 和 `owngoal-essential-apps`。后者 1.0.1 还会引入 Fila、iGhostVT、Xrash 和 Inspector。仅凭依赖清单无法判断安装后哪些服务会启动。
+
+### 7.7 Sileo 安装与全部更新（2026-12-29）
+
+[Sileo 2.5.1 的下载器](https://github.com/Sileo/Sileo/blob/2.5.1/Sileo/Backend/Download%20Manager/DownloadManager.swift#L379-L390)校验软件包后调用[文件移动函数](https://github.com/Sileo/Sileo/blob/2.5.1/Sileo/Backend/Root%20Wrapper/RootWrapper.swift#L298-L308)，后者忽略了移动和权限设置的返回值。[命令路径](https://github.com/Sileo/Sileo/blob/2.5.1/Sileo/Backend/Root%20Wrapper/CommandPaths.swift#L26-L74)按系统识别结果选择。识别为其他系统时，文件移动使用 `/bin/mv`，APT 则从 `/var/jb/usr/bin` 启动。APT 收到 `--no-download` 时要求所需归档已在缓存内。
+
+原日常启动卷缺少 `/jb-bin`。真机在两个索引下都能解析 ElleKit 1.2，缓存中没有对应文件，禁止再次下载后退出 100。修订后的启动卷通过原有只读联合挂载提供六个命令链接。只有受管的 Sileo 环境启用时，链接才经 `sileo-bin` 指向受管目录的 `usr/bin`。初始读数和后续实测保存在本地 `docs/analysis/local/irisin-20261229/device-sileo/`。
+
+真机安装的 `shell-cmds` 版本为 309，Procursus 1900 的优先级为 1001，模拟升级会降到 278-2。用原归档中的公钥核验 3000 的 InRelease 和索引摘要后，3000 也只列出 278-2。保留 Procursus 1900。软件源和公钥见第 7.9 节。
+
+### 7.8 K90 临时启动验证（2026-12-29）
+
+`iris-a-1229r1` 在 iOS 26.6.2 上临时启动。内核、辅助盘和启动卷 SHA-256 前缀分别为 `eadf309ad464`、`3eff1ea6cc18` 和 `ebf7bf5821e7`。K90 控制自动更新至 1.3（4）。原有 70 个软件包的清单、包数据库、软件源和偏好文件摘要与重启前一致。从无根环境页点「打开 Sileo」进入首页，见本轮 `run/ui-sileo-existing.png` 和 `run/ui-sileo-launch.png`。记录位于第 7.7 节的本地目录。
+
+| 验证项 | 结果 | 记录 |
+|---|---|---|
+| Sileo 命令 | 原系统缺少六条命令。重启后六条路径均指向属主为 root、权限为 0755 的程序，`/bin/mv --version` 返回 GNU coreutils 9.5。 | `pre-02-bin.log`、`post-sileobin.log`、`sileo-testmv.log` |
+| ElleKit 单包预检 | 仅使用临时缓存。空缓存时 `--no-download` 退出 100。按 Sileo 的顺序执行移动、设置属主和权限，331,444 字节的下载包摘要不变。普通索引与 Sileo 索引下的模拟安装均退出 0。 | `sileo-empty.log`、`sileo-verified.log`、`sileo-cached.log`、`sileo-normal-cached.log` |
+| Sileo 更新预检 | 按签名索引核对三份归档，缓存名中的版本分隔符按 APT 规则编码。使用 `install --reinstall --no-download -s` 指定 debianutils 5.19、launchctl 1:1.2.0 和 uikittools 2.1.8，退出 0。普通索引需要更多归档，只有这三份时仍退出 100。 | `sileo-precise-upgrade.log`、`sileo-upgrade-normal.log` |
+| Irisin 两种布局 | 两份真实发行包在真机临时目录完成校验、解压、IPA 构建和归属检查。注册与移除使用测试替身，真机保留原 Sileo。 | `iris-device-test.log` |
+| 安装服务状态 | 启动初期首次查询退出 15。后续两次查询成功，均识别为启用的 Sileo，无目录冲突。首次失败的原因尚未确认。 | `post-status.log`、`post-status-2.log`、`iris-device-state2.log` |
+
+本轮复测覆盖缓存交接与 APT 预检。未在 Sileo 界面提交安装或全部更新。Irisin 首次注册、实际服务请求、OwnGoal 依赖安装和清除仍需在空白环境验证。
+
+### 7.9 Rootless 软件源与版本检查（2026-12-29）
+
+[初始化程序](../../hackios-xnu-userland/userland/src/bootstrap/metadata.go)保留已有的同名源文件，缺少时写入下表对应的 Deb822 配置，以 `Signed-By` 为每个新增源指定独立公钥。Procursus、Havoc 和 Chariz 的公钥取自已核对 SHA-256 的 Procursus 1900 归档。ElleKit 使用 Procursus 发布的 `dhinakg-keyring` 2023.04.02 中的公钥。Irisin Rootless 初始化基础包时也使用 1900，RootHide 的软件源独立。
+
+| 软件源 | 发行系列 | 已验证的发布文件 | 签名指纹 |
+|---|---|---|---|
+| [Procursus](https://apt.procurs.us/) | 1900 main | InRelease | `C59F3798A305ADD7E7E6C7256430292CF9551B0E` |
+| [ElleKit](https://ellekit.space/) | ./ | InRelease | `71C9AF96CD2F3A8A837EFFBB015D4A9B1D4A2370` |
+| [Havoc](https://havoc.app/) | ./ | Release、Release.gpg | `C101A4205F8616491D9B23BAB4532449E1E8AA68` |
+| [Chariz](https://repo.chariz.com/) | ./ | Release、Release.gpg | `3D32F8ECD0930A1BC4F2A4A817C6BB3FC4114BDF` |
+
+宿主独立验证了 Havoc 的 Packages 文件 SHA-256 和 Chariz 的 Packages 文件 SHA-512。公钥和源配置由[导入测试](../../hackios-xnu-userland/userland/src/bootstrap/install_test.go)核对。
+
+### 7.10 K90 实装与彻底清除排查（2026-12-29）
+
+在 K90 上通过 Sileo 实测完成了 `debianutils`（5.17-1 升至 5.19）、`launchctl`（1:1.1.1 升至 1:1.2.0）、`uikittools`（2.1.7 升至 2.1.8）升级，以及 `ellekit 1.2` 安装。全量 71 个软件包在 `dpkg/status` 中均为 `install ok installed`，`shell-cmds` 保持 309 未降级，`libellekit.dylib`（762,656 字节）已就位。
+
+安装 `ellekit 1.2` 时，界面出现错误提示但仍报告安装成功。核对 `CrashReporter` 与 `ellekit.postinst` 确认：该脚本未设置 `set -e`，在未识别的越狱环境下会执行上游 `/var/jb/usr/libexec/ellekit/loader`。该程序在 Swift `main` 中触发 `SIGTRAP` 断言（`loader-2026-12-29-014721.ips`），错误行输出到终端后脚本继续执行 `finish usreboot` 并以 0 退出。K90 通过固件内的 `libannibale-tweaks.dylib` 加载 `libellekit.dylib`，不依赖 `ellekit/loader`。
+
+随后停用无根环境并执行「彻底清除」时，界面提示清除未完成。真机复测 `/annibale/bin/trollstorehelper remove org.coolstar.SileoStore` 返回 1，日志为注销失败。根因是 `uikittools` 升级时触发 `uicache -a`，将 LaunchServices 中 `org.coolstar.SileoStore` 的已注册路径改写为 `/private/var/annibale-jb/procursus/Applications/Sileo.app`；`TrollStore` 的 `immutableAppBundleIdentifiers()` 仅排除了 `/private/var/containers` 前缀，误将 `/var/containers/` 及受管无根目录下的应用判为不可变系统应用而拒绝注销。
+
+修复 `TrollStore` 的路径前缀判断，统一识别 `/[private/]var/containers/` 与 `/[private/]var/annibale-jb/`、`/var/jb/` 下的应用，并在卸载时先注销 LaunchServices 当前记录的 `bundleURL`。在 K90 实测新版 `trollstorehelper remove org.coolstar.SileoStore` 退出 0 并移除应用容器，随后执行 `WIPE_JB` 返回 `OK wiped=1`（耗时 8.75 秒），`jb_present=0`、`jb_conflict=0`，原有 `previous` 备份目录保留完整。

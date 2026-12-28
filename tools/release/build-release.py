@@ -529,7 +529,7 @@ def verify_app_pack(packed, source_root, flashboot=None):
             require(userland / rel, record["sources"], rel)
         try:
             with zipfile.ZipFile(control_ipa) as archive:
-                for name in ("packages.json", "NOTICE.txt"):
+                for name in ("packages.json", "irisin.json", "NOTICE.txt"):
                     rel = f"userland/src/bootstrap/{name}"
                     resource = archive.read(f"Payload/AnnibaleControl.app/{name}")
                     if localfiles.sha256(resource) != record["sources"][rel]:

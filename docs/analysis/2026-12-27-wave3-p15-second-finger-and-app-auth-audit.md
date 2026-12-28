@@ -82,7 +82,7 @@
 
 2026-12-28，[#90](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90) 反馈两款应用在 v0.3.9 点「允许」后跳到设置，VPN 列表没有新增配置。手动添加 IKEv2 可以保存。[同机对照](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90#issuecomment-8145350787)中，v0.3.5 创建的配置升级后仍能连接，重新添加失败。
 
-v0.3.7 至 v0.3.9 的内核使用类型 5 表达密码和指纹二选一。23G90 能解析该类型，但创建认证界面时会返回内部错误。S39 已改用类型 7。[设置密码后](#65-仅设置密码时的真机回归)，K90 的独立测试应用已能保存配置并建立本机隧道。未设密码时另有一处[按用户查询锁屏状态失败](#64-未设置密码时仍出现密码输入框)。
+v0.3.7 至 v0.3.9 的内核使用类型 5 表达密码和指纹二选一。23G90 能解析该类型，但创建认证界面时会返回内部错误。S39 已改用类型 7。[设置密码后](#65-仅设置密码时的真机回归)，K90 的独立测试应用已能保存配置并建立本机隧道。[移动用户查询修复](#69-移动用户读取设备状态)后，未设置密码时点「允许」即可保存。
 
 ### 6.1 从允许到保存
 
@@ -134,7 +134,11 @@ v0.3.7 至 v0.3.9 的内核使用类型 5 表达密码和指纹二选一。23G90
 
 `MobileKeyBag`（`0x1cb44e3f4`）将 `DeviceHandle` 指定的 UID 取负，`aks_get_device_state`（`0x1e4ae37d0`）用该句柄调用 [AppleKeyStore 的设备状态查询](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniAppleKeyStore.cpp#L798)。[句柄查找](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniAppleKeyStoreCore.h#L657)拒绝负值，查询 `-501` 返回 `kMiniAKSReturnNotFound`。MobileKeyBag 将其映射为 `-8`，认证框架的状态表（`0x1b24d48f0`）再映射为 4。v0.3.6 的句柄查找也有该限制。
 
-实测策略 2 预检返回可用，策略 1 预检和执行都返回 `-7`（未录入指纹）。`NetworkExtension`（`0x1bd3402ac`）检查策略 2 的预检结果，只有预检失败且错误为 `LAErrorPasscodeNotSet`（`-5`）时才省去后续本机认证。在未设密码的条件下，MiniACM 返回单项密码要求。
+实测策略 2 预检返回可用，策略 1 预检和执行都返回 `-7`（未录入指纹）。在未设密码的条件下，MiniACM 返回单项密码要求。
+
+2026-12-29 复核 23G90。若认证服务正确识别无密码，`LACPasscodeUserHelper isPasscodeSetForUser:error:`（`0x1b238fffc`）会返回 `LAErrorPasscodeNotSet`（`-5`）。`NetworkExtension` 的 `shouldPromptForLocalAuthentication`（`0x1bd3402ac`）调用 `canEvaluatePolicy:error:` 预检策略 2。仅当预检失败且错误码为 `-5` 时返回否。用户仍须允许添加 VPN 配置，随后跳过本机认证。该分支没有设置新密码的步骤。此结论来自系统二进制，未用原装 iPhone 对照。
+
+对内核 `a9c6dc3b` 的宿主检查覆盖未设密、已设密解锁、已设密锁定和恢复无密码四种状态。默认句柄依次得到 3、0、1、3，移动用户句柄始终查找失败。已设密时，查询失败与实际状态都会使认证服务判断为已设密码。[关闭密码时连续输入两次](2026-12-19-s33-passcode-ratchet.md#123-关闭密码时连续输入两次)还涉及独立的操作授权。记录见本地 `docs/analysis/local/2026-12-29-s39/` 下的 `state.cpp`、`state.log` 和 `ne_selectors.py`。
 
 独立的 `keychain_test acl` 写入、回读比对和删除均成功。`keychain_test acl-presence` 禁用交互后读取返回 `-25308`，未取得数据，删除成功。原始记录在本地 `docs/analysis/local/2026-12-28-issue90/` 下的 `s39-aks-state.txt`、`s39-pin-check.json`、`s39-mkb.log`、`s39psallow.txt`、`s39-acl.log`、`s39-acl-presence.log` 和 `reuse-s39-vpn1/run/`。
 
@@ -184,3 +188,15 @@ v0.3.7 至 v0.3.9 的内核使用类型 5 表达密码和指纹二选一。23G90
 两次允许添加 VPN 后，设置都要求输入设备密码，期间未观察到指纹匹配请求。第一次取消认证，应用收到 `NEVPNErrorDomain 5`，重新加载两次均为 0 条。第二次完成密码验证后，设置显示 S39 Local Check，状态为未连接。应用内指纹匹配与锁屏解锁未在本轮验证。
 
 取消结果见上述目录的 `s39-registered-cancelled.png`。设置列表和匹配记录见 `s39-fp-2206/` 下的 `s39reg-confirmvpn.json`、`s39reg-beforeallow.json`、`s39reg-verify.json` 和 `s39reg-postsave.json`。
+
+### 6.9 移动用户读取设备状态
+
+2026-12-29，修复限定在 [MiniAKS 设备状态编码](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniAppleKeyStoreCore.h#L1161)。在单用户 K90 上，仅当系统密钥包已加载且无加载错误时，移动用户的 `-501` 才能读取同一份状态。设备状态和扩展状态共用这一入口。通用句柄查找仍拒绝负值，解锁、改密和密钥操作的权限不变。
+
+[宿主测试](../../hackios-xnu-kernel/tools/tests/test-mini-aks.py)在旧逻辑下复现移动用户查询失败。修复后，无密码时读到 3，锁定并处于密码退避期时两种查询的返回内容逐字节一致。未加载系统密钥包和其他负句柄查询均失败。记录见本地 `docs/analysis/local/2026-12-29-s39/` 下的 `mobile-before.log`、`mobile-after.log`、`host-mobile.log` 和 `xnu-mobile29.log`。
+
+同日 K90 第一轮从内存启动，内核以 `a9c6dc3b` 为基线，包含移动用户状态查询修复和临时策略日志。测试中系统始终报告 `has_pin=0`。默认、系统和移动用户的 MKB 查询均返回 3，两种用户的 LA 状态均为 1。S39 Check 的策略 2 预检从可用变为 `-5`，策略 1 仍为 `-7`。内核对策略 2 的预检仍返回未满足的密码要求。
+
+第一次拒绝添加 VPN，应用收到 `NEVPNErrorDomain 5`，测试配置仍为 0 条。第二次允许后直接收到保存成功回调，未要求输入密码或设置新密码。重新加载后只有 1 条，设置中 S39 Local Check 显示未连接。删除后重新加载为 0 条。
+
+本地记录见同目录的 `reuse-s39-observe29-a/manifest.json`、`obs-a-pinstate.json`、`observe29/10-reload.json`、`obs-a-07deny.json`、`obs-a-09result.json`、`obs-a-10reload.json`、`obs-a-13vpn.json` 和 `obs-a-15removed.json`。

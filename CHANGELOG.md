@@ -8,7 +8,7 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.8`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.9`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
@@ -21,19 +21,29 @@
 
 ## 2. v0.3.x
 
-### 待发布
+### [v0.3.10](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.10)（2026-12-29）
 
-| 版本号 | 更新日期 | 发布说明 |
-|---|---|---|
-| 待填写 | 待填写 | [下一版草稿](docs/plan/release-next.md) |
+[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.9...v0.3.10) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.9...v0.3.10) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.9...v0.3.10)
 
-#### 图形与显示
+沿用 iOS 26.6.2（23G90）。从 `v0.3.7`～`v0.3.9` 升级，复用同一台手机的固件、Wi-Fi 出厂地址和含 `kernelcache.macho` 的 `ipsw/` 目录，重新合成并刷入 `boot-ios.img`。保留原分区、系统盘和数据卷。更早版本的升级步骤见[升级说明](#1-升级说明)。
+
+#### 认证与第三方 VPN
+
+- 修复 [#90](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90) 第三方 VPN 无法保存配置的问题：内核复合认证改为 iOS 26 原生 `KofN`（密码或指纹），补齐 ACM 上下文容量上报并保留指纹内存池；同时修复未设密码时移动用户（`-501`）查询设备锁屏状态失败导致仍误弹密码框的问题。K90 实测已设密码、录入指纹及未设密码三种状态下均可正常授权并保存配置。
+
+#### 无根环境与「K90 控制」1.3
+
+- 修复日常启动卷缺少 `/bin/{mv,cp,ln,mkdir,chmod,rm}` 导致 Sileo 2.5.1 无法将已下载软件包移入缓存的问题（仅在受管 Sileo 环境启用时经 `sileo-bin` 生效）。K90 实测完成 `uikittools`、`launchctl`、`debianutils` 升级与 `ElleKit 1.2` 安装，原有 `shell-cmds 309` 未降级。
+- Rootless 默认软件源补齐 Havoc 与 Chariz，保留 Procursus 1900 与 ElleKit，各源指定独立公钥。
+- 「K90 控制」1.3（4）新增 Irisin 安装入口，支持首次安装时选择 RootHide 或 Rootless 布局与 OwnGoal 基础包选项，固件预注册按需服务 `wiki.qaq.irisind.plist`；已安装 Sileo 的设备保留原环境。
+- 修复 `uicache -a` 将受管无根应用注册至 `/private/var/annibale-jb/` 后被 `TrollStore` 误判为不可变系统应用、导致「彻底清除」报错未完成的问题。K90 实测注销移除 Sileo 并执行 `WIPE_JB` 返回 `OK wiped=1`。
+
+#### 图形、显示与系统稳定性
 
 - 优化 10 位视频与界面的合成。半屏播放 30 fps 视频并滚动列表时，呈现耗时中位数从 30.121 ms 降至 26.755 ms，降低 11.2%。
-- 新增双 BGRA 图层硬件合成实验，默认关闭。开启后，自制半屏样例的列表滚动从 70.88 fps 提升到 119.80 fps，单拍占比从 30.70% 升至 99.83%。底图仍以约 30 fps 更新。
-- 视频缩放和管线预热的进一步优化仍在验证。六组同进程对照中，合成函数耗时中位数降低 17.35%。缓存清理移至后台后，同一条管线的首次构建从 13.25 秒缩短到 63.16 毫秒。两项结果只描述对应的局部测试。
-
-以上为一台 K90 在 120 Hz、关闭基带时的[分项实测](docs/analysis/2026-12-27-idroid-reference-review.md#10-k90-真机对照2026-12-28)。桌面翻页两轮均约 119.4 fps。控制中心首次展开仍有长帧，双层硬件合成还需核对实体屏显示效果。
+- 新增双 BGRA 图层硬件合成（实验功能，默认关闭）。开启后，自制半屏样例的列表滚动从 70.88 fps 提升到 119.80 fps，单拍占比从 30.70% 升至 99.83%。底图仍以约 30 fps 更新。
+- 视频缩放、着色器 IR 复用与管线预热缓存后台清理已合入。六组同进程对照中，合成函数耗时中位数降低 17.35%；缓存清理移至后台后，同一条管线的首次构建从 13.25 秒缩短到 63.16 毫秒。以上图形数据来自一台 K90 在 120 Hz、关闭基带时的[分项实测](docs/analysis/2026-12-27-idroid-reference-review.md#10-k90-真机对照2026-12-28)。
+- 原生 USB 停用路径持有 XDCI 工作循环门锁，延迟启动卷 XPC 绑定，封装发布引导镜像前增加 APFS 元数据校验。
 
 ### [v0.3.9](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.9)（2026-12-28）
 

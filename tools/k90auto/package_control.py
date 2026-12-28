@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 JOB = "com.annibale.settingsd.plist"
+IRISIN_JOB = "wiki.qaq.irisind.plist"
 DAEMON_TARGET = "annibale-settingsd"
 APP_TARGET = "annibale_control"
 TWEAKS_TARGET = "libannibale-tweaks.dylib"
@@ -17,6 +18,7 @@ IPA_PATHS = {"/share", IPA_PATH, IMPORTER_PATH, TWEAKS_PATH}
 SOURCES = [
     "userland/control_ipa.py",
     "userland/com.annibale.settingsd.plist",
+    "userland/" + IRISIN_JOB,
     "userland/src/apps/annibale_settings_core.h",
     "userland/src/apps/annibale_settings_catalog.inc",
     "userland/src/apps/annibale_settings_core.c",
@@ -49,13 +51,15 @@ SOURCES = [
     "userland/src/apps/control_app_usb_vc.m",
     "userland/src/apps/control_app_ipa_vc.m",
     "userland/src/apps/control_app_download.inc",
+    "userland/src/apps/control_app_irisin.inc",
     "userland/src/apps/control_app_overlay.inc",
     "userland/src/apps/control_app_power.inc",
     "userland/src/apps/control_app_main.m",
     "userland/src/apps/control_app.plist",
     "userland/src/apps/control_app.entitlements",
     *["userland/src/bootstrap/" + name for name in (
-        "build.sh", "packages.json", "archive.go", "metadata.go", "install.go", "go.mod", "go.sum", "NOTICE.txt",
+        "ellekit.gpg", "havoc.gpg", "chariz.gpg", "memo.gpg",
+        "build.sh", "packages.json", "irisin.json", "irisin.go", "irisin_service.go", "archive.go", "metadata.go", "install.go", "go.mod", "go.sum", "NOTICE.txt",
     )],
 ]
 

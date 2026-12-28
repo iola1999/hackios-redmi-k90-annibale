@@ -255,7 +255,7 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
 
             def write_ipa(omit=None, stale=None):
                 with zipfile.ZipFile(control_ipa, "w") as archive:
-                    for name in ("packages.json", "NOTICE.txt"):
+                    for name in ("packages.json", "irisin.json", "NOTICE.txt"):
                         if name != omit:
                             data = sources["userland/src/bootstrap/" + name].read_bytes()
                             archive.writestr("Payload/AnnibaleControl.app/" + name, b"old" if name == stale else data)

@@ -6,7 +6,7 @@
 
 [HackiOS](https://github.com/oosexgang/hackios-xnu-kernel) runs iOS 26.6.2 directly on the **REDMI K90** (Snapdragon 8 Elite, codename `annibale`). Keep the factory Android installation and choose either system at startup.
 
-[![Release](https://img.shields.io/badge/release-v0.3.9-blue)](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/latest) ![iOS](https://img.shields.io/badge/iOS-26.6.2%20(23G90)-lightgrey) [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Release](https://img.shields.io/badge/release-v0.3.10-blue)](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/latest) ![iOS](https://img.shields.io/badge/iOS-26.6.2%20(23G90)-lightgrey) [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [Highlights](#1-highlights) · [Feature support](#2-feature-support) · [Installation](#3-installation) · [FAQ](#4-faq) · [How it works](#5-how-it-works) · [Development](#6-development-and-repositories) · [Disclaimer](#7-disclaimer)
 

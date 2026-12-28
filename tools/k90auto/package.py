@@ -251,12 +251,12 @@ EXTRA_JOBS = ["com.apple.chronod.plist", "com.apple.PosterBoard.plist",
               "com.apple.biomed.plist", "com.apple.ReportCrash.plist", "com.apple.linkd.plist",
               "com.apple.contextstored.plist", "com.apple.dasd.plist",
               "com.apple.appprotectiond.plist",
-              *([package_touchid.JOB] if package_touchid.ENABLED else []), ORIENTD_JOB, package_control.JOB, package_video.JPEGD_JOB, REMOTED_JOB]
+              *([package_touchid.JOB] if package_touchid.ENABLED else []), ORIENTD_JOB, package_control.JOB, package_control.IRISIN_JOB, package_video.JPEGD_JOB, REMOTED_JOB]
 # Keep Apple's on-demand MachService/ExceptionServer triggers without forcing RunAtLoad (biomed,
 # ReportCrash, linkd, contextstored, dasd, appprotectiond, biometrickitd.mesa); com.apple.biomesyncd is omitted.
 ON_DEMAND_JOBS = {"com.apple.biomed.plist", "com.apple.ReportCrash.plist", "com.apple.linkd.plist",
                   "com.apple.contextstored.plist", "com.apple.dasd.plist",
-                  "com.apple.appprotectiond.plist", package_touchid.JOB, REMOTED_JOB}
+                  "com.apple.appprotectiond.plist", package_touchid.JOB, package_control.IRISIN_JOB, REMOTED_JOB}
 # installd's stock plist specifies _installd, which is absent in the boot skeleton; run as root so
 # LaunchServices and pluginkit can resolve application and widget extension records.
 JOB_USERS = {"com.apple.mobile.installd.plist": "root"}
@@ -1096,7 +1096,7 @@ def main():
             continue
         extra = plistlib.loads(bodies["/LaunchDaemons/" + name])
         if name in ON_DEMAND_JOBS:
-            assert "RunAtLoad" not in extra and extra.get("EnablePressuredExit", False) is (name not in (package_touchid.JOB, REMOTED_JOB)), name
+            assert "RunAtLoad" not in extra and extra.get("EnablePressuredExit", False) is (name not in (package_touchid.JOB, package_control.IRISIN_JOB, REMOTED_JOB)), name
             assert extra.get("MachServices") or extra.get("Sockets"), name
             assert cache["LaunchDaemons"][cache_key(name)] == extra, name
             continue
