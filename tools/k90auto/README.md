@@ -383,6 +383,23 @@ python3 tools/k90auto/fb_filmstrip.py --arm 4 --scanout --usb-shots 8 --out-dir 
 
 分析半屏白闪时，给同一段视频分别保存半屏和全屏的 `--scanout` 短录屏及日志。只有日志时运行 `python3 tools/k90auto/fb_filmstrip.py --log loader.log --out-dir out/rec-log`，读取图层变化和最近一次非流式录制的记录。流式录屏不会逐帧输出 `tl: rec`。
 
+### 9.1 比较合成与硬件直出
+
+采集时加 `touch_lat=1 fb_src_tl=1`，保留同一轮的 `recording.bin` 和 `loader.log`。用上面的 `--recording` 命令离线分析。`report.json` 中的 `source_summary` 按图层掩码和 `direct` 分组，列出样本数 `count` 及呈现耗时的 `p50_us` 和 `p95_us`。只有唯一匹配录屏、能确认送显路径且有有效计时的帧才计入。
+
+| `frame_stats[].tl.source` | 含义 |
+|---|---|
+| `layers` | 实际参与呈现的槽位掩码，汇总表用十六进制显示 |
+| `before_us` | `shown` 到 `begin`，可能包含等待上一帧锁存的时间 |
+| `duration_us` | `begin` 到 `end`，包含准备送显和可能的刷新等待 |
+| `after_us` | `end` 到 `done` 的剩余时间 |
+
+逐帧核对时，`tl: rec` 与 `tl: v` 必须有相同的交换号和完成时间，且 `tl: src` 的起止时刻落在 `shown` 与 `done` 之间。缺少有效配对的帧仍可用于画面检查。若汇总为空，先核对采集参数和日志保留范围。
+
+例如[半屏滚动对照](../../docs/analysis/2026-12-27-idroid-reference-review.md#105-双-bgra-硬件扫描)中，两轮的 `layers` 都为 `0x3`，`direct` 分别为 0 和 1。呈现阶段耗时看 `duration_us`，界面帧率看相邻帧的 `refreshes_to_next`，不要用呈现耗时的倒数估算帧率。
+
+### 9.2 长时间滚动与环形缓冲
+
 连续滑动几十秒时，诊断载荷用 `rec_ring=1 rec_step=8 touch_lat=1 rec_secs=0`，每个场景单次 `--arm 45 --scanout`，半屏、全屏各用一个新目录。把滑动持续到结束前几秒。环形缓冲覆盖最旧的帧，45 秒是录制窗口。以 1156×2510 面板、实际分配 96 MiB 为例，步长 8 的 144×313 画面可留 744 帧，每秒写 120 或 60 帧时分别保留末尾约 6.2 或 12.4 秒。默认步长 3 只能留 104 帧。
 
 按 `kern.annibale.rec_info` 第七项实际字节数扣除 32 字节头，再除以 `8 + 宽 × 高 × 3` 并向下取整。运行时复用已分配的缓冲，`rec_secs=0` 时单改 `rec_mb` 不会扩大它。读取扫描缓冲、缩小和写入都在显示锁内，录制可能影响交互时序。日志环独立覆盖，只分析两者都保留的时段。缩略图默认最多展示 48 帧，逐帧核对用完整的 `frame_stats`。

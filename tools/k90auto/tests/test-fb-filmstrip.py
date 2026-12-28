@@ -124,6 +124,11 @@ def test_geometry_and_latches():
             fields = line.split()
             swap, us = int(fields[4]), int(fields[6])
             logs.append(line)
+            if swap in (705, 706, 707):
+                done = us + 10 if swap == 705 else us
+                logs.append(f"tl: v {swap} ready {us - 80} shown {us - 70} done {done}")
+                end = us + 1 if swap == 707 else us - 1
+                logs.append(f"tl: src {swap} begin {us - 50} end {end} layers 3")
             if swap == 707:
                 logs.append(f"tl: l 703 at {us + 40} frame 100 source ctl_flush")
             at = us - 1 if swap == 708 else us + 100
@@ -135,6 +140,11 @@ def test_geometry_and_latches():
         assert rows[702]["slot0"] == "retained" and rows[704]["slot0"] == "cleared"
         assert rows[706]["tl"]["resolved"] == "0x3"
         assert rows[706]["tl"]["direct"] == 0 and rows[706]["tl"]["fmt"] == "0x42475241"
+        assert rows[706]["tl"]["source"] == {
+            "layers": 3, "before_us": 20, "duration_us": 49, "after_us": 1}
+        assert "source" not in rows[705]["tl"] and "source" not in rows[707]["tl"]
+        assert report["source_summary"] == [
+            {"layers": "0x3", "direct": 0, "count": 1, "p50_us": 49, "p95_us": 49}]
         assert rows[707]["tl"]["named"] == "0x3" and rows[707]["tl"]["resolved"] == "0x2"
         assert rows[701]["observation_gap_us"] == 16667 and rows[701]["refreshes_to_next"] == 2
         assert rows[707]["latch_status"] == rows[708]["latch_status"] == "unconfirmed"

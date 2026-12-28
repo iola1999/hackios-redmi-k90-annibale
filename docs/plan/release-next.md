@@ -16,7 +16,7 @@
 
 双层滚动测试中，软件合成时共显示 356 帧，开启硬件合成后 602 帧全部直接扫描。驱动准备送显的耗时中位数从 7.855 ms 降到 0.011 ms，这段计时只覆盖呈现阶段。录屏由两张图层重建，实体屏中缝、缩放边缘和半透明混合效果还需实拍核对。
 
-以下两项改动仍在验证，是否随本版发布待定。
+以下两项已合入内核仓，仍需在最终组合上复验。
 
 - 在同一进程中交替运行新旧视频缩放算法，六组对照中合成函数耗时中位数降低 17.35%，输出像素一致。滚动复测时电池升至 42 °C，CPU 限频，呈现耗时增至 34.428 ms。仍需在同温度下复测。
 - 将管线预热缓存清理移到后台后，同一条渲染管线的首次构建耗时从 13.25 秒降至 63.16 毫秒。该数字只覆盖一次构建调用。包含预热临时文件冲突修复的最终组合仅完成离线验证。
@@ -31,4 +31,7 @@
 
 ## 4. 源码
 
-[图形性能实测与测试条件](https://github.com/iola1999/hackios-redmi-k90-annibale/blob/main/docs/analysis/2026-12-27-idroid-reference-review.md#10-k90-真机对照2026-12-28) · [显示与合成改动](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/commit/193d91cce8bbb1292b27706e7419da8512258f88) · [Metal 渲染改动](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/commit/31f21d65779b594074e979ad06081838db340167)
+- [图形性能实测与测试条件](https://github.com/iola1999/hackios-redmi-k90-annibale/blob/main/docs/analysis/2026-12-27-idroid-reference-review.md#10-k90-真机对照2026-12-28)
+- [显示与合成改动](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/commit/193d91cce8bbb1292b27706e7419da8512258f88)
+- [视频缩放与管线预热](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/commit/d1150aaf8713325f1edd843ca12243d4b26262b1)
+- [Metal 渲染改动](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/commit/31f21d65779b594074e979ad06081838db340167)

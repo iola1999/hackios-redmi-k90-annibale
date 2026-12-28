@@ -23,6 +23,7 @@ import time
 import numpy as np
 from PIL import Image, ImageDraw
 
+import hitch
 import shotraw
 from screenrec import fastboot
 
@@ -41,6 +42,7 @@ RE_REC_MASKS = re.compile(
 )
 RE_LATCH = re.compile(r"tl: l (\d+) at (\d+) frame (\d+) source ctl_flush(?:\s|$)")
 RE_TL_SWAP = re.compile(r"tl: s (\d+) (\d+) (\d+) (\S+) at (\d+)")
+RE_SHOWN = re.compile(r"tl: v (\d+) ready (\d+) shown (\d+) done (\d+)(?=\s|$)")
 RE_LAYER_CHANGE = re.compile(
     r"\bswap #(?P<shown>\d+): surfaces in layers (?P<layers>0x[0-9a-fA-F]+) now "
     r"\((?P<previous>0x[0-9a-fA-F]+) before\): (?P<sids>\d+ \d+ \d+ \d+)(?=\s|$)"
@@ -104,6 +106,7 @@ def parse_logs(lines, latest_only):
     gpu_errors = []
     incomplete = 0
     pending = None
+    shown = None
     latch_index = 0
     for line_num, line in enumerate(lines, 1):
         # Layer transitions have no timestamp or recording index. Preserve log order across sessions.
@@ -133,6 +136,20 @@ def parse_logs(lines, latest_only):
                 if swap == pending["swap"] and at >= pending["us"]:
                     pending["latch"] = {"us": at, "frame": counter, "index": latch_index}
             pending = None
+        # The recorder and tl: v use the same completion timestamp. A reused
+        # swap number alone cannot identify the source interval in the ring.
+        if pending and "tl: v " in line and (v := RE_SHOWN.search(line)):
+            swap, ready, start, done = map(int, v.groups())
+            if swap == pending["swap"] and done == pending["us"]:
+                shown = (ready, start, done)
+        if pending and shown and "tl: src " in line:
+            swap = pending["swap"]
+            spans, _ = hitch.source_spans(line, {swap: shown})
+            if swap in spans:
+                before, duration, after, layers = spans[swap]
+                pending["source"] = {"layers": layers, "before_us": before,
+                                     "duration_us": duration, "after_us": after}
+                shown = None
         ms = RE_TL_SWAP.search(line)
         if ms:
             swaps[int(ms.group(1))] = {
@@ -147,6 +164,7 @@ def parse_logs(lines, latest_only):
                 gpu_errors.append(me.group(1).strip())
             continue
         pending = None
+        shown = None
         m = RE_TL_REC.search(line)
         if not m:
             incomplete += 1
@@ -379,6 +397,20 @@ def analyze_recording(rec: dict, rec_meta: dict = None, cell: int = 16):
             frame_stats[i]["flags"].append("DARK_FRINGE")
 
     return {"frame_stats": frame_stats, "anomalies": anomalies}
+
+
+def source_summary(frame_stats):
+    """Group observed presenter intervals by active layers and scanout path."""
+    groups = {}
+    for frame in frame_stats:
+        tl = frame["tl"]
+        if frame["tl_match"] != "matched" or not tl.get("source") or tl["direct"] is None:
+            continue
+        source = tl["source"]
+        groups.setdefault((source["layers"], tl["direct"]), []).append(source["duration_us"])
+    return [{"layers": hex(mask), "direct": direct, "count": len(values),
+             "p50_us": float(np.median(values)), "p95_us": round(float(np.percentile(values, 95)), 2)}
+            for (mask, direct), values in sorted(groups.items())]
 
 
 def select_display_frames(frame_stats: list, max_tiles: int = 48):
@@ -625,6 +657,7 @@ def main():
         "duration_ms": round(duration_s * 1000.0, 2),
         "began_s": round(rec["began_s"], 3),
         "tl_correlated_frames": sum(st["tl"] is not None for st in analysis["frame_stats"]),
+        "source_summary": source_summary(analysis["frame_stats"]),
         "tl_incomplete_lines": incomplete,
         "layer_changes": layer_changes,
         "gpu_errors": gpu_errors,
