@@ -125,7 +125,27 @@ fastboot -s "$ANDROID_SERIAL" reboot
 - **日常开机进 iOS 26**：按电源键开机，`xnuloader` 自动维护自身槽位的 `slot-retry-count`，显示启动菜单并倒计时 5 秒；倒计时结束后自动加载内核、挂载 `darwin` 与 `darwin_var` 进入 iOS 26 桌面。
 - **从开机菜单切回 Android 或调试模式**：在 5 秒倒计时内按音量上／下键移动光标，按电源键确认，可选「Boot iOS 26」、「Boot Android」（自动将活动槽位切换到另一侧的 `android_slot` 并重启）或「USB Fastboot Debug Mode」。
 - **从 Android 切回 iOS 26**：可安装无 Gradle 的 Android Root 双系统伴侣（[tools/android-companion/README.md](../../tools/android-companion/README.md)），自动探测 `xnuloader` 槽位并在确认后执行切槽与重启；发布包准备也可配合单文件纯 Go 工具 [tools/k90prep/README.md](../../tools/k90prep/README.md)。
-- **命令行切槽回 iOS 26**：也可在 Android root 终端或 `adb shell` 中手动将活动槽位切到 `xnuloader` 所在槽位（`0` 对应 `a` 槽，`1` 对应 `b` 槽）并重启，例如 `su -c 'bootctl set-active-boot-slot 0 && reboot'`；若 HyperOS 4 / Android 17 上 `bootctl` 报 `Error getting bootctrl v1.0 module.`，改用 `su -c 'service call android.hardware.boot.IBootControl/default 9 i32 <槽位编号> && reboot'`，或在 FASTBOOT 模式下执行 `fastboot -s "$ANDROID_SERIAL" set_active <loader槽位> && fastboot -s "$ANDROID_SERIAL" reboot`。
+- **命令行切槽回 iOS 26**：在 Android root 终端或 `adb shell` 中优先经 Stable AIDL `IBootControl` 将活动槽位切到 `xnuloader` 所在槽位（`0` 对应 `a` 槽、`1` 对应 `b` 槽），回读确认生效后再重启（详见下节 §5.1）；无 root 或使用电脑时可在 FASTBOOT 模式下执行 `fastboot -s "$ANDROID_SERIAL" set_active <loader槽位> && fastboot -s "$ANDROID_SERIAL" reboot`，或在 TWRP「重启 → 切换槽位」中切换。
+
+### 5.1 Android 侧切槽原理与接口选择
+
+在 Android 开机状态下从命令行切回 `xnuloader` 槽位，统一以系统原生 `/system/bin/service` 调用 Stable AIDL `android.hardware.boot.IBootControl/default` 为主路径，同时遵循回读校验与槽位无关原则。
+
+- **原厂固件缺省不含 `bootctl`**：AOSP 中 `bootctl` 属于 `userdebug`／`eng` 调试工具，K90 量产 `user` 固件不含 `/system/bin/bootctl` 与 `/vendor/bin/bootctl`，未单独安装时直接提示命令不存在。
+- **旧版 root 自带 `bootctl` 与 AIDL HAL 不匹配**：在 KernelSU 环境下，`su -c 'which bootctl'` 命中 `/data/adb/ksu/bin/bootctl`，它是旧版 HIDL 客户端，仅查询 `android.hardware.boot@1.0`。K90（SM8750，HyperOS 3／4）已迁移至 Stable AIDL（`lshal | grep -i boot` 为空，仅 `service list` 注册 `android.hardware.boot.IBootControl/default`），调用旧 `bootctl` 会报 `Error getting bootctrl v1.0 module.`（退出码 70，见 [#10](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/10)）。
+- **AIDL `IBootControl` 调用与事务编号**：`service call` 经 Binder 直接调用高通 Boot Control HAL，底层与 OTA 更新一样同步改写 GPT 槽位属性／GUID 及 UFS Boot LUN，且只依赖系统自带 `/system/bin/service`，在 HyperOS 3／4 与各类 root 管理器（Magisk／KernelSU／APatch）上通用。`android.hardware.boot.IBootControl` 声明 `@VintfStability`，事务编号按接口声明顺序冻结不变：`1` 对应 `getActiveBootSlot()`，`9` 对应 `setActiveBootSlot(i32 <slot>)`（`0` 为 `a` 槽，`1` 为 `b` 槽）。
+- **必须做回读校验**：`/system/bin/service call` 即使在 Binder 返回权限或服务异常时，进程退出码仍为 `0`，脚本和手工命令不得依赖退出码直接 `reboot`。切槽后应再次调用事务 `1` 检查返回 Parcel 的第二个 32 位十六进制字（`00000000` 为 `a` 槽，`00000001` 为 `b` 槽），确认与目标槽位一致后再重启：
+
+```sh
+# 将 <target_idx> 替换为 xnuloader 所在槽位编号：a 槽取 0，b 槽取 1
+su -c 'service call android.hardware.boot.IBootControl/default 9 i32 <target_idx>'
+su -c 'service call android.hardware.boot.IBootControl/default 1'
+# 确认输出第二个 32 位十六进制字已变为 00000000（a 槽）或 00000001（b 槽）后重启：
+su -c 'reboot'
+```
+
+- **不要写死 A/B 槽位方向**：社区脚本若把 `a` 槽写死为 Android、`b` 槽写死为 iOS，在反向布局的设备上会切错方向。自定义脚本与伴侣工具应先读取 `getprop ro.boot.slot_suffix`（或按 `boot_a`／`boot_b` 镜像头识别 `xnuloader`）自动算出对侧目标编号，再执行事务 `9` 与事务 `1` 校验。
+- **无 root 或异常恢复兜底**：有电脑时走 LK Fastboot（`adb reboot bootloader` → `fastboot set_active <loader_slot>` → `fastboot reboot`，与 `tools/k90auto/recover-loader.py` 一致，不依赖 Android HAL 或 root）；无电脑且已刷第三方 Recovery 时可在 TWRP「重启 → 切换槽位」中切换。
 
 ## 6. Android 系统内更新（OTA）与槽位轮换
 

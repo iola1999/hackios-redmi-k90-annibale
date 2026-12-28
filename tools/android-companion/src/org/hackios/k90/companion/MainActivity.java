@@ -109,8 +109,8 @@ public final class MainActivity extends Activity {
                 .setMessage("Activate slot " + plan.targetSlot + " and reboot into xnuloader / iOS 26?")
                 .setNegativeButton(R.string.confirm_no, null)
                 .setPositiveButton(R.string.confirm_yes, (d, which) -> worker.execute(() -> {
-                    String err = runSuText(plan.shellCommand);
-                    if (err != null && !err.trim().isEmpty()) {
+                    String err = new String(runSuBytes(plan.shellCommand, true), StandardCharsets.UTF_8);
+                    if (!err.trim().isEmpty()) {
                         runOnUiThread(() -> statusView.setText("Slot switch command returned:\n" + err));
                     }
                 }))
@@ -118,8 +118,14 @@ public final class MainActivity extends Activity {
     }
 
     private static byte[] runSuBytes(String cmd) {
+        return runSuBytes(cmd, false);
+    }
+
+    private static byte[] runSuBytes(String cmd, boolean mergeStderr) {
         try {
-            Process p = new ProcessBuilder("su", "-c", cmd).start();
+            ProcessBuilder pb = new ProcessBuilder("su", "-c", cmd);
+            pb.redirectErrorStream(mergeStderr);
+            Process p = pb.start();
             ByteArrayOutputStream baos = new ByteArrayOutputStream();
             try (InputStream in = p.getInputStream()) {
                 byte[] buf = new byte[4096];
@@ -131,10 +137,13 @@ public final class MainActivity extends Activity {
                     }
                 }
             }
-            p.waitFor();
+            int rc = p.waitFor();
+            if (mergeStderr && rc != 0 && baos.size() == 0) {
+                return ("exit code " + rc).getBytes(StandardCharsets.UTF_8);
+            }
             return baos.toByteArray();
         } catch (Exception e) {
-            return new byte[0];
+            return mergeStderr ? e.toString().getBytes(StandardCharsets.UTF_8) : new byte[0];
         }
     }
 

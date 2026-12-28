@@ -92,6 +92,7 @@
 - [K90 物理内存与 XNU 启动窗口（2026-12-10）](analysis/2026-12-10-k90-memory-window.md)。
 - [可写 APFS：事务引擎与 VFS 接入（2026-11-16）](analysis/2026-11-16-apfs-write-path.md)：提交时机、数据写入顺序、与 ramfs 对齐的接口、主机验证和切换 `/private/var` 前的剩余事项。
 - [持久化 NVRAM 与 `darwin_nvram` 分区（2026-11-16）](analysis/2026-11-16-persistent-nvram.md)：分区布局、loader 读 bank、`IONVRAMController` 写回、背光变量、改写 GPT 与 AVB 页脚的记录和真机验证。
+- [纯 Android（解锁 + Root）从零刷入 K90 HackiOS 的可行性评估（2026-12-27）](analysis/2026-12-27-android-on-device-install-feasibility.md)：逐环节核查基于 Release 预构建包脱离电脑安装的技术链路、原生依赖、五项单机硬边界、工程约束与自动回滚预检演进方向。
 
 ## 5. 图形、显示与性能
 
@@ -272,6 +273,7 @@
 - [UniXNU NativeMetal 核查与对 K90 的参考价值（2026-12-25）](analysis/2026-12-25-unixnu-nativemetal.md)：NativeMetal 的构成、支持范围、A830 与 iOS 26 移植现状和第三方实测，建议保留现有驱动并按项吸收；含 G49、G50 两处行为差异和 UniXNU 本地仓库的路径约定。
 - [UniXNU 近期更新与 K90 对照（2026-12-25）](analysis/2026-12-25-unixnu-changelog-review.md)：逐项核对 12 条更新日志，并补查 11-29～12-25 的显示、内核、多媒体、无线、基带与账号服务改动，列出已吸收项、立项与约束例外和仍待核查的候选。
 - [iDroid 参考对照与对 K90 的借鉴建议（2026-12-27）](analysis/2026-12-27-idroid-reference-review.md)：对照 `tiann/iDroid`（`1a7bdada`，iOS 27.2.1）的图形补丁与原生框架契约，以及固件制备和测试工程体系，按 K90 当前问题清单列出可借鉴项、不采用项与分阶段落地顺序。
+- [NX789J 零虚拟机 Apple 服务、APNs 与原厂运行环境对齐方案分析（2026-12-27）](analysis/2026-12-27-nx789j-zero-vm-apple-services-review.md)：拆解 `GIT-LINCC/nx789j-hakios-ios26`（`ddd2fa2`）机内 FairPlay 凭证自生成（`appleseum`）、端侧 arm64 `redwood_nacd`、零虚拟机独立 APNs 自动签发、`/dev/hakios_fp` 按页透明解密与 Wave 57 银行应用运行环境对齐的实现机制、许可与风险边界，并给出对 K90 的分层参考路径。
 
 ## 9. 跨主题问题与阶段交接
 

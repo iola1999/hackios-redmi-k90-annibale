@@ -101,15 +101,20 @@ public final class RootCommands {
 
     /**
      * Build the root shell command to switch to the xnuloader slot and reboot.
-     * Supports both HIDL bootctl (HyperOS 3 / Android 15-16) and AIDL IBootControl (HyperOS 4 / Android 17).
+     * Prefers Stable AIDL IBootControl (tx 9 setActiveBootSlot + tx 1 getActiveBootSlot readback,
+     * since `service call` exits 0 even on Binder errors) and falls back to legacy HIDL bootctl.
      */
     public static String buildSlotSwitchCommand(int slotIndex) {
         if (slotIndex != 0 && slotIndex != 1) {
             throw new IllegalArgumentException("slotIndex must be 0 (a) or 1 (b)");
         }
-        return "(bootctl set-active-boot-slot " + slotIndex
-                + " || service call android.hardware.boot.IBootControl/default 9 i32 " + slotIndex
-                + ") && reboot";
+        String hexSlot = String.format(Locale.ROOT, "%08x", slotIndex);
+        return "svc=android.hardware.boot.IBootControl/default; "
+                + "{ { service call \"$svc\" 9 i32 " + slotIndex
+                + " 2>/dev/null | grep -qiE 'Parcel\\(00000000([^0-9a-fA-F]|$)'; }"
+                + " && { service call \"$svc\" 1"
+                + " 2>/dev/null | grep -qiE 'Parcel\\(00000000[[:space:]]+" + hexSlot + "([^0-9a-fA-F]|$)'; }"
+                + " || bootctl set-active-boot-slot " + slotIndex + "; } && reboot";
     }
 
     /**
