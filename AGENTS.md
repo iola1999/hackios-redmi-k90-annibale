@@ -2,6 +2,8 @@
 
 HackiOS（XNU + 未修改的 iOS 用户态，当前为 iOS 26.6.2）移植到 REDMI K90（SM8750，代号 `annibale`）的顶层工作区。代码位于两个 submodule（`hackios-xnu-kernel/`、`hackios-xnu-userland/`，工作分支均为 `k90-port`），本仓库存放文档、脚本与配置。项目概况见 [README.md](README.md)，专题入口见 [docs/README.md](docs/README.md)，待办方向见[待办目录](docs/backlog/README.md)。
 
+> **严厉禁令**：禁止在 shell 中执行目录级递归 `grep`，严禁对 `out/`、`docs/` 整目录等大目录做任何递归内容检索；违规会耗尽主机内存并触发系统查杀进程，细则见 [§8](#8-检索与大目录访问禁令)。
+
 ## 1. 文档写作约定
 
 1. **禁止按字符宽度硬换行。** 一段一行、一列表项一行、一引用段一行（`> ` 开头）；仅在确实需要视觉换行时使用行尾双空格；代码块、表格行与标题行保持原样。存量文件用 `python3 tools/unwrap_md.py [--check] <file.md> ...` 批量处理。
@@ -87,6 +89,7 @@ Refs: P8
 
 ## 8. 检索与大目录访问禁令
 
-- **严禁扫描大目录与产物目录**：严禁对 `out/`、`docs/progress/evidence/`、`docs/analysis/local/`、`hackios-xnu-kernel/out/`、`hackios-xnu-kernel/xnu-src/`、`hackios-xnu-kernel/BUILD/`、`hackios-xnu-userland/out/`、`hackios-xnu-userland/build/`、`annibale-backup/` 以及工作区根目录 `.` 执行任何递归内容检索或宽泛通配正则（如 `.`、`.*`、`^`、`\S`）。
+- **严禁扫描大目录、产物目录与 `docs/` 整目录**：严禁对工作区根目录 `.`、`docs/` 整目录（含 55 GB 实测留证）、`out/`、`docs/progress/evidence/`、`docs/analysis/local/`、`hackios-xnu-kernel/out/`、`hackios-xnu-kernel/xnu-src/`、`hackios-xnu-kernel/BUILD/`、`hackios-xnu-userland/out/`、`hackios-xnu-userland/build/`、`annibale-backup/` 执行任何递归 `grep`/`rg` 或宽泛通配正则（如 `.`、`.*`、`^`、`\S`）；检索已跟踪文档或源码一律使用 `git grep`，或仅对排除 `evidence/` 与 `local/` 后的具体子目录与文件点名检索。
 - **单文件读取与大文件边界**：检索日志或文本必须点名具体文件路径，先确认单文件体积，再用 `rg -F --max-count`、Python 流式按行读取或 `sed`／`head`／`tail` 提取；对超过 50 MB 的二进制或镜像文件只用 `strings` 管道或流式 `bytes.find`，严禁把整文件读入内存。
+- **二进制与 DSC 解析脚本内存护栏**：编写临时 Python 脚本解析 `dyld_shared_cache`、Mach-O 或二进制结构体时，循环计数必须做上限校验（`assert 0 <= cnt <= 65536`），解引用 ObjC 指针前必须剥离 tagged-pointer 位（`& ~1`／`& ~7`），并严禁将无界列表或整段反汇编直接 `print()` 到 stdout。
 - **子代理强制继承**：主 Agent 派发任何子代理或并行任务时，必须在任务说明中明确附带本节禁令，禁止子代理自行调用内置 `grep` 或递归扫描上述目录。

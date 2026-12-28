@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build everything tools/release/build-release.py packs, in a fresh clone of the workspace
 # (docs/development.md §10). The inputs that are not in the repositories have to be in place first:
-#   hackios-xnu-kernel/out/ipsw/v57/26/{os,systemos,appos}.dmg   the IPSW's images (§3)
+#   hackios-xnu-kernel/out/ipsw/v57/26/{os,systemos,appos}.dmg,kernelcache.release.v57.macho   the IPSW's images (§3)
 #   hackios-xnu-userland/fw-gpu, fw-camera, hackios-xnu-kernel/out/fw-{wifi,bt,iris}   the phone's (§4)
 #   $LOADER_IMAGE (default hackios-xnu-kernel/out/handoff-loader-limit.img)   the reference loader image
 #   the hackios-dev Docker image (docker/build.sh) and the host tools of the Mesa build
@@ -72,7 +72,12 @@ loader() {
 	# without RELEASE_VERSION, build.sh names the commit (and "-dirty") as the loader's version
 	(cd "$K" && env ${RELEASE_VERSION:+LOADER_VERSION="$RELEASE_VERSION"} EXTRA_CFLAGS=-DDIRECT_PHONE_PLAT \
 		BUILD_ID="$(git log -1 --format=%H -- xnuloader)" xnuloader/build.sh)
-	python3 "$K/xnuloader/mkstandalone.py" --no-lz4 --kernel "$K/out/xnu12377-local.bin" \
+	local kc="$K/out/ipsw/v57/26/kernelcache.release.v57.macho"
+	[ -f "$kc" ] || kc="$K/out/ipsw/v57/26/kernelcache.macho"
+	# Keep out/xnu12377-local.bin uninjected for build-release.py --kernel; inject a temporary copy for --expect-boot.
+	python3 "$K/tools/usb_inject.py" inject --kc "$kc" --bind "$K/tools/usb-bind-23G90.json" \
+		--kernel "$K/out/xnu12377-local.bin" -o "$K/out/xnu12377-local-usb.bin"
+	python3 "$K/xnuloader/mkstandalone.py" --no-lz4 --kernel "$K/out/xnu12377-local-usb.bin" \
 		--ramdisk "$K/out/ios26-resume/bbmetal-device/root.apfs" --boot-image "$U/userland/flashboot.apfs" \
 		-o "$K/out/standalone-payload.bin"
 	python3 "$K/tools/reseal-loader-img.py" "$LOADER_IMAGE" "$K/out/standalone-payload.bin" -o "$K/out/boot-a-ios.img"
@@ -107,6 +112,8 @@ for f in "$K"/out/ipsw/v57/26/{os,systemos,appos}.dmg "$U/fw-gpu/gen80000_zap.mb
 	"$K/out/fw-iris/vpu35_4v.mbn" "$LOADER_IMAGE"; do
 	[ -f "$f" ] || missing="$missing $f"
 done
+[ -f "$K/out/ipsw/v57/26/kernelcache.release.v57.macho" ] || [ -f "$K/out/ipsw/v57/26/kernelcache.macho" ] || \
+	missing="$missing $K/out/ipsw/v57/26/kernelcache.release.v57.macho"
 [ -z "$missing" ] || { echo "build-all.sh: missing inputs (docs/development.md §3, §4):$missing" >&2; exit 1; }
 
 phase ios

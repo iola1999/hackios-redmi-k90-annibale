@@ -21,7 +21,7 @@ MEDIA_INPUTS = [*MEDIA_SOURCES, "userland/src/annibale_boot_args.h", "userland/s
                 "userland/src/inject/vcphevc_register.inc", *["userland/src/services/" + name for name in (
                     "annibale_camera.h", "camera_device_focus.inc", "camera_device_native.inc", "camera_device_orient.inc",
                     "camera_device_stream.inc", "camera_device_worker.inc", "camera_formats_ios26.inc", "camera_pdaf.inc",
-                    "camera_pool_policy.h", "camera_isp.h", "camera_isp_demosaic.inc", "camera_isp_tuning.inc",
+                    "camera_pool_policy.h", "camera_preview_pool.h", "camera_isp.h", "camera_isp_demosaic.inc", "camera_isp_tuning.inc",
                     "camera_isp_video.inc")]]
 FLAGS = ["-Os", "-Wall", "-Wextra", "-Werror", "-Wno-four-char-constants", "-framework", "CoreFoundation",
          "-framework", "CoreMedia", "-framework", "CoreVideo", "-framework", "VideoToolbox", "-framework", "IOSurface",

@@ -57,7 +57,15 @@ IPSW_SOURCE = {"url": "https://updates.cdn-apple.com/2026SummerFCS/c2f9fa07-0acc
                       "iPhone18,3_26.6.2_23G90_Restore.ipsw",
                "zip_bytes": 11481186987,
                "members": {"os": "094-96558-090.dmg.aea", "systemos": "094-95851-092.dmg.aea",
-                           "appos": "094-96441-094.dmg"}}
+                           "appos": "094-96441-094.dmg", "kernelcache": "kernelcache.release.v57"}}
+USB_BIND = "hackios-xnu-kernel/tools/usb-bind-23G90.json"
+USB_STAMP_MAGIC = b"ANNBUSB1"
+USB_RESERVED_SECTIONS = {
+    ("__TEXT", "__usb_ro"),
+    ("__TEXT_EXEC", "__usb_text"),
+    ("__DATA_CONST", "__usb_const"),
+    ("__DATA", "__usb_data"),
+}
 # the phone's own firmware: which of assemble.py's sources each file comes from
 VENDOR_FIRMWARE = {"gen80000_zap.mbn": "zap", "vpu35_4v.mbn": "iris",
                    "amss20.bin": "modem", "regdb.bin": "modem", "bd_p11.elf": "modem", "phy_ucode20.elf": "modem",
@@ -98,6 +106,7 @@ BUNDLED_TOOLS = ["tools/release/assemble.py", "tools/release/localfiles.py",
                  "hackios-xnu-kernel/tools/camsensor.py", "hackios-xnu-kernel/tools/camsensor_profile.py",
                  "hackios-xnu-kernel/tools/camsensor_v5.py", "hackios-xnu-kernel/tools/camtuning.py",
                  "hackios-xnu-kernel/tools/userdata-dual-carve.py",
+                 "hackios-xnu-kernel/tools/usb_inject.py", "hackios-xnu-kernel/tools/usb_macho.py", USB_BIND,
                  "hackios-xnu-userland/tools/apfs/mkapfs.py", "hackios-xnu-userland/ios26/full-system.py",
                  *(script for script, _ in localfiles.PATCHERS.values()),
                  "hackios-xnu-kernel/prebuilt/avb/avbtool.py",
@@ -364,6 +373,49 @@ def verify_bundled_ipa(ipa_path, app_name):
         raise SystemExit(f"{ipa_path}: unreadable bundled IPA: {exc}") from exc
 
 
+def find_kernelcache(ipsw_dir):
+    """Locate the decompressed 23G90 Mach-O kernelcache in the local IPSW directory."""
+    for name in ("kernelcache.release.v57.macho", "kernelcache.macho"):
+        path = Path(ipsw_dir) / name
+        if path.is_file():
+            return path
+    return Path(ipsw_dir) / "kernelcache.release.v57.macho"
+
+
+def verify_kernel_uninjected(kernel_path):
+    """Refuse any kernel carrying injected Apple USB kexts or an ANNBUSB1 stamp."""
+    data = Path(kernel_path).read_bytes()
+    if USB_STAMP_MAGIC in data:
+        raise SystemExit(f"{kernel_path}: contains injected USB stamp (ANNBUSB1); pass an uninjected kernel")
+    if len(data) < 32 or data[:4] != b"\xcf\xfa\xed\xfe":
+        return
+    ncmds, sizeofcmds = struct.unpack_from("<2I", data, 16)
+    if 32 + sizeofcmds > len(data):
+        return
+    off = 32
+    for _ in range(ncmds):
+        if off + 8 > 32 + sizeofcmds:
+            break
+        cmd, cmdsize = struct.unpack_from("<2I", data, off)
+        if cmdsize < 8 or off + cmdsize > 32 + sizeofcmds:
+            break
+        if cmd == 0x19 and cmdsize >= 72:  # LC_SEGMENT_64
+            nsects = struct.unpack_from("<I", data, off + 64)[0]
+            for i in range(nsects):
+                so = off + 72 + i * 80
+                if so + 80 > off + cmdsize:
+                    break
+                sect = data[so:so + 16].split(b"\0", 1)[0].decode("ascii", "ignore")
+                seg = data[so + 16:so + 32].split(b"\0", 1)[0].decode("ascii", "ignore")
+                if (seg, sect) in USB_RESERVED_SECTIONS:
+                    sz, foff = struct.unpack_from("<QI", data, so + 40)
+                    if foff + sz <= len(data) and data[foff:foff + sz].strip(b"\x00"):
+                        raise SystemExit(
+                            f"{kernel_path}: reserved section {seg},{sect} is non-zero; pass an uninjected kernel"
+                        )
+        off += cmdsize
+
+
 def verify_release_root(root):
     """Refuse test-only files, invalid bundled app icons, or an oversized etc/inject.conf in a release root."""
     if (root / "lib/libannibale-ax.dylib").exists():
@@ -456,6 +508,7 @@ def verify_app_pack(packed, source_root, flashboot=None):
         "package_control_sha256": source_root / "tools/k90auto/package_control.py",
         "settingsd_sha256": packed / "root/bin" / package_control.DAEMON_TARGET,
         "bootstrap_sha256": packed / "root/bin" / package_control.IMPORTER,
+        "tweaks_dylib_sha256": packed / "root" / package_control.TWEAKS_PATH.lstrip("/"),
         "control_ipa_sha256": control_ipa,
     }
     if (any(key in record or path.is_file() for key, path in control_files.items()) or
@@ -473,6 +526,16 @@ def verify_app_pack(packed, source_root, flashboot=None):
                         raise SystemExit(f"{control_ipa}: bundled {name} differs from {rel}; {rebuild}")
         except (KeyError, OSError, zipfile.BadZipFile) as exc:
             raise SystemExit(f"{control_ipa}: cannot read bundled resources: {exc}; {rebuild}") from exc
+    jpegd_bin = packed / "root/bin" / package_video.JPEGD_TARGET
+    if ("jpegd_sha256" in record or jpegd_bin.is_file() or
+            any(rel in record["sources"] or (userland / rel).is_file() for rel in package_video.JPEGD_INPUTS)):
+        require(jpegd_bin, record, "jpegd_sha256")
+        for rel in package_video.JPEGD_INPUTS:
+            require(userland / rel, record["sources"], rel)
+        k_jpeg_hdr = source_root / "hackios-xnu-kernel" / package_video.JPEG_KERNEL_HEADER
+        require(k_jpeg_hdr, record["sources"], package_video.JPEG_KERNEL_HEADER)
+        if k_jpeg_hdr.read_bytes() != (userland / package_video.JPEG_USER_HEADER).read_bytes():
+            raise SystemExit(f"{k_jpeg_hdr}: kernel and userland annibale_jpeg.h differ; {rebuild}")
     if (packed / "root/lib/libBKDM1.dylib").is_file():
         for rel in ("userland/src/services/bkdm1_mesa.m", "userland/src/apps/fptool.c"):
             require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
@@ -486,9 +549,29 @@ def verify_app_pack(packed, source_root, flashboot=None):
         for name in jetsam_files:
             if not (packed / "root/LaunchDaemons" / name).is_file():
                 raise SystemExit(f"{packed / 'root/LaunchDaemons' / name}: listed in jetsam_properties but missing; {rebuild}")
+        require(source_root / "tools/k90auto/package_jetsam.py", record, "package_jetsam_sha256")
     for rel in ("userland/compile_targets.py", "userland/src/apps/annsh.c", "userland/src/services/input26_service.c",
                 "userland/src/services/input26_service.entitlements"):
         require(source_root / "hackios-xnu-userland" / rel, record["sources"], rel)
+    input26_extra = (
+        "userland/src/services/input26_ext_hid.c",
+        "userland/src/services/input26_ext_hid.h",
+        "userland/src/services/annibale_ext_hid.h",
+        "userland/src/services/annibale_ext_hid_ios.h",
+        "userland/src/services/input26_pedometer.inc",
+    )
+    if any(rel in record["sources"] or (userland / rel).is_file() for rel in input26_extra):
+        for rel in input26_extra:
+            require(userland / rel, record["sources"], rel)
+    audio_inputs = (
+        "userland/src/services/audio_plugin.c",
+        "userland/src/services/audio_plugin_actuator.inc",
+        "userland/src/services/audio_plugin_controls.inc",
+    )
+    if ((packed / "root/lib/AnnibaleAudio.driver/AnnibaleAudio").is_file() or
+            any(rel in record["sources"] or (userland / rel).is_file() for rel in audio_inputs)):
+        for rel in audio_inputs:
+            require(userland / rel, record["sources"], rel)
     if record.get("mescal"):
         require(packed / "root/lib/libannibale-mescal.dylib", record, "mescal_dylib_sha256")
         expected_sapd = record.get("sapd_sha256")
@@ -513,6 +596,8 @@ def private(bundle):
     """Refuse a bundle with an ssh key (userland/build.sh without SHARE=1), Apple binaries, or this machine's home path."""
     home = str(Path.home()).encode()
     verify_release_root(bundle / "root")
+    if (bundle / "payload/kernel.bin").is_file():
+        verify_kernel_uninjected(bundle / "payload/kernel.bin")
     for rel, (kind, _) in PATCHED_BINARIES.items():
         if (bundle / "root" / rel).exists():
             raise SystemExit(f"{bundle / 'root' / rel}: patched Apple binary must come from a {kind} recipe")
@@ -554,12 +639,19 @@ def main():
     commits = sources(args.allow_dirty)
     root, root_image = PACKED / "root", PACKED / "root.apfs"
     flashboot, loader_efi = REPO / "hackios-xnu-userland/userland/flashboot.apfs", K / "xnuloader/loader-phone.efi"
+    kernelcache, usb_bind_path = find_kernelcache(IPSW), REPO / USB_BIND
     android = [K / "tools/android" / n for n in ANDROID_TOOLS]
     apfs_tools = [REPO / "out/apfs-tool" / n for n in APFS_TOOLS]
-    for path in [root_image, args.kernel, args.loader_image, flashboot, loader_efi, IOS / "rootfs.slt", *android,
-                 *apfs_tools]:
+    for path in [root_image, args.kernel, args.loader_image, flashboot, loader_efi, kernelcache, usb_bind_path,
+                 IOS / "rootfs.slt", *android, *apfs_tools]:
         if not path.is_file():
             raise SystemExit(f"{path}: missing; build it first (docs/development.md)")
+    verify_kernel_uninjected(args.kernel)
+    usb_bind_doc = json.loads(usb_bind_path.read_text())
+    kc_bytes = int(usb_bind_doc["kc_bytes"])
+    kc_sha = str(usb_bind_doc["kc_sha256"])
+    if kernelcache.stat().st_size != kc_bytes or digest(kernelcache) != kc_sha:
+        raise SystemExit(f"{kernelcache}: does not match {USB_BIND} (expected {kc_bytes} bytes, sha256 {kc_sha})")
     shown = loader_version(loader_efi)
     if shown != args.version:
         raise SystemExit(f"{loader_efi} shows loader version {shown}, not {args.version}: build it with "
@@ -610,8 +702,11 @@ def main():
         shell = bundle / "payload/loader-shell.img"
         run([sys.executable, K / "tools/reseal-loader-img.py", args.loader_image, minimal, "-o", shell],
             stdout=subprocess.DEVNULL)
-        boot = boot_image(work, args.kernel, root_image, flashboot, shell, "boot")
-        reference = boot_image(work, args.kernel, root_image, flashboot, args.loader_image, "reference")
+        boot_kernel = work / "kernel-usb.bin"
+        run([sys.executable, K / "tools/usb_inject.py", "inject", "--kc", kernelcache, "--bind", usb_bind_path,
+             "--kernel", args.kernel, "-o", boot_kernel], stdout=subprocess.DEVNULL)
+        boot = boot_image(work, boot_kernel, root_image, flashboot, shell, "boot")
+        reference = boot_image(work, boot_kernel, root_image, flashboot, args.loader_image, "reference")
         if digest(boot) != digest(reference):
             raise SystemExit("a boot image sealed in the loader shell differs from one sealed in --loader-image")
         if args.expect_boot and digest(boot) != digest(args.expect_boot):
@@ -648,7 +743,9 @@ def main():
         "commits": commits,
         "ios": {"version": system["ProductVersion"], "build": system["ProductBuildVersion"], "device": "iPhone18,3",
                 "ipsw": IPSW_SOURCE,
-                "dmg_bytes": {n: (IPSW / f"{n}.dmg").stat().st_size for n in ("os", "systemos", "appos")}},
+                "dmg_bytes": {n: (IPSW / f"{n}.dmg").stat().st_size for n in ("os", "systemos", "appos")},
+                "kernelcache_bytes": kc_bytes, "kernelcache_sha256": kc_sha},
+        "usb_bind": USB_BIND,
         "volume": volume,
         "requires_factory_wifi_mac": True,
         "root": {"entries": [list(e) for e in entries]},

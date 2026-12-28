@@ -211,6 +211,9 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             annsh = fixture(packed / "root/bin/annsh", b"annsh")
             settingsd = fixture(packed / "root/bin/annibale-settingsd", b"settingsd")
             importer = fixture(packed / "root/bin/annibale-bootstrap", b"importer")
+            tweaks = fixture(packed / "root/lib/libannibale-tweaks.dylib", b"tweaks")
+            jpegd = fixture(packed / "root/bin/annibale-jpegd", b"jpegd")
+            audio = fixture(packed / "root/lib/AnnibaleAudio.driver/AnnibaleAudio", b"audio")
             media = fixture(packed / "root/lib/libannibale-media.dylib", b"camera and ISP")
             vt = fixture(packed / "root/lib/libannibale-vt.dylib", b"VideoToolbox")
             control_ipa = packed / "root/share/AnnibaleControl.ipa"
@@ -221,15 +224,34 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             package = fixture(checkout / "tools/k90auto/package.py", b"package")
             video = fixture(checkout / "tools/k90auto/package_video.py", b"video")
             control = fixture(checkout / "tools/k90auto/package_control.py", b"control package builder")
+            jetsam_py = fixture(checkout / "tools/k90auto/package_jetsam.py", b"jetsam staging script")
+            input26_extra = (
+                "userland/src/services/input26_ext_hid.c",
+                "userland/src/services/input26_ext_hid.h",
+                "userland/src/services/annibale_ext_hid.h",
+                "userland/src/services/annibale_ext_hid_ios.h",
+                "userland/src/services/input26_pedometer.inc",
+            )
+            audio_inputs = (
+                "userland/src/services/audio_plugin.c",
+                "userland/src/services/audio_plugin_actuator.inc",
+                "userland/src/services/audio_plugin_controls.inc",
+            )
             rels = ("userland/src/inject/inject_app.c", "userland/src/inject/inject_app_network.inc",
                     "userland/compile_targets.py", "userland/src/apps/annsh.c",
                     "userland/src/services/input26_service.c", "userland/src/services/input26_service.entitlements",
+                    *input26_extra, *audio_inputs,
                     *BR.package_control.SOURCES, *BR.package_video.MEDIA_INPUTS,
-                    *BR.package_video.CODEC_INPUTS,
+                    *BR.package_video.CODEC_INPUTS, *BR.package_video.JPEGD_INPUTS,
                     "userland/src/services/bkdm1_mesa.m", "userland/src/apps/fptool.c")
             sources = {rel: fixture(checkout / "hackios-xnu-userland" / rel, rel.encode()) for rel in rels}
             iris = BR.package_video.IRIS_HEADER
             sources[iris] = fixture(checkout / "hackios-xnu-kernel" / iris, b"Iris ABI")
+            jpeg_k_hdr = BR.package_video.JPEG_KERNEL_HEADER
+            sources[jpeg_k_hdr] = fixture(
+                checkout / "hackios-xnu-kernel" / jpeg_k_hdr,
+                sources[BR.package_video.JPEG_USER_HEADER].read_bytes(),
+            )
 
             def write_ipa(omit=None, stale=None):
                 with zipfile.ZipFile(control_ipa, "w") as archive:
@@ -247,7 +269,10 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
                 "annsh_sha256": BR.digest(annsh),
                 "settingsd_sha256": BR.digest(settingsd),
                 "package_control_sha256": BR.digest(control),
+                "package_jetsam_sha256": BR.digest(jetsam_py),
                 "bootstrap_sha256": BR.digest(importer),
+                "tweaks_dylib_sha256": BR.digest(tweaks),
+                "jpegd_sha256": BR.digest(jpegd),
                 "media_dylib_sha256": BR.digest(media),
                 "vt_dylib_sha256": BR.digest(vt),
                 "h264h7_sha256": BR.digest(h264h7),
@@ -264,13 +289,24 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             # Stale artifacts or sources for Wave 3/5 components must fail verification.
             for target_path, pattern in (
                 (control, "package_control.py"),
+                (jetsam_py, "package_jetsam.py"),
                 (settingsd, "annibale-settingsd"),
                 (control_ipa, "AnnibaleControl.ipa"),
                 (importer, "annibale-bootstrap"),
+                (tweaks, "libannibale-tweaks.dylib"),
+                (jpegd, "annibale-jpegd"),
                 (media, "libannibale-media.dylib"),
                 (vt, "libannibale-vt.dylib"),
                 (h264h7, "H264H7.videoencoder"),
                 (sources[iris], "annibale_iris.h"),
+                (sources[jpeg_k_hdr], "annibale_jpeg.h"),
+                (sources["userland/src/services/annibale_jpegd.c"], "annibale_jpegd.c"),
+                (sources["userland/src/services/camera_preview_pool.h"], "camera_preview_pool.h"),
+                (sources["userland/src/inject/annibale_tweak_filter.h"], "annibale_tweak_filter.h"),
+                (sources["userland/src/apps/annibale_exec_inject.h"], "annibale_exec_inject.h"),
+                (sources["userland/src/services/input26_ext_hid.c"], "input26_ext_hid.c"),
+                (sources["userland/src/services/input26_pedometer.inc"], "input26_pedometer.inc"),
+                (sources["userland/src/services/audio_plugin_controls.inc"], "audio_plugin_controls.inc"),
                 (sources["userland/src/inject/videotoolbox_iris_codec.inc"], "videotoolbox_iris_codec.inc"),
                 (sources["userland/src/inject/videotoolbox_replaykit.mm"], "videotoolbox_replaykit.mm"),
                 (sources["userland/src/services/camera_isp_video.inc"], "camera_isp_video.inc"),
@@ -289,13 +325,25 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
                     BR.verify_app_pack(packed, checkout)
                 target_path.write_bytes(orig)
 
-            for omit in ("package_control_sha256", "settingsd_sha256", "control_ipa_sha256", "bootstrap_sha256",
-                         "media_dylib_sha256", "vt_dylib_sha256", "h264h7_sha256"):
+            for omit in ("package_control_sha256", "package_jetsam_sha256", "settingsd_sha256", "control_ipa_sha256",
+                         "bootstrap_sha256", "tweaks_dylib_sha256", "jpegd_sha256", "media_dylib_sha256",
+                         "vt_dylib_sha256", "h264h7_sha256"):
                 doc = dict(base_doc)
                 doc.pop(omit)
                 manifest.write_text(json.dumps(doc))
                 with self.assertRaisesRegex(SystemExit, omit):
                     BR.verify_app_pack(packed, checkout)
+            # Diverged kernel and userland annibale_jpeg.h must fail even if both hashes match manifest.
+            orig_k_jpeg = sources[jpeg_k_hdr].read_bytes()
+            sources[jpeg_k_hdr].write_bytes(orig_k_jpeg + b"\n/* diverged */\n")
+            diverged_doc = dict(base_doc)
+            diverged_doc["sources"] = dict(base_doc["sources"])
+            diverged_doc["sources"][jpeg_k_hdr] = BR.digest(sources[jpeg_k_hdr])
+            manifest.write_text(json.dumps(diverged_doc))
+            with self.assertRaisesRegex(SystemExit, "kernel and userland annibale_jpeg.h differ"):
+                BR.verify_app_pack(packed, checkout)
+            sources[jpeg_k_hdr].write_bytes(orig_k_jpeg)
+            manifest.write_text(json.dumps(base_doc))
             # A freshly hashed archive can still contain stale resources or omit the license.
             for name in ("packages.json", "NOTICE.txt"):
                 for fault in ("omit", "stale"):
@@ -312,7 +360,7 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
             jetsam.unlink()
             with self.assertRaisesRegex(SystemExit, "jetsamproperties.V57.plist"):
                 BR.verify_app_pack(packed, checkout)
-            self.assertTrue(h264h7.is_file() and bkdm1.is_file())
+            self.assertTrue(h264h7.is_file() and bkdm1.is_file() and audio.is_file())
 
     def test_app_pack_verifies_flashboot_sapd_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -427,11 +475,59 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
                 BR.verify_release_root(root)
 
     def test_usb_inject_gate_matches_ipsw_members(self):
-        if "kernelcache" in BR.IPSW_SOURCE["members"]:
-            self.assertIn("hackios-xnu-kernel/tools/usb_inject.py", BR.BUNDLED_TOOLS)
-            self.assertIn("hackios-xnu-kernel/tools/usb_macho.py", BR.BUNDLED_TOOLS)
-        else:
-            self.assertNotIn("hackios-xnu-kernel/tools/usb_inject.py", BR.BUNDLED_TOOLS)
+        self.assertEqual(BR.IPSW_SOURCE["members"].get("kernelcache"), "kernelcache.release.v57")
+        self.assertIn("hackios-xnu-kernel/tools/usb_inject.py", BR.BUNDLED_TOOLS)
+        self.assertIn("hackios-xnu-kernel/tools/usb_macho.py", BR.BUNDLED_TOOLS)
+        self.assertIn(BR.USB_BIND, BR.BUNDLED_TOOLS)
+        bind = json.loads((BR.REPO / BR.USB_BIND).read_text())
+        self.assertGreater(int(bind["kc_bytes"]), 0)
+        self.assertRegex(str(bind["kc_sha256"]), r"^[0-9a-f]{64}$")
+
+    def test_verify_kernel_uninjected_refuses_stamp_and_nonzero_usb_sections(self):
+        def make_macho(ro_body, text_body):
+            seg_size = 72 + 2 * 80
+            body_off = 32 + seg_size
+            ro_off = body_off
+            text_off = ro_off + len(ro_body)
+            sect_ro = struct.pack(
+                "<16s16sQQIIIIIIII",
+                b"__usb_ro", b"__TEXT", 0xFFFFFE0007004000, len(ro_body), ro_off, 14, 0, 0, 0, 0, 0, 0,
+            )
+            sect_text = struct.pack(
+                "<16s16sQQIIIIIIII",
+                b"__usb_text", b"__TEXT_EXEC", 0xFFFFFE0007020000, len(text_body), text_off, 14, 0, 0, 0, 0, 0, 0,
+            )
+            seg_cmd = struct.pack(
+                "<II16sQQQQIIII",
+                0x19, seg_size, b"__TEXT", 0xFFFFFE0007000000, len(ro_body) + len(text_body),
+                ro_off, len(ro_body) + len(text_body), 5, 5, 2, 0,
+            )
+            hdr = struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 2, 1, seg_size, 0, 0)
+            return hdr + seg_cmd + sect_ro + sect_text + ro_body + text_body
+
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp)
+            (bundle / "root").mkdir()
+            (bundle / "payload").mkdir()
+            kern = bundle / "payload/kernel.bin"
+
+            kern.write_bytes(make_macho(b"\x00" * 64, b"\x00" * 64))
+            BR.verify_kernel_uninjected(kern)
+            BR.private(bundle)
+
+            # Stamped kernel must be refused directly and by private().
+            kern.write_bytes(make_macho(b"ANNBUSB1" + b"\x00" * 56, b"\x00" * 64))
+            with self.assertRaisesRegex(SystemExit, "ANNBUSB1"):
+                BR.verify_kernel_uninjected(kern)
+            with self.assertRaisesRegex(SystemExit, "ANNBUSB1"):
+                BR.private(bundle)
+
+            # Non-zero reserved __usb_text must be refused even without ANNBUSB1 magic.
+            kern.write_bytes(make_macho(b"\x00" * 64, b"\x1f\x20\x03\xd5" + b"\x00" * 60))
+            with self.assertRaisesRegex(SystemExit, "__TEXT_EXEC,__usb_text"):
+                BR.verify_kernel_uninjected(kern)
+            with self.assertRaisesRegex(SystemExit, "__TEXT_EXEC,__usb_text"):
+                BR.private(bundle)
 
     def test_verify_release_root_strips_ax_and_keeps_statusbar(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -462,7 +558,11 @@ class BuildReleaseProvenanceTest(unittest.TestCase):
         spec.loader.exec_module(mk)
         header = mk.BOOT_DEFAULTS_HEADER.relative_to(BR.REPO.resolve()).as_posix()
         self.assertIn(header, BR.BUNDLED_TOOLS)
+        self.assertIn("hackios-xnu-kernel/xnuloader/loader-phone.efi", BR.BUNDLED_TOOLS)
         for rel in BR.BUNDLED_TOOLS:
+            # loader-phone.efi is a gitignored build product checked at release time by build-release.py main().
+            if rel == "hackios-xnu-kernel/xnuloader/loader-phone.efi":
+                continue
             self.assertTrue((BR.REPO / rel).exists(), f"bundled file missing: {rel}")
 
     def test_patched_programs_have_bundled_tools_and_are_refused_in_bundle_root(self):

@@ -33,6 +33,8 @@ SOURCES = [
     "userland/src/apps/annibale_settingsd_ext.inc",
     "userland/src/apps/annibale_settingsd_packages.inc",
     "userland/src/apps/annibale_settingsd.c",
+    "userland/src/apps/annibale_exec_inject.h",
+    "userland/src/inject/annibale_tweak_filter.h",
     "userland/src/inject/inject_tweaks.c",
     "userland/src/apps/annibale_fod_render.h",
     "userland/src/apps/annibale_usbc_parse.h",
