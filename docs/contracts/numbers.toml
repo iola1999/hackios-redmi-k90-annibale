@@ -200,6 +200,7 @@ apfs_wstats = { type = "PROC", source = "xnu/files/bsd/miscfs/apfs/apfs_vfsops_w
 
 [sysctls.kern_annibale]
 adreno8_governor = { type = "INT", source = "xnu/files/bsd/dev/adreno8/adreno8.c" }
+aks_v2_status = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniAKSV2Glue.h" }
 aks_wrap_stats = { type = "PROC", source = "xnu/files/iokit/Kernel/MiniAppleKeyStore.cpp" }
 als_cct = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_sensors.c" }
 als_lux = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_sensors.c" }

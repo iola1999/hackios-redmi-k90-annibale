@@ -150,7 +150,7 @@ fastboot -s "$ANDROID_SERIAL" reboot
 - 隔空投送：默认开启。打开 Wi-Fi 和蓝牙，从照片的分享菜单选择「隔空投送」。若对方看不到手机，可在控制中心临时选择「所有人（10 分钟）」。收到的图片可在「照片 → 图库」中查看。
 - 屏幕镜像：手机和 Mac 接入同一局域网后，在 Mac 的「系统设置 → 通用 → 隔空投送与连续互通」中打开「隔空播放接收器」。若两端使用不同的 Apple 账户，可在可信网络中[允许同一网络中的用户连接](https://support.apple.com/zh-cn/guide/mac-help/mchl6a407f99/mac)。打开手机「控制中心 → 屏幕镜像」，选择 Mac，在 Mac 上接受请求。结束时在手机的同一面板点「停止镜像」。
 - 蜂窝：插入实体 SIM 卡后支持 5G SA／LTE 移动数据、VoNR 双向通话与短信收发。
-- [K90 控制](k90-control.md)随固件自动安装和更新，同一版本内手动卸载后不会强制重装。「电源」「性能」「性能悬浮窗」分别管理充电、运行性能与屏上信息。新配置的指纹样式默认使用白色玻璃环。无根环境和插件默认关闭，账户服务的适用范围见[使用指南](k90-control.md#4-apple-账户和-iauth)。
+- [K90 控制](k90-control.md)随固件自动安装和更新，同一版本内手动卸载后不会强制重装。「电源」「性能」「性能悬浮窗」分别管理充电、运行性能与屏上信息，并内置本地 IPA 预检、可选的原生 USB 设备模式开关（默认保持 Fastboot 调试）及单次安全启动入口。新配置的指纹样式默认使用白色液态玻璃。无根环境和插件默认关闭，账户服务的适用范围见[使用指南](k90-control.md#4-apple-账户和-iauth)。
 - 安装应用：用 Safari 下载已解密的 `.ipa`／`.tipa`，文件保存在「文件」App 的「我的 iPhone > 下载」。打开主屏的「TrollStore」，点击右上角 `+` 并选择「Install IPA File」，通过文件选择器安装；也可在「文件」App 的共享菜单中用 TrollStore 打开，或通过 URL Scheme 安装。
 - 应用管理：「TrollStore」的「Apps」列表可打开或彻底卸载应用，可调试应用还提供「Open with JIT」。已安装应用跨正常重启保留，命令行安装与管理见[k90auto 说明](../tools/k90auto/README.md#7-payload-打包)。
 - 图标缓存：在「TrollStore」的「Settings」中选择「Rebuild Icon Cache」重建。
@@ -176,7 +176,7 @@ Android 系统更新对双系统的影响分三种情况。
 
 ## 14. 已知问题
 
-- 锁屏密码与屏下指纹仅保护系统界面。K90 没有 Apple SEP，iOS 数据卷未启用原生文件数据保护，请勿依靠锁屏密码或指纹防止离线读取。[验证范围](analysis/2026-12-19-s33-passcode-ratchet.md)
+- 钥匙串类密钥已启用本机硬件绑定加密，但 K90 没有 Apple SEP，iOS 数据卷未启用原生逐文件数据保护，照片与普通应用文件仍可从数据分区离线读取。[保护范围](plan/2026-12-25-keychain-class-key-design.md)
 - 熄屏时五指退出手势无效，先点亮屏幕再操作。
 - 只在一台 256 GB 测试机上完成完整验证；其他容量或屏幕批次的机器切分区前先按第 7 步用 `loader-shell.img` 检查显示。
 - 当前开放问题见 [GitHub Issues](https://github.com/iola1999/hackios-redmi-k90-annibale/issues)，功能完成情况见 [README](../README.md)，排查方法见[排查与协作手册](plan/debugging-and-collaboration.md)。
