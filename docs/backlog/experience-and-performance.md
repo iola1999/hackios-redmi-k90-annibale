@@ -23,6 +23,9 @@
 | [G52](graphics.md#3-已解决归档) | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 顶层 `c0b5d8b` 将 `PosterBoard` 迁至 `LaunchAngels` 消除重复黑色视图，合入 `0ab1744a`/`58e9c59`/`2461816` 视图别名与单面深度／模板掩码；Wave 15 `metal-contracts-probe` 8/8 通过，Wave 21 K90 锁屏编辑器全彩渲染正常（108/120 FPS、零 GPU 故障），GH `#71` 已关闭 | 已归档 |
 | [G53](graphics.md#3-已解决归档) | [#76](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/76) 半屏视频遮挡评论标题。两层 BGRA 组合已在 K90 展开、滚动、收起评论复验 | 已归档 |
 | [G54](graphics.md#1-渲染与资源契约) | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) 内核 `df79f460` 修复 QSEED3 S5.15 初相与右侧 `SPLIT_ORDER`，Wave 14 K90 直扫确认 `init=0/0`、`op=80000000/80000010`，待实体屏斜线复核 | 待验收 |
+| [G55](graphics.md#2-显示完成与性能) | 双 BGRA 硬件合成已验证图层更新和锁存，待实拍缩放边缘及核对静态功耗 | 待验收 |
+| [G56](graphics.md#2-显示完成与性能) | 桌面空闲时相机服务反复建管线，转入非活跃状态时内存占用超限 | 待定因 |
+| [G57](graphics.md#2-显示完成与性能) | 首次建管线与预热。待核对跨开机回放及控制中心长帧 | 待验收 |
 | [G42](graphics.md#3-已解决归档) | 从桌面打开设置或 PiliPlus 后画面变白、上滑手势时变暗：已关闭 EDR 余量修复，`reuse-edroff` 轮桌面与应用帧亮度一致；恢复 EDR 的逐帧同步亮度契约见 P19 | 已归档 |
 | [G40](graphics.md#3-已解决归档) | PiliPlus 播放入口 ES3 context 失败与 media_kit 强解包闪退已修复；`g40p6` 播放、音频计数、暂停恢复和退出通过，无新增 `Runner` 崩溃 | 已归档 |
 | [G39](graphics.md#3-已解决归档) | [PiliPlus 文字与图标空白](../analysis/2026-12-14-rca-g39-impeller-binning.md)已在默认硬件分箱下修复。 | 已归档 |

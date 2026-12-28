@@ -21,6 +21,20 @@
 
 ## 2. v0.3.x
 
+### 待发布
+
+| 版本号 | 更新日期 | 发布说明 |
+|---|---|---|
+| 待填写 | 待填写 | [下一版草稿](docs/plan/release-next.md) |
+
+#### 图形与显示
+
+- 优化 10 位视频与界面的合成。半屏播放 30 fps 视频并滚动列表时，呈现耗时中位数从 30.121 ms 降至 26.755 ms，降低 11.2%。
+- 新增双 BGRA 图层硬件合成实验，默认关闭。开启后，自制半屏样例的列表滚动从 70.88 fps 提升到 119.80 fps，单拍占比从 30.70% 升至 99.83%。底图仍以约 30 fps 更新。
+- 视频缩放和管线预热的进一步优化仍在验证。六组同进程对照中，合成函数耗时中位数降低 17.35%。缓存清理移至后台后，同一条管线的首次构建从 13.25 秒缩短到 63.16 毫秒。两项结果只描述对应的局部测试。
+
+以上为一台 K90 在 120 Hz、关闭基带时的[分项实测](docs/analysis/2026-12-27-idroid-reference-review.md#10-k90-真机对照2026-12-28)。桌面翻页两轮均约 119.4 fps。控制中心首次展开仍有长帧，双层硬件合成还需核对实体屏显示效果。
+
 ### [v0.3.9](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.9)（2026-12-28）
 
 [主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.8...v0.3.9) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.8...v0.3.9) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.8...v0.3.9)

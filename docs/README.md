@@ -7,7 +7,7 @@
 - [iDroid 参考项吸收计划与 120 Hz 流畅度专项（2026-12-27）](plan/2026-12-27-idroid-absorption-plan.md)：汇总 Wave 5 十二条参考项吸收主线（`I1`～`I12`）、120 Hz 桌面滑动掉帧专项（`P-PERF`）、验收门禁与明确排除项。
 - [P33 黑屏与复位、P13 来电复测交接（2026-12-26）](progress/2026-12-26-p33-p13-handoff.md)
 - [S35 与巨魔打开 IPA 交接（2026-12-26）](progress/2026-12-26-s35-ipa-handoff.md) 记录共享块的回退风险、离线验证结果和真机验收顺序。
-- [更新日志与升级说明](../CHANGELOG.md)：按版本查看改动、下载发布包，按已安装的版本选择升级步骤。
+- [下一版发布说明草稿](plan/release-next.md) · [更新日志与升级说明](../CHANGELOG.md)。待发布内容与已发布版本分开列出。
 - [接近传感器近态掩码与模式处理（2026-12-21）](progress/2026-12-21-sensors-proximity-mask.md)：`0x440` 在 passive HID 路径的 near/far 真机结果，模式变化与剩余验收。
 - [UniXNU 参考项吸收进展（2026-12-25）](progress/2026-12-25-unixnu-absorption.md)：图形、无线、相机、亮度、内核与基带共 11 项改动的实现状态、离线验证与真机验收步骤，均未上机。
 - [一加平板 2 Pro macOS 参考项吸收与验证进展（2026-12-25）](progress/2026-12-25-erhai-macos-absorption.md)：参考对照候选项的吸收、跳过与真机验证状态。
@@ -131,7 +131,7 @@
 - [G45：原神在 ir3 编译 `uclz` 时退出（2026-12-18）](analysis/2026-12-18-rca-g45-genshin-ir3-uclz.md)：五份崩溃报告、直接启动复现、`Unhandled ALU op: uclz`、`0037` 后端补丁与 varying/uniform 宿主回归。
 - [G46：原神进入 3D 场景后的残余渲染异常（2026-12-18）](analysis/2026-12-18-rca-g46-genshin-residual-rendering.md)：压缩纹理 usage、cube 渲染附件、Stencil8 创建与纹理 copy 格式四条待核契约。
 - [G47：原神兼容模式画面冻结（2026-12-18）](analysis/2026-12-18-rca-g47-genshin-compat-shadow.md)：颜色纹理比较采样的原生 texel 语义、command buffer 冻结因果链与运行时校验修复。
-- [桌面、资源库、通知栏与控制中心 120 Hz 实测基线（2026-12-09）](analysis/2026-12-09-ui-gestures-120hz-baseline.md)：含 12-16 v0.3.3 发布内核复测。
+- [K90 图形性能基准（2026-12-28）](analysis/2026-12-27-idroid-reference-review.md#10-k90-真机对照2026-12-28)区分常规手势、10 位半屏视频、双 BGRA 实验和管线预热。早期版本对照见[四场景手势基线与 v0.3.3 复测](analysis/2026-12-09-ui-gestures-120hz-baseline.md)。
 - [温控策略对齐与 Geekbench 7／120 Hz 手势实测（2026-12-15）](analysis/2026-12-15-thermal-policy-and-geekbench7.md)：CPU `90/82/95 °C` 与 GPU `90/85/95 °C` 对齐、开放 SCMI 4320／3532 MHz 上限、电池 42／45 °C 联动护栏，以及 `cpus=4`／`cpus=7` Geekbench 7 跑分与 `ui-fps.py` 四场景复测。
 
 相关轮次记录：
@@ -277,7 +277,7 @@
 - [一加平板 2 Pro macOS 移植（v0.6～v0.15.0）与 TurnipMetal 对 K90 iOS 26 的参考对照（2026-12-24）](analysis/2026-12-24-erhai-macos-reference.md)：分层评估 TurnipMetal 在 iOS 26 上的参考价值（Mesa `ir3` 补丁、内核 GPU 单一所有权与 512 GiB VA、`A830Governor`、`MTLCompilerService` 边界），并汇总蓝牙、Iris 视频、Wi-Fi／AWDL、ARM64 微架构、调度与 `s2idle` 休眠的可借鉴项及 12-25 吸收结果。
 - [UniXNU NativeMetal 核查与对 K90 的参考价值（2026-12-25）](analysis/2026-12-25-unixnu-nativemetal.md)：NativeMetal 的构成、支持范围、A830 与 iOS 26 移植现状和第三方实测，建议保留现有驱动并按项吸收；含 G49、G50 两处行为差异和 UniXNU 本地仓库的路径约定。
 - [UniXNU 近期更新与 K90 对照（2026-12-25）](analysis/2026-12-25-unixnu-changelog-review.md)：逐项核对 12 条更新日志，并补查 11-29～12-25 的显示、内核、多媒体、无线、基带与账号服务改动，列出已吸收项、立项与约束例外和仍待核查的候选。
-- [iDroid 参考对照与对 K90 的借鉴建议（2026-12-27）](analysis/2026-12-27-idroid-reference-review.md) 涵盖图形、原生框架、固件制备和测试。[12 月 28 日的 v0.13.0 对照](analysis/2026-12-27-idroid-reference-review.md#8-idroid-v0130-显示与渲染性能2026-12-28)核对 AHB 直出与硬件合成。[K90 离线实现](analysis/2026-12-27-idroid-reference-review.md#9-k90-离线实现与验收范围2026-12-28)记录双层显示、视频合成、GMEM、临时纹理和着色器复用的验证范围。
+- [iDroid 参考对照与对 K90 的借鉴建议（2026-12-27）](analysis/2026-12-27-idroid-reference-review.md) 涵盖图形、原生框架、固件制备和测试。[12 月 28 日的 v0.13.0 对照](analysis/2026-12-27-idroid-reference-review.md#8-idroid-v0130-显示与渲染性能2026-12-28)核对 AHB 直出与硬件合成。[离线实现](analysis/2026-12-27-idroid-reference-review.md#9-k90-离线实现与验收范围2026-12-28)与[八轮真机对照](analysis/2026-12-27-idroid-reference-review.md#10-k90-真机对照2026-12-28)记录视频合成、片上渲染、临时纹理和着色器复用的测量方法及结果。
 - [NX789J 零虚拟机 Apple 服务、APNs 与原厂运行环境对齐方案分析（2026-12-27）](analysis/2026-12-27-nx789j-zero-vm-apple-services-review.md)：拆解 `GIT-LINCC/nx789j-hakios-ios26`（`ddd2fa2`）机内 FairPlay 凭证自生成（`appleseum`）、端侧 arm64 `redwood_nacd`、零虚拟机独立 APNs 自动签发、`/dev/hakios_fp` 按页透明解密与 Wave 57 银行应用运行环境对齐的实现机制、许可与风险边界，并给出对 K90 的分层参考路径。
 
 ## 9. 跨主题问题与阶段交接
