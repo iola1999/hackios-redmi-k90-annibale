@@ -414,6 +414,26 @@ K90 的屏下指纹是高通超声波方案，采集、特征提取、比对与�
 - [Touch ID 打包配置](../../tools/k90auto/package_touchid.py)补全 `HEADERS` 中遗漏的 `userland/src/services/bkdm1_policy.h`，确保增量构建正确追踪策略头变更。
 - [内核宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-fp.py)新增空索引下 `-304/-307/-300` 放行、`-1/-308/-299` 拒绝以及非空索引下 `-304` 拒绝并保留原索引的 ASan+UBSan 用例。
 
+### 10.15 首次录入在采集前因连续内存不足失败
+
+2026-12-28，K90 在 [S39 本机认证回归](2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#64-未设置密码时仍出现密码输入框)的同一次开机中设置了密码。此时 `has_pin=1`，尚未录入指纹。机主点「添加指纹」后，设置在按压前提示「无法完成触控 ID 设置」。本轮内核为 `d1fdf6e6`，用户态为 `31f21d6`。
+
+设置在 22:04:52.511、22:04:54.921、22:05:07.318 和 22:05:36.013 成功创建录入操作。四次请求分别在 85、95、76、68 毫秒后由 `biometrickitd` 报告 `BKDM1: ENROLL_BEGIN failed errno=12 ta=0`，即 `ENOMEM`。设置随即收到 `0xc`，未进入采集。
+
+最后一次请求的内核日志显示，传感器上电后，`vm_page_find_contiguous(num=729,low=0)` 两次扫描均未找到所需连续页，随后出现 `work op=1` 和传感器断电记录。[录入初始化](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_fp.c#L229)首次打开 `fingerpr_ann` 时，[固件加载器](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_qtee_compat.inc#L261)按镜像长度[申请物理连续内存](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_qtee.c#L402)。镜像长 11,939,928 字节，按本轮 16 KiB 页对齐恰为 729 页。已装入的同名镜像在后续会话复用。
+
+原始记录见本地 `docs/analysis/local/2026-12-28-issue90/s39-fp-2206/` 的 `aks.json`、`failure.log` 第 4407～4414 行及 `enroll.ndjson`。两份旧 `bkdm1.log` 均未匹配本轮指纹服务进程，本次依据系统统一日志和内核日志判定。
+
+### 10.16 开机预留指纹固件内存
+
+启用指纹且设备节点创建成功后，[指纹驱动](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_fp.c#L1123)在开机阶段读取固件头，按分段镜像长度申请连续页。此时不启动传感器。首次录入或匹配时，[固件加载器](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_qtee_compat.inc#L275)重新核对镜像长度，将分段内容写入预留区。写入成功后才向 ShmBridge 注册，后续会话复用已装入的镜像。
+
+只有 `fingerpr_ann` 可以使用这块预留区。分段读取失败时保留内存以供重试。若页对齐后的镜像大小发生变化，先释放尚未注册的旧预留区，再按新尺寸分配。开机时预留失败会记录错误码，首次使用时仍可尝试分配。
+
+[宿主回归](../../hackios-xnu-kernel/tools/tests/test-annibale-fp.py)模拟开机后连续内存分配失败，验证预留区隔离、分段读取中断后的重试及重复加载。18 项专项测试成功。测试内核以 `d1fdf6e6` 为基线，沿用第 10.15 节的辅助盘、启动卷和启动参数。构建与测试记录见本地 `docs/analysis/local/2026-12-28-issue90/s39-fp-2206/` 下的 `xnu.log`、`fp-tests.log` 和 `kernel-12377-s39-fpres-local/manifest.json`。
+
+同日第二轮 `reuse-s39-fpres1` 在 K90 上从内存启动。开机时记录 `image=11939928 bytes=11943936 err=0`。进入设置并点「添加指纹」后，固件加载记录为 `reserved=1`，驱动随后报告 `enroll_begin`，设置显示等待按压页面。取消后传感器断电。第三轮中，机主完成首枚指纹录入，[应用预检](2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#68-录入指纹后的真机回归)确认指纹认证已可用。原始记录见同一批次 `reuse-s39-fpres1/run/` 下的 `s39fp-monitor.log` 和 `s39fp-start.png`。
+
 ## 11. 锁屏误触与熄屏按压唤醒
 
 2026-12-26，核对内核 `6e070a27`、用户态 `ea58f63a` 和 K90 原厂触控模块。第 12 批先验证锁屏触点分流，再验证熄屏唤醒。

@@ -129,7 +129,7 @@
 | [P23](platform.md) | 息屏整片睡眠平均 0.29 W，[#37](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/37) 已关闭；Wave 4 `29f6504e` 合入 DDR LDO 休眠（K90 验证 `ddr_sleep_mode=12`）与空闲唤醒收敛，Track I6 `32ac7bdc` 降低麦克风唤醒；余 Wi-Fi 下 DDR 休眠长测与后台唤醒继续收敛 | 待验收 |
 | [P4](platform.md) | 单台 K90 跨两轮地址、关联和路由已验；余两台同网对照 | 条件待办 |
 | [P6](platform.md) | 内核 `db28d4af`/`c5342adc` 补齐转储跳过超时、满环 IBS 解析、pin 唤醒竞态与 `mhi_pcie` 早退清理，用户态 `fe5d140` 将 `bluetool` 等待封顶 25 s（Wave 14 K90 零异常）；余真实转储恢复与长时 IBS 时序 | 待验收 |
-| [P15](platform.md) | 锁屏防误触、熄屏按压解锁与四款指纹样式（`4092f6e`）已通过真机复测；Wave 3 合入 `bkdm1` 目录重载／回滚（`3a2e900`）与 `MiniACM`／`MiniAKSRefKey` 生物认证 ACL（`5c932a39`）；余拔线深睡功耗、取消追加验证与应用内生物认证。[#87 锁屏匹配](../analysis/2026-12-25-touchid-feasibility.md#12-aks-v2-锁屏与指纹匹配回归)宿主回归成功，待实机核对重复锁屏和宽限期内首次匹配 | 待验收 |
+| [P15](platform.md) | [预留固件内存](../analysis/2026-12-25-touchid-feasibility.md#1016-开机预留指纹固件内存)后，取消录入可正常断电，机主已完成首枚指纹录入。锁屏防误触、熄屏按压解锁与四款指纹样式（`4092f6e`）已通过真机复测；Wave 3 合入 `bkdm1` 目录重载／回滚（`3a2e900`）与 `MiniACM`／`MiniAKSRefKey` 生物认证 ACL（`5c932a39`）；余拔线深睡功耗、取消追加验证与应用内生物认证。[#87 锁屏匹配](../analysis/2026-12-25-touchid-feasibility.md#12-aks-v2-锁屏与指纹匹配回归)宿主回归成功，待实机核对重复锁屏和宽限期内首次匹配 | 待验收 |
 | [P24](platform.md#3-已解决归档) | 自动锁定与空闲定时器；真机空闲熄屏及连续交互通过 | 已归档 |
 | [P21](platform.md#3-已解决归档) | Wi-Fi 主动关联成功，断开后约 6 秒自动重连 | 已归档 |
 | [P33](platform.md) | 亮屏黑屏与拔线复位：[#63](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/63) 已关闭，Wave 3 合入暗拍控制台合并（`5711ac76`）与 CTL 限流（`34c85ad7`），三次唤醒与 USB 休眠通过，余拔线 30 分钟长测与 `#62` 锁超时核对 | 待验收 |
@@ -142,13 +142,13 @@
 
 | 编号 | 问题 | 状态 |
 | --- | --- | --- |
-| [S39](system.md#1-当前批次) | [#90](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90) 第三方 VPN 新建配置失败，旧配置仍可连接。已修正[本机认证的返回格式](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#6-s39-第三方-vpn-新建配置时的本机认证)，待真机复测新建、取消与重建 | 🔍 未验证/待确认 |
+| [S39](system.md#1-当前批次) | [#90](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90) 第三方 VPN 新建配置失败。仅设密码时，[测试应用](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#67-补齐容量统计后的真机回归)已通过新建、删除重建和本机隧道启停。已录指纹时通过密码确认保存，取消后列表不变。未设密码时仍误弹密码框，反馈应用待验 | 🔍 未验证/待确认 |
 | [S38](../analysis/annibale-uefi-build.md#7-poco-f8-pro-的启动镜像与槽位识别2026-12-28) | [#80](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/80#issuecomment-8131756529) 全球版 POCO F8 Pro 临时引导黑屏，手工重封 v3 后无法从菜单切回 Android。三种格式的宿主合成、识别和拒写检查成功，待验 POCO 临时引导、驻留双向切换和 K90 v1 回归 | 待验收 |
 | [S32](system.md#3-已解决归档) | [#16](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/16) 还原所有设置后进度条停滞：FrontBoard 重启路径、`com.apple.seld` 屏蔽与还原后引导偏好已修复（`b5b64c4`／`4274585`），K90 验证 `com.apple.seld` 零残留 | 已归档 |
 | [S35](system.md#3-已解决归档) | [#60](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/60) APFS 共享 extent 写时复制克隆（`175179f7`／`e5fbea9`），Wave 3／4 三轮真机累计 15,535 次提交零失败零 EIO，2053 MiB 克隆 23.7 ms | 已归档 |
 | [S36](system.md#3-已解决归档) | [#61](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/61) `mobileassetd` 与 `cryptexd` 在 `libimage4` 初始化时崩溃已修复（`a3147b27`／`f24139c`） | 已归档 |
 | [S37](system.md#2-可选择的后续事项) | Wave 22／25 K90 验证 `LIST_JB_DAEMONS`、`SET_SAFEMODE`、`RESPRING` 与 USB／本地 IPA 预检页；Wave 27（`c1b769c`）合入 4 项无根插件注入修复，Wave 29～32（`44df1c2`）K90 完成 `settings.plist` `v1 -> v2` 稀疏迁移（`1,945 B -> 335 B`）；余空白前缀在线安装 Sileo、动态注入与清除复核 | 待验收 |
-| [S34](system.md) | 后台写入与重新锁屏读写已通过，Wave 3 合入 `MiniACM`／`MiniAKSRefKey` 生物认证 ACL（`5c932a39`）；余受保护钥匙串项目实机复核 | 待验收 |
+| [S34](system.md) | 后台写入、重新锁屏后读写和[密码验证后读取受保护钥匙串项目](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#67-补齐容量统计后的真机回归)已通过。生物识别保护项的指纹认证和跨重启读取待验 | 🔍 未验证/待确认 |
 | [S33](system.md#3-已解决归档) | K90 已通过锁屏密码设置、改密与电源键再次锁屏验收，保护范围见 [S33 分析](../analysis/2026-12-19-s33-passcode-ratchet.md) | 已归档 |
 | [S31](system.md#3-已解决归档) | 确认与 P14 接近服务属性 RPC 超时同源；用户态 `707e95f` 拆分 HID 回调队列与传感器轮询队列后，K90 全轮零 `10004003` 超时且桌面和显示服务无重启 | 已归档 |
 | [S1](system.md) | 普通退出刷新已验收；Wave 29（`4c88e4f6`）补齐 `apfs_warm()` 重试重臂、`apfs_wtx_poison()` 全量回滚、`MNT_RDONLY` 传播与 `test-apfs-fault-injection.py`（Wave 30／32 K90 零 APFS 错误）；真实测试卷仍需分开验证 drain 超时与 checkpoint 介质错误 | 待验收 |

@@ -82,7 +82,7 @@
 
 2026-12-28，[#90](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90) 反馈两款应用在 v0.3.9 点「允许」后跳到设置，VPN 列表没有新增配置。手动添加 IKEv2 可以保存。[同机对照](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90#issuecomment-8145350787)中，v0.3.5 创建的配置升级后仍能连接，重新添加失败。
 
-v0.3.7 至 v0.3.9 的内核使用类型 5 表达密码和指纹二选一。23G90 能解析该类型，但创建认证界面时会返回内部错误。S39 已改用类型 7，宿主回归成功。反馈设备缺少此次请求的用户态日志，VPN 新建流程待真机验收。
+v0.3.7 至 v0.3.9 的内核使用类型 5 表达密码和指纹二选一。23G90 能解析该类型，但创建认证界面时会返回内部错误。S39 已改用类型 7。[设置密码后](#65-仅设置密码时的真机回归)，K90 的独立测试应用已能保存配置并建立本机隧道。未设密码时另有一处[按用户查询锁屏状态失败](#64-未设置密码时仍出现密码输入框)。
 
 ### 6.1 从允许到保存
 
@@ -118,3 +118,69 @@ v0.3.7 至 v0.3.9 的内核使用类型 5 表达密码和指纹二选一。23G90
 全仓宿主检查首次运行 532 项。补齐图像工具的 Python 依赖和 GPU、Mesa 对照输入后，按测试文件去重统计，518 项成功、14 项失败、0 项跳过。14 项在未修改的基线（顶层 `ddca75b`、内核 `193d91cc`、用户态 `31f21d6`）也失败，涉及 10 项 Adreno 外部对照、GPU 调度、芯片休眠、引导器行数和真机工具。逐项结果见本地 `docs/analysis/local/2026-12-28-issue90/regression-summary.json`。
 
 真机复现时，按点击「允许」的时间核对 `coreauthd` 和 `nehelper` 的统一日志。`NetworkExtension` 在预检失败时记录 `Device cannot evaluate Local Authentication: %@`，执行认证失败时记录 `User failed Local Authentication, error = %@`。若认证已成功，继续检查保存回调的错误码。
+
+### 6.4 未设置密码时仍出现密码输入框
+
+2026-12-28，K90 从内存启动 `d1fdf6e6` 对应内核，未设锁屏密码、未录入指纹。设备上没有反馈中的两款应用，本轮用独立的 S39 Check 和 Packet Tunnel 扩展调用 `NETunnelProviderManager`。拒绝添加后收到 `NEVPNErrorDomain 5`，重新加载时测试配置数为 0。第二次点「允许」后打开设置并启动 `LocalAuthenticationUIService`，机主看到「输入 iPhone 密码」。该次请求未输入密码。
+
+设备两次报告 `active=1 unavail=0 has_pin=0`。只读程序在同一次开机内调用 `MKBGetDeviceLockState` 和 `LACKeyBagProvider keybagForUserId:`，结果如下。
+
+| 查询对象 | MobileKeyBag | LocalAuthentication | 结果 |
+|---|---|---|---|
+| 默认设备、系统用户 | 3 | 系统用户为 1 | 未设置密码 |
+| 移动用户（UID 501） | -8 | 4 | 查询失败，认证服务判定已设置密码 |
+
+23G90 的 `LACManagedConfiguration isPasscodeSet`（`0x1b2355398`）按调用方有效 UID 查询状态，仅将 1 识别为无密码。设备上的 `coreauthd` 以 UID 501 运行。只读程序自身以系统身份调用 `isPasscodeSet` 返回 0，表中移动用户一行取自显式指定该用户的两项查询。
+
+`MobileKeyBag`（`0x1cb44e3f4`）将 `DeviceHandle` 指定的 UID 取负，`aks_get_device_state`（`0x1e4ae37d0`）用该句柄调用 [AppleKeyStore 的设备状态查询](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniAppleKeyStore.cpp#L798)。[句柄查找](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniAppleKeyStoreCore.h#L657)拒绝负值，查询 `-501` 返回 `kMiniAKSReturnNotFound`。MobileKeyBag 将其映射为 `-8`，认证框架的状态表（`0x1b24d48f0`）再映射为 4。v0.3.6 的句柄查找也有该限制。
+
+实测策略 2 预检返回可用，策略 1 预检和执行都返回 `-7`（未录入指纹）。`NetworkExtension`（`0x1bd3402ac`）检查策略 2 的预检结果，只有预检失败且错误为 `LAErrorPasscodeNotSet`（`-5`）时才省去后续本机认证。在未设密码的条件下，MiniACM 返回单项密码要求。
+
+独立的 `keychain_test acl` 写入、回读比对和删除均成功。`keychain_test acl-presence` 禁用交互后读取返回 `-25308`，未取得数据，删除成功。原始记录在本地 `docs/analysis/local/2026-12-28-issue90/` 下的 `s39-aks-state.txt`、`s39-pin-check.json`、`s39-mkb.log`、`s39psallow.txt`、`s39-acl.log`、`s39-acl-presence.log` 和 `reuse-s39-vpn1/run/`。
+
+### 6.5 仅设置密码时的真机回归
+
+2026-12-28，机主在同一次开机中设置密码，指纹因[固件加载失败](2026-12-25-touchid-feasibility.md#1015-首次录入在采集前因连续内存不足失败)尚未录入。S39 Check 的策略 1 预检返回 `-7`，策略 2 可用。系统完成密码验证后，应用收到 `VPN save OK`，回调和再次加载都读到 1 条测试配置。设置的 VPN 列表也显示该配置，状态为未连接。
+
+本机 Packet Tunnel 扩展未配置默认路由或外部服务器。启动后依次观察到连接中、已连接、断开中、未连接（`2 → 3 → 5 → 1`）。此项只验证系统能启动和停止扩展。原始记录见本地 `docs/analysis/local/2026-12-28-issue90/` 下的 `s39-vpn-status.json`、`reuse-s39-vpn1/run/s39pinafter.png` 和 `reuse-s39-vpn1/run/s39connect.png`。
+
+### 6.6 删除重建和钥匙串交互读取时的认证上下文
+
+同一轮中，应用内策略 2 验证成功。需要本人认证的测试钥匙串项目写入成功，读取时未出现验证页面，返回 `-25293`，清理成功。VPN 删除成功且重新加载后测试配置数为 0。再次添加时返回 `NEVPNErrorDomain 5`，重新加载后仍为 0，设备密码失败计数为 0。
+
+| 设备时间 | 系统日志 |
+|---|---|
+| 22:44:38.282～.286 | S39 Check 为钥匙串读取创建上下文 37。`coreauthd` 获取容量信息返回 `-7`，报告无空位，强制删除 37，随后又用标识 37 评估 `od`。 |
+| 22:49:19.243～.360 | `nehelper` 使用上下文 40 发起策略 2 验证。另一请求创建上下文时，`coreauthd` 同样报告无空位并使 40 失效，此时尚未完成密码输入。 |
+
+23G90 的 `LACACMPoolsInfo _update`（`0x1b234f908`）通过 `ACMGetEnvironmentVariable(0x45)` 查询容量。回调（`0x1b2350ae0`）读取 26 字节。初始化逻辑（`0x1b234f954..0x1b234f988`）使用偏移 0 和 6 的 16 位字段计算可回收池的容量和已用数，偏移 2 和 8 对应不可回收池。可回收池容量需扣除不可回收池的已用数。
+
+`d1fdf6e6` 的 MiniACM 只查通用变量表，未提供该只读统计。修复版按现有 64 个上下文槽位统计 `in_use`，外部引用不重复计数。宿主检查覆盖复用、满容量、逐次释放与拒绝写入统计值。两次失败的时间线见本地 `docs/analysis/local/2026-12-28-issue90/` 下的 `s39-acl-ui/results.ndjson`、`s39-recreate-ui/results.ndjson` 和 `reuse-s39-vpn1/run/s39reloaded.png`。
+
+### 6.7 补齐容量统计后的真机回归
+
+2026-12-28，第二轮内核加入[指纹固件内存预留](2026-12-25-touchid-feasibility.md#1016-开机预留指纹固件内存)，第三轮在此基础上只增加 MiniACM 容量统计。三轮均从内存启动，启动卷、根盘和启动参数相同。第三轮仍只设置密码，未录入指纹。
+
+| S39 Check 操作 | 第三轮结果 |
+|---|---|
+| 读取要求本人认证的钥匙串项目 | 密码验证后读回内容一致，写入、读取和删除均返回 0 |
+| 新建 VPN、删除后重新添加 | 两次保存均成功，重新加载后的测试配置数依次为 0、1、0、1。设置中可见该配置，状态为未连接 |
+| 启动重建后的本机隧道 | 连接 3 秒后自动断开，状态依次为 `2 → 3 → 5 → 1` |
+| 删除测试配置 | 删除成功，随后两次查询均为 0 条 |
+| 取消应用内策略 2 验证 | 返回 `success=0 error=-2`（用户取消），见 `s39pool-cancelled.png` |
+
+本轮验证了系统 API 和本机扩展。Shadowrocket、Surge、旧配置连接、手动添加 IKEv2 仍待实测。录入指纹后的结果见第 6.8 节。未设置密码时的状态查询问题见第 6.4 节。
+
+18 项专项宿主测试和接口契约检查均成功。记录见本地 `docs/analysis/local/2026-12-28-issue90/s39-fp-2206/` 下的 `host-pool.log`、`contracts-pool.log`、`xnu-pool.log` 和 `xnu-pool-latest.log`。真机结果见 `reuse-s39-fppool1/run/` 下的 `s39pool-key-done.png`、`s39pool-again-done.png`、`s39pool-connect.png` 和 `s39pool-cleanup.png`。
+
+第一轮结束前读取大日志时发生一次内核崩溃，记录为 `annsh` 进程的 `vm_map_range_lock ... no map entry`。恢复后继续第二轮。现场见 `s39-fp-2206/panic-round2.log`，触发原因待查。
+
+第二轮和第三轮的 `render-report.txt` 记录启动时 CPU 峰值分别为 100.8 ℃ 和 97.7 ℃。第三轮回到桌面时，两个 CPU 温区为 38.0 ℃ 和 38.4 ℃，GPU 为 38.6 ℃，电池为 35 ℃。巡检前后 10 个进程的 PID 一致，未见 GPU 拒绝请求或整屏亮暗交替。记录见 `s39-fp-2206/` 下的 `s39-pool-clean-health.json`、`s39-pool-screen-health.json` 和 `s39-pool-final-health.json`。
+
+### 6.8 录入指纹后的真机回归
+
+2026-12-28，机主在第三轮系统中完成首枚指纹录入。S39 Check 使用新建的 `LAContext` 重新预检，策略 1 从 `-7`（未录入）变为可用，策略 2 仍可用。应用重新加载时测试 VPN 配置为 0 条。截图见本地 `docs/analysis/local/2026-12-28-issue90/s39-fp-2206/reuse-s39-fppool1/run/s39-registered-refresh.png`。
+
+两次允许添加 VPN 后，设置都要求输入设备密码，期间未观察到指纹匹配请求。第一次取消认证，应用收到 `NEVPNErrorDomain 5`，重新加载两次均为 0 条。第二次完成密码验证后，设置显示 S39 Local Check，状态为未连接。应用内指纹匹配与锁屏解锁未在本轮验证。
+
+取消结果见上述目录的 `s39-registered-cancelled.png`。设置列表和匹配记录见 `s39-fp-2206/` 下的 `s39reg-confirmvpn.json`、`s39reg-beforeallow.json`、`s39reg-verify.json` 和 `s39reg-postsave.json`。
