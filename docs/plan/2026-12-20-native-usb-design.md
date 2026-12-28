@@ -1,10 +1,10 @@
 # K90 原生 USB 设备模式技术设计（S8／P26，2026-12-20，2026-12-25 改写）
 
-适用于 REDMI K90（annibale、SM8750）、XNU 12377 与 iOS 26.6.2（23G90、V57AP）。[可行性与门槛](../analysis/2026-12-25-native-usb-feasibility.md)记录判断依据、空间计算和已定决策，[S8 静态分析](../analysis/2026-12-01-rca-s8-native-usb.md)记录镜像版本、地址、反汇编和板级参数。本文给出拟实施的接口与验收顺序，未改代码、未构建候选、未上机。
+适用于 REDMI K90（annibale、SM8750）、XNU 12377 与 iOS 26.6.2（23G90、V57AP）。[可行性与门槛](../analysis/2026-12-25-native-usb-feasibility.md)记录判断依据、空间计算和已定决策，[S8 静态分析](../analysis/2026-12-01-rca-s8-native-usb.md)记录镜像版本、地址、反汇编和板级参数。本文记录接口和分阶段验收结果。
 
 > 状态：K0（192 MiB 驻留线与 loader 单向 USB 交接锁存）、K1（`usb-bind-23G90.json`、`usb_inject.py`、`assemble.py` 接入、544 KiB 预留段与 `AnnibaleUsbInit` 骨架）、K2（QEMU 完整类注册与字典发布：`ctors=22 personalities=6 controller=0x430 xdci=0x2638`）及真机 D0／R1／D1／D2-Full（Wave 15～21，`hackios-xnu-kernel@bd24e0ef`：`480 Mbps` 枚举、Trust 配对、`TLSv1.2`、`AFC` 只读元数据、`DiagnosticsRelay` `4096 B` ZLP TX / `65537 B` 批量 TX / `202,102 B` `IOService` 批量 RX、自动静默回落 `xnuloader idle`）均已通过验证。默认仍保持 `annibale_usb=0`（Fastboot）。
 >
-> Wave 22 已完成 Stage D3 安全持久化可选启用实现与宿主 ASan／UBSan 及 XNU `arm64` 编译校验（闪存引导在 `annibale_usb=1` 且非安全模式下启用无 120 s 自动复位的持久化交接，保持 `annibale_usb=0` 默认值、菜单与安全模式 Fastboot 恢复及关机／重启／`loader_return` 完整静默），待真机在 D3 稳定性、热拔插与功耗回归中验收。12 月 20 日版本的 fileset 路线与紧凑布局演算已由预留段填入方式取代，原文见提交 `3aedc11`。
+> 持久化原生 USB 从闪存启动时生效，默认保留 Fastboot。`v0.3.9` 加入[首次枚举超时保护](../analysis/2026-10-25-usb-recovery-lessons.md#42-持久模式启动保护)。持久模式不使用诊断轮的强制复位时限。12 月 20 日的 fileset 方案已由预留段填入方式取代，原文见提交 `3aedc11`。
 
 ## 1. 结论与路线选择
 

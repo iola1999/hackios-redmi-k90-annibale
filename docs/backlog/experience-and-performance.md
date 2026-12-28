@@ -108,7 +108,7 @@
 | [P5](platform.md) | 3 Mbaud 蓝牙耳机配对与 10 分钟 A2DP 播放、LE bit 40 裁剪、HFP／SCO 重写与 Wave 3 会话交接（`5c932a39`）已落地；余重启自动重连与实卡通话 HFP | 待验收 |
 | [P7](platform.md) | 内核 `db28d4af` 暴露零隐私 P7 HCI 计数（Wave 14 K90 实测通过），余双路径外设可见性对照 | 待验收 |
 | [P8](platform.md) | SDP 2500／3000 mA、Stage 2 SC8585、`'CHLS'`、`#31` OTG 守卫、可选 Stage 3A 9 V PD（`0ab1744a`，默认 `chg_hv=0`）与 SPMI v7 重试（`df79f460`，Wave 14 `pmic_adc5=2` 通过）已合入；余低电量全程与 9 V 适配器验收 | 待验收 |
-| [S8](platform.md) | 原生 USB 设备模式：Wave 15～25 在 K90 通过 D0／R1／D1／D2-Full（`bd24e0ef` `rc=0`）与 Stage D4 `AnnibaleControl` USB 页冷启开关可用（`145bc8e`，120/120 FPS），合入 Stage D3 持久可选模式（`01547d23`），维持默认 `annibale_usb=0` | 待验收 |
+| [S8](platform.md) | 原生 USB 设备模式：Wave 15～25 在 K90 通过 D0／R1／D1／D2-Full（`bd24e0ef` `rc=0`）与 Stage D4 `AnnibaleControl` USB 页冷启开关可用（`145bc8e`，120/120 FPS），合入 Stage D3 持久可选模式（`01547d23`），维持默认 `annibale_usb=0`。[启动保护](../analysis/2026-10-25-usb-recovery-lessons.md#42-持久模式启动保护)待真机验证正常枚举、拔线取消及超时退回 | 待验收 |
 | [P9](platform.md) | 面板休眠、整片睡眠与 `syssleep=1`（`d1e68d09`，K90 Round 2B `sys_sleep_arm=1` 零 panic）已落地；余拔线物理按键唤醒与系统休眠长测 | 待验收 |
 | [P10](platform.md) | PMIC ADC5 板温（`2aff30d1`/`df79f460`）、`THERMALMONITORD=1` 与 UFS `TN0n` 存储温度（`0ab1744a`/`58e9c59`，Wave 14 K90 `ufs_temp` `52.0 C` 与 `"NAND CH0 temp"` 注册通过）已落地；余高温原生限频动作验收 | 待验收 |
 | [P11](platform.md) | Wave 24（`53f78beb`）修复 `park_heavy_set()` 6 核不驱逐突发并默认开启 4 项 `P-PERF` 开关（开机 `max_queue_us` 降至 `3.4～4.3 ms`，`-92%`）；Wave 32（`74e53185`）修复 `sched_prim.c:3053` 在途线程绑定竞态，K90 连续启应用滑动零 panic、空闲恢复 `0x35` | 待验收 |
@@ -124,7 +124,7 @@
 | [P23](platform.md) | 息屏整片睡眠平均 0.29 W，[#37](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/37) 已关闭；Wave 4 `29f6504e` 合入 DDR LDO 休眠（K90 验证 `ddr_sleep_mode=12`）与空闲唤醒收敛，Track I6 `32ac7bdc` 降低麦克风唤醒；余 Wi-Fi 下 DDR 休眠长测与后台唤醒继续收敛 | 待验收 |
 | [P4](platform.md) | 单台 K90 跨两轮地址、关联和路由已验；余两台同网对照 | 条件待办 |
 | [P6](platform.md) | 内核 `db28d4af`/`c5342adc` 补齐转储跳过超时、满环 IBS 解析、pin 唤醒竞态与 `mhi_pcie` 早退清理，用户态 `fe5d140` 将 `bluetool` 等待封顶 25 s（Wave 14 K90 零异常）；余真实转储恢复与长时 IBS 时序 | 待验收 |
-| [P15](platform.md) | 锁屏防误触、熄屏按压解锁与四款指纹样式（`4092f6e`）已通过真机复测；Wave 3 合入 `bkdm1` 目录重载／回滚（`3a2e900`）与 `MiniACM`／`MiniAKSRefKey` 生物认证 ACL（`5c932a39`）；余拔线深睡功耗、取消追加验证与应用内生物认证 | 待验收 |
+| [P15](platform.md) | 锁屏防误触、熄屏按压解锁与四款指纹样式（`4092f6e`）已通过真机复测；Wave 3 合入 `bkdm1` 目录重载／回滚（`3a2e900`）与 `MiniACM`／`MiniAKSRefKey` 生物认证 ACL（`5c932a39`）；余拔线深睡功耗、取消追加验证与应用内生物认证。[#87 锁屏匹配](../analysis/2026-12-25-touchid-feasibility.md#12-aks-v2-锁屏与指纹匹配回归)宿主回归成功，待实机核对重复锁屏和宽限期内首次匹配 | 待验收 |
 | [P24](platform.md#3-已解决归档) | 自动锁定与空闲定时器；真机空闲熄屏及连续交互通过 | 已归档 |
 | [P21](platform.md#3-已解决归档) | Wi-Fi 主动关联成功，断开后约 6 秒自动重连 | 已归档 |
 | [P33](platform.md) | 亮屏黑屏与拔线复位：[#63](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/63) 已关闭，Wave 3 合入暗拍控制台合并（`5711ac76`）与 CTL 限流（`34c85ad7`），三次唤醒与 USB 休眠通过，余拔线 30 分钟长测与 `#62` 锁超时核对 | 待验收 |

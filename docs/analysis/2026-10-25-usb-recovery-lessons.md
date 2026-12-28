@@ -51,6 +51,28 @@ GPU 初始化可能已经把内存交给设备或安全固件。日志 `GPU prob
 
 设备整个从 USB 上消失与「枚举了但不答」的处置不同。2026-10-29 一天内连续启动十余轮测试后出现过一次：`adb devices` 曾短暂列出一台但序列号为空，`adb reboot bootloader` 返回 `unknown command`，随后两分钟内 `adb devices` 与 `fastboot devices` 都是空，`ioreg -p IOUSB` 与 `system_profiler SPUSBDataType` 也查不到 `annibale`。这种形态软件侧没有恢复路径，反复发命令只会增加主机残留客户端，唯一做法是请用户长按电源键冷启。由此定下的无人值守约束见 [AGENTS.md](../../AGENTS.md) 第 5 节。
 
+### 4.1 持久化原生 USB 交接后未重新枚举（2026-12-28）
+
+[`v0.3.8` 验收](../progress/2026-12-28-release-v0.3.8.md#3-真机验收)先在默认配置下从闪存启动，再将 `annibale_usb=1` 写入 NVRAM。后两次启动分别在 76.2 秒、76.1 秒恢复原生 USB 枚举。升级前在同一台 K90 读取 `kern.bootargs`，再次确认该选项已启用，本次对照在 68.3 秒枚举。原始记录见本地 `docs/analysis/local/release-039-device/` 下的 `current-038-summary.json` 和 `current-038-bootargs.txt`。
+
+`v0.3.9` 首份候选包（主仓 `8c24899`，尚未包含启动保护）的 v1 临时引导和驻留引导均识别出 HackiOS 槽 A 和 Android 槽 B。`boot-status.json` 与 `usb-commands.jsonl` 记录重启后 18.76 秒出现菜单，34.21 秒时主机失去 Fastboot 连接。`host.jsonl` 记录 183、196 和 256 秒时 IORegistry 和 usbmuxd 均未发现手机。`unseen-recover/commands.json` 记录 113 次 Fastboot 和 112 次 ADB 空枚举，软件恢复未发出重启或切槽命令。
+
+同日 13:44～13:47（UTC+8）复查，Mac 上的 `usbmuxd` 正常响应，设备数为 0。IORegistry 与系统信息中均未找到手机，上次连接所用的 USB-A 端口没有设备。主机日志中上一版在 12:52:10 连接、12:52:47 断开，此后到复查时未见该端口新的原生 USB 连接记录。仅凭主机记录无法区分手机已运行但未枚举、连接中断和启动停滞。
+
+[loader](../../hackios-xnu-kernel/xnuloader/loader_04a_usb_handoff.inc) 在持久化交接时设置 `deadline_ticks=0` 并停止处理固件 USB 请求。[内核](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleUsbRuntime.inc) 跳过诊断模式的定时复位。只有主机枚举到原生 USB 设备后，才能通过 [usbmux 运维通道](../plan/2026-12-28-usbmux-sidechannel-design.md)请求返回 loader。单凭菜单结束时的断开无法判定 iOS 是否成功启动。
+
+`v0.3.8` 与首份候选包的 USB 交接源码、注入配方、设备端运维程序及启动配置、主机传输脚本一致。已验证设备专用镜像中的内核与通过注入检查的内核逐字节一致。仍需核对手机屏幕状态。能进入 iOS 时，先保留「K90 控制」中 USB 状态及脱敏诊断，再验证重新插线能否枚举。若需单独验证 Fastboot，保持镜像不变，只关闭持久化原生 USB 并重启。
+
+### 4.2 持久模式启动保护
+
+[引导器](../../hackios-xnu-kernel/xnuloader/loader_04a_usb_handoff.inc)将交接时的 USB 连接状态记在 `ANNUSBH1` 的标志位 4。只有从闪存启动、启用持久化原生 USB 且固件报告已连接时，[内核](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleUsbBootGuard.inc)才启动一次 120 秒计时。起点是内核开始处理原生 USB 交接，启动菜单倒计时不计入。默认 Fastboot 和限时诊断路径保持原有行为。
+
+现有 UCSI 线程检查 DWC3 地址和非控制端点。地址非零且 IN、OUT 端点均启用，或收到已验证的原生 usbmux 连接，均结束本次保护。有效的拔线通知或关机也会取消保护，同一次启动中重新插线不会再次计时。
+
+超时后，内核复查枚举状态、外部供电和数据连接。UCSI 确认设备模式，或近期充电控制器读数同时满足 SDP／CDP 与 VBUS 高于 4 V 时，才允许请求恢复。内核将 `ANNFAST1` 写入独立的单次启动块，刷盘并读回确认后走正常重启。引导器消费标记后停在 Fastboot，用户的原生 USB 偏好保留。内核无法运行、存储不可用或连接条件无法确认时，这条路径无法保证恢复。
+
+`kern.annibale.usbc_state` 中的 `guard` 依次用 0～5 表示未启用、等待枚举、已配置、已取消、请求恢复和恢复失败。宿主回归见 [test-annibale-usb-boot-guard.py](../../hackios-xnu-kernel/tools/tests/test-annibale-usb-boot-guard.py) 和 [test-loader-usb-handoff.py](../../hackios-xnu-kernel/tools/tests/test-loader-usb-handoff.py)。超时退回和热拔插仍需真机验收。
+
 ## 5. 把恢复纳入每轮验收
 
 先验证调试通道，再执行可能使内核停止的实验。验收覆盖正常传输、异常后的下一条请求，以及复位后的真实身份。
