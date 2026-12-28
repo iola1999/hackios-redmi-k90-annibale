@@ -23,6 +23,7 @@
 - `build-all.sh` 的 ios 步骤把 `hackios-xnu-kernel/out/ipsw/v57/26` 作为 `IPSW_DIR` 传给 `fetch.sh`（顶层 `36dbbfb`）。此前 `fetch.sh` 按内核检出里的 `ios26` 链接推算 IPSW 目录，新克隆还没有这个链接，ios 步骤报 `no ../out/ipsw/v57/26/os.dmg`。
 - 内核检出里指向用户态仓库的链接（`userland`、`ios26`、`tools/apfs`、`tools/mesa`）由 `package.py` 启动时补建，不需要手工创建。
 - 需要的 Docker 镜像：`hackios-dev:latest`（Mesa 补丁准备）和 `ubuntu:24.04` 的 arm64、amd64 两个平台（Linux 版 `apfs-tool`，第一次构建会联网拉取镜像和软件包）。
+- 在首次运行用户态构建前，确认 `hackios-xnu-userland/xnu-deps` 指向 `../hackios-xnu-kernel/xnu-deps`。新克隆中尚无该路径时，执行 `ln -s ../hackios-xnu-kernel/xnu-deps hackios-xnu-userland/xnu-deps`。已有目录时先核对内容。
 
 ## 4. 构建与比对
 
@@ -118,3 +119,4 @@
 | v0.3.5 | 准备阶段用时远超以往：从 GitHub 克隆用了 591 秒，容器里的 apt 从 `ports.ubuntu.com` 下载只有约 150 KB/s，Mesa 源码包也重新下载 | 从本地路径克隆，源码包和依赖先从日常工作区复制，apt 换就近镜像站（同一批软件包 12 秒装完），命令见[开发指南第 10 节](../development.md#10-生成-release)第 1、2 步 |
 | v0.3.5 | 把日常工作区的 Mesa 源码包硬链接进新克隆后，容器没有及时看到该文件，`curl` 又下载一次并写进同一个文件，日常工作区的源码包被截断 | 从另一份独立副本恢复并校验 SHA-256。下载工具可能写入的文件一律用 APFS 克隆（`cp -c`）复制 |
 | v0.3.5 | 根盘的 `bin/bluetoothd` 是改过两条指令并重签名的 iOS 程序，被当作本项目文件放进发布包。预发布包 `v0.3.5-g48.1` 已带有它，正式版在发布前与上一版比对文件清单时发现 | 改为由用户从自己的 IPSW 生成（`FORMAT=4`）。`build-release.py` 按 `LC_UUID` 检查包内程序，发现改过的 iOS 程序即停止。第 5 节仍要与上一版逐项比对文件清单 |
+| v0.3.8-boot.1 | sapd 先建立用户态 `xnu-deps/build/sapd`，Mesa 随后选到缺少 `host/bin` 的依赖目录。并行内核构建中断时留下不完整的 `_symbol_aliasing.h` | 按第 3 节在构建前准备依赖链接。若生成头截断，等相关进程退出，移开本次发布克隆的 XNU `BUILD` 目录并重新生成 |
