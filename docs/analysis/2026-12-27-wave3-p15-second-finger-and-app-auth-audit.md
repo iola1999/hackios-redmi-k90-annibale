@@ -46,7 +46,7 @@
 | `SecAccessControlCreateWithFlags` | `Security @ 0x188fb80dc` | 生成 DER ACL：`UserPresence (0x01)` -> `{"cpo": "DeviceOwnerAuthentication"}`；`BiometryAny (0x02)` -> `{"cbio": {"pbioc": <16B>}}`；`BiometryCurrentSet (0x08)` -> `{"cbio": {"pbioc": <16B>, "pbioh": <32B>}}`；`DevicePasscode (0x10)` -> `{"cup": true}`；`Or`/`And` -> `{"pkofn": 1\|N, ...}`；私钥签名使用 `osgn`。 |
 | `ModuleACM::_fillConstraint:` | `ModuleACM @ 0xae44..0xb17c` | `cbio` 中 `pbioc` 或 `pbioh` 为空时，分别调用 `LACBiometryHelper::catacombUUID:`（`0x1b238b51c`，取 `NSUUID` 原始 16 字节）和 `biometryDatabaseHashForUser:error:`（`0x1b238b3e0`，32 字节 SHA-256），再校验 `isEnrolledWithoutHardware:error:`。 |
 | `ACMContextGetExternalForm` | `ModuleACM @ 0x2928..0x2a18` | 调用 `cmd 19` 并将原始 16 字节句柄作为 `externalizedContext`，经 `BKOptionMatchForCredentialSet` 写入 `BiometricMatchOperation.acmContext` 且 `forCredentialSet = YES`。 |
-| `ACMRequirement` 反序列化 | `LocalAuthenticationCore @ 0x1b235d51c`、`ModuleACM @ 0x1a6ac` | 16 字节头（`type`, `state` `1=Unsatisfied/2=Satisfied`, `priority`, `data_len`）。`type=3`（`BiometryMatched`）载荷固定 221 字节：`+0x10` 4B flags（常规 Touch ID 为 0）、`+0x14` 16B prop 300、`+0x24` 16B prop 302、`+0x34` 32B prop 301、`+0x54` 80B prop 303（最多 5 个 UUID，长度须等于 `prop 304 * 16`）、`+0xa4` 4B prop 304 计数、`+0xa8` 4B prop 305、`+0xac` 65B prop 308。`type=4/5` 为 `And/Or`，`type=7` 为 `KofN`（`+0x10 u32 K`, `+0x14 u32 count`）。 |
+| `ACMRequirement` 反序列化 | `LocalAuthenticationCore @ 0x1b235c734`、`ModuleACM @ 0x1a6ac` | 16 字节头（`type`, `state` `1=Unsatisfied/2=Satisfied`, `priority`, `data_len`）。`type=3`（`BiometryMatched`）载荷固定 221 字节：`+0x10` 4B flags（常规 Touch ID 为 0）、`+0x14` 16B prop 300、`+0x24` 16B prop 302、`+0x34` 32B prop 301、`+0x54` 80B prop 303（最多 5 个 UUID，长度须等于 `prop 304 * 16`）、`+0xa4` 4B prop 304 计数、`+0xa8` 4B prop 305、`+0xac` 65B prop 308。`type=4/5` 为 `And/Or`，`type=7` 为 `KofN`（`+0x10 u32 K`, `+0x14 u32 count`）。 |
 | `BKMatchResultInfo` | `BiometricKit @ 0x1cb087e7c` | 读取 `BKMatchDetailLockoutState`、`BKMatchDetailUnlocked`、`BKMatchDetailCredentialAdded`、`BKMatchDetailResultIgnored`，与 `bkdm1_mesa.m` 发送键一致；`libBKDM2 @ 0x2a221b8a4` 确认 `outHash` 为 32 字节。 |
 
 ### 3.2 内核侧缺口（由 `@sys-apfs` 负责）
@@ -73,7 +73,48 @@
 2026-12-28 针对 23G90 `ModuleACM.bundle/ModuleACM`、`Security.framework`、`AppleKeyStore.framework` 与 `/usr/libexec/securityd` 对当前已合入的 `MiniACM`、`MiniAKSRefAcl` 与 `annibale-fp` 做了全链路复核，确认并修复 5 处残余契约缺陷，同时明确 GH `#68` 的硬件边界：
 
 - **`VerifyPolicy` 221 B 需求 `pbioh` 偏移多出 16 B**：23G90 `ModuleACM` `_DeserializeRequirement`（`0x1a714..0x1a754`）按 16 B 头 + 221 B 载荷拷贝，`ACMRequirementGetPropertyData(req, 301)`（`0x20ac4..0x20acc`）从 `req + 0x34` 读 32 B `pbioh`（`prop 303` UUID 位于 `req + 0x54`）。此前 `MiniAppleCredentialManagerBio.h` 写入 `req + 0x44`，已改为 `req + 0x34`；`MiniACMAcl.h` 也在 `BiometryAny` 与 `cpo` 中同步回填 `db_hash`。
-- **`VerifyPolicy` 策略语义补齐**：`DeviceOwnerAuthenticationWithPassword` 改为严格仅校验密码、拒绝 `biometry_matched`；未满足的 `DeviceOwnerAuthentication` 在 `bio_allowed == true` 时输出复合 `Or(PasscodeValidated, BiometryMatched)`，与 `MiniACMAcl.h` 的 `eval_cpo` 保持一致。
+- **`VerifyPolicy` 策略变更**：`DeviceOwnerAuthenticationWithPassword` 改为严格仅校验密码、拒绝 `biometry_matched`；该批次在允许生物识别时为 `DeviceOwnerAuthentication` 增加了密码与指纹二选一的要求。23G90 对复合要求的处理及后续修复见[第 6 节](#6-s39-第三方-vpn-新建配置时的本机认证)。
 - **S34 重启后 `pbioh` 冷启动预加载**：重启后在 `biometrickitd` 首次触发 `ANNIBALE_FP_IOC_LIST` 之前，`annibale_fp_current_bio_hash()` 此前返回 `false`，使 `securityd` 在冷启动阶段跳过 `BiometryCurrentSet` 的 `pbioh` 校验。现新增 `annibale_fp_prime_bio_hash()`，在 `MiniAppleCredentialManager`（获取 `gACMLock` 前）与 `MiniAppleKeyStore` `kAKSRefKey`（获取 `gRefLock` 前）以无锁方式预读 `/private/var/annibale/fp/identities.bin` 并原子发布摘要，保持锁序无环且不在任何锁内执行 VFS I/O。
 - **`acmh` 封装句柄匹配与 `kAKSRefKey` 回复缓冲容量**：`mini_acm_acl_check_keychain_op()` 与 `mini_acm_grant_biometry()` 统一复用 `mini_acm_find_ctx_in_ext()`（支持原始 16 B 及 `<= 256` B 封装外部句柄）；`MiniAppleKeyStore.cpp` `kAKSRefKey` 回复缓冲由 `640` B 扩大至 `MiniAKSRef::kMaxReplyBytes`（`672` B），覆盖带复合生物 ACL 的 `ocwe` 回复。
 - **GH `#68` 与 Apple SEP 硬件边界**：23G90 `Security.framework`（`0x188fb80dc`）与 `securityd`（`0x100027140`、`0x10000e298`、`0x1001b3d20`）确认常规带生物 ACL 的 Keychain 项（`kt == 0`、`bc = 6..12`、`oc`/`oe`/`od`/`odel`/`ocwe`、`0xe007c008` / `0xe007c009` 错误码映射）已完整对齐；若第三方支付 SDK 显式要求 `kSecAttrTokenIDSecureEnclave`（`kt != 0`、`osgn` 硬件 EC P-256 签名与设备证明），属于缺失 Apple SEP 硬件的固有边界，内核继续对 `kt != 0` 诚实返回 `kReturnUnsupported` 而不伪造硬件密钥。
+
+## 6. S39 第三方 VPN 新建配置时的本机认证
+
+2026-12-28，[#90](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90) 反馈两款应用在 v0.3.9 点「允许」后跳到设置，VPN 列表没有新增配置。手动添加 IKEv2 可以保存。[同机对照](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90#issuecomment-8145350787)中，v0.3.5 创建的配置升级后仍能连接，重新添加失败。
+
+v0.3.7 至 v0.3.9 的内核使用类型 5 表达密码和指纹二选一。23G90 能解析该类型，但创建认证界面时会返回内部错误。S39 已改用类型 7，宿主回归成功。反馈设备缺少此次请求的用户态日志，VPN 新建流程待真机验收。
+
+### 6.1 从允许到保存
+
+| 阶段 | 23G90 调用与结果 |
+|---|---|
+| 应用申请添加配置 | 用户点「允许」后，`nehelper`（`0x10001f218`）在需要本机认证时暂存请求，打开带 `LocalAuthenticationTrigger` 和配置标识的设置页面。 |
+| 设置发起认证 | `VPNPreferences` 的 `VPNController handleURL:`（`0x1ac9c`）经 `VPNConnectionStore`（`0x11f5c`）请求认证。`NetworkExtension`（`0x1bd33fd34`、`0x1bd33fda8`）预检和执行都使用策略 2，`LACACMHelper`（`0x1b235f334`）将其映射到 `DeviceOwnerAuthentication`。 |
+| 选择认证方式 | `LocalAuthenticationCore` 的 `_DeserializeRequirement`（`0x1b235c804`）保留类型 4 和 5。`ModuleACM`（`0x3acc..0x3ae0`）收到这两种类型后进入 `0x40d8`，以 `Unexpected ACM requirement: %d` 构造内部错误。类型 7 进入 `0x3f88`，通过属性 700（`0x20ad4`）读取所需数量并构造 `MechanismKofN`。 |
+| 写入配置 | `nehelper` 的认证回调（`0x100015858`）仅在成功时进入 `0x10001bb64` 调用 `saveConfigurationToDisk:currentSignature:userUUID:isUpgrade:completionQueue:completionHandler:`。 |
+
+### 6.2 版本对照
+
+宿主用各版本的 `test-mini-acm.py` 构造相同的 `DeviceOwnerAuthentication` 预检请求，使用新上下文，不提供密码或指纹凭据。下表列出已设密码且允许使用生物识别时的结果。v0.3.5 尚无生物识别回调。原始记录见本地 `docs/analysis/local/2026-12-28-issue90/verify-policy.txt`。
+
+| 内核 | 未满足认证时返回的要求 | 响应长度 |
+|---|---|---|
+| v0.3.5、v0.3.6、`21740be0` | 类型 1，密码 | 24 字节 |
+| `dbeeae4b`、v0.3.7、v0.3.8、v0.3.9 | 类型 5，密码或指纹任选一项 | 281 字节 |
+| S39（内核 `d1fdf6e6`） | 类型 7，2 项中满足 1 项 | 285 字节 |
+
+内核 `dbeeae4b` 改变了返回类型，早于 AKS v2 运行时接入（`7fd2cb63`）。系统已解锁时，[生物识别可用性判断](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniAppleKeyStoreCore.h#L919)检查密码、首次解锁和错误次数等条件，未检查指纹录入数量。因此 v0.3.7 至 v0.3.9 即使未录入指纹也可能返回类型 5。宿主将 `bio_allowed` 设为 `false` 时，v0.3.6 至 v0.3.9 均返回类型 1。
+
+### 6.3 修复与回归范围
+
+[策略验证](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniAppleCredentialManagerBio.h#L148)与[钥匙串用户在场认证](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniACMAcl.h#L461)共用同一套序列化函数。类型 7 的头部声明内存载荷长 `0x58` 字节。序列化时在头部后依次写入所需数量、子项总数（各 4 字节）和各子项。普通本机认证的密码与指纹子项分别从响应偏移 28 和 48 开始，初始状态均为未满足。
+
+[复合 ACL](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniACMAcl.h#L605)保留 `pkofn` 指定的数量。未指定时必须满足全部子项。锁屏解锁由 `MiniAppleKeyStoreArmBioUnlock` 处理，应用内指纹匹配通过 `MiniAppleCredentialManagerGrantBiometry` 更新当前认证上下文，两条路径的授权条件均未改动。
+
+- [策略测试](../../hackios-xnu-kernel/tools/tests/test-mini-acm.py#L528)覆盖预检和执行、响应容量、指纹库摘要偏移，以及验证成功后返回单项结果。另用 6 个策略名、3 组密码和生物识别可用状态、预检和执行两种请求做了 36 组宿主对照，见本地 `docs/analysis/local/2026-12-28-issue90/verify-policy-fixed.txt`。
+- [ACL 测试](../../hackios-xnu-kernel/tools/tests/test-mini-acm-aks-bio-acl.py#L301)覆盖命令 11 和 32、嵌套条件、二选一、两项都满足和三选二。要求两项时，仅有指纹匹配仍返回未满足。
+- 17 项专项回归全部成功。XNU、用户态、启动卷与根盘已在独立目录构建，XNUP 中的内核、根盘和启动参数均已核对。原始记录见本地 `docs/analysis/local/2026-12-28-issue90/` 下的 `regression.log`、`xnu.log`、`userland.log`、`flashboot.log`、`package.log` 和 `verify.log`。
+
+全仓宿主检查首次运行 532 项。补齐图像工具的 Python 依赖和 GPU、Mesa 对照输入后，按测试文件去重统计，518 项成功、14 项失败、0 项跳过。14 项在未修改的基线（顶层 `ddca75b`、内核 `193d91cc`、用户态 `31f21d6`）也失败，涉及 10 项 Adreno 外部对照、GPU 调度、芯片休眠、引导器行数和真机工具。逐项结果见本地 `docs/analysis/local/2026-12-28-issue90/regression-summary.json`。
+
+真机复现时，按点击「允许」的时间核对 `coreauthd` 和 `nehelper` 的统一日志。`NetworkExtension` 在预检失败时记录 `Device cannot evaluate Local Authentication: %@`，执行认证失败时记录 `User failed Local Authentication, error = %@`。若认证已成功，继续检查保存回调的错误码。

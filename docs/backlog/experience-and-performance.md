@@ -137,6 +137,7 @@
 
 | 编号 | 问题 | 状态 |
 | --- | --- | --- |
+| [S39](system.md#1-当前批次) | [#90](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90) 第三方 VPN 新建配置失败，旧配置仍可连接。已修正[本机认证的返回格式](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#6-s39-第三方-vpn-新建配置时的本机认证)，待真机复测新建、取消与重建 | 🔍 未验证/待确认 |
 | [S38](../analysis/annibale-uefi-build.md#7-poco-f8-pro-的启动镜像与槽位识别2026-12-28) | [#80](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/80#issuecomment-8131756529) 全球版 POCO F8 Pro 临时引导黑屏，手工重封 v3 后无法从菜单切回 Android。三种格式的宿主合成、识别和拒写检查成功，待验 POCO 临时引导、驻留双向切换和 K90 v1 回归 | 待验收 |
 | [S32](system.md#3-已解决归档) | [#16](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/16) 还原所有设置后进度条停滞：FrontBoard 重启路径、`com.apple.seld` 屏蔽与还原后引导偏好已修复（`b5b64c4`／`4274585`），K90 验证 `com.apple.seld` 零残留 | 已归档 |
 | [S35](system.md#3-已解决归档) | [#60](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/60) APFS 共享 extent 写时复制克隆（`175179f7`／`e5fbea9`），Wave 3／4 三轮真机累计 15,535 次提交零失败零 EIO，2053 MiB 克隆 23.7 ms | 已归档 |
