@@ -8,16 +8,29 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.7`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.8`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
+
+从 `v0.3.6` 或更早版本升级时，如果原 `ipsw/` 目录缺少 `kernelcache.macho`，先用本版的 `python3 tools/release/assemble.py ipsw ipsw` 补齐。
 
 若升级期间更新过 Android，刷入前先按[槽位轮换说明](docs/plan/dual-boot-setup.md#6-android-系统内更新ota与槽位轮换)确认当前闲置槽位。
 
 `v0.3.6` 起 `darwin_var` 启用 APFS 写时复制克隆（共享块引用计数），首次以 `v0.3.6` 挂载后请勿再降级刷回 `v0.3.5` 或更早内核直接挂载同一数据卷，详见[兼容性不变量](docs/analysis/2026-11-16-apfs-write-path.md#53-s35-与旧内核的兼容性不变量及防混挂约束2026-12-27)。
 
 ## 2. v0.3.x
+
+### [v0.3.9](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.9)（2026-12-28）
+
+[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.8...v0.3.9) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.8...v0.3.9) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.8...v0.3.9)
+
+沿用 iOS 26.6.2（23G90）。从 `v0.3.7`、`v0.3.8` 及其两个测试版升级，复用同一台手机的固件、Wi-Fi 出厂地址和含 `kernelcache.macho` 的 `ipsw/` 目录，重新合成并刷入 `boot-ios.img`。保留原分区、系统盘和数据卷。更早版本的升级步骤见[升级说明](#1-升级说明)。
+
+- 修复部分设备启动或重启后持续搜网、调制解调器固件版本空白和 SIM 卡无效的问题。系统在基带服务就绪后再建立首次连接。[#83 反馈者](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/83#issuecomment-8138895033)使用同一修复的测试包，在首次启动、正常重启和从 Android 切回 iOS 后均能驻网、通话和使用蜂窝数据。
+- 「K90 控制」的脱敏报告增加基带、射频和数据通道状态，便于排查无服务问题。
+- 引导菜单支持识别项目生成的 v1、v3 和 v4 镜像。REDMI K90 继续默认使用 v1。其他镜像头的选择和临时启动步骤见[体验说明](docs/user-guide.md#7-临时启动检查屏幕)。
+- 保留用户选择的系统语言和地区。旧版已将语言改回简体中文的设备，升级后请在设置中重新选择首选语言。
 
 ### [v0.3.8-boot.1](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.8-boot.1)（2026-12-28，预发布）
 

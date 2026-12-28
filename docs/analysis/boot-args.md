@@ -164,7 +164,7 @@
 | `mic_pmode` | `bsd/dev/annibale/annibale_mic.c` |
 | `mic_sweep` | `bsd/dev/annibale/annibale_mic.c` |
 | `mic_v41` | `bsd/dev/annibale/annibale_mic.c` |
-| `modem` | `bsd/dev/annibale/annibale_modem.c` |
+| `modem` | `bsd/dev/annibale/annibale_modem.c`、`iokit/Kernel/AnnibaleBasebandClients.inc` |
 | `modem_enroll` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_loc_probe` | `bsd/dev/annibale/annibale_modem.c` |
 | `modem_nas_subscription` | `bsd/dev/annibale/annibale_modem.c` |

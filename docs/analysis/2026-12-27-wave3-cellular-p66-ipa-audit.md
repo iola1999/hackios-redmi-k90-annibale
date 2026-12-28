@@ -46,7 +46,7 @@
 
 ## 6. `#62` 日志风暴节流与 Wave 2 R2 `modem_ssr_force` 硬复位复盘
 
-- **`#62` `AnnibaleBaseband.cpp` `slot -1` 日志节流**：对照 [265 秒 workqueue 锁超时根因分析 §4](2026-12-27-rca-62-wq-lock-timeout.md#4-事发时间线与放大机制)，MPSS 崩溃后约 600 ms 内 `bb_host_qmux()` 曾连续输出 431 条 `ctl ch 1 msg 0x22 ... slot -1`。现已将单次基带生命周期内 `r.slot < 0` 控制应答日志上限收紧至 `BB_CTL_FAIL_LOG_BUDGET = 16`，超限计入 `bb_ctl_fail_suppressed` 并在 `annibale_bb_report()` 汇总输出，有效客户端（`r.slot >= 0`）日志与 `annibale_bb_modem_reset()` 后的新一轮 16 条诊断配额保持不变（新增 `test-annibale-bb-ctl-log.py` 宿主回归）。
+- [#62 日志节流](2026-12-27-rca-62-wq-lock-timeout.md#4-事发时间线与放大机制)。MPSS 崩溃后约 600 ms 内，`bb_host_qmux()` 曾连续输出 431 条 `ctl ch 1 msg 0x22 ... slot -1`。每次基带复位后，最多逐条输出 16 条 CTL 失败应答。超限时 `annibale_bb_report()` 汇总输出累计抑制次数。失败判据与宿主回归见 §7.12。
 - **Wave 2 R2 `modem_ssr_force=1` `PS_HOLD@RESET HARD_RESET` 复盘**：`12377-w2a` R2 写入 `sysctl kern.annibale.modem_ssr_force=1` 返回 `0` 后约 0～3 秒触发 `PS_HOLD@RESET type HARD_RESET`，因 `cycle.py` 在 sysctl 前已结束轮询，未采到复位前内核日志。对照 K90 原厂 `ipam.ko`、`annibale.dts.gz` 与 [P13 §9 历史记录](2026-12-01-rca-p13-baseband-sahara-sbl.md#9-插卡状态nas-解析与后续验收)（P14 在 `ipa_data=0` 条件下二次 `PAS_AUTH_AND_RESET` 亦曾发生提前复位）确认三点改进：
   1. `annibale_modem_ssr.inc` 原受控停机仅盲等 50 ms 未等待 `SMP2P_MPSS_STOP_ACK`（`annibale.dts.gz:13514` `stop-ack` bit 3），现改为按 `qcom_q6v5_request_stop()` 轮询等待 `STOP_ACK`（上限 5000 ms）并输出分阶段日志标记。
   2. 原厂 `ipam.ko` 的 `ipa3_q6_post_shutdown_cleanup`（`0x5eb8` → `0x5d00` → `0x60f8`）在停 Q6 前再次双写 `HOL_BLOCK_EN(18..22) = 1`。K90 的调用时机见 §7.5。
@@ -205,7 +205,55 @@ A2 在基带重启前有 71 个客户端，NAS 两条共享端口各有 10、9 �
 
 **GH #79 静态审计结论（`v0.3.6` `dc35de99`）**：
 
-- **升级后二次重启蜂窝无信号**：用户日志中 `images 1` 与 `qmux1` 收发计数表明 `BBUpdater` 与 `apticket.der` 已正常通过（`bbfw_extract.c` 二次开机字节一致时跳过重写），排除 `unique-chip-id` 派生缓存问题。日志特征（`19 clients`、`ctl accepted 2`、重复出现 `ctl fail log suppressed 541`）与 §7.6 `v0.3.6` 的 `w6c-drx/before.log` 一致：MPSS 发生停机后，因 `v0.3.6` 默认 `ipa_q6_halt=0` 未重启 MPSS，同时旧版 `annibale_modem_worker.inc` 在离线后仍每 2 ms 唤醒并反复打印报表，将首次停机原因挤出环形日志。该 2 ms 唤醒问题已在后续提交中修复，配合 `ipa_q6_halt=1` 与本节 DMS 模式恢复可覆盖停机重建与射频恢复。
+- [#79 重启后无信号](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/79#issuecomment-8124482519)的两次 `PAS_AUTH_AND_RESET` 均成功，桥报告 `19 clients`、`ctl accepted 2` 和 `ctl fail log suppressed 541`。§7.6 测试机停机后的 `before.log` 第 14070～14071 行分别为 13、8 和 1257，另有 `before2-modem_state.txt` 与 `before2-bb_sahara.txt` 确认离线和停机次数。#79 缺少这两项读数，是否发生同类停机仍待确认。计数含义见 §7.12。
 - **Siri 报错「抱歉，出错了，请稍后再试」**：`mkjobs.py` 未禁用 `assistantd` 及相关语音守护进程。反汇编 23G90 `assistantd`（`ADDeviceAuthenticationSessionV1`，`0x1000defa0..0x1000df368`）确认远端会话认证依赖 FairPlay SAP（`FPSAPContextOpaque_`、`FairPlayHWInfo_`），与 App Store、iMessage 处于同一 Apple SEP / `FairPlayIOKit` 硬件边界；具体真机 `assistantd` 日志待实机取证核对是否存在其他本地错误。
 
-本节改动经 `test-annibale-bb-mux.py --mutations`（ASan+UBSan，含 30 组变异）及全部 `modem`、`bb`、`ipa` 宿主测试验证；K90 真机验证待带 `ipa_data=1 ipa_q6_halt=1 modem_ssr_force=2` 的后续内核构建实测确认 `dms_ack=0 dms_seen=0`。
+本节改动通过 `test-annibale-bb-mux.py --mutations`（ASan+UBSan，含 30 组变异）及全部 `modem`、`bb`、`ipa` 宿主测试。[P13 的 Wave 13～14 真机记录](../backlog/platform.md)显示，显式设置 `ipa_data=1 ipa_q6_halt=1` 后，受控重启 `modem_ssr_force=2` 能将 DMS 从 5 恢复到 0。
+
+### 7.12 #83 单卡升级后无服务（2026-12-28）
+
+[#83](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/83) 在同一台 256 GB K90 上保留数据卷和中国广电单卡，只换 `boot-ios.img`。两次刷入 `v0.3.7` 都出现固件版本空白、读不到 SIM 和持续搜网，中间回刷 `v0.3.6` 恢复。报告中的压缩包 SHA-256 与 [v0.3.7 发布包](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.7) 一致。
+
+[补充反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/83#issuecomment-8137716083)显示，`v0.3.8` 刷入后首次启动有信号，正常重启一次后固件版本又为空，显示无效 SIM 卡但仍可见号码。[两个发布标签之间](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.7...v0.3.8)的内核和用户态改动集中在 USB 运维通道，基带桥、MPSS 驱动和蜂窝启动参数均相同。
+
+[`annibale_modem_init()`](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem.c) 先发布基带桥，再启动物理基带工作线程。`images 1` 只记录桥收过一次主机镜像请求，`opens 1` 只记录端口打开。`subsystem_sleep` 里的 `+asleep` 取自共享内存中最近的睡眠进出时间。三项都无法判断故障当时 DMS、NAS 和 UIM 能否应答。
+
+两个版本的[独立引导参数](../../hackios-xnu-kernel/xnuloader/mkstandalone.py)均启用 `ipa_data=1`，`ipa_q6_halt` 默认值均为 0。若 IPA 已上电且停机处理走到 [`left off: IPA active`](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_ssr.inc)，内核会让 MPSS 保持离线。§7.11 的射频恢复还要求停机前有已确认的模式，冷启动时 `dms_prev=-1`。原机是否覆盖默认值需查完整启动参数。
+
+用内核 `dc35de99` 和 `f6772ccc` 各自的 [QMUX 宿主测试](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-mux.py) 模拟节点 0 的服务公告。仅调整模拟路由器和请求顺序，结果见本地 `docs/analysis/local/issue-83/ab.log`。测试覆盖桥的收发行为，未运行原机 CommCenter。
+
+| 场景 | v0.3.6 | v0.3.7 |
+|---|---|---|
+| 冷启动时 DMS、NAS、UIM 各提前申请 8 次客户端 | 记录 16 次，抑制 8 次，停机 0 次 | 同左 |
+| 三项服务上线后轮询 16 次，再由主机重试 | 未主动发 Sync，三项重试均成功，抑制计数仍为 8 | 同左 |
+| 模拟重启，依次让三项服务中的一项延迟上线 | 撤销旧客户端时立即向两个端口发 Sync | 缺任一项时均等待，三项齐全后向两个端口发 Sync |
+| 停机处理决定保持离线 | 撤销旧客户端时发 Sync | 离线分支直接发 Sync，跳过服务就绪检查 |
+
+`v0.3.6` 和 `v0.3.7` 的 `bb_host_qmux()` 在 CTL 应答的 `slot < 0` 且日志额度用完后累加抑制计数。成功的 Sync 也保留 `slot=-1`。上述离线分支后再发 17 次成功的 Sync 请求，两个版本的计数都从 8 增至 9。仅凭原帖的 `557` 无法确定失败次数或判断 MPSS 是否停机。
+
+`v0.3.9` 的 [`bbq_ctl()`](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_bb_qmux.h) 和 [`bb_host_qmux()`](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBaseband.cpp) 共用应答错误码 `ctl_error`，只有失败应答消耗错误日志额度。相同的 17 次 Sync 后计数仍为 8，三组延迟公告和保持离线时的 Sync 时序均与 `v0.3.7` 一致，见本地 `docs/analysis/local/issue-83/fixed.log`。[`test-annibale-bb-ctl-log.py`](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-ctl-log.py) 用实际应答验证了 §6 的 431 次失败仍只打印 16 条。
+
+反馈者的两份附件保存在本地 `docs/analysis/local/issue-83/`。`diagnostic-3.7.txt` 第 187～200 行和 `k90-83.log` 第 15826～15839 行分别记录 19 和 20 个客户端。两次故障的 NAS 主、副端口都关闭，客户端、应答和指示计数均为 0。§7.6 测试机在停机后仍保留 68 和 34 次历史应答（`before.log` 第 14082～14083 行）。
+
+| 启动阶段 | v0.3.8 重启后无服务（`k90-83.log`） | NAS 有应答的对照（本地 `docs/progress/evidence/k90auto/reuse-w12-control/run/s033.log`） |
+|---|---|---|
+| 服务上线 | MPSS 第 3399 行在 650 ms 就绪。NAS、UIM、DMS 分别在第 5510、5559、5633 行上线 | 三项服务在第 3410、3420、3449 行上线 |
+| 首次申请客户端 | 第 4056 行打开 QMUX1。第 4065～4068 行申请 NAS 和 DMS 时，服务尚未公告，均返回 `slot -1` | 第 6100 行打开 QMUX1。第 6106、6108 行申请 NAS 和 DMS 时已上线，分别取得槽位 0、2 |
+| 后续通信 | 截至第 15839 行，两路 NAS 均未收到应答。日志中未见 `MPSS crash` | 第 11923～11924 行两路 NAS 各有 10、9 个客户端，收到 48、27 次应答 |
+
+故障日志和对照日志都出现过 `svc 0x22` 的 `err 0x2a`，两者首次读取的 `DMS operating_mode` 也都为 5。排查重点是首次客户端申请早于服务公告。两个版本的 `bb_sync_len` 均由 `annibale_bb_modem_reset()` 设置，首次启动时服务上线不会触发这条重连通知。仍需在原机验证服务就绪后重新申请能否恢复读卡和驻网。
+
+`v0.3.7` 的 K90 控制诊断最多保留 24 KiB 内核日志尾部。原机复现后，在重启前按 [#83 采集步骤](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/83#issuecomment-8137358119)保存内核日志，再补采 `kern.annibale.modem_state`、`kern.annibale.bb_sahara` 和 `kern.annibale.ipa_status`。`v0.3.9` 的[诊断导出](../../hackios-xnu-userland/userland/src/apps/annibale_diag_export.c)已在 `[sysctls]` 单列这三项。原始日志留在本地，只分享脱敏结果。
+
+- `mpss_stops=0` 时，按时间核对 `READY`、`GLINK IPCRTR up`、节点 0 的 DMS（`0x02`）、NAS（`0x03`）、UIM（`0x0b`）公告与首次 `Get Client ID`。任一 QMI 服务上线即可令 `modem_state` 升至 4，三项需分别核对。
+- `mpss_stops>0` 时，先找首次 `MPSS crash reason` 和 `MPSS crash #` 的处理结果。只有实际重启时，才核对第二次 `READY`、三项公告、`QMUX CTL Sync sent` 和 `dms_prev/dms_ack/dms_seen` 的先后与取值。
+
+### 7.13 #83 首次连接与重启复测（2026-12-28）
+
+[预发布版 v0.3.8-bb.1](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.8-bb.1) 基于 v0.3.8。内核 `6267be2e` 在 `modem=3` 下先创建两个 QMUX 接口并保留引用。节点 0 的 DMS、NAS 和 UIM 都公告后，调制解调器工作线程才在锁外注册这两个接口，各注册一次并释放所持引用。PBL 和 Sahara 保持原来的启动顺序。若在首次注册前发生基带复位，桥继续等待服务上线，不向尚未打开的端口投递 Sync。接口注册后的基带重启仍沿用 §7.9 的通知流程。
+
+[`test-annibale-bb-mux.py`](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-mux.py) 用模拟 IOKit 和 QRTR 运行实际的接口创建、服务查询和客户端申请代码。旧版在服务尚未上线时就注册了 QMUX，延迟公告用例失败。修订后，服务提前上线、三项服务分别晚到、首次注册前复位以及 `modem=0` 四种情形均成功。启用实体基带的三个用例均能申请 NAS、DMS 和 UIM 客户端，NAS 收到一次与原事务匹配的模拟应答。
+
+用户态 `39cace5` 将 §7.12 的三项只读状态加入脱敏报告。[反馈者的原机复测](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/83#issuecomment-8138895033)沿用原分区、同一数据卷和中国广电单卡。刷入后首次启动、在 iOS 中正常重启一次、从 Android 切回 iOS 三种场景下，调制解调器固件版本均可见，SIM 有效，信号和通话正常，关闭 Wi-Fi 后蜂窝数据可用。故障未复现，反馈者未导出本轮诊断报告。
+
+正式版 `v0.3.9` 的内核 `dff3b6a0` 和用户态 `760a3f5` 沿用上述修复。两版的基带桥、诊断导出和相应回归测试文件逐字节一致。
