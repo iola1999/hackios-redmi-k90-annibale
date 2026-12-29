@@ -132,6 +132,7 @@ Building from source requires a Mac with Xcode and Docker. See the [development 
 | [hackios-xnu-userland-redmi-k90-annibale](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale) | Userland adaptations, image and graphics tools | `k90-port` |
 | [TrollStore-redmi-k90-annibale](https://github.com/iola1999/TrollStore-redmi-k90-annibale) | App installer | `k90-port` |
 | [hackios-mu-silicium-redmi-k90-annibale](https://github.com/iola1999/hackios-mu-silicium-redmi-k90-annibale) | UEFI for the K90. Clone separately. | `k90-port` |
+| [hackios-k90-annibale-release](https://github.com/3939687517/hackios-k90-annibale-release) | v0.4.0 prebuilt firmware package (cpupower1 CPU frequency kernel and camfix2 camera memory limit fix) and packaging scripts | `main` |
 
 This project builds on the HackiOS kernel, loader, userland and graphics tools released by [OOSEX GANG](https://github.com/oosexgang). The UEFI port is based on Mu-Silicium from [Project Silicium](https://github.com/Project-Silicium). Each repository retains its original licenses and copyright notices.
 
