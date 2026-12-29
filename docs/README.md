@@ -4,6 +4,7 @@
 
 ## 1. 当前进展、任务与决策
 
+- [开放 Issue 核查与真机回归（2026-12-30）](progress/2026-12-30-issue-audit.md)记录 23 个开放问题的原始场景、版本与实测范围。
 - [iDroid 参考项吸收计划与 120 Hz 流畅度专项（2026-12-27）](plan/2026-12-27-idroid-absorption-plan.md)：汇总 Wave 5 十二条参考项吸收主线（`I1`～`I12`）、120 Hz 桌面滑动掉帧专项（`P-PERF`）、验收门禁与明确排除项。
 - [P33 黑屏与复位、P13 来电复测交接（2026-12-26）](progress/2026-12-26-p33-p13-handoff.md)
 - [S35 与巨魔打开 IPA 交接（2026-12-26）](progress/2026-12-26-s35-ipa-handoff.md) 记录共享块的回退风险、离线验证结果和真机验收顺序。
@@ -106,6 +107,7 @@
 
 ## 5. 图形、显示与性能
 
+- [G58 图形着色器提前返回与跨阶段数据类型](analysis/2026-12-30-air-graphics-exits.md)记录 iGhostVT 的异常栈、Ghostty 的 9 个着色器、宿主编译和 K90 启动复测。
 - [内核帧缓冲性能悬浮窗（2026-12-19）](analysis/2026-12-19-framebuffer-performance-overlay.md)：面板锁存 FPS 口径、方向链路、合成开销和真机验收。
 - [Wave 5 Track I1：Metal 管线预热加固与收窄 NIR 缓存失效键（2026-12-27）](analysis/2026-12-27-wave5-i1-pipeline-prewarm-hardening.md)：内容寻址 blob 去重、两级崩溃隔离、`flock` 分阶段 LRU 清理、前台让出与按编译器哈希收窄缓存键。
 - [Wave 5 Track I2：Metal、AIR 与 OpenGL ES 底层契约对齐与 120 Hz 显示链路静态审计（2026-12-27）](analysis/2026-12-27-wave5-metal-air-gles-contracts.md)：`threadgroup` 共享内存并行归零、`DontCare` 帧缓冲自读归零与 `0039` 兼容、分离深度/模板同步、延迟 MSAA 跨格式解析、VFX 不透明指针反射、`CA_VIBRANT_CLAMP_LIMIT` 静态核实与 A830 GMEM 局部重绘审计。

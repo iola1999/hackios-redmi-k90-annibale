@@ -6,6 +6,8 @@
 
 | 编号 | 事项 | 当前边界 | 下一步与验收 | 来源 |
 |---|---|---|---|---|
+| M26 | 微信视频通话方向及扫码取景 | 前摄默认安装角为 0 度。后摄重复纹理的相位歧义，以及指定锁焦后重新搜索，已分别在宿主复现 | 记录前后摄、本端与对端的方向。固定二维码后同时核对焦点、取景稳定性及解码结果 | [#101](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/101) · [安装角实测](../progress/2026-11-28-batch18-results.md) |
+| M27 | 听筒与扬声器切换及通话最低音量 | 宿主复现了停用流的旧回调改变路由，以及两个活动流同时输出时的路由竞争 | 对照接近事件、微信听筒模式与实际输出。单独测听筒最低音量、逐档变化和扬声器是否串音 | [#95](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/95) |
 | M24 | 抖音扫一扫取景黑屏 | 本地观察到取景区黑屏，缺少同次采集与显示记录 | 未登录进入扫一扫，核对相机权限、会话类型和首帧交付，确认取景随场景连续变化 | [多摄能力与取帧判据](../analysis/2026-12-27-wave3-camera-video-and-live-photo-audit.md#94-第三方应用的多摄能力查询2026-12-28) |
 | M25 | 抖音登录刷脸闪退 | 反馈发生在进入验证时，本地未复现 | 从脱敏崩溃报告核对退出进程和异常栈，确认前摄取景能启动且验证页面保持运行 | [#88](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/88) |
 | M3（归零） | 媒体音量为零仍出声与 `#31` HAL 静音恢复 | 内核 `21740be0` 补齐无锁 `annibale_audio_reach_wake()`，用户态 `f392282` 补齐 `OBJECT_SPEAKER_MUTE`/`OBJECT_RECEIVER_MUTE` 静音控件、`NaN` 防护、`ControlList` 部分读截断与非实时 `StartIO` 延迟重开恢复；Wave 14 K90 静默 `sound_test activate route level 0 tone 3` 通过（`sent 565 done 565 completion_error 0`） | 人工播放本地媒体用音量键与控制中心归零听辨并复测重启；实体 Type-C 耳机插拔随 `#31` 硬件条件复验 | [音频分析 §8](../analysis/2026-12-12-ux02-speaker-playback.md#8-2026-12-28-m3归零与-m21冷启动音量条延迟静态审计与契约补齐) · [HAL 静音与恢复 §4.4](../analysis/2026-12-27-wave3-audio-call-teardown-ux12-usbc.md#44-hal-静音控件列表截断与延迟打开设备恢复) |
@@ -19,7 +21,7 @@
 | UX-08（全屏） | 横向 framebuffer 导入及实际应用全屏 | 早期候选在 A830 通过转置 IOSurface 导入和四角读回，该轮启动巡检未通过。顶层 `0529f46` 汇入内核 `43716cde` 与用户态 `294a385`，两库隔离编译及宿主回归通过。现行候选和对照均通过静默冷启动。 | 用原应用验证进入全屏、持续交互、退出与返回。应用首帧和持续播放由 M1 验收。 | [全屏复核](../analysis/2026-12-01-rca-m12-software-decode.md#12-红果全屏与横向-framebuffer-分配) |
 | M5 | 奇数尺寸和写入表满的真机回归 | K90 和原生 Mac 已逐像素通过奇数尺寸 NV12/P010 的平面写入、读回与保护区检查。 | 真机写入表满时的等待与资源释放仍待验收。 | [奇数平面的尺寸与读回](../analysis/2026-11-11-multimedia-validation.md#36-进程自有-iosurface-的相机输入) · [宿主与日常回归](../progress/2026-11-27-batch16-results.md#5-批-16-已合入过审的代码清单) |
 | M15 | `format 5` 专项切流 | 用户态 `3617719` 保留 `IntermediateTap`；`fcaf6e1` 的宿主回归覆盖全量格式和 `FormatIndex=5`，2/2 通过。 | 锁屏进入相机已取得格式 16 首帧，待实际选中格式 5 后核对构图和连续预览。[锁屏入口实测](../analysis/2026-11-17-camera-pipeline-and-isp-fixes.md#6-锁屏进入系统相机) | [原事故](../progress/2026-11-26-batch6-stall-verdict.md#5-format-5-崩溃新发现已入-backlog-m15) |
-| U3／U19 | 前后摄实际方向、后摄预览延迟 | 照片缩放方向和前摄 30 fps 已验，见第 3 节。前摄前向文字目标已有测量；后摄预览方向和延迟仍缺原条件。 | 在充分光照下用实体目标分别核前后摄方向和后摄输入到可见预览延迟。 | [原反馈](../progress/2026-11-21-user-test-issues.md#4-开发分支上的复现结果) · [前摄安装角](../progress/2026-11-25-batch5-ane-fallback.md#14-前摄安装角定案-180文字靶标终验) |
+| U3／U19 | 前后摄实际方向、后摄预览延迟 | 照片缩放方向和前摄 30 fps 已验，见第 3 节。前摄前向文字目标已有测量；后摄预览方向和延迟仍缺原条件。 | 在充分光照下用实体目标分别核前后摄方向和后摄输入到可见预览延迟。 | [原反馈](../progress/2026-11-21-user-test-issues.md#4-开发分支上的复现结果) · [前摄安装角与切换实测](../progress/2026-11-28-batch18-results.md) |
 
 NV12／P010 的 BT.601／709／2020、有限域／全域 12 组 GPU 色值检查已经通过，原版 SLM 两条管线构造也已通过。这些结果用作后续回归基线。
 
@@ -27,7 +29,7 @@ NV12／P010 的 BT.601／709／2020、有限域／全域 12 组 GPU 色值检查
 
 | 编号 | 事项 | 状态与前提 | 下一步与验收 | 来源 |
 |---|---|---|---|---|
-| M6 | 相机画质调校（人像模式属外部边界） | 前摄 `-16808`/`-31710` 已在 `b5r61` 归档（见 §3）；批 23 只读核查（`#947`）确认系统镜像 `ImagingNetworks/` 全部 `14` 份 `*.E5.espresso.bundle` 仅含 H18 ANE `.hwx` 二进制、`0` 份 `*.weights`，且前摄人像深度依赖 Pearl TrueDepth IR 硬件，确认为外部硬件与固件边界；可做项仅余 `30 fps` 闪光及暗光、室外、中性色与变焦画质调优 | 人像模式维持外部硬件与固件边界不立项；在 `30 fps` 亮室复测闪光并补暗光、室外、中性色与变焦实拍对照 | [批 5 进展 §14、§21](../progress/2026-11-25-batch5-ane-fallback.md#14-前摄安装角定案-180文字靶标终验)、[批 20 记录 §3](../progress/2026-11-28-batch20-results.md#3-b5r6112377-b20真机实测详情)、[批 23 记录 §6](../progress/2026-11-28-batch23-results.md#6-批-23-离线只读定因与批-24-输入)、[12 月复核](../analysis/2026-12-01-rca-m6-camera-quality.md) · [UniXNU 吸收进展](../progress/2026-12-25-unixnu-absorption.md) |
+| M6 | 相机画质调校（人像模式属外部边界） | 前摄 `-16808`/`-31710` 已在 `b5r61` 归档（见 §3）；批 23 只读核查（`#947`）确认系统镜像 `ImagingNetworks/` 全部 `14` 份 `*.E5.espresso.bundle` 仅含 H18 ANE `.hwx` 二进制、`0` 份 `*.weights`，且前摄人像深度依赖 Pearl TrueDepth IR 硬件，确认为外部硬件与固件边界；可做项仅余 `30 fps` 闪光及暗光、室外、中性色与变焦画质调优 | 人像模式维持外部硬件与固件边界不立项；在 `30 fps` 亮室复测闪光并补暗光、室外、中性色与变焦实拍对照 | [批 5 进展 §21](../progress/2026-11-25-batch5-ane-fallback.md#21-nv12-修复验证与--16808-起源闭合批-5-收官)、[批 20 记录 §3](../progress/2026-11-28-batch20-results.md#3-b5r6112377-b20真机实测详情)、[批 23 记录 §6](../progress/2026-11-28-batch23-results.md#6-批-23-离线只读定因与批-24-输入)、[12 月复核](../analysis/2026-12-01-rca-m6-camera-quality.md) · [UniXNU 吸收进展](../progress/2026-12-25-unixnu-absorption.md) |
 | M7（条件项） | 硬件 ISP 持续输出 | 板级资源、原条纹原因和 TFE2 单帧 RAW 写入已确认。前后摄持续流与整帧 DMA 已归档。旧 ISP 诊断补丁的可重建输入未确认。 | 有具体硬件 ISP 消费者后再复建 TFE2，测持续输出，并与现行软件路径比较同场景画质。 | [TFE2 复核](../analysis/2026-12-01-rca-m7-camera-hw-path.md) |
 | M10 | 多摄、HDR 与 AON 相机扩展 | 系统相机 `1080p30` 录像（`#34`）与实况照片（`#121`）均已验收归档（见 §3）；余项为多摄、HDR 与 AON 扩展 | 多摄／HDR／AON 按实际需求单独评估 | [实况照片 AppleJPEG 契约](../analysis/2026-12-28-live-photo-applejpeg-contract.md) · [Wave 3 相机录像与实况审计](../analysis/2026-12-27-wave3-camera-video-and-live-photo-audit.md) · [12 月复核](../analysis/2026-12-01-rca-m10-video-encode.md) |
 | M11 | SLM 管线探针耗时 | K90 的 `slm_calc_eyes` 在空缓存／复用缓存时，管线创建为 7.336／3.807 ms。历史 47 秒只有进程级记录。 | 应用实际派发及原长等待的时间归属仍待核实。 | [SLM 冷暖实测](../analysis/2026-12-01-rca-m11-shader-compile-time.md#9-12-月-5-日的冷暖缓存对照) |

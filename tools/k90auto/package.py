@@ -412,6 +412,14 @@ def build(sources, install_name, flags, out, dynamic=True):
     return command
 
 
+def stage_air(air, root):
+    # SpringBoard and backboardd load this root-owned file as mobile even
+    # when the host compiler created it under a private umask.
+    library = root / "lib/libannibaleair.dylib"
+    shutil.copy2(air, library)
+    library.chmod(0o644)
+
+
 def add_switch(root):
     """ANNIBALE_SB_METAL=1 for backboardd (and iconservicesagent with ICON_METAL=1), in the job
     plists and in the launchd cache. Returns backboardd's job."""
@@ -827,7 +835,7 @@ def main():
     # 9d66dd36… in the root while the staging copy was d296b5a4…, and nothing noticed.
     assert sha(dest / "lib/libannibalemetal.dylib") == sha(driver), \
         "the driver in the image is not the one this pack built"
-    shutil.copy2(air, dest / "lib/libannibaleair.dylib")
+    stage_air(air, dest)
     shutil.copy2(sb26, dest / "lib/libannibale-sb26.dylib")
     for probe_config in LOG_PROBES:
         shutil.copy2(OUT / probe_config.filename, dest / "lib" / probe_config.filename)
@@ -959,6 +967,7 @@ def main():
                        stdout=log, stderr=log, check=True, cwd=WORKSPACE)
 
     after, bodies = records(OUT / "root.apfs")
+    assert after["/lib/libannibaleair.dylib"]["mode"] & 0o7777 == 0o644, "bad AIR library mode in root.apfs"
     # Verify bytes from the finished image, including the control app's package importer.
     for name, product in (("/lib/libannibale.dylib", userland), ("/lib/libannibale-vt.dylib", vt), (package_video.H264H7_PATH, h264h7),
                           ("/bin/video_encode_test", encode_test), ("/lib/libannibalemetal.dylib", driver),

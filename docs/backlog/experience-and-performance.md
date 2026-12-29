@@ -8,6 +8,8 @@
 
 | 编号 | 问题 | 状态 |
 | --- | --- | --- |
+| [G58](graphics.md#1-渲染与资源契约) | iGhostVT 1.7.7（480）启动退出。K90 通过背景绘制和应用启动复测，原栈的触发输入待确认 | 待验收 |
+| [G59](graphics.md#2-显示完成与性能) | [#100](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/100) 抖音滑动与评论区掉帧，和 G51 的白闪分开验收 | 待定因 |
 | [G37](graphics.md) | 王者荣耀对局地面缺失、顶点缓冲泄漏（8192 句柄耗尽闪退）与灵动岛回读掉帧已修复（`g37g` 全图 120 fps），并补齐 PVRTC 解码；Wave 4（`7fcca1fb`／`a462381`）合入上传与拷贝同步修复，Wave 5 Track I2（`297dcecc`／`7284154`）补齐驱动契约，余对局静态场景实屏回归 | 待验收 |
 | [G38](graphics.md) | 多任务界面横屏应用卡片四角半透明遮罩：Wave 4（`63478223`）修复旋转纹理视图，待 K90 多任务切换回归 | 待验收 |
 | [G41](graphics.md#3-已解决归档) | 从相册选照片设为墙纸：完整流程与 Wave 23 K90 墙纸自定义全彩渲染均通过，与 G43 一并归档 | 已归档 |
@@ -19,7 +21,7 @@
 | [G48](graphics.md#1-渲染与资源契约) | OpenGL ES 颜色输出丢失 `yInvert`，导致星露谷、植物大战僵尸横屏画面与网易云自绘歌词层上下镜像；`g48t7` 轮网易云播放页与 GLES 无深度/带深度探针通过，星露谷与植物大战僵尸因未安装待验收 | 待验收 |
 | [G49](graphics.md#1-渲染与资源契约) | 8／16 位整数顶点格式：Wave 22 K90 `metal_drv_test --draw-attrib` `0 of 64 words differ` 且天气前后台正常，余按需核对 Apple 地图路线 | 待验收 |
 | [G50](graphics.md#1-渲染与资源契约) | 跨线程等待未提交的命令缓冲会丢弃其工作和完成回调，已改为原生的阻塞语义并通过宿主测试；K90 触发场景未核实 | 待验收 |
-| [G51](graphics.md#1-渲染与资源契约) | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70) 抖音半屏和全屏复测通过，Wave 22 内核 `9f098177` 修复偏离面板裁剪回绕与旧底层残留并在 Wave 23 K90 零残影；余红果与 `#82` 复核 | 待验收 |
+| [G51](graphics.md#3-已解决归档) | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70) 半屏视频白闪。抖音半屏与全屏复测通过，原反馈者在 v0.3.8-bb.1 复测抖音和红果半小时未再闪屏 | 已归档 |
 | [G52](graphics.md#3-已解决归档) | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 顶层 `c0b5d8b` 将 `PosterBoard` 迁至 `LaunchAngels` 消除重复黑色视图，合入 `0ab1744a`/`58e9c59`/`2461816` 视图别名与单面深度／模板掩码；Wave 15 `metal-contracts-probe` 8/8 通过，Wave 21 K90 锁屏编辑器全彩渲染正常（108/120 FPS、零 GPU 故障），GH `#71` 已关闭 | 已归档 |
 | [G53](graphics.md#3-已解决归档) | [#76](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/76) 半屏视频遮挡评论标题。两层 BGRA 组合已在 K90 展开、滚动、收起评论复验 | 已归档 |
 | [G54](graphics.md#1-渲染与资源契约) | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78)、[#84](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/84) 中央竖缝。整幅缩放引入[横带和上下不同步](../analysis/2026-12-01-rca-s7-dpu-scale-vsync.md#1012-主屏横滑时出现横带上下部分移动不同步2026-12-30)，主干已恢复双路缩放 | 暂停，待现场观察 |
@@ -70,6 +72,8 @@
 | --- | --- | --- |
 | [M1](multimedia.md) | 应用播放兼容与硬解会话恢复 | 待验收 |
 | [M2](multimedia.md) | 持续流、DMA 和后摄亮度循环已有验收。仅余前摄有效照度阶跃及停流复验 | 待验收 |
+| [M26](multimedia.md#1-当前验证) | [#101](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/101) 微信视频通话画面倒置与扫码取景不稳 | 待定因 |
+| [M27](multimedia.md#1-当前验证) | [#95](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/95) 微信语音消息输出、通话听筒最低音量及串音 | 待定因 |
 | [M24](multimedia.md#1-当前验证) | 抖音扫一扫取景黑屏 | 待定因 |
 | [M25](multimedia.md#1-当前验证) | [#88](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/88) 抖音登录刷脸闪退 | 待定因 |
 | [M22](multimedia.md#1-当前验证) | [#72](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/72) 用户态 `58e9c59` 修复 Bayer 边界色度与内存不足回退，GH `#72` 已关闭；余系统相机前后摄切换与音画同步复核 | 待验收 |
@@ -118,7 +122,7 @@
 | [P10](platform.md) | PMIC ADC5 板温（`2aff30d1`/`df79f460`）、`THERMALMONITORD=1` 与 UFS `TN0n` 存储温度（`0ab1744a`/`58e9c59`，Wave 14 K90 `ufs_temp` `52.0 C` 与 `"NAND CH0 temp"` 注册通过）已落地；余高温原生限频动作验收 | 待验收 |
 | [P11](platform.md) | Wave 24（`53f78beb`）修复 `park_heavy_set()` 6 核不驱逐突发并默认开启 4 项 `P-PERF` 开关（开机 `max_queue_us` 降至 `3.4～4.3 ms`，`-92%`）；Wave 32（`74e53185`）修复 `sched_prim.c:3053` 在途线程绑定竞态，K90 连续启应用滑动零 panic、空闲恢复 `0x35` | 待验收 |
 | [P12](platform.md) | TSENS 逐路缓存保护与 Wave 3 T5 GPU ACD／诊断埋点（`c27e664f`）已合入，待交互压力下 ACD 与缺样协同验收 | 待验收 |
-| [P13](platform.md) | 实体 SIM 驻网、数据、VoNR、短信及 Wave 14 带 `ipa_data=1` 完整 MPSS SSR（`0ab1744a`/`d3539463`：Q6 9 通道停机、`HYP_UNASSIGN`、800 ms 重启并自动将 `DMS=5` 恢复至 `ONLINE (0)`、`modem_state=4`、APFS 5,916 次提交零失败）均已通过；余 `#66` 连续来电、双卡并发与弱网切网 | 待验收 |
+| [P13](platform.md) | 实体 SIM 驻网、数据、VoNR、短信及 Wave 14 带 `ipa_data=1` 完整 MPSS SSR（`0ab1744a`/`d3539463`：Q6 9 通道停机、`HYP_UNASSIGN`、800 ms 重启并自动将 `DMS=5` 恢复至 `ONLINE (0)`、`modem_state=4`、APFS 5,916 次提交零失败）均已通过；余 [#91](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/91) 首次来电、[#66](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/66) 连续及锁屏来电、双卡并发与弱网切网 | 待验收 |
 | [P14](platform.md) | SPU 6 轴、室外 GNSS、`cct_front` 色温、ADSP `mag_cal` 与计步器均已落地；Wave 27A～32（`4c88e4f6`/`44df1c2`）K90 实测「原彩显示」与「夜览」驱动 `266` 次 DPU `DSPP_{0,1}` 硬件 PCC 写入（`pcc=0x1,0x1`）并将 `fb_pcc` 默认开启；余通话贴耳灭屏与动态采样率功耗 | 待验收 |
 | [P16](platform.md) | 内核 `d2411558` 完成 `AnnibaleGPUStop()`／`AnnibaleGPURestart()` 全链路停机重启（Wave 14 K90 Round 1/2 退回引导器均干净停机），余系统休眠唤醒循环复测 | 待验收 |
 | [P17](platform.md) | 隔空投送默认启用并验收与 Mac 双向传图，Iris 镜像至 Mac／电视通过，无服务 AWDL 离信道 ROC 清零；余首次超时、大文件直连速度与投屏延迟 | 待验收 |
@@ -142,6 +146,7 @@
 
 | 编号 | 问题 | 状态 |
 | --- | --- | --- |
+| [S42](system.md#1-当前批次) | [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) 开机早期文件操作延迟，需区分可写卷等待与调度时间 | 待定因 |
 | [S40](system.md#1-当前批次) | [关闭密码时连续输入两次](../analysis/2026-12-19-s33-passcode-ratchet.md#123-关闭密码时连续输入两次)。已在同一设置页复现，首次授权的触发条件待核对 | 🔍 未验证/待确认 |
 | [S39](system.md#1-当前批次) | [#90](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90) 第三方 VPN 新建配置失败。仅设密码时，[测试应用](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#67-补齐容量统计后的真机回归)已通过新建、删除重建和本机隧道启停。已录指纹时通过密码确认保存，取消后列表不变。[未设密码时](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#69-移动用户读取设备状态)允许后直接保存，拒绝后列表不变。反馈应用待验 | 🔍 未验证/待确认 |
 | [S38](../analysis/annibale-uefi-build.md#7-poco-f8-pro-的启动镜像与槽位识别2026-12-28) | [#80](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/80#issuecomment-8158445770) 全球版 POCO F8 Pro 在 `v0.3.9` 通过 `loader-shell-v3` 临时引导与 `--header-version 3` 驻留刷入验收（菜单正确显示 `iOS Slot B` / `Android Slot A` 且 `Boot Android` 直接返回 Android）；K90 v1 驻留刷入已随 `v0.3.10` 验证通过 | 已归档 |

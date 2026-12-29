@@ -63,6 +63,12 @@ def verify_job(root):
 def verify_compression(root):
     src = root / 'share'
     src.mkdir()
+    air = root / 'libannibaleair.dylib'
+    air.write_bytes(b'private build')
+    air.chmod(0o600)
+    (src / 'lib').mkdir()
+    pack.stage_air(air, src)
+    assert air.stat().st_mode & 0o7777 == 0o600
     image = root / 'test.apfs'
     records = []
     for body in (bytes(131072), random.Random(12377).randbytes(131072)):
@@ -70,6 +76,8 @@ def verify_compression(root):
         subprocess.run([sys.executable, str(pack.TOOLS / 'mkapfs.py'), '-z', '-o', str(image), 'test=' + str(src)],
                        check=True, stdout=subprocess.DEVNULL)
         meta, bodies = pack.records(image)
+        assert bodies['/lib/libannibaleair.dylib'] == air.read_bytes()
+        assert meta['/lib/libannibaleair.dylib']['mode'] == 0o100644
         assert bodies['/bundle'] == body
         records.append(meta['/bundle'])
     assert records[0]['bsd_flags'] ^ records[1]['bsd_flags'] == UF_COMPRESSED
