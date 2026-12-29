@@ -13,6 +13,10 @@
 
 ## 2. 载荷记录：这一轮跑的是什么
 
+日常和诊断轮使用当前用户态及打包脚本生成的辅助盘，保留已合入的 Apple 账户兼容配置。只换内核时也要核对辅助盘版本。USB 临时启动和手机常规启动各自使用随载荷提供的辅助盘。
+
+复用辅助盘时，`make-payload.py` 会将清单中已有的 `package_script_sha256`、`package_control_sha256` 与当前脚本比较，发现差异时打印警告。另需核对 `root_sha256` 与 `inject_conf_sha256` 是否匹配本次构建或已验收的同版辅助盘。来源不明或版本落后时重新打包。复现历史版本时单独注明对照范围。
+
 - `make-payload.py` 在 `docs/progress/evidence/k90auto/kernel-<NAME>-<LABEL>/manifest.json` 写下 payload、辅助盘、启动卷的字节数与 SHA-256，把打包记录抄进 `pack` 段，并断言 `root_sha256` 等于根盘哈希、`gpu_speed` 与 cmdline 的 `adreno8_speed` 一致。manifest 不手改。
 - `pack` 记录这一轮的六项构成：内核 `kernel`、驱动 `driver_sha256`、AIR 库 `air_sha256` 与 `air_sources`、作业 `jobs_effective` 与 `jobs_dropped`、手势脚本 `jobs_source`、探针 `probe_sources`。作业集合只读 `jobs_effective`（从 launchd 缓存读回）；`JOBS_DROP` 只用于一轮内临时排除。
 - 工作树状态只记录、不阻止打包：`package.py` 查各仓库 `git status --short` 和顶层 `tools/k90auto`，写进 `worktree_status`。两个库每次从工作树重新编译，未提交改动会进驱动；`touch` 不改内容，`status` 看不出来。批次内有意累积在工作树中的已审查改动可直接打包验证，无需为了清空 `worktree_status` 而每轮单独提交。

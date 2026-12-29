@@ -191,6 +191,21 @@ class MakePayloadValidationTests(unittest.TestCase):
             self.assertIn("modem_uim_extended=1", tokens)
             self.assertNotIn("modem_enroll", [arg.split("=", 1)[0] for arg in tokens])
 
+    def test_warn_when_reusing_a_root_from_an_older_packer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            evidence = prepare_fake_workspace(root)
+            path = root / "hackios-xnu-kernel/out/pack/manifest.json"
+            pack = json.loads(path.read_text())
+            pack["package_script_sha256"] = "0" * 64
+            pack["package_control_sha256"] = hashlib.sha256(MAKE_PAYLOAD.with_name("package_control.py").read_bytes()).hexdigest()
+            path.write_text(json.dumps(pack))
+            env = {"K90_EVIDENCE": str(evidence), "MEMSIZE": "300000000", "IDENTITY": "v57"}
+            result = self.invoke(["12377-test", "replay", "out/pack/root.apfs", ""], env, cwd=root)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("different package.py", result.stderr)
+            self.assertNotIn("different package_control.py", result.stderr)
+
     def test_absolute_kernel_and_userland_root_pack(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

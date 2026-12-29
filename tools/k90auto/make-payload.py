@@ -291,6 +291,10 @@ pack = dict(pack_record)
 assert pack["root_sha256"] == digest(ramdisk), (
     f"the pack beside {ramdisk} records root {str(pack['root_sha256'])[:16]} but the file hashes to "
     f"{digest(ramdisk)[:16]}: this root is not the one that pack made")
+for field, script in (("package_script_sha256", "package.py"), ("package_control_sha256", "package_control.py")):
+    if field in pack and pack[field] != digest(Path(__file__).with_name(script)):
+        print(f"warning: {ramdisk} was built with a different {script}. "
+              "Run tools/k90auto/package.py again unless replaying a historical build.", file=sys.stderr)
 # Patches that did not apply, written by mk-mesa.sh beside the build. Copied verbatim: the parsing
 # that decides what is a patch belongs to the script that applies them, and a round that lists its
 # rejected patches can be read the same way a month later.
