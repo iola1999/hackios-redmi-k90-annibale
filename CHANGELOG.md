@@ -8,7 +8,7 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.10`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘和数据盘。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.11`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘、数据盘、Rootless 环境、已安装兼容包与已导入的 FairPlay 授权。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
@@ -19,7 +19,29 @@
 
 `v0.3.6` 起 `darwin_var` 启用 APFS 写时复制克隆（共享块引用计数），首次以 `v0.3.6` 挂载后请勿再降级刷回 `v0.3.5` 或更早内核直接挂载同一数据卷，详见[兼容性不变量](docs/analysis/2026-11-16-apfs-write-path.md#53-s35-与旧内核的兼容性不变量及防混挂约束2026-12-27)。
 
+本版 `v0.3.12` 以及后续 `v0.3.x` 修订版默认都只需重新合成并刷入引导镜像。分区、系统盘和数据盘的结构只有在该版发布说明明确要求时才需要调整；Apple Auth 兼容包的更新在「K90 控制」中完成，不需要为了更新兼容包重新刷机。使用 Apple 账户或 App Store 前请确认当前是 Rootless 布局；RootHide 布局需先备份并清除，再安装 Rootless 环境、ElleKit 与兼容包。
+
 ## 2. v0.3.x
+
+### [v0.3.12](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.12)（2026-12-30）
+
+[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.11...v0.3.12) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.11...v0.3.12) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.11...v0.3.12)
+
+沿用 iOS 26.6.2（23G90）。本版为修订号更新，升级只需重新合成并刷入 `boot-ios.img`，保留原分区、系统盘、数据卷、Rootless 环境、已安装兼容包和已导入的 FairPlay 授权。Apple 账户、App Store 与兼容包更新步骤见[使用指南](docs/apple-account-guide.md)。
+
+#### Apple 账户、iCloud 与 App Store（Rootless）
+
+- 「K90 控制」新增「Apple 账户与 App Store」页面：下载、校验、安装、更新和卸载 Apple Auth 兼容包，管理 Anisette、NAC、FairPlay 三个后台服务，导入和清除 FairPlay 授权。兼容包只支持 Rootless（`/var/jb`），不能使用 RootHide；需要安装 ElleKit 并开启插件注入。
+- K90 iAuth 移植版独立维护为 GPL-3.0-or-later 仓库，本版锁定兼容包 `0.7.0-k90.2`：支持在设置中登录 Apple 账户与 iCloud，登录 App Store 后获取和安装未付费或已购买的通用应用；加密应用使用已导入的本人账号 FairPlay 授权在下载阶段完成明文转换。
+- 修复 `tools/k90auto/package.py` 打包时重建 `etc/inject.conf` 漏掉固定守护进程注入 clause 的问题，akd、accountsd、appleaccountd、cdpd、cloudd、apsd、identityservicesd、installd、appstored、storekitd、amsaccountsd、itunesstored、amsengagementd、jetpackassetd 等早期认证与商店守护进程在首次 exec 时加载 AuthCompat。
+- `AuthCompat 0.7.0-k90.2` 在开机 240 秒窗口内对已启用的 `anisetted`/`nacd` 连接失败每 250 ms 重试，最长等待 150 秒，避免早期认证请求在本地服务启动前失败导致 `accountsd` 拒绝续签、自然重启后要求重新登录。本版同时把 jb 守护进程启动提前到设置项应用之前。
+- 首次安装 Irisin 时默认选择 Rootless；OwnGoal 基础包安装显示步骤与已用时进度。Apple 账户与 App Store 为可选扩展，不随固件预装；完整安装步骤、FairPlay 授权导出、常见操作现象与限制见[Apple 账户、iCloud 与 App Store 使用指南](docs/apple-account-guide.md)。
+
+#### 设备信息、自定义序列号与容量显示
+
+- 「K90 控制」的「设备信息与关于」新增「自定义序列号」入口，可设置整机、主板、电池、前后摄像头、显示屏、红外、点阵、快门序列号以及 Wi-Fi、蓝牙、蜂窝地址和正背面颜色代码，支持逐项保存、逐项重置和全部重置，重启后生效。修改的是系统报告和页面显示的设备信息，不改变硬件真实标识。
+- loader 补齐 iPhone 17 的公开机型字段（`MG744`、`CH/A`、`A3521`），并支持从 NVRAM 覆盖整机/主板序列号、Wi-Fi MAC 和蓝牙 MAC；缺省或值非法时回退到按硬件派生的值。
+- 注入库 `libannibale-hwinfo` 支持上述组件序列号、蜂窝地址键 `EthernetMacAddress` 与颜色代码的覆盖显示；修复覆盖项数量上限截断末尾颜色字段的问题。设备信息的存储容量按实际文件系统分区动态判断，不再固定显示 128 GB。
 
 ### [v0.3.11](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.11)（2026-12-29）
 
