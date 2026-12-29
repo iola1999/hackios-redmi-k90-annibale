@@ -8,7 +8,7 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.12`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘、数据盘、Rootless 环境、已安装兼容包与已导入的 FairPlay 授权。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.13`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘、数据盘、Rootless 环境、已安装兼容包与已导入的 FairPlay 授权。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
@@ -19,9 +19,15 @@
 
 `v0.3.6` 起 `darwin_var` 启用 APFS 写时复制克隆（共享块引用计数），首次以 `v0.3.6` 挂载后请勿再降级刷回 `v0.3.5` 或更早内核直接挂载同一数据卷，详见[兼容性不变量](docs/analysis/2026-11-16-apfs-write-path.md#53-s35-与旧内核的兼容性不变量及防混挂约束2026-12-27)。
 
-本版 `v0.3.13` 以及后续 `v0.3.x` 修订版默认都只需重新合成并刷入引导镜像。分区、系统盘和数据盘的结构只有在该版发布说明明确要求时才需要调整；Apple Auth 兼容包的更新在「K90 控制」中完成，不需要为了更新兼容包重新刷机。使用 Apple 账户或 App Store 前请确认当前是 Rootless 布局；RootHide 布局需先备份并清除，再安装 Rootless 环境、ElleKit 与兼容包。
+本版 `v0.3.14` 以及后续 `v0.3.x` 修订版默认都只需重新合成并刷入引导镜像。分区、系统盘和数据盘的结构只有在该版发布说明明确要求时才需要调整；Apple Auth 兼容包的更新在「K90 控制」中完成，不需要为了更新兼容包重新刷机。使用 Apple 账户或 App Store 前请确认当前是 Rootless 布局；RootHide 布局需先备份并清除，再安装 Rootless 环境、ElleKit 与兼容包。
 
 ## 2. v0.3.x
+
+### [v0.3.14](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.14)（2026-12-30）
+
+[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.13...v0.3.14) · [内核改动](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/commit/c0a4c281ce2ab885a41b7a1c1f11a38fce43fcee)
+
+修复实体屏中央竖缝和斜线经过中线时的局部折弯（[#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78)、[#84](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/84)）。主画面先整幅硬件缩放，再分左右两半输出。保留完整画面和零拷贝直出。沿用 `v0.3.13` 用户态，升级只需重新合成并刷入引导镜像。
 
 ### [v0.3.13](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.13)（2026-12-30）
 

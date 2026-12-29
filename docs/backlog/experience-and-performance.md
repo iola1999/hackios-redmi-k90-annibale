@@ -22,7 +22,7 @@
 | [G51](graphics.md#1-渲染与资源契约) | [#70](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/70) 抖音半屏和全屏复测通过，Wave 22 内核 `9f098177` 修复偏离面板裁剪回绕与旧底层残留并在 Wave 23 K90 零残影；余红果与 `#82` 复核 | 待验收 |
 | [G52](graphics.md#3-已解决归档) | [#71](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/71) 顶层 `c0b5d8b` 将 `PosterBoard` 迁至 `LaunchAngels` 消除重复黑色视图，合入 `0ab1744a`/`58e9c59`/`2461816` 视图别名与单面深度／模板掩码；Wave 15 `metal-contracts-probe` 8/8 通过，Wave 21 K90 锁屏编辑器全彩渲染正常（108/120 FPS、零 GPU 故障），GH `#71` 已关闭 | 已归档 |
 | [G53](graphics.md#3-已解决归档) | [#76](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/76) 半屏视频遮挡评论标题。两层 BGRA 组合已在 K90 展开、滚动、收起评论复验 | 已归档 |
-| [G54](graphics.md#1-渲染与资源契约) | 跨应用实体屏中央竖缝 [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) 在 [#84](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/84) 的 `v0.3.8-bb.1` 实屏复测中仍可见 | 待定位 |
+| [G54](graphics.md#1-渲染与资源契约) | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78) 和 [#84](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/84) 的中央竖缝在诊断版整幅缩放时消失，`v0.3.14` 已采用该路径 | 待回归 |
 | [G55](graphics.md#2-显示完成与性能) | 双 BGRA 硬件合成已验证图层更新和锁存，待实拍缩放边缘及核对静态功耗 | 待验收 |
 | [G56](graphics.md#2-显示完成与性能) | 桌面空闲时相机服务反复建管线，转入非活跃状态时内存占用超限 | 待定因 |
 | [G57](graphics.md#2-显示完成与性能) | 首次建管线与预热。待核对跨开机回放及控制中心长帧 | 待验收 |

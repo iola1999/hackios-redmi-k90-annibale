@@ -4,7 +4,7 @@ S7 的 12 月 1 日分析覆盖 DPU 12.0 的缩放、截图格式与 vsync。12 
 
 ## 1. 结论（已定因：主路径完整、截图条纹定案。vsync 缺硬件事件为架构缺口）
 
-DPU 缩放主路径已实现：单层全屏帧复制到 splash A/B 槽，QSEED3LITE 做 1206×2622→1156×2510 硬件缩放（`MiniFramebufferDpuScale.inc:2-11`、`:175-229`）。`fb_threads` 并行复制接入同一行分片 helper，批 23 实测均值 2.69 ms（`MiniFramebufferRows.inc:207-250`、`:483-549`，helper 结构经主会话逐字核对）。截图条纹根因定案：驻留旧 xnuloader 缺 `KERNEL_LIVE_MAGIC6` 仍按启动几何误读缩放源，批 21/23 像素差重解释均支持。vsync 现状：硬件翻页靠 CTL_FLUSH 清除轮询，用户态 `kFBNotifyVSync` 按 refreshHz() 用软件定时器触发，缺面板硬件 vsync 事件（`MiniFramebufferFlip.inc:233-253`、`:289-305`、`MiniFramebufferUserClient.inc:88-134`）。
+12 月 1 日的 DPU 缩放路径将单层全屏帧复制到 splash A/B 槽，QSEED3LITE 做 1206×2622→1156×2510 硬件缩放（`MiniFramebufferDpuScale.inc:2-11`、`:175-229`）。`fb_threads` 并行复制接入同一行分片 helper，批 23 实测均值 2.69 ms（`MiniFramebufferRows.inc:207-250`、`:483-549`，helper 结构经主会话逐字核对）。截图条纹根因定案：驻留旧 xnuloader 缺 `KERNEL_LIVE_MAGIC6` 仍按启动几何误读缩放源，批 21/23 像素差重解释均支持。vsync 现状：硬件翻页靠 CTL_FLUSH 清除轮询，用户态 `kFBNotifyVSync` 按 refreshHz() 用软件定时器触发，缺面板硬件 vsync 事件（`MiniFramebufferFlip.inc:233-253`、`:289-305`、`MiniFramebufferUserClient.inc:88-134`）。
 
 ## 2. 现象与已有记录
 
@@ -65,11 +65,13 @@ App 资源库进、出、再次进入三段，软件、DPU 整帧、DPU 按行�
 
 ## 10. 跨应用实体屏中央竖缝（#78，2026-12-27）
 
-[用户反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78)中，实体屏正中有带折射感的竖线。主屏、锁屏左侧页面、Safari 网页、照片和第三方应用均可见，K90 Remote 和隔空播放到 Mac 时均未见。[直出镜像](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDirect.inc#L882)复制的是面板缩放之前的源表面。实屏中线同时经过双显示管线的交界和面板 DSC 分片边缘，仅凭两份远端画面无法确定是哪一级引入差异。
+`v0.3.14` 采用[内核 `c0a4c281`](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/commit/c0a4c281ce2ab885a41b7a1c1f11a38fce43fcee) 的单管线整幅缩放。主画面直出和整帧复制缩放均由 VIG0 处理完整源图，LM0 和 LM1 选取同一输出的左右半屏。切回软件合成或交还引导程序时恢复原始双路 1:1 布局。诊断版的实屏对照见第 10.11 节，正式版未另做回归。
 
-默认桌面将 1206×2622 缩放到 1156×2510。左管线读取源列 0～602，输出列 0～577，右管线读取源列 603～1205，输出列 578～1155。面板 DSC 分片宽 578、高 10。按[当前驱动](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDpuScale.inc#L209)的零初相和横向步长 2187859/2097152 计算，输出列 577 和 578 分别取自源坐标 601.956674 和 603。两者间距比一个步长多 154/2097152 个源像素。
+[用户反馈](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78)中，实体屏正中有带折射感的竖线。主屏、锁屏左侧页面、Safari 网页、照片和第三方应用均可见，K90 Remote 和隔空播放到 Mac 时均未见。[直出镜像](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDirect.inc#L938)复制的是面板缩放之前的源表面。实屏中线同时经过双显示管线的交界和面板 DSC 分片边缘，仅凭两份远端画面无法确定是哪一级引入差异。
 
-[宿主回归](../../hackios-xnu-kernel/tools/tests/test-fb-dpu-scale.py#L373)逐列对照整幅统一步长，容差为 1/1024 个源像素，同时检查双线性取样用到的相邻列是否落在各自的输入范围内。下表列出需实拍对照的四组尺寸。
+`v0.3.13` 的默认桌面将 1206×2622 缩放到 1156×2510。左管线读取源列 0～602，输出列 0～577，右管线读取源列 603～1205，输出列 578～1155。面板 DSC 分片宽 578、高 10。按当时驱动的零初相和横向步长 2187859/2097152 计算，输出列 577 和 578 分别取自源坐标 601.956674 和 603。两者间距比一个步长多 154/2097152 个源像素。
+
+[宿主回归](../../hackios-xnu-kernel/tools/tests/test-fb-dpu-scale.py#L373)逐列对照整幅统一步长，容差为 1/1024 个源像素，同时检查双线性取样用到的相邻列是否落在各自的输入范围内。下表列出当时的四组几何对照。
 
 | 输入尺寸 | 输出到面板时的缩放 | 实屏对照目的 |
 | --- | --- | --- |
@@ -84,7 +86,7 @@ App 资源库进、出、再次进入三段，软件、DPU 整帧、DPU 按行�
 
 [整幅直出和裁剪复制回归](../../hackios-xnu-kernel/tools/tests/test-fb-direct.py)发现一处独立的缺列问题。1205 列的输入映射到 1156 列时，按当前零初相计算，左路末点落在源坐标 601.457579，双线性取样需要列 601 和 602。原先给左路的范围止于列 601。现在按末点的向上取整值计算所需列数。两路只在需要时共用一列输入，输出位置和相位保持不变。
 
-[缩放回归](../../hackios-xnu-kernel/tools/tests/test-fb-dpu-scale.py)逐列检查含 1205 和 1207 在内的八种源宽、两种源高和两种输出切分。日常 1206 宽仍使用左右各 603 列。已复现的奇数宽缺列无法解释全部应用的固定中线。
+[缩放回归](../../hackios-xnu-kernel/tools/tests/test-fb-dpu-scale.py)逐列检查含 1205 和 1207 在内的八种源宽、两种源高和两种输出切分。当时日常 1206 宽使用左右各 603 列。已复现的奇数宽缺列无法解释全部应用的固定中线。
 
 ### 10.2 斜线实拍与直出源帧（W12-1）
 
@@ -100,7 +102,7 @@ W13 在 K90 实机 `1206×2622 → 1156×2510` 直出期间读到 `QSEED3_HW_VER
 
 同一提交将整除切分时的双路初相置零，非整除时将右路余量从 Q21 舍入到 S5.15。[原厂寄存器写入](https://github.com/MiCode/vendor_opensource_display-drivers/blob/annibale-w-oss/msm/sde/sde_hw_util.c#L617-L637)和 [Linux 主线实现](https://github.com/torvalds/linux/blob/master/drivers/gpu/drm/msm/disp/dpu1/dpu_hw_util.c#L346-L366)对初相取低 21 位，对步长取低 24 位。掩码无法确定初相有多少位小数。[宿主测试](../../hackios-xnu-kernel/tools/tests/test-fb-dpu-scale.py#L411)按 S5.15 解读旧初相后算出的 1.38 像素偏移仍需硬件验证。
 
-[W14 的 K90 日志](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78#issuecomment-8126352435)记录 `vig0 op=80000000 init=0/0`、`vig1 op=80000010 init=0/0`。[日志代码](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDpuScale.inc#L376)只在首次配置时打印 `plan` 中的值。它没有从硬件读回这些寄存器，也没有测量实屏。
+[W14 的 K90 日志](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78#issuecomment-8126352435)记录 `vig0 op=80000000 init=0/0`、`vig1 op=80000010 init=0/0`。当时的日志代码只在首次配置时打印 `plan` 中的值。它没有从硬件读回这些寄存器，也没有测量实屏。
 
 ### 10.4 发布后实屏复测与斜线对照（#84，2026-12-28）
 
@@ -120,6 +122,84 @@ W13 在 K90 实机 `1206×2622 → 1156×2510` 直出期间读到 `QSEED3_HW_VER
 
 在宿主模拟寄存器上，用 `193d91cc` 的 `dpu_scale_plan` 和 `dpu_program_pair` 对照两种读法。第一组读取完整的 1206×2622 斜线图。第二组从同一帧左右各裁去 25 列，读取源列 25～602 和 603～1180，使横向步长从 `0x216253` 变为 `0x200000`（1:1）。两组的中央源列仍为 602 和 603，行距均为 4864 字节，纵向步长均为 `0x216d8a`，双路各输出 578×2510。模拟结果见本地 `docs/analysis/local/g54-84/crop.json`。
 
-实屏对照需要在驱动内切换取样范围。[单层直出](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDirect.inc#L783)只接收整幅源表面，应用提交裁剪矩形会改走复制路径。只设 `fb_dpu_scale=0` 时，[`fb_direct=1` 仍会启用硬件缩放](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDpuScale.inc#L25)。
+实屏对照需要在驱动内切换取样范围。[单层直出](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDirect.inc#L839)只接收整幅源表面，应用提交裁剪矩形会改走复制路径。只设 `fb_dpu_scale=0` 时，[`fb_direct=1` 仍会启用硬件缩放](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferDpuScale.inc#L25)。
 
 实拍时固定亮度和机位，确认两组都在直出，分别记录斜线平移前后的交界。若只有整幅缩放时折弯，优先检查双路水平取样和边缘处理。若横向 1:1 时仍有竖缝，再测 1156×2510 原尺寸。原尺寸下仍可见时，继续核对双路拼接、混合器和 DSC 分片输出。
+
+### 10.6 悬浮窗与版本差异
+
+在开启性能悬浮窗的测试轮里，主画面从 CPU 缩放改为双路 DPU 缩放的提交是 [d2255574](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/commit/d225557424e8ea842e74afbca3824920b1656dfa)。关闭悬浮窗时，默认启用双路缩放直出的提交更早，是 [c6f00d46](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/commit/c6f00d4608c4c0569130f9b70343a94684e6bb4f)。两次变化都保留了 1206×2622 画布和 1156×2510 面板输出。
+
+| 版本和内核 | 关闭悬浮窗 | 开启悬浮窗，叠加成功 |
+| --- | --- | --- |
+| `v0.3.4`（`9ff16cf3`）、`v0.3.5-g48.1`（`e39199a5`） | CPU 缩放 | CPU 缩放 |
+| `v0.3.5`（`7e4c7dcd`） | 双路 DPU 缩放 | CPU 缩放 |
+| `v0.3.6`（`dc35de99`） | 双路 DPU 缩放 | 双路 DPU 缩放 |
+
+- `v0.3.5` 的 [showDirect](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/blob/7e4c7dcd/xnu/files/iokit/Kernel/MiniFramebufferPacing.inc#L100) 在悬浮窗开启时退出。悬浮窗的镜像缓冲区就绪后，[复制路径](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/blob/7e4c7dcd/xnu/files/iokit/Kernel/MiniFramebufferRows.inc#L749)也跳过 DPU 缩放。
+- `v0.3.6` 由 DMA0 单独叠加悬浮窗，主画面可以保持双路硬件缩放直出。两版的 `MiniFramebufferDpuScale.inc` 文件相同。[改动前的真机记录](2026-12-22-display-clock-and-scroll-power.md#181-真机-ab-基线与三类主因)中，开启悬浮窗的 8 份采集都走 CPU 缩放。改动后的 W12 斜线测试开启了悬浮窗，连续 228 帧直出。
+
+12 月 30 日对照了 `9ff16cf3` 和沿第一父提交从 `e39199a5` 到 `dc35de99` 的 75 个版本。对 5 个相关源文件按 Git 对象去重得到 9 组，提取路径选择逻辑和缩放代码后编译了 4 组宿主程序。输入为 1206×2622、行距 4864 字节的单层全屏 BGRA 帧，模拟硬件可用、悬浮窗挂载成功。仅 `e39199a5 → c6f00d46` 和 `070863f5 → d2255574` 两处改变路径。结果见本地 `docs/analysis/local/g54-84/history.json`。
+
+[日常发布版默认关闭悬浮窗，开发轮默认开启](2026-12-19-framebuffer-performance-overlay.md)。上表只定位显示路径切换的提交。旧版未做同机同图案的实屏对照，首次出现竖缝的版本仍待确认。
+
+### 10.7 同次开机切换 A～F（2026-12-30）
+
+以下为同次开机实屏对照的组别。对照期间保持同一张斜线图、桌面尺寸与触控坐标。
+
+| 按键 | 主画面源列 | 源行 | 缩放 |
+| --- | --- | --- | --- |
+| A | 0～602、603～1205 | 0～2621 | 日常横纵缩放 |
+| B | 25～602、603～1180 | 0～2621 | 仅纵向缩放 |
+| C | 25～602、603～1180 | 56～2565 | 两个方向均为 1:1 |
+| D | 0～602、603～1205 | 56～2565 | 仅横向缩放 |
+| E | 25～602、603～1180 | 56～2565 | 保持 C 的输入范围，启用双路缩放器做 1:1 取样 |
+| F | VIG0 读取 0～1205 | 0～2621 | 单管线整幅缩放到 1156×2510，LM0 和 LM1 分别输出左右半屏 |
+
+### 10.8 实屏结果和寄存器读回（2026-12-30）
+
+在 K90 控制的斜线页，同一次开机切换 A、B、C，实屏观察到 A 和 B 均有异常，C 正常。B 保留纵向缩放，横向步长已是 1:1，单独取消横向缩放无法消除异常。C 同时关闭缩放器并改为居中读取 2510 行。后续 C、E 使用相同的源范围，结果见第 10.11 节。
+
+本地轮次 `docs/progress/evidence/k90auto/kernel-12377-g54abc2-panel/` 的 `run/cmd-17.log` 记录了双路寄存器读回。两路输出均为 578×2510，源行距均为 4864 字节，右路从源列 603 开始。隐藏控件后的复测回执见 `docs/analysis/local/g54-84/device2-clean-bca.txt`，运行器退出后直连读回 A，见 `device2-direct-s.txt`。
+
+| 组别 | 单路源尺寸 | 水平步长 | 垂直步长 | QSEED3_OP_MODE 读回 |
+| --- | --- | --- | --- | --- |
+| A | 603×2622 | `0x216253` | `0x216d8a` | `0x20034401` |
+| B | 578×2622 | `0x200000` | `0x216d8a` | `0x20034401` |
+| C | 578×2510 | 缩放器关闭 | 缩放器关闭 | `0x20004400` |
+
+首轮 `g54abc-panel` 校验整个模式字时，A 和 B 都返回 `EIO`。复测发现，驱动写入 `0xa0034401`，两路读回值的 `BLEND_CFG` 位均为 0。第二轮检查取样范围、输出、缩放使能位和启用时的步长与初相，同时记录完整模式字。该位差异解释了首轮校验失败，与实屏竖缝的关系仍待验证。
+
+前两轮使用的辅助盘摘要均以 `9eabe113` 开头。第二轮启动后，桌面和控制应用在观察期内保持运行，未见 GPU 拒绝或整屏闪烁。相机服务多次更换进程，首轮有相机服务崩溃记录。第二轮 CPU 两簇峰值为 100.8 °C 和 103.5 °C，`run/s074.log` 末次记录均为 44.9 °C，GPU 为 44.8 °C。启动和温度记录见该轮 `render-report.txt` 与 `run/`。
+
+### 10.9 更换辅助盘后的切换复核
+
+第三轮 `kernel-12377-g54abc2-current` 沿用第二轮诊断内核 `5ddcc162`。辅助盘 `bb0a1737` 与 `iauth3` 逐字节一致，包含 `7540551` 的打包改动。GPU 档位按该辅助盘的构建记录从 14 改为 3，未做性能对比。`run/cmd-14.log` 中两路 A、B、C、A 读回与第 10.8 节相同，退出运行器后直连读回 A。系统提示遮挡画面，本轮未复测斜线或登录。切换回执见本地 `docs/analysis/local/g54-84/device3-sabcq.txt` 和 `device3-direct-s.txt`。
+
+`run/s045.log` 记录 K90 控制已安装。相机服务仍有重启，见 `device3-watch.json`。CPU 峰值 97.7 °C，`run/s050.log` 末次记录为 54.6 °C 和 53.9 °C，GPU 为 50.5 °C。未见 GPU 拒绝或整屏闪烁。
+
+### 10.10 抖音播放与桌面的显示路径（2026-12-30）
+
+实屏观察到抖音播放视频时没有桌面的中线。切换诊断内核前，原生 USB 的 [OP_INFO](../../hackios-xnu-userland/userland/src/apps/annibale_remoted.c#L142) 连续读到 1156×2510、行距 4624 字节的 BGRA 帧。01:53:14～01:53:44 和 01:54:10～01:54:41 两段都有抖音的 Metal 提交，显示驱动分别统计了 1,782 和 1,801 帧，均未见直出计数。原始摘要在本地 `docs/analysis/local/g54-84/` 下的 `video-1798566824.json`、`video-1798566881.json`。
+
+当时桌面直出时，[快照](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferSnapshot.inc#L38)读取 1206×2622 的源表面，面板前的两条 VIG 管线各自缩放。上述视频时段的画面已按面板尺寸合成，交给显示控制器时无需再做这一步。驱动在[多层绘制](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferRows.inc#L775)时会退出主画面硬件缩放。当前日志没有记录图层切换，不能确定该片段的图层数或解码格式。[此前的全屏与评论对照](2026-10-28-iomfb-selector-names.md#107-抖音半屏修复前后与全屏对照w7-2)中，同一应用也出现过单层和多层两种提交方式。
+
+### 10.11 单管线和双管线切换（2026-12-30）
+
+本地轮次 `docs/progress/evidence/k90auto/kernel-12377-g54def1-panel/` 通过 USB 启动诊断内核 `a3aff1b5`，辅助盘 `d2ad07b6` 的 210 项源码摘要与工作树一致，用户态为 `a49d9d6`。本轮开启性能悬浮窗，GPU 档位为 3。桌面先切 A → F → A，再在 K90 控制全屏斜线页切到 F。平移后再次读回 F，随后依次切换 D、E、C、A。
+
+| 组别 | 主画面输入和输出 | 两个混合器的第 5 级选择值 | 水平与垂直步长 |
+| --- | --- | --- | --- |
+| F | VIG0 单路 1206×2622 → 1156×2510 | `0xc040` | `0x216253 / 0x216d8a` |
+| D | 左右各 603×2510 → 578×2510 | `0x4140` | `0x216253 / 0x200000` |
+| E | 左右各 578×2510 → 578×2510 | `0x4140` | `0x200000 / 0x200000` |
+
+`run/cmd-26.log` 中，F 的 `CTL_FETCH_ACTIVE` 和 `CTL_PIPE_ACTIVE` 均由 `0xf0001` 变为 `0xd0001`，右侧 VIG1 停用，灵动岛与悬浮窗的取样位保留。恢复 A 后两个寄存器均回到 `0xf0001`。斜线平移前后和最终留机的四张源图中，中央八列每张 12,152 个采样点都符合公式。源图取自缩放前的缓冲区。原始统计见本地 `docs/analysis/local/g54-84/def1-diagonal-phases.json`。
+
+实屏观察中，A、D、E 均有中央竖线，C 和 F 均正常。F 与 A 相比未察觉取景范围变化。E 的画面内容有变化，C 和 D 看起来有放大感。结合上一轮 B 的结果，四组开启双路缩放器的配置都出现了竖线。
+
+- A 和 F 的源范围、输出尺寸和步长相同。F 保留左右混合器和 DSC 分片，改由 VIG0 一次缩放整幅画面后，斜线通过中线时正常。正式版采用 F 的整幅缩放路径。
+- C 和 E 都从 `(25, 56)` 读取 1156×2510。C 关闭缩放器，E 以 1:1 启用两路缩放器。只有 E 有线，说明复现竖缝无需非整数缩放比例。具体是边界取样还是管线配置造成差异，尚未分辨。
+- C 和 E 左右各裁去 25 列，上下各裁去 56 行。相对 A，同一物体的显示宽度增加约 4.33%，高度增加约 4.46%。D 只裁上下两端，高度增加约 4.46%，宽度保持不变。
+
+运行器退出后直连读回 A。桌面和控制应用保持运行，相机服务有重启。未见 GPU 拒绝或整屏闪烁。`render-report.txt` 中 CPU 两簇峰值为 95.0 °C 和 98.1 °C，`run/s061.log` 末次记录均为 44.9 °C，GPU 为 45.5 °C。
