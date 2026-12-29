@@ -188,7 +188,7 @@ fastboot -s "$ANDROID_SERIAL" reboot
 
 新安装按第 4～10 节操作。`v0.3.12` 是修订号更新：从 `v0.3.11` 或更早 `v0.3.x` 升级时，复用固件、Wi-Fi 出厂地址和 `ipsw/` 目录重新合成并刷入 `boot-ios.img`，不需要重新分区、重写系统盘或清空数据卷。Rootless 环境、软件包、Apple 账户登录状态、兼容包和已导入的 FairPlay 授权保存在数据卷或无根环境中，正常刷入引导镜像后会保留。
 
-刷入本版后，内置的「K90 控制」随固件更新。打开「Apple 账户与 App Store」，如果页面提示更新兼容包，下载安装 `0.7.0-k90.2` 并按提示重启；已登录的 Apple 账户和已导入的 FairPlay 授权无需重新导入。Apple 账户与 App Store 仅支持 Rootless；当前若是 RootHide，需要先备份并清除，再安装 Rootless 环境、ElleKit 和兼容包。具体步骤与常见现象见 [Apple 账户、iCloud 与 App Store 使用指南](apple-account-guide.md)。
+刷入本版后，内置的「K90 控制」随固件更新。打开「Apple 账户与 App Store」，如果页面提示更新兼容包，下载安装当前发布版本并按提示重启；已登录的 Apple 账户和已导入的 FairPlay 授权无需重新导入。Apple 账户与 App Store 仅支持 Rootless；当前若是 RootHide，需要先备份并清除，再安装 Rootless 环境、ElleKit 和兼容包。具体步骤与常见现象见 [Apple 账户、iCloud 与 App Store 使用指南](apple-account-guide.md)。
 
 后续 `v0.3.x` 修订版默认同样只需重新合成并刷入引导镜像，分区、系统盘、数据盘和兼容包状态保留；只有该版发布说明明确要求时，才需要迁移数据卷、调整分区或重写系统盘。Apple Auth 兼容包与固件分开更新：只更新兼容包时在「K90 控制」中下载安装，不需要重新刷机；需要新内核、loader 或控制应用功能时再刷对应引导镜像。
 

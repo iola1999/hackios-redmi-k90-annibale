@@ -8,7 +8,7 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.11`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘、数据盘、Rootless 环境、已安装兼容包与已导入的 FairPlay 授权。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.12`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘、数据盘、Rootless 环境、已安装兼容包与已导入的 FairPlay 授权。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
@@ -19,9 +19,19 @@
 
 `v0.3.6` 起 `darwin_var` 启用 APFS 写时复制克隆（共享块引用计数），首次以 `v0.3.6` 挂载后请勿再降级刷回 `v0.3.5` 或更早内核直接挂载同一数据卷，详见[兼容性不变量](docs/analysis/2026-11-16-apfs-write-path.md#53-s35-与旧内核的兼容性不变量及防混挂约束2026-12-27)。
 
-本版 `v0.3.12` 以及后续 `v0.3.x` 修订版默认都只需重新合成并刷入引导镜像。分区、系统盘和数据盘的结构只有在该版发布说明明确要求时才需要调整；Apple Auth 兼容包的更新在「K90 控制」中完成，不需要为了更新兼容包重新刷机。使用 Apple 账户或 App Store 前请确认当前是 Rootless 布局；RootHide 布局需先备份并清除，再安装 Rootless 环境、ElleKit 与兼容包。
+本版 `v0.3.13` 以及后续 `v0.3.x` 修订版默认都只需重新合成并刷入引导镜像。分区、系统盘和数据盘的结构只有在该版发布说明明确要求时才需要调整；Apple Auth 兼容包的更新在「K90 控制」中完成，不需要为了更新兼容包重新刷机。使用 Apple 账户或 App Store 前请确认当前是 Rootless 布局；RootHide 布局需先备份并清除，再安装 Rootless 环境、ElleKit 与兼容包。
 
 ## 2. v0.3.x
+
+### [v0.3.13](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.13)（2026-12-30）
+
+[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.12...v0.3.13) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.12...v0.3.13) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.12...v0.3.13)
+
+沿用 iOS 26.6.2（23G90）。本版为修订号更新，升级只需重新合成并刷入 `boot-ios.img`，保留原分区、系统盘、数据卷、Rootless 环境、已安装兼容包和已导入的 FairPlay 授权。
+
+- 修复 Apple Auth 兼容包 `0.7.0-k90.2` 在 K90 上的后台续签循环：`fmflocatord` 不在上游 iAuth 的 Find My 屏蔽列表内，而 K90 保留了该后台进程；`accountsd` 因此约每 60–75 秒做一次完整 Apple 账户登录，约半小时后触发 Apple 的密码验证提示。
+- `AuthCompat 0.7.0-k90.3` 将 `fmflocatord` 纳入续签屏蔽，成功续签缓存从 60 秒延长到 6 小时，并在缓存窗口内统一返回续签成功，避免后台客户端收到 `Rejected` 后重试；同时为 iOS 26 的 `ACDKeychainManager` 更新选择器增加实例方法回退。
+- 「K90 控制」隐藏的兼容包清单更新到 `0.7.0-k90.3`，刷入本版并更新内置控制应用后，在「Apple 账户与 App Store」中更新兼容包即可；无需重新导入 FairPlay 授权。使用现象与升级步骤见[使用指南](docs/apple-account-guide.md)。
 
 ### [v0.3.12](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.12)（2026-12-30）
 
