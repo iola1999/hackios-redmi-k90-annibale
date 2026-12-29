@@ -6,7 +6,7 @@
 
 [HackiOS](https://github.com/oosexgang/hackios-xnu-kernel) 让 **REDMI K90（骁龙 8 至尊版，代号 `annibale`）** 直接运行 iOS 26.6.2。保留原厂 Android，开机时可选择系统。
 
-[![release](https://img.shields.io/badge/release-v0.3.14-blue)](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/latest) ![iOS](https://img.shields.io/badge/iOS-26.6.2%20(23G90)-lightgrey) [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![release](https://img.shields.io/badge/release-v0.3.13-blue)](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/latest) ![iOS](https://img.shields.io/badge/iOS-26.6.2%20(23G90)-lightgrey) [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [亮点](#1-亮点) · [支持状态](#2-支持状态) · [体验与安装](#3-体验与安装) · [常见问题](#4-常见问题) · [工作原理](#5-工作原理) · [开发与仓库](#6-开发与仓库) · [免责声明](#7-免责声明)
 
