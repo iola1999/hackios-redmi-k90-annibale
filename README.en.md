@@ -33,7 +33,7 @@
 | App installation | ✅ Supported | Import decrypted `.ipa` or `.tipa` packages into the bundled TrollStore or open them from Files. |
 | Passcode and Keychain | 🟡 Partial | Set or change a passcode. Device hardware keys and the passcode protect Keychain class keys. Without native per-file Data Protection, photos and ordinary app files remain readable offline from the data partition. [Security model](docs/plan/2026-12-25-keychain-class-key-design.md) |
 | Fingerprint sensor (Touch ID) | 🟡 Partial | Enroll fingerprints and unlock with the screen on or off. Authentication relies on software without Apple Secure Enclave isolation. [Security limits](docs/analysis/2026-12-25-touchid-feasibility.md) |
-| App Store and FairPlay | ❌ Unavailable | You cannot install apps directly from the App Store. The system lacks native FairPlay authorization. |
+| App Store and FairPlay | 🟡 Partial | Requires the Rootless environment, ElleKit, tweak injection and the Apple Auth package from K90 Control. Supports Apple Account and iCloud sign-in and App Store downloads and installs; encrypted apps need a FairPlay authorization imported from your own account. APNs push is not included. [Guide](docs/apple-account-guide.md) |
 
 ### Display, graphics and input
 

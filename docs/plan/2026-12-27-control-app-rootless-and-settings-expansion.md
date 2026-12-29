@@ -271,4 +271,20 @@ K90 首次全量配置时，80 个包全部解包通过，但在第 85 步 `wiki
 
 用户可见的问题是控制页在整段安装期间只有静态文案「正在安装 OwnGoal 基础包…」，没有进度、步骤或已用时；状态区在完成前仍显示「无根环境 未安装」，容易让人误判为卡死并触发重试。详细进度只写入设备上的 `/private/var/annibale-jb/procursus/var/log/irisin-install.log`，控制应用和主机无法直接看到。
 
-同时记录一个超时风险：`annibale-bootstrap` 的 `invoke()` 对 `irisin-cli` 使用 15 分钟 `exec.CommandContext` 超时，本次剩余余量约 5 分 50 秒；超时只终止直接子进程 `irisin-cli`，已独立运行的 `irisind`/`irisin-install` 仍可能继续执行并把事务做完，设置服务却会返回 `ERR 5 owngoal_failed`，界面显示失败并可能诱导用户重试。改进方向是为安装动作提供进度或已用时状态、完成前正确展示进行中，并处理超时后的存活事务及子进程退出；相关跟进登记在[系统待办 S41](../backlog/system.md)。
+同时记录一个超时风险：`annibale-bootstrap` 的 `invoke()` 对 `irisin-cli` 使用 15 分钟 `exec.CommandContext` 超时，本次剩余余量约 5 分 50 秒；超时只终止直接子进程 `irisin-cli`，已独立运行的 `irisind`/`irisin-install` 仍可能继续执行并把事务做完，设置服务却会返回 `ERR 5 owngoal_failed`，界面显示失败并可能诱导用户重试。
+
+改进方向是为安装动作提供进度或已用时状态、完成前正确展示进行中，并处理超时后的存活事务及子进程退出；相关跟进登记在[系统待办 S41](../backlog/system.md)。控制页已在本次改动中实现 `GET_JB_PROGRESS` 轮询和已用时显示，超时误报仍待处理。
+
+### 7.13 iAuth K90 真机验收阶段结果与启动时序修复（2026-12-29）
+
+使用现有内核 `12377-roothide29`、新 `root.apfs`（38,907,904 B，初版 SHA-256 `5f2283bc…`）和现有 `flashboot.apfs` 临时启动 K90，不刷写分区、不改 `darwin_var`。新控制 App 可见「Apple 账户与 App Store」页面并显示 Rootless 已就绪、插件注入已关闭、ElleKit 未安装；从 GitHub Release 下载 `com.annibale.appleauth_0.7.0-k90.1_iphoneos-arm64.deb`（2,438,564 B，SHA-256 `974fb79f…`），校验后安装成功，版本文件为 `0.7.0-k90.1`。
+
+三个后台服务经控制页启用后分别监听 6969、19836、6968；`nacd` 完成 `AppleAccount_26A434` 拉取与校验（4,771,992 B，SHA-256 `3ce4f8ab…`）。安装 ElleKit 1.2 并开启插件注入后重启同一新载荷，三个服务自动运行；`fairplayd` 被 kill 后由 `annibale-settingsd` 约 1 秒自动重启，验证了 KeepAlive 监督路径。
+
+重启后的 `auth-compat.log` 只出现 weatherd、ind、Preferences 三个进程，maps 核对确认 akd、accountsd、installd、mobileactivationd 等早期启动的认证与商店守护进程没有加载 `libannibale-tweaks.dylib`、`libellekit.dylib` 与 `AuthCompat.dylib`。根因是 `tools/k90auto/package.py` 打包时重建 `etc/inject.conf`，原实现没有写入 `libannibale-tweaks.dylib` 的固定守护进程 clause；`annibale-settingsd` 启动后动态写 `kern.exec_inject` 晚于这些守护进程的 exec。
+
+已将注入配置抽到 `tools/k90auto/package_inject.py` 并在 `package.py` 生成的 `etc/inject.conf` 中加入 19 个固定目标（akd accountsd appleaccountd cdpd cloudd apsd ind identityservicesd familycircled mobileactivationd appstored installd amsaccountsd itunesstored amsengagementd storekitd jetpackassetd weatherd WeatherWidget），重打包的 `root.apfs` 为 38,907,904 B、SHA-256 `bb0a1737…`；`test-package-control.py` 通过。
+
+修复后的新载荷尚待真机复验；用户选择自行操作设备继续验证，已停止所有真机命令并保留 iauth2 运行态（旧 `root.apfs` `5f2283bc…`、插件注入开启、ElleKit 1.2 已安装、三个后台服务运行中、未登录 Apple 账户）。
+
+后续验收从新 `root.apfs` 重建载荷开始，重点核对早期守护进程 maps、`auth-compat.log` 的 hook 计数与 `libannibale-mad` 的 MAD skip，再由用户本人完成 Apple ID 登录与 2FA。原始截图与日志在本地 `docs/progress/evidence/k90auto/kernel-12377-roothide29-iauth1/`、`…-iauth2/`。

@@ -36,7 +36,11 @@ import sys
 import zlib
 
 import package_bluetooth, package_control, package_jetsam, package_touchid, package_video
-from package_diagnostics import enabled_probes, extension_environment
+from package_inject import (
+    LOG_PROBES, DEFAULT_GUI_INJECT, AX_PROCESSES, STATUSBAR_PROCESSES, ICON_METAL,
+    POSTER_METAL, TOUCH_LAT, SB26_EXTRA, MESCAL, MESCAL_PROCESSES, MESCAL_JOB_LINE,
+    MAD, MAD_SOURCES, MAD_FLAGS, HWINFO, HWINFO_SOURCES, HWINFO_FLAGS, EXT_ENV, INJECT,
+)
 
 HERE = Path(__file__).resolve().parent        # tools/k90auto/
 REPO = HERE.parents[1]
@@ -142,72 +146,6 @@ WIFI_CONTROL_LINES = ["d\t755\t0\t0\t/private/var/preferences/SystemConfiguratio
 # userland/build.sh's staging directory; xpc/launchd.plist is there only when it ran with IOS=../ios26
 BASE = SRC_ROOT / "userland/root" if (SRC_ROOT / "userland/root").is_dir() else USERLAND_DIR / "userland/root"
 TOOLS = WORKSPACE / "tools/apfs"
-LOG_PROBES = enabled_probes(os.environ)
-# libannibale-ax.dylib (userland/src/inject/ax.m): dumps UI frames on com.annibale.ax for ui.py;
-# release builds pass AX="" to omit it. libannibale-statusbar.dylib (statusbar26.m): widens the
-# status bar gap by 12 pt in each named GUI process (docs/analysis/2026-11-02-status-bar-layout.md).
-DEFAULT_GUI_INJECT = "SpringBoard Preferences MobileSafari Weather MobileSMS MobileNotes MobileMail MobileCal Files"
-AX_PROCESSES = os.environ.get("AX", DEFAULT_GUI_INJECT).split()
-STATUSBAR_PROCESSES = os.environ.get("STATUSBAR", DEFAULT_GUI_INJECT).split()
-# MercuryPosterExtension, the provider of the default wallpaper, gets the Metal device unless
-# POSTER_METAL=0: it draws the wallpaper with its own Metal shaders (default.metallib in its bundle),
-# and without a device the wallpaper window hosts its context empty. It is an ExtensionKit service
-# with no launchd job, so the inserted library is the whole switch (sb_metal_registration_sequence.inc).
-POSTER_METAL = os.environ.get("POSTER_METAL", "1") == "1"
-# TOUCH_LAT=1 inserts libannibale.dylib (userland/src/inject/inject.c) into backboardd for its run loop
-# probe, which also needs the boot-arg touch_lat=1. Its window server and brightness hooks check iOS 16.5
-# (20F66) addresses and find other code there on 23G90, so on iOS 26 they install nothing; its touch
-# thread stays off where the input26-service job exists, the one reader /dev/annibale-touch has.
-TOUCH_LAT = os.environ.get("TOUCH_LAT") == "1"
-SB26_EXTRA = os.environ.get("SB26_EXTRA", "").split()
-# MESCAL=1 (default on; MESCAL=0 disables) forwards the weather FairPlay (Mescal) request signature
-# to the local sapd. It injects libannibale-mescal.dylib into the three weather signing processes
-# and starts /private/preboot/bin/sapd (packed in flashboot.apfs, open-source Go + ipatool + Unicorn
-# binary with no Apple assets) at boot with -home /private/var/annibale-sapd/sapd-home so Apple's
-# CoreFP assets are cached on the persistent data volume on first network boot. Authorised by
-# AGENTS.md section 6's weather exception.
-# See docs/plan/2026-12-20-s12-mescal-forwarding-design.md section 11.
-MESCAL = os.environ.get("MESCAL", "1") == "1"
-MESCAL_PROCESSES = ["Weather", "WeatherWidget", "com.apple.weatherkit.authservice"]
-MESCAL_JOB_LINE = "/private/preboot/bin/sapd -home /private/var/annibale-sapd/sapd-home &\n"
-# MAD=1 (default on; MAD=0 disables) injects libannibale-mad.dylib into mobileactivationd: replaces
-# -[DeviceType should_hactivate] and -[MobileActivationDaemon getActivationStateWithCompletionBlock:]
-# so MobileActivation.framework callers receive ActivationState = Activated. See
-# docs/analysis/2026-12-29-mobileactivationd-activation-spoof.md.
-MAD = os.environ.get("MAD", "1") == "1"
-MAD_SOURCES = ["userland/src/inject/inject_mad26.m"]
-MAD_FLAGS = ["-O2", "-Wall", "-Wextra", "-Werror", "-fobjc-arc", "-fblocks", "-framework", "Foundation"]
-# HWINFO=1 (default on; HWINFO=0 disables) injects libannibale-hwinfo.dylib into
-# mobile_diagnostics_relay and lockdownd, where it answers the component MobileGestalt keys i4Tools
-# needs for its verification report. It does not create a factory record; see
-# docs/analysis/2026-12-29-i4tools-verification-data-gaps.md.
-HWINFO = os.environ.get("HWINFO", "1") == "1"
-HWINFO_SOURCES = ["userland/src/inject/inject_hwinfo.c"]
-HWINFO_FLAGS = ["-O2", "-Wall", "-Wextra", "-Werror", "-framework", "CoreFoundation", "-framework", "IOKit", "-lMobileGestalt"]
-# The per-executable environment is read by inject_app.c or inject_posterboard.c.
-EXT_ENV = extension_environment(os.environ)
-INJECT = (
-    "/annibale/lib/libannibale-sbmetal-experiment.dylib SpringBoard backboardd" +
-    (" iconservicesagent" if os.environ.get("ICON_METAL", "1") == "1" else "") +
-    (" MercuryPosterExtension" if POSTER_METAL else "") + "\n" +
-    ("/annibale/lib/libannibale.dylib backboardd\n" if TOUCH_LAT else "") +
-    "/annibale/lib/libannibale-sb26.dylib SpringBoard PosterBoard MercuryPosterExtension WidgetRenderer_Default SharingUIService Preferences lsd wifid" + (" " + " ".join(SB26_EXTRA) if SB26_EXTRA else "") + "\n" +
-    "/annibale/lib/libannibale-media.dylib cameracaptured mediaserverd deferredmediad\n"
-    # Mirroring creates its compression session inside airplayd. Camera video recording encodes
-    # inside cameracaptured. AVAssetWriter checks encoder availability in the caller and uses
-    # mediaplaybackd for its remote writer; ReplayKit runs in replayd.
-    "/annibale/lib/libannibale-vt.dylib videocodecd mediaserverd cameracaptured Camera com.apple.WebKit.GPU video_decode_test video_player_test airplayd mediaplaybackd replayd\n" +
-    "/annibale/lib/libannibale-app.dylib Calculator MobileNotes Reminders MobileCal Preferences MobileSMS systemstatusd Weather weatherd Maps geod MobileSafari com.apple.WebKit.Networking com.apple.WebKit.WebContent nsurlsessiond chronod" +
-    (" com.apple.WebKit.GPU" if "com.apple.WebKit.GPU" in EXT_ENV else "") +
-    # EXT_ENV is the only reason to put the application library into a game: its constructor
-    # reads /annibale/etc/env/NAME, and there is no other road for a variable into the process.
-    (" Yuanshen" if "Yuanshen" in EXT_ENV else "") + "\n" +
-    "".join(f"/annibale/lib/{p.filename} {' '.join(p.processes)}\n" for p in LOG_PROBES) +
-    ("/annibale/lib/libannibale-ax.dylib " + " ".join(AX_PROCESSES) + "\n" if AX_PROCESSES else "") +
-    ("/annibale/lib/libannibale-statusbar.dylib " + " ".join(STATUSBAR_PROCESSES) + "\n" if STATUSBAR_PROCESSES else "") + ("/annibale/lib/libannibale-bb.dylib CommCenter\n" if os.environ.get("BB_INJECT", "1") == "1" else "") +
-    ("/annibale/lib/libannibale-mescal.dylib " + " ".join(MESCAL_PROCESSES) + "\n" if MESCAL else "") +
-    ("/annibale/lib/libannibale-mad.dylib mobileactivationd\n" if MAD else "") +
-    ("/annibale/lib/libannibale-hwinfo.dylib mobile_diagnostics_relay lockdownd\n" if HWINFO else ""))
 JOBS = "etc/rc.jobs"
 # JOBS_SOURCE=... runs a different touch script than the acceptance one. A diagnostic that has
 # to catch the screen mid-drag needs its own timing, and the acceptance script stays as it is.
@@ -222,13 +160,6 @@ JOB = "LaunchDaemons/com.apple.backboardd.plist"
 CACHE_KEY = "/System/Library/LaunchDaemons/com.apple.backboardd.plist"
 ORIENTD_JOB = "com.annibale.orientd.plist"
 REMOTED_JOB = "com.annibale.remoted.plist"
-# iconservicesagent renders the icons applications ask IconServices for. Without a Metal device it
-# renders them in software, and IconRendering then refuses to serialize every one of them
-# ("TextureIOError.usingSoftwareRenderer", 230 times in the ffma1 round): the General page of
-# Settings showed grey squares. ICON_METAL=1, the default, gives it the same registration as
-# backboardd; the GPU stop that kept it off in lock2cpu4 (2026-10-30) has not recurred since render47.
-# ICON_METAL=0 leaves iconservicesagent in software.
-ICON_METAL = os.environ.get("ICON_METAL", "1") == "1"
 # backboardd draws only the dirty regions of a frame by default (DIRTY_REGIONS=1); DIRTY_REGIONS=0 sets
 # CA_DISABLE_DIRTY_REGIONS=1 to draw every frame whole for comparison.
 DIRTY_REGIONS = os.environ.get("DIRTY_REGIONS", "1") == "1"
@@ -1054,8 +985,8 @@ def main():
              | {"/bin/" + program.name for program in EXTRA_PROGRAMS if "/bin/" + program.name not in before}
              | ({"/lib/" + p.filename for p in LOG_PROBES} - set(before))
              | ({"/lib/libannibale-ax.dylib"} if AX_PROCESSES else set()) | ({"/lib/libannibale-statusbar.dylib"} if STATUSBAR_PROCESSES else set())
-             | ({"/lib/libannibale-mad.dylib"} if MAD else set())
-             | ({"/lib/libannibale-hwinfo.dylib"} if HWINFO else set())
+             | ({"/lib/libannibale-mad.dylib"} - set(before) if MAD else set())
+             | ({"/lib/libannibale-hwinfo.dylib"} - set(before) if HWINFO else set())
              | ({"/lib/libannibale-mescal.dylib"} if MESCAL else set())
              | ({"/lib/libannibale-vt.dylib"} | package_video.H264H7_PATHS) - set(before)
              | {"/LaunchDaemons/" + name for name in rest_added} | ({"/LaunchDaemons/" + name for name in jetsam_staged} - set(before))
