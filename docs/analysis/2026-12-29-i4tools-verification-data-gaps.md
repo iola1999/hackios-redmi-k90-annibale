@@ -46,7 +46,8 @@
 
 ## 5. 实施结果（2026-12-29）
 
-- 新增 `userland/src/inject/inject_hwinfo.c`（`libannibale-hwinfo.dylib`），注入 `mobile_diagnostics_relay` 与 `lockdownd`：在 `mobile_diagnostics_relay` 中仅于 `gather_mobile_gestalt_info` 的 `MGCopyAnswer("InternalBuild")` 调用点返回 true（按返回地址 `0x100011ae8 + slide` 限定，避免打开 `do_obliterate` 门禁），并按 i4Tools 的 `IORegistry` 查询返回合成的 `AppleMesa`/`mesa`/`product`/`wlan`/`AppleBCMWLANCore`/`IOPMPowerSource`/`AppleSmartBatteryPack`/`ASPStorage`/`AppleCamera` 属性字典（`CFString`/`CFData`/`CFNumber`/`CFArray` 类型与 libi4m 读取器一致）；`lockdownd` 只补组件 MobileGestalt 字符串。
+- 新增 `userland/src/inject/inject_hwinfo.c`（`libannibale-hwinfo.dylib`），注入 `mobile_diagnostics_relay` 与 `lockdownd`；在 `mobile_diagnostics_relay` 中仅于 `gather_mobile_gestalt_info` 的 `MGCopyAnswer("InternalBuild")` 调用点返回 true（按返回地址 `0x100011ae8 + slide` 限定，避免打开 `do_obliterate` 门禁）。
+- 按 i4Tools 的 `IORegistry` 查询返回合成的 `AppleMesa`/`mesa`/`product`/`wlan`/`AppleBCMWLANCore`/`IOPMPowerSource`/`AppleSmartBatteryPack`/`ASPStorage`/`AppleCamera` 属性字典（`CFString`/`CFData`/`CFNumber`/`CFArray` 类型与 libi4m 读取器一致）；`lockdownd` 只补组件 MobileGestalt 字符串。
 - 电池序列号与其他组件串号都由 `libannibale-hwinfo.dylib` 的 IORegistry/MobileGestalt 应答提供；`tools/k90auto/package.py` 与 `userland/build.sh`、`compile_targets.py` 增加 `HWINFO` 打包与注入配置。
 - `hwinfo4` 日志记录了 `keys=8 faked=0` 与 `keys=792 faked=0`。这两组计数只统计 MobileGestalt 批量查询，IORegistry 查询另有记录。
 - 客户端处理验机响应时，若 `status` 非零，会显示 `msg` 并禁用报告按钮。设备详情可以单独显示。生产日期或保修字段为空时，无法据此判断服务端有没有出厂记录。
@@ -55,10 +56,10 @@
 
 - 机型错配的根因在 loader：`v57` 身份仍硬编码了旧机型的 `model-number`/`regulatory-model-number`（iPhone X 的 MQAC2/A1865），与 `product-name=iPhone 17` 不一致。已在身份表增加 `model_number`/`region_info`/`regulatory_model` 字段，`v57` 使用国行 iPhone 17 的公开型号标识 `MG744`/`CH/A`/`A3521`，`d22` 保持旧值。真机 `mg_test` 与爱思主界面已确认读出为 iPhone 17、`MG744CH/A`、`A3521`。
 - `xnuloader` 默认从硬件种子派生整机与主板序列号。`synth2` 的组件默认值使用设备树中可读的整机和主板标识、芯片 ID 及 Wi-Fi 和蓝牙地址。设备树未提供任何输入时，诊断库再查 MobileGestalt。两处都读不到时使用固定值，可能跨设备重复。尚未在多台设备上比较默认值。
-- Loader：`device_identity.h` 增加自定义整机/主板序列号校验；`loader_04b_nvram_bootargs.inc` 从 NVRAM `annibale-serial-number`、`annibale-mlb-serial-number` 读取覆盖，缺省或非法时回退硬件派生值。
+- Loader：`device_identity.h` 增加自定义整机/主板序列号与 Wi-Fi/蓝牙 MAC 校验；`loader_04b_nvram_bootargs.inc` 从 NVRAM `annibale-serial-number`、`annibale-mlb-serial-number`、`annibale-wifi-mac`、`annibale-bt-mac` 读取覆盖，缺省或非法时回退硬件派生值。
 - settingsd：统一维护 `serial-overrides.conf` 与 NVRAM，提供 `GET_SERIAL_OVERRIDES`、`SET_SERIAL_OVERRIDE`、`CLEAR_SERIAL_OVERRIDE`、`CLEAR_ALL_SERIAL_OVERRIDES` 及 `get-serials`/`set-serial-item`/`clear-serial-item`/`clear-serials` 命令行；`GET_DEVICE_INFO` 返回 `serial_custom`/`mlb_custom`。
 - 注入库：`libannibale-hwinfo.dylib` 在首次查询时读取 `serial-overrides.conf`，用 `battery`/`front_camera`/`back_camera`/`display`/`ir_camera`/`dot_projector`/`tritium` 覆盖对应 IORegistry 与 MobileGestalt 组件串；未覆盖时使用上述按设备身份派生的默认值。
-- K90 Control：设备信息页新增“自定义序列号”入口，进入“序列号自定义”列表可设置整机、主板、电池、前/后摄像头、显示屏、红外、点阵、快门序列号，支持逐项保存、逐项重置默认与全部重置；重启后生效。
+- K90 Control：设备信息页新增“自定义序列号”入口，进入“序列号自定义”列表可设置整机、主板、电池、前/后摄像头、显示屏、红外、点阵、快门序列号以及 Wi-Fi/蓝牙地址，支持逐项保存、逐项重置默认与全部重置；重启后生效。
 - `synth1` 验证了整机和主板的默认值，以及电池自定义项的写入与清除。`synth2` 重启后，控制服务仍返回九项设置，设备详情显示对应读数。临时引导未刷写 `boot_a`，自定义配置和 NVRAM 会跨重启保留。
 
 ## 7. 分区容量与剩余空间复核
@@ -75,4 +76,4 @@
 | 16 GiB | 48 GiB | 8 GiB | 64 GiB |
 | 16 GiB | 224 GiB | 0 | 240 GiB |
 
-三组测试中，系统卷和数据卷返回的可用空间均与输入相同。[IOKit 磁盘注册](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBT.cpp) 在传入大小为零时使用 128,000,000,000 字节；已有磁盘时再次注册只更新 `disk0`。这与第 4 节中诊断库固定返回的存储描述是两处独立实现。未确认本轮爱思信息页使用哪一处数据，或在哪一步出现超出总量的剩余空间。
+三组测试中，系统卷和数据卷返回的可用空间均与输入相同。[IOKit 磁盘注册](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBT.cpp) 在传入大小为零时使用 128,000,000,000 字节；已有磁盘时再次注册只更新 `disk0`。诊断库的存储描述已改为调用 `statfs("/private/var")` 按实际分区总量决定 `128GB`/`256GB`/`512GB`/`1TB` 标签和型号，只在无法取得文件系统信息时使用回退值；此前固定写死 `128GB` 的实现已移除。未确认本轮爱思信息页使用哪一处数据，或在哪一步出现超出总量的剩余空间。

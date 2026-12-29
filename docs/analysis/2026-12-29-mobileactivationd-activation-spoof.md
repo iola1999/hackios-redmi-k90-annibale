@@ -32,7 +32,9 @@
 - 为 YES 时走 `Hactivation is enabled, short circuiting activation state to Activated`，把 `ActivationState` 设为 `Activated`、`BrickState` 设为 false，并跳过激活记录校验。
 - 为 NO 时校验激活记录；K90 无 SEP，校验失败后进入 `handle_deactivate`，写入 `ActivationState = Unactivated`、`BrickState = true`（此前日志里的 `Failed to bump UIK: 0xe00002c7` 位于该路径）。因此单独预置 `data_ark.plist` 会被守护进程启动流程覆盖。
 
-`-[DeviceType init]`（`0x1002bffa4`）读取设备树 `/chosen` 的四个整数：`certificate-production-status`、`effective-production-status-ap`、`certificate-security-mode`、`effective-security-mode-sep`。比较结果为 `(1,0,1,1)`（prod-fused demoted）或 `(0,0,1,1)`（dev-fused undemoted）时才会把 `should_hactivate` 置真。K90 loader 的 `loader_05_layout_run_kernel.inc` 当前写入 `certificate-production-status=1`、`certificate-security-mode=1`、`effective-production-status-ap=1`、`effective-security-mode-ap=1`，没有 `effective-security-mode-sep`，两组条件都不满足，所以 `should_hactivate` 为假。
+`-[DeviceType init]`（`0x1002bffa4`）读取设备树 `/chosen` 的四个整数：`certificate-production-status`、`effective-production-status-ap`、`certificate-security-mode`、`effective-security-mode-sep`。比较结果为 `(1,0,1,1)`（prod-fused demoted）或 `(0,0,1,1)`（dev-fused undemoted）时才会把 `should_hactivate` 置真。
+
+K90 loader 的 `loader_05_layout_run_kernel.inc` 当前写入 `certificate-production-status=1`、`certificate-security-mode=1`、`effective-production-status-ap=1`、`effective-security-mode-ap=1`，没有 `effective-security-mode-sep`，两组条件都不满足，所以 `should_hactivate` 为假。
 
 ## 4. K90 选型与实现
 
