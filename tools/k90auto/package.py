@@ -1075,6 +1075,8 @@ def main():
             assert cache["LaunchDaemons"][cache_key(name)] == extra, name
             continue
         assert extra["KeepAlive"] is (name in (ORIENTD_JOB, package_control.JOB)), name
+        if name == package_control.JOB:
+            assert extra["ProcessType"] == "Interactive", name
         if name in LATE_JOBS:
             assert extra["RunAtLoad"] is False and extra["StartInterval"] == 120, name
         else:

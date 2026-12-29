@@ -6,7 +6,7 @@
 
 | Issue | 复核结果 | 仍需核对的场景 |
 | --- | --- | --- |
-| [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) | [线程计时与对照](../analysis/2026-12-30-early-boot-io-latency.md#9-介质类型与进程类别的对照)定位到 I/O 限速。默认类别约 103.6 秒，交互类别 ≤1.321 秒即开始监听 | 复测正式内核与辅助盘的启动、响应和能耗 |
+| [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) | [线程计时与对照](../analysis/2026-12-30-early-boot-io-latency.md#9-介质类型与进程类别的对照)定位到 I/O 限速。默认类别约 103.6 秒，交互类别 ≤1.321 秒即开始监听 | [无探针复测](../analysis/2026-12-30-early-boot-io-latency.md#10-正式实现和复测)已通过启动和本地应答。空载功耗另按 #54 跟踪 |
 | [#101](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/101) | 前摄安装角已由[前后摄切换](2026-11-28-batch18-results.md)核定为 0 度。后摄对焦另有独立复现 | 分开检查通话本地与对端方向。扫码要固定目标，记录镜头位置和解码结果 |
 | [#100](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/100) | 旧版半屏评论滚动与收起后单层显示的帧间隔差异见 [G53](../analysis/2026-10-28-iomfb-selector-names.md#108-视频遮挡评论头76w10) | 上下切视频、展开评论、持续滚动和收起分别取样，记录最慢帧 |
 | [#97](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/97) | #98、#99 已作为重复项关闭。本轮满电且充电上限为 80%，电池处于停充状态 | 低电量时同时读端口类型、输入限流、输入功率、电池净电流和温度 |

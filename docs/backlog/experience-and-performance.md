@@ -146,7 +146,7 @@
 
 | 编号 | 问题 | 状态 |
 | --- | --- | --- |
-| [S42](system.md#1-当前批次) | [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) 启动时低优先级 I/O 长时间等待。已区分 UFS 介质类型与设置服务的进程类别 | 待验收 |
+| [S42](system.md#3-已解决归档) | [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) 设置服务启动时受低优先级 I/O 限速。已复测无探针启动与控制请求 | 已归档 |
 | [S40](system.md#1-当前批次) | [关闭密码时连续输入两次](../analysis/2026-12-19-s33-passcode-ratchet.md#123-关闭密码时连续输入两次)。已在同一设置页复现，首次授权的触发条件待核对 | 🔍 未验证/待确认 |
 | [S39](system.md#1-当前批次) | [#90](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90) 第三方 VPN 新建配置失败。仅设密码时，[测试应用](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#67-补齐容量统计后的真机回归)已通过新建、删除重建和本机隧道启停。已录指纹时通过密码确认保存，取消后列表不变。[未设密码时](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#69-移动用户读取设备状态)允许后直接保存，拒绝后列表不变。反馈应用待验 | 🔍 未验证/待确认 |
 | [S38](../analysis/annibale-uefi-build.md#7-poco-f8-pro-的启动镜像与槽位识别2026-12-28) | [#80](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/80#issuecomment-8158445770) 全球版 POCO F8 Pro 在 `v0.3.9` 通过 `loader-shell-v3` 临时引导与 `--header-version 3` 驻留刷入验收（菜单正确显示 `iOS Slot B` / `Android Slot A` 且 `Boot Android` 直接返回 Android）；K90 v1 驻留刷入已随 `v0.3.10` 验证通过 | 已归档 |

@@ -6,7 +6,6 @@
 
 | 编号 | 事项 | 当前边界 | 下一步与验收 | 来源 |
 |---|---|---|---|---|
-| S42 | 启动早期文件操作延迟 | 设置服务在系统调用返回和缺页后因 I/O 限速等待。修正 UFS 介质类型后单次等待缩短，进程类别对照已通过 | 核对正式辅助盘和启动缓存的类别、首次服务就绪、正常响应、全局限速与日常功率 | [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) · [设备对照](../analysis/2026-12-30-early-boot-io-latency.md#9-介质类型与进程类别的对照) |
 | S40 | 关闭密码时连续输入两次 | 同一详情页确认关闭后，全屏授权通过，底部又要求输入当前密码。第二次输入后才关闭密码 | 核对首次授权的实时策略、设备保护状态和同版 iPhone 的行为。保留旧密码校验，按相同条件复测关闭与取消 | [S33 关闭密码实测](../analysis/2026-12-19-s33-passcode-ratchet.md#123-关闭密码时连续输入两次) |
 | S39 | 第三方 VPN 新建配置 | 未设密码时允许后直接保存，拒绝后列表不变。仅设密码时，测试应用已通过新建、删除重建和本机隧道启停。录入指纹后仍以密码确认，取消后列表不变，验证后保存成功 | 验证反馈应用、旧配置连接和手动添加 IKEv2 | [#90](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90) · [无密码回归](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#69-移动用户读取设备状态) · [密码回归](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#68-录入指纹后的真机回归) |
 | S34 | 闲置时反复要求输入设备密码 | 后台写入与重新锁屏后读写已通过，要求本人认证的钥匙串项目通过[密码验证回读](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#67-补齐容量统计后的真机回归)。Wave 3（`5c932a39`）合入 `MiniACM`/`MiniAKSRefKey` DER ACL 与指纹生物识别哈希校验（`test-mini-acm-aks-bio-acl.py` 通过） | 真机验证带生物识别保护项的创建、指纹认证与跨重启读取 | [S34 日志与调用链](../analysis/2026-12-19-s33-passcode-ratchet.md#13-s34-闲置时反复要求输入设备密码) · [Wave 3 分析](../analysis/2026-12-27-wave3-sys-apfs-touchid-s19-bt.md) |
@@ -42,6 +41,7 @@ Apple 商店目录的备选前端见 [APP 与 iPadn 评估](../analysis/2026-12-
 
 | 编号 | 事项 | 解决结论与验证范围 | 来源 |
 |---|---|---|---|
+| S42 | 设置服务启动早期的文件操作延迟 | 内核 `750a52cc` 修正 UFS 介质与队列属性，用户态 `653df0e` 调整设置服务的作业类别和空闲等待。K90 无探针启动后 3.66 秒内开始监听 | [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) · [线程与真机计时](../analysis/2026-12-30-early-boot-io-latency.md#10-正式实现和复测) |
 | S35 | 安装或复制大文件时全系统写入停顿（`#60`） | 内核 `175179f7`／顶层 `e5fbea9` 实现 APFS 共享 extent 写时复制克隆，真机 2053 MiB `clonefile` 仅 23.7 ms、184.8 MB IPA 安装最长阻塞 535.7 ms 且 `bluetoothd` 稳定在线；Wave 3/4 三轮实机验证（`reuse-w34-r1`/`r2a`/`r2b`）累计提交 15,535 次零失败；与旧版无 S35 内核混挂约束记入 §5.3 | [#60](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/60) · [可写 APFS §5.2–§5.3](../analysis/2026-11-16-apfs-write-path.md#52-共享-extent-和写时复制2026-12-26) |
 | S36 | `mobileassetd` 与 `cryptexd` 初始化崩溃（`#61`） | 内核 `a3147b27`／顶层 `f24139c` 补齐 `libimage4` 所需设备树属性；Wave 2 真机与 Wave 3/4 三轮复测零 `mobileassetd`/`cryptexd` 崩溃，屏幕使用时间分类正常 | [#61](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/61) · [v0.3.5 发布记录](../progress/2026-12-25-release-v0.3.5.md) |
 | S32 | 还原所有设置后进度条停滞（`#16`） | 用户态 `b5b64c4`（FrontBoard 重启钩子）与 `4274585`（`mkjobs.py` 屏蔽 `com.apple.seld` 解除 `DDRTaskEraseWalletPasses` 死锁、`init_mount.inc` 刷新 4 份平台不变偏好、`inject_sb26.c` 恢复缺失看门狗键）合入并通过 5/5 宿主与 8/8 变异测试；Wave 3/4 实机确认 `com.apple.seld` 已移除，[#16](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/16) 已关闭 | [S32 全链路定因](../analysis/2026-12-14-s32-reset-settings.md) |

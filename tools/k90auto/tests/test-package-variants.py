@@ -60,6 +60,36 @@ def verify_job(root):
         pack.JOBS_DROP = old_drop
 
 
+def verify_settings_upgrade(root):
+    """Repack a staged Background job and check both launchd copies on disk."""
+    name = pack.package_control.JOB
+    assert name in pack.EXTRA_JOBS
+    assert 'userland/src/apps/annibale_settingsd_wait.inc' in pack.package_control.SOURCES
+    folder = root / 'upgrade'
+    path = folder / 'LaunchDaemons' / name
+    cache = folder / 'xpc/launchd.plist'
+    path.parent.mkdir(parents=True)
+    cache.parent.mkdir()
+    key = '/System/Library/LaunchDaemons/' + name
+    old = {'Label': 'com.annibale.settingsd', 'ProcessType': 'Background', 'KeepAlive': True}
+    path.write_bytes(plistlib.dumps(old))
+    cache.write_bytes(plistlib.dumps({'LaunchDaemons': {key: old}}))
+    old_extra, old_drop = pack.EXTRA_JOBS, pack.JOBS_DROP
+    try:
+        pack.EXTRA_JOBS, pack.JOBS_DROP = [name], set()
+        pack.add_extra_jobs(folder)
+    finally:
+        pack.EXTRA_JOBS, pack.JOBS_DROP = old_extra, old_drop
+    image = root / 'upgrade.apfs'
+    subprocess.run([sys.executable, str(pack.TOOLS / 'mkapfs.py'), '-z', '-o', str(image), 'test=' + str(folder)],
+                   check=True, stdout=subprocess.DEVNULL)
+    _, data = pack.records(image)
+    job = plistlib.loads(data['/LaunchDaemons/' + name])
+    assert plistlib.loads(data['/xpc/launchd.plist'])['LaunchDaemons'] == {key: job}
+    assert job['ProcessType'] == 'Interactive' and job['KeepAlive'] and job['RunAtLoad']
+    assert job['ProgramArguments'] == ['/annibale/bin/annibale-settingsd', '--daemon']
+
+
 def verify_compression(root):
     src = root / 'share'
     src.mkdir()
@@ -95,5 +125,6 @@ def verify_compression(root):
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='pack-variants-') as tmp:
         verify_job(Path(tmp))
+        verify_settings_upgrade(Path(tmp))
         verify_compression(Path(tmp))
     print('PASS: staged LaunchDaemon identity and APFS compression transitions')

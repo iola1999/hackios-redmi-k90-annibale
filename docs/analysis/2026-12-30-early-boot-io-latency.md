@@ -2,6 +2,8 @@
 
 ## 1. 结论
 
+内核 `750a52cc` 和用户态 `653df0e` 已修正设置服务启动时的长时间等待。K90 使用无计时探针的内核和新服务，从主机启动命令到监听为 2.45～3.66 秒，核对条件见第 10 节。
+
 早期两次启动中，`annibale-settingsd` 的相邻文件操作标记间隔达 15～29 秒。用户启用的 `idroid-anisetted`、`idroid-nacd`、`idroid-fairplayd` 直到开机约 85–100 秒才就绪。早期认证守护进程在本地 Anisette 端口监听起来前发送请求，`accountsd` 的 `renewCredentials` 被拒绝，随后 iCloud 要求重新登录。
 
 在同版本 K90 的单线程追踪中，就绪前 97.03% 的已完成区间耗在 XNU 低优先级 I/O 限速等待。一次 `readlinkat` 在完成文件查询后仍阻塞 21.30 秒。见第 8 节及 [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102)。
@@ -99,3 +101,31 @@ XNU 12377 的 `bsd/dev/arm/systemcalls.c` 在 `sy_call` 退出并清除 `syscall
 设置服务在开机阶段应用用户配置，随后由本地 UNIX 套接字接收控制应用请求。`launchd.plist(5)` 的 `Adaptive` 随 XPC 活动调整类别，现有套接字不提供这种活动。XNU `osfmk/kern/task_policy.c` 会将 `Background` 服务直接列入 `DARWIN_BG`，标准守护进程也有最低 I/O 限速档位。保留 XNU 的全局限速规则。
 
 原始记录在第 8 节相同目录下的 `device-batch-05.json`。三轮分别见 `reuse-db30-dual-bootwait-ssd-1800/run/s053.log`、`reuse-db30-dual-settingsdefault-1800/run/s051.log`、`reuse-db30-dual-settingsinteractive-1800/run/s003.log` 和相应 `assess/bootwait-complete.log`。
+
+## 10. 正式实现和复测
+
+[UFS 设备查询](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ufs_rw.inc)报告内置固态盘。所有分区和 APFS 别名共享 `disk0` 的队列，掩码为 1。原先 `vfs_init_io_attributes` 查询最大写入块数时收到 `ENOTTY`，无法继续设置挂载属性。现从传输描述符取每段 256 KiB、每表 64 项的限制，按当前块大小换算块数，使用原生队列实际槽位数，经过 loader 邮箱时深度为 1。普通分区的只读限制保持不变。
+
+[宿主回归](../../hackios-xnu-kernel/tools/tests/test-ufs-io-attributes.py)编译 XNU 的 `spec_init_bsdunit`、`throttle_init_throttle_period` 和 `vfs_init_io_attributes`，使用驱动实际的 `ufs_ioctl`。旧版在选择固态限速档位时失败。修订后 UFS 与 APFS 的 17 个脚本成功，真机两个内存盘仍为 `mask=0 isssd=0`，系统卷与数据卷均为 `mask=1 isssd=1`。
+
+[启动任务](../../hackios-xnu-userland/userland/com.annibale.settingsd.plist)使用 `Interactive`。控制应用通过本地套接字等待服务应答，分类只作用于这个启动任务。内核全局 I/O 限速、其他系统任务和挂载锁均未调整。[等待循环](../../hackios-xnu-userland/userland/src/apps/annibale_settingsd_wait.inc)在没有待管任务时只等待套接字、`SIGTERM` 和 `SIGINT`，有待管任务或后台安装动作时保留原有的 250 ms 检查周期。
+
+### 10.1 无探针启动
+
+下列三轮固定双路缩放、亮度读数 844、`cpufreq_mhz=1800` 和 v0.3.13 启动卷，内核 SHA-256 均为 `f81072c435da6fbc09ead43ceed87b2ab16f537a33927e3ff116a65d6c82a0ec`。第一、二轮只改作业类别，第二、三轮只换设置服务二进制。计时取主机发出 `oem run` 后分次取回日志的前后界限，和第 9 节按服务线程首次事件计时的起点不同。
+
+| 设置服务 | 监听开始（秒） | 开屏标记（秒） | APFS 提交 | 原生 I/O 错误及回退 |
+| --- | ---: | ---: | ---: | ---: |
+| Background，原循环 | 110.695～114.293 | 48.927～50.166 | 7,452 | 0 |
+| Interactive，原循环 | 3.744～5.786 | 51.860～53.094 | 6,555 | 0 |
+| Interactive，按需等待 | 2.452～3.656 | 50.551～51.765 | 7,351 | 0 |
+
+三轮各有四项配置生效，均未跳过或报错。服务监听时间提前，开屏标记没有同步提前。各轮有不同的相机后台活动，控制中心手势开始时刻也有差异，帧率不能据此归因于等待循环。该组没有登录、购买或下载操作。
+
+### 10.2 本地应答与唤醒
+
+新旧等待循环均通过两次 `PING`。取相邻两个 15 秒窗口，原循环 CPU 时间 16.148 ms，新循环 11.359 ms。两轮都发生 119 次上下文切换、119 次中断唤醒和 833 次系统调用，未确认真机空载省电。宿主以同一入口、套接字和 2.125 秒窗口分别回放，无待管任务时定时到期由 8 次降至 0 次，有待管任务时均为 8 次。套接字请求和无客户端时的退出信号已通过[宿主测试](../../hackios-xnu-userland/tools/tests/test-annibale-settings.py)。
+
+使用[辅助盘工具](../../tools/k90auto/package.py)和发布参数 `AX=''` 重建，读回 780 项，和 v0.3.13 相比仅有设置服务、其启动任务、启动缓存及 [G58 图形库](2026-12-30-air-graphics-exits.md)四项变化。缓存和独立作业均为 `Interactive`，设置服务与图形库均通过盘内提取验签。该盘 SHA-256 为 `d984f717d2424f6c504a65468a1af7ce54fdbb851b79269062070732bf5e7ea7`。
+
+三轮记录在本地 `docs/progress/evidence/k90auto/audit-1230/` 下的 `reuse-db30-dual-wlan-ufs-1800/`、`reuse-db30-dual-wlan-interactive-1800/` 和 `reuse-db30-dual-wlan-wait-1800/`。统计见 `batch06-ufs-ui.json`、`batch07-wait-ui.json` 和 `batch07-ping.json`，宿主回放见 `io/idle.log`。

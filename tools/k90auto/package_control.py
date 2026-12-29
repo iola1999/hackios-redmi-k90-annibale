@@ -35,6 +35,7 @@ SOURCES = [
     "userland/src/apps/annibale_jb_daemons.c",
     "userland/src/apps/annibale_settingsd_ext.inc",
     "userland/src/apps/annibale_settingsd_packages.inc",
+    "userland/src/apps/annibale_settingsd_wait.inc",
     "userland/src/apps/annibale_settingsd.c",
     "userland/src/apps/annibale_exec_inject.h",
     "userland/src/inject/annibale_tweak_filter.h",
