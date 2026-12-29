@@ -162,6 +162,7 @@
 - [K90 原生 iOS 系统控制与持久化设置 App 技术设计（2026-12-27）](plan/2026-12-27-ios-control-app-design.md)：`AnnibaleControl.app` 与 `annibale-settingsd` 权限边界、设置目录、原子 plist 持久化、灵动岛与指纹样式配置。
 - [「K90 控制」可选无根越狱、插件注入与设置扩展设计（v0.3.6 后规划，2026-12-27）](plan/2026-12-27-control-app-rootless-and-settings-expansion.md)：基于 `darwin_var` 可写 APFS 的 Irisin 布局选择和原有 Sileo 环境管理、独立 `插件注入`（`ElleKit` + `libannibale-tweaks.dylib`）、崩溃循环自动安全模式、单次 NVRAM 安全模式与设置项全量对照审计。
 - [K90 的 iAuth 方案移植与 Apple 账户、App Store 接入设计（2026-12-29）](plan/2026-12-29-iauth-k90-port-design.md)：采用 iAuth 用户态路线，独立 GPL-3.0-or-later 包通过 GitHub Release 分发、K90 控制校验安装；记录 Rootless/ElleKit 用户流程、组件适配、验收与 APNs 排除范围。
+- [开机早期文件操作延迟与 App Store 安装排查（2026-12-30）](analysis/2026-12-30-early-boot-io-latency.md)：记录 settingsd 启动早期 15–29 秒文件操作等待的计时与已排除项（issue #102），以及 AuthCompat 0.7.0-k90.2 的等待缓解、豆包启动失败与 QQ 下载链路核对。
 - [#62 265 秒 workqueue 锁超时根因分析与加固方案（2026-12-27）](analysis/2026-12-27-rca-62-wq-lock-timeout.md)：`touchid1-fp-stage1` 溯源、MPSS 崩溃日志风暴放大机制与 `console_write()` 单锁批量写入加固。
 - [钥匙串类密钥真实加密设计（2026-12-25）](plan/2026-12-25-keychain-class-key-design.md)：AES-256 密钥包装、TrustZone HWKM 与设备密码派生、keybag 迁移不变量与分阶段验收（S23）；HWKM 可用性等待真机核实，本批不实现。
 - [桌面只有 2 个图标：启动参数丢了 launchd 缓存（2026-10-28）](analysis/2026-10-28-ios26-icon-model-and-launchd-cache.md)。
