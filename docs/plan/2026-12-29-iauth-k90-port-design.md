@@ -4,7 +4,7 @@
 
 ## 1. 决策摘要
 
-- 路线：移植 iAuth 的用户态组件 `idroid-anisetted`、`idroid-nacd`、`idroid-fairplayd`、`AuthCompat` 注入库与 `AppleAuthImporter` 导入应用。主仓内核保持现有实现，不加入 `/dev/hakios_fp` 或按页 FairPlay 解密，也不自动申请 FairPlay 电脑授权。
+- 路线：移植 iAuth 的用户态组件 `idroid-anisetted`、`idroid-nacd`、`idroid-fairplayd`、`AuthCompat` 注入库与 `AppleAuthImporter` 导入应用。兼容包只支持 Rootless 布局（`/var/jb`），不能使用 RootHide。主仓内核保持现有实现，不加入 `/dev/hakios_fp` 或按页 FairPlay 解密，也不自动申请 FairPlay 电脑授权。
 - 第一阶段范围：Apple 账户与 iCloud 登录及退出、App Store 浏览、搜索、下载与安装、用户导入授权后的离线 FairPlay 解密与加密应用运行、授权导入应用与清除入口。
 - 本阶段不做：APNs 推送与客户端证书签发、通过 Apple ID 自动注册 FairPlay 电脑授权、第三方应用「通过 Apple 登录」、Apple Music、iCloud 云盘。后三项沿用 iAuth 0.7.0 的已知限制。
 - 分发：移植包在独立仓库构建 `.deb`，作为本仓 GitHub Release 的资产。K90 控制提供下载、长度与 SHA-256 校验、安装和状态入口，不新建独立 APT 软件源。用户也可手动下载 `.deb` 并用 Irisin 或 Sileo 打开安装。

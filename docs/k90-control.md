@@ -56,9 +56,9 @@ Rootless 默认配置 Procursus 1900、ElleKit、Havoc 和 Chariz。更新前请
 
 ## 4. Apple 账户、iCloud 与 App Store
 
-「K90 控制」的「Apple 账户与 App Store」页面提供 Apple Auth 兼容包的下载校验、安装、后台服务管理和 FairPlay 授权导入入口。兼容包当前只支持 Rootless 布局，需要开启无根环境、安装 ElleKit 并开启插件注入。完整步骤和限制见 [Apple 账户、iCloud 与 App Store 使用指南](apple-account-guide.md)。
+「K90 控制」的「Apple 账户与 App Store」页面提供 Apple Auth 兼容包的下载校验、安装、后台服务管理和 FairPlay 授权导入入口。兼容包只支持 Rootless 布局（`/var/jb`），不能使用 RootHide；需要开启 Rootless 无根环境、安装 ElleKit 并开启插件注入。完整步骤和限制见 [Apple 账户、iCloud 与 App Store 使用指南](apple-account-guide.md)。
 
-上游 iDroid 版 iAuth 的安装教程不适用于 K90。请通过 K90 控制的固定发布入口安装兼容包，不要在 K90 控制或第三方页面输入 Apple ID 密码、验证码或授权文件。
+上游 [iAuth 使用说明](https://iauth.cc/zh/) 针对 iDroid，可作概念与 FairPlay 授权导出参考。上游安装教程、RootHide 布局、包名 `dev.idroid.ext.appleauth` 与 `iauth.cc` 软件源不适用于 K90；请通过 K90 控制的固定发布入口安装兼容包，不要在 K90 控制或第三方页面输入 Apple ID 密码、验证码或授权文件。
 
 - 设备登录、退出登录、iCloud 同步、App Store 下载和第三方应用的「通过 Apple 登录」是不同能力；第三方应用的「通过 Apple 登录」、Apple Music 和 iCloud 云盘当前不支持。
 - 如需检查账户或受信任设备，请使用你信任的设备访问 [Apple 账户网站](https://account.apple.com/)。遇到无法确认来源的登录提醒，先拒绝请求，再按 [Apple 账户安全指引](https://support.apple.com/zh-cn/102560)核查。

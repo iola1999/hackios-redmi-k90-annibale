@@ -49,7 +49,7 @@
 
 - [体验说明](user-guide.md)：Release 合成、安装与日常使用。
 - [K90 控制使用指南](k90-control.md)介绍电源、性能、悬浮窗、指纹、无根环境和 Apple 账户与 App Store 入口的用法。
-- [Apple 账户、iCloud 与 App Store 使用指南（K90）](apple-account-guide.md)：安装 Apple Auth 兼容包、开启 Rootless 与插件注入、登录 Apple 账户、从 App Store 下载应用和导入 FairPlay 授权的步骤与限制。
+- [Apple 账户、iCloud 与 App Store 使用指南（K90）](apple-account-guide.md)：仅支持 Rootless（不支持 RootHide）；安装 Apple Auth 兼容包、开启插件注入、登录 Apple 账户、从 App Store 下载应用和导入 FairPlay 授权的步骤与限制。
 - [开发指南](development.md)：源码构建、打包与发布。
 - [Release 执行清单](plan/release-checklist.md)：每次发版的步骤、检查点和历次发版遇到的问题。
 - [容器环境](../docker/README.md)：容器承担的构建步骤和环境要求。

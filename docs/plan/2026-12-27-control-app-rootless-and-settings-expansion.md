@@ -285,6 +285,6 @@ K90 首次全量配置时，80 个包全部解包通过，但在第 85 步 `wiki
 
 已将注入配置抽到 `tools/k90auto/package_inject.py` 并在 `package.py` 生成的 `etc/inject.conf` 中加入 19 个固定目标（akd accountsd appleaccountd cdpd cloudd apsd ind identityservicesd familycircled mobileactivationd appstored installd amsaccountsd itunesstored amsengagementd storekitd jetpackassetd weatherd WeatherWidget），重打包的 `root.apfs` 为 38,907,904 B、SHA-256 `bb0a1737…`；`test-package-control.py` 通过。
 
-修复后的新载荷尚待真机复验；用户选择自行操作设备继续验证，已停止所有真机命令并保留 iauth2 运行态（旧 `root.apfs` `5f2283bc…`、插件注入开启、ElleKit 1.2 已安装、三个后台服务运行中、未登录 Apple 账户）。
+修复后的 iauth3 载荷（`root.apfs` `bb0a1737…`）随后在真机启动。`auth-compat.log` 显示 akd、accountsd、appleaccountd、cdpd、cloudd、apsd、identityservicesd、mobileactivationd、installd、appstored、storekitd、amsaccountsd、amsengagementd、jetpackassetd、itunesstored 等已加载 `libannibale-tweaks.dylib`、`libellekit.dylib`、`AuthCompat.dylib` 并安装 hook；`mobileactivationd` 加载 2 个 MAD hook。设置中的 Apple 账户登录成功：`setup.icloud.com/setup/signin/v2/login` 返回 HTTP 200，账户页面显示已登录。
 
-后续验收从新 `root.apfs` 重建载荷开始，重点核对早期守护进程 maps、`auth-compat.log` 的 hook 计数与 `libannibale-mad` 的 MAD skip，再由用户本人完成 Apple ID 登录与 2FA。原始截图与日志在本地 `docs/progress/evidence/k90auto/kernel-12377-roothide29-iauth1/`、`…-iauth2/`。
+App Store 侧尚未成功：一次 App Store 登录请求在 `auth.itunes.apple.com/auth/v1/native/fast` 返回 `AMSErrorDomain:301(http=429,Invalid Status Code)`，随后 `AppStore` 记录 `AMSAuthenticateTask FAIL AMSErrorDomain:100`，当前 App Store 仍停在登录页。该 429 与短时间高频登录触发 Apple 限流相符；需要停止反复尝试并等待后重试。FairPlay 授权导入、加密应用启动与 App Store 下载安装尚未验收。原始日志在本地 `docs/progress/evidence/k90auto/kernel-12377-roothide29-iauth3/`。

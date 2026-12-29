@@ -33,7 +33,7 @@
 | 应用安装 | ✅ 支持 | 可在预装的 TrollStore 中导入已解密的 `.ipa` 或 `.tipa`，也可从「文件」打开。 |
 | 锁屏密码与钥匙串 | 🟡 部分支持 | 可设置和更改锁屏密码。钥匙串类密钥由设备硬件密钥和锁屏密码共同保护。iOS 数据卷缺少原生逐文件保护，照片和普通应用文件仍可从数据分区离线读取。[保护范围](docs/plan/2026-12-25-keychain-class-key-design.md) |
 | 屏下指纹（Touch ID） | 🟡 部分支持 | 可录入指纹，在亮屏或熄屏时按压解锁。指纹验证依赖软件，缺少 Apple 安全隔区（SEP）的硬件隔离。[安全边界](docs/analysis/2026-12-25-touchid-feasibility.md) |
-| App Store 与 FairPlay | 🟡 部分支持 | 需开启 Rootless 无根环境、安装 ElleKit 与插件注入，并在「K90 控制」安装 Apple Auth 兼容包。支持 Apple 账户、iCloud 登录与 App Store 下载安装；加密应用需导入本人账号的 FairPlay 授权。不含 APNs 推送。[使用指南](docs/apple-account-guide.md) |
+| App Store 与 FairPlay | 🟡 部分支持 | 必须使用 Rootless 无根环境（不支持 RootHide），安装 ElleKit 并开启插件注入，并在「K90 控制」安装 Apple Auth 兼容包。支持 Apple 账户、iCloud 登录与 App Store 下载安装；加密应用需导入本人账号的 FairPlay 授权。不含 APNs 推送。[使用指南](docs/apple-account-guide.md) |
 
 ### 显示、图形与交互
 
