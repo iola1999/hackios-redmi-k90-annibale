@@ -211,6 +211,8 @@ python3 tools/k90auto/ui-health.py docs/progress/evidence/k90auto/RUN/device-*.l
 | `AUDIO` | `1` | 放行音频任务（audiomxd 等）并把 `AnnibaleAudio.driver` 按 arm64e 重新编译，音量键、音量条和控制中心的音量滑块可用（还没有声音）；`0` 不放行 |
 | `TOUCHID_TRACE` | 关 | 打包 Touch ID 组件时设为 `1`，将指纹操作的顺序、状态和返回值追加到设备的 `/private/var/annibale/fingerprint/bkdm1.log`，权限 `0600`。下一条记录会使文件超过 256 KiB 时，旧文件移至 `bkdm1.log.1`，再写入新文件。判读见 [P15 第二阶段录入诊断](../../docs/analysis/2026-12-25-touchid-feasibility.md#101-第二阶段录入诊断)。 |
 | `MESCAL` | `1` | 向 `Weather`、`WeatherWidget`、`com.apple.weatherkit.authservice` 插入 `libannibale-mescal.dylib`，并在 `etc/rc.jobs` 后台启动启动卷内的 `/private/preboot/bin/sapd -home /private/var/annibale-sapd/sapd-home`（Apple 资产首次联网自动拉取缓存至数据卷；`sapd` 未就绪时自动回退原函数）；`0` 时关闭 |
+| `MAD` | `1` | 向 `mobileactivationd` 插入 `libannibale-mad.dylib`，使 `MobileActivation.framework` 调用方收到 `ActivationState = Activated`；`0` 时关闭 |
+| `HWINFO` | `1` | 向 `mobile_diagnostics_relay` 与 `lockdownd` 插入 `libannibale-hwinfo.dylib`。组件串号默认从可读的设备标识派生，所有输入均缺失时使用固定种子。电池和存储诊断含固定测试数据，不能用于判断实际健康状况或容量。`0` 时关闭 |
 | `PAYLOAD_PROGRAMS` | 空 | `路径[:路径]`，把重新构建的程序装进根盘 |
 | `GPU_SPEED` | `3` | 记进 manifest，与载荷的 `adreno8_speed` 不一致时 `make-payload.py` 拒绝 |
 

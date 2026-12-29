@@ -170,6 +170,20 @@ SB26_EXTRA = os.environ.get("SB26_EXTRA", "").split()
 MESCAL = os.environ.get("MESCAL", "1") == "1"
 MESCAL_PROCESSES = ["Weather", "WeatherWidget", "com.apple.weatherkit.authservice"]
 MESCAL_JOB_LINE = "/private/preboot/bin/sapd -home /private/var/annibale-sapd/sapd-home &\n"
+# MAD=1 (default on; MAD=0 disables) injects libannibale-mad.dylib into mobileactivationd: replaces
+# -[DeviceType should_hactivate] and -[MobileActivationDaemon getActivationStateWithCompletionBlock:]
+# so MobileActivation.framework callers receive ActivationState = Activated. See
+# docs/analysis/2026-12-29-mobileactivationd-activation-spoof.md.
+MAD = os.environ.get("MAD", "1") == "1"
+MAD_SOURCES = ["userland/src/inject/inject_mad26.m"]
+MAD_FLAGS = ["-O2", "-Wall", "-Wextra", "-Werror", "-fobjc-arc", "-fblocks", "-framework", "Foundation"]
+# HWINFO=1 (default on; HWINFO=0 disables) injects libannibale-hwinfo.dylib into
+# mobile_diagnostics_relay and lockdownd, where it answers the component MobileGestalt keys i4Tools
+# needs for its verification report. It does not create a factory record; see
+# docs/analysis/2026-12-29-i4tools-verification-data-gaps.md.
+HWINFO = os.environ.get("HWINFO", "1") == "1"
+HWINFO_SOURCES = ["userland/src/inject/inject_hwinfo.c"]
+HWINFO_FLAGS = ["-O2", "-Wall", "-Wextra", "-Werror", "-framework", "CoreFoundation", "-framework", "IOKit", "-lMobileGestalt"]
 # The per-executable environment is read by inject_app.c or inject_posterboard.c.
 EXT_ENV = extension_environment(os.environ)
 INJECT = (
@@ -191,7 +205,9 @@ INJECT = (
     "".join(f"/annibale/lib/{p.filename} {' '.join(p.processes)}\n" for p in LOG_PROBES) +
     ("/annibale/lib/libannibale-ax.dylib " + " ".join(AX_PROCESSES) + "\n" if AX_PROCESSES else "") +
     ("/annibale/lib/libannibale-statusbar.dylib " + " ".join(STATUSBAR_PROCESSES) + "\n" if STATUSBAR_PROCESSES else "") + ("/annibale/lib/libannibale-bb.dylib CommCenter\n" if os.environ.get("BB_INJECT", "1") == "1" else "") +
-    ("/annibale/lib/libannibale-mescal.dylib " + " ".join(MESCAL_PROCESSES) + "\n" if MESCAL else ""))
+    ("/annibale/lib/libannibale-mescal.dylib " + " ".join(MESCAL_PROCESSES) + "\n" if MESCAL else "") +
+    ("/annibale/lib/libannibale-mad.dylib mobileactivationd\n" if MAD else "") +
+    ("/annibale/lib/libannibale-hwinfo.dylib mobile_diagnostics_relay lockdownd\n" if HWINFO else ""))
 JOBS = "etc/rc.jobs"
 # JOBS_SOURCE=... runs a different touch script than the acceptance one. A diagnostic that has
 # to catch the screen mid-drag needs its own timing, and the acceptance script stays as it is.
@@ -757,6 +773,12 @@ def main():
     if STATUSBAR_PROCESSES:
         commands["statusbar"] = build(STATUSBAR_SOURCES, "/annibale/lib/libannibale-statusbar.dylib",
                                       STATUSBAR_FLAGS, statusbar)
+    mad = OUT / "libannibale-mad.dylib"
+    if MAD:
+        commands["mad"] = build(MAD_SOURCES, "/annibale/lib/libannibale-mad.dylib", MAD_FLAGS, mad)
+    hwinfo = OUT / "libannibale-hwinfo.dylib"
+    if HWINFO:
+        commands["hwinfo"] = build(HWINFO_SOURCES, "/annibale/lib/libannibale-hwinfo.dylib", HWINFO_FLAGS, hwinfo)
     mescal = OUT / "libannibale-mescal.dylib"
     sapd_sha = None
     if MESCAL:
@@ -781,6 +803,8 @@ def main():
                             *(AUDIO_SOURCES + ["userland/src/services/audio_plugin_actuator.inc", "userland/src/services/audio_plugin_controls.inc"] if AUDIO else []),
                             *(BLUETOOL_SOURCES if BLUETOOTH else []), *(["userland/mkcommcenter.py"] if BB_PATCH_COMM_CENTER else []),
                             *(package_touchid.BKDM1_SOURCES + package_touchid.FPTOOL_SOURCES + package_touchid.HEADERS if package_touchid.ENABLED else []),
+                            *(MAD_SOURCES if MAD else []),
+                            *(HWINFO_SOURCES if HWINFO else []),
                             "userland/src/inject/inject_sb26_airdrop.inc",
                             "userland/src/inject/inject_sb26_loc.inc", "userland/src/inject/inject_sb26_layers_extra.inc",
                             "userland/src/inject/sb_metal_registration_sequence.inc",
@@ -880,6 +904,10 @@ def main():
         shutil.copy2(ax, dest / "lib/libannibale-ax.dylib")
     if STATUSBAR_PROCESSES:
         shutil.copy2(statusbar, dest / "lib/libannibale-statusbar.dylib")
+    if MAD:
+        shutil.copy2(mad, dest / "lib/libannibale-mad.dylib")
+    if HWINFO:
+        shutil.copy2(hwinfo, dest / "lib/libannibale-hwinfo.dylib")
     if MESCAL:
         shutil.copy2(mescal, dest / "lib/libannibale-mescal.dylib")
     if AUDIO:
@@ -1007,6 +1035,8 @@ def main():
                           (package_control.IMPORTER_PATH, OUT / package_control.IMPORTER),
                           (package_control.TWEAKS_PATH, OUT / package_control.TWEAKS_TARGET),
                           ("/lib/libannibale-app.dylib", app), ("/lib/libannibale-media.dylib", media),
+                          *([("/lib/libannibale-mad.dylib", mad)] if MAD else ()),
+                          *([("/lib/libannibale-hwinfo.dylib", hwinfo)] if HWINFO else ()),
                           *([("/lib/libBKDM1.dylib", bkdm1), ("/bin/fptool", fptool)] if package_touchid.ENABLED else ()),
                           *([("/lib/libannibale-mescal.dylib", mescal)] if MESCAL else ())):
         assert after[name]["sha256"] == sha(product), \
@@ -1024,6 +1054,8 @@ def main():
              | {"/bin/" + program.name for program in EXTRA_PROGRAMS if "/bin/" + program.name not in before}
              | ({"/lib/" + p.filename for p in LOG_PROBES} - set(before))
              | ({"/lib/libannibale-ax.dylib"} if AX_PROCESSES else set()) | ({"/lib/libannibale-statusbar.dylib"} if STATUSBAR_PROCESSES else set())
+             | ({"/lib/libannibale-mad.dylib"} if MAD else set())
+             | ({"/lib/libannibale-hwinfo.dylib"} if HWINFO else set())
              | ({"/lib/libannibale-mescal.dylib"} if MESCAL else set())
              | ({"/lib/libannibale-vt.dylib"} | package_video.H264H7_PATHS) - set(before)
              | {"/LaunchDaemons/" + name for name in rest_added} | ({"/LaunchDaemons/" + name for name in jetsam_staged} - set(before))
@@ -1045,6 +1077,8 @@ def main():
                 "/bin/metal_reflection_test", *package_control.IPA_PATHS, *(["/share/av-test-4s.mp4"] if test_media else []),
                 *("/lib/" + p.filename for p in LOG_PROBES),
                 *(["/lib", "/lib/libannibale-ax.dylib"] if AX_PROCESSES else []), *(["/lib", "/lib/libannibale-statusbar.dylib"] if STATUSBAR_PROCESSES else []),
+                *(["/lib", "/lib/libannibale-mad.dylib"] if MAD else []),
+                *(["/lib", "/lib/libannibale-hwinfo.dylib"] if HWINFO else []),
                 *(["/lib", "/lib/libannibale-mescal.dylib"] if MESCAL else []),
                 *([AUDIO_PLUGIN] if AUDIO else []),
                 *(["/bin/bluetool", "/bin/bluetoothd"] if BLUETOOTH else []), *(["/lib/CommCenter"] if BB_PATCH_COMM_CENTER else []),
@@ -1152,7 +1186,7 @@ def main():
         "jobs_effective": jobs_effective, "jobs_effective_count": len(jobs_effective),
         "rest": REST, "rest_added_count": len(rest_added), "rest_allow": REST_ALLOW, "rest_deny": REST_DENY, "jetsam_properties": jetsam_staged,
         **({"thermalmonitord": True} if THERMALMONITORD else {}),
-        "annibale_diag": ANNIBALE_DIAG, **({"bb_patch_comm_center": True} if BB_PATCH_COMM_CENTER else {}), **({"bb_inject": True} if os.environ.get("BB_INJECT", "1") == "1" else {}), **({"mescal": True, "mescal_dylib_sha256": after["/lib/libannibale-mescal.dylib"]["sha256"], "sapd_sha256": sapd_sha} if MESCAL else {}),
+        "annibale_diag": ANNIBALE_DIAG, **({"bb_patch_comm_center": True} if BB_PATCH_COMM_CENTER else {}), **({"bb_inject": True} if os.environ.get("BB_INJECT", "1") == "1" else {}), **({"mescal": True, "mescal_dylib_sha256": after["/lib/libannibale-mescal.dylib"]["sha256"], "sapd_sha256": sapd_sha} if MESCAL else {}), **({"mad": True, "mad_dylib_sha256": after["/lib/libannibale-mad.dylib"]["sha256"]} if MAD else {}), **({"hwinfo": True, "hwinfo_dylib_sha256": after["/lib/libannibale-hwinfo.dylib"]["sha256"]} if HWINFO else {}),
         "wifi_fw": {name: sha(WIFI_FW_DIR / name) for name in WIFI_FW_FILES}
                    if WIFI_FW else None,
         "bt_fw": {name: sha(BT_FW_DIR / name) for name in BT_FW_FILES} if BT_FW else None,

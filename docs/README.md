@@ -152,6 +152,8 @@
 
 ## 6. 启动服务、应用与系统契约
 
+- [mobileactivationd 全局激活态伪装：上游对照与 K90 实现（2026-12-29）](analysis/2026-12-29-mobileactivationd-activation-spoof.md)：HakiOS、NX789J、iDroid、UniXNU 的做法对照，K90 激活态查询链与 `mobileactivationd` 注入实现。
+- [爱思助手验机报告的环境缺口分析（2026-12-29）](analysis/2026-12-29-i4tools-verification-data-gaps.md)：`mobile_diagnostics_relay` 的 `MobileGestaltKeys`／`IORegistry` 数据路径、K90 缺失的电池/相机/屏幕/存储/面容数据与补齐边界。
 - [S32 还原所有设置后进度条停滞（2026-12-14）](analysis/2026-12-14-s32-reset-settings.md)。
 - [无 SEP 守护进程与 `memorystatus`／`jetsamproperties` 核查（2026-12-27）](analysis/2026-12-27-wave5-no-sep-daemons-and-memorystatus-audit.md)：无 SEP 崩溃循环清理、非标准 iOS 变体遮蔽修复，以及 `bindfs` 隐藏 `com.apple.jetsamproperties.V57.plist` 的定位与分阶段落地。
 - [S33 锁屏密码设置入口无界面（2026-12-19）](analysis/2026-12-19-s33-passcode-ratchet.md)：iOS 26 密码修改授权链、`DimpleKey_PassChange` ratchet 分支、`AppleCredentialManager` 缺失与上游 keybag 对照。
