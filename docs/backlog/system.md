@@ -6,7 +6,7 @@
 
 | 编号 | 事项 | 当前边界 | 下一步与验收 | 来源 |
 |---|---|---|---|---|
-| S42 | 启动早期文件操作延迟 | 相邻标记相差 15～29 秒，缺少可写卷读写锁等待和同期调度统计 | 在同次启动测量系统调用与可写卷的阻塞、排队和运行时间，复核服务就绪时刻 | [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) · [原始计时](../analysis/2026-12-30-early-boot-io-latency.md#2-启动计时) |
+| S42 | 启动早期文件操作延迟 | 设置服务在系统调用返回和缺页后因 I/O 限速等待。修正 UFS 介质类型后单次等待缩短，进程类别对照已通过 | 核对正式辅助盘和启动缓存的类别、首次服务就绪、正常响应、全局限速与日常功率 | [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) · [设备对照](../analysis/2026-12-30-early-boot-io-latency.md#9-介质类型与进程类别的对照) |
 | S40 | 关闭密码时连续输入两次 | 同一详情页确认关闭后，全屏授权通过，底部又要求输入当前密码。第二次输入后才关闭密码 | 核对首次授权的实时策略、设备保护状态和同版 iPhone 的行为。保留旧密码校验，按相同条件复测关闭与取消 | [S33 关闭密码实测](../analysis/2026-12-19-s33-passcode-ratchet.md#123-关闭密码时连续输入两次) |
 | S39 | 第三方 VPN 新建配置 | 未设密码时允许后直接保存，拒绝后列表不变。仅设密码时，测试应用已通过新建、删除重建和本机隧道启停。录入指纹后仍以密码确认，取消后列表不变，验证后保存成功 | 验证反馈应用、旧配置连接和手动添加 IKEv2 | [#90](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90) · [无密码回归](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#69-移动用户读取设备状态) · [密码回归](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#68-录入指纹后的真机回归) |
 | S34 | 闲置时反复要求输入设备密码 | 后台写入与重新锁屏后读写已通过，要求本人认证的钥匙串项目通过[密码验证回读](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#67-补齐容量统计后的真机回归)。Wave 3（`5c932a39`）合入 `MiniACM`/`MiniAKSRefKey` DER ACL 与指纹生物识别哈希校验（`test-mini-acm-aks-bio-acl.py` 通过） | 真机验证带生物识别保护项的创建、指纹认证与跨重启读取 | [S34 日志与调用链](../analysis/2026-12-19-s33-passcode-ratchet.md#13-s34-闲置时反复要求输入设备密码) · [Wave 3 分析](../analysis/2026-12-27-wave3-sys-apfs-touchid-s19-bt.md) |

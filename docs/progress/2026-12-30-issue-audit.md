@@ -6,12 +6,12 @@
 
 | Issue | 复核结果 | 仍需核对的场景 |
 | --- | --- | --- |
-| [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) | 两次启动记录中的时间点包围了多个调用。[启动计时](../analysis/2026-12-30-early-boot-io-latency.md)只包含根卷锁统计 | 在同一次启动区分数据卷锁、系统调用阻塞和可运行线程排队 |
+| [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) | [线程计时与对照](../analysis/2026-12-30-early-boot-io-latency.md#9-介质类型与进程类别的对照)定位到 I/O 限速。默认类别约 103.6 秒，交互类别 ≤1.321 秒即开始监听 | 复测正式内核与辅助盘的启动、响应和能耗 |
 | [#101](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/101) | 前摄安装角已由[前后摄切换](2026-11-28-batch18-results.md)核定为 0 度。后摄对焦另有独立复现 | 分开检查通话本地与对端方向。扫码要固定目标，记录镜头位置和解码结果 |
 | [#100](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/100) | 旧版半屏评论滚动与收起后单层显示的帧间隔差异见 [G53](../analysis/2026-10-28-iomfb-selector-names.md#108-视频遮挡评论头76w10) | 上下切视频、展开评论、持续滚动和收起分别取样，记录最慢帧 |
 | [#97](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/97) | #98、#99 已作为重复项关闭。本轮满电且充电上限为 80%，电池处于停充状态 | 低电量时同时读端口类型、输入限流、输入功率、电池净电流和温度 |
 | [#95](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/95) | 停用流的旧音频回调可改变路由。两个活动流同时输出仍可能在写入前切换路由 | 分开测接近状态、消息播放输出、通话最低音量和扬声器串音 |
-| [#92](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/92) | 留存的崩溃栈匹配 v0.3.9。崩溃发生在 Wi-Fi 通知固件时。#93 为已关闭的机型验证记录 | 保持节能设置，复测网卡唤醒、重连、蜂窝服务和蓝牙共存 |
+| [#92](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/92) | 留存的崩溃栈匹配 v0.3.9。内核 `179f6d77` 校验 MHI 门铃，[K90 设置页 42 次扫描均收到完成事件](../analysis/2026-12-01-rca-p3-wifi-stability.md#196-最终内核复测)。#93 为已关闭的机型验证记录 | POCO 原始故障机的休眠和基带客户端关闭场景，含带卡服务与蓝牙共存 |
 | [#91](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/91) | 跟帖更正为重启后主动拨号可用，首次来电失败后电话应用卡住。日志仅列出诊断文件名 | 同一故障时刻的电话、来电界面和音频线程栈及受控来电 |
 | [#88](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/88) | 登录时闪退与未登录扫一扫黑屏分开记录，见 [M24、M25](../backlog/multimedia.md#1-当前验证) | 需要异常栈、前摄首帧和进程退出时间 |
 | [#84](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/84) | 包含双路相位修复的版本仍有竖缝 | 同 #78 的实屏验收，保留原版本复现记录 |
@@ -25,7 +25,7 @@
 | [#62](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/62) | [P33](2026-12-26-p33-p13-handoff.md) 记录了看门狗和黑屏现场，实际拔线仍是必要条件 | 实际拔线后亮屏、熄屏各 30 分钟，核对面板与复位记录 |
 | [#54](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/54) | 旧版帧率与电池供电测法见[滚动功率](../analysis/2026-12-22-display-clock-and-scroll-power.md) | 同亮度、供电与温度比较长帧、净功率和可持续时间 |
 | [#46](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/46) | 复核外置扩展提案与当前[交付范围](2026-12-30-release-v0.3.13.md) | 仍属扩展范围与兼容性讨论，本轮未改动相关服务 |
-| [#40](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40) | [第 7 项复测](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40#issuecomment-8119555771)覆盖 Wi-Fi 重新关联和网络可用性 | 其余按音频、录屏、蓝牙、按键、服务和电源逐项核对 |
+| [#40](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40) | [第 7 项复测](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40#issuecomment-8119555771)覆盖 Wi-Fi 重新关联和网络可用性 | [USB 正常重启与重挂](../analysis/2026-12-01-rca-p20-shutdown-restart.md#11-基带内存在停核前归还2026-12-30)已验。其余按音频、录屏、蓝牙、按键、服务及独立断电逐项核对 |
 | [#31](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/31) | [Type-C 核查](../analysis/2026-12-26-usbc-headset-and-s8-d0-r0.md)区分供电、模拟开关和数字音频路径 | 需对应耳机实物，检查插入识别及拔出后扬声器恢复 |
 | [#7](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/7) | 基带服务重启与射频恢复有独立记录。副卡绑定拒绝后仍发送网络偏好已在宿主复现 | 双卡实际生效的订阅、弱信号切换与数据恢复 |
 | [#6](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/6) | 已与 #46、#74 和 v0.3.13 的发布范围对照 | 账号使用及授权需单独验收，本轮仅核对已发布的功能边界 |
@@ -49,7 +49,7 @@
 | 控制中心 | 113 | 64.6 | 42.5% | 25.00 | 100.00 |
 | App 资源库 | 261 | 113.9 | 95.0% | 8.33 | 25.00 |
 
-控制中心有两次间隔超过 90 ms。一次在合成开始后出现多次管线编译，另一次在合成开始前已等了约 88 ms。后两次手势没有新建管线，合计仍只有约 65 fps。需对照命令入队、GPU 实际执行与显示锁存。数据见同批 `reuse-db30-dual-clean-1800/assess/` 下 `desk`、`nc`、`cc`、`library` 的 `result.json`。目前缺少 iPhone 17 和原厂 Android 的同条件读数。
+控制中心有两次间隔超过 90 ms。一次在合成开始后出现多次管线编译，另一次在合成开始前已等了约 88 ms。后两次手势没有新建管线，合计仍只有约 65 fps。[同条件 GPU 时间线](../analysis/2026-12-22-display-clock-and-scroll-power.md#19-双路缩放下的控制中心长帧2026-12-30)已分开核对命令入队、执行和显示锁存。数据见同批 `reuse-db30-dual-clean-1800/assess/` 下 `desk`、`nc`、`cc`、`library` 的 `result.json`。目前缺少 iPhone 17 和原厂 Android 的同条件读数。
 
 ## 4. 其他反馈
 

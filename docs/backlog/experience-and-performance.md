@@ -27,7 +27,7 @@
 | [G54](graphics.md#1-渲染与资源契约) | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78)、[#84](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/84) 中央竖缝。整幅缩放引入[横带和上下不同步](../analysis/2026-12-01-rca-s7-dpu-scale-vsync.md#1012-主屏横滑时出现横带上下部分移动不同步2026-12-30)，主干已恢复双路缩放 | 暂停，待现场观察 |
 | [G55](graphics.md#2-显示完成与性能) | 双 BGRA 硬件合成已验证图层更新和锁存，待实拍缩放边缘及核对静态功耗 | 待验收 |
 | [G56](graphics.md#2-显示完成与性能) | 桌面空闲时相机服务反复建管线，转入非活跃状态时内存占用超限 | 待定因 |
-| [G57](graphics.md#2-显示完成与性能) | 首次建管线与预热。待核对跨开机回放及控制中心长帧 | 待验收 |
+| [G57](graphics.md#2-显示完成与性能) | 管线预热、控制中心首次展开与连续开合。已定位合成前等待及多批命令提交延迟 | 待验收 |
 | [G42](graphics.md#3-已解决归档) | 从桌面打开设置或 PiliPlus 后画面变白、上滑手势时变暗：已关闭 EDR 余量修复，`reuse-edroff` 轮桌面与应用帧亮度一致；恢复 EDR 的逐帧同步亮度契约见 P19 | 已归档 |
 | [G40](graphics.md#3-已解决归档) | PiliPlus 播放入口 ES3 context 失败与 media_kit 强解包闪退已修复；`g40p6` 播放、音频计数、暂停恢复和退出通过，无新增 `Runner` 崩溃 | 已归档 |
 | [G39](graphics.md#3-已解决归档) | [PiliPlus 文字与图标空白](../analysis/2026-12-14-rca-g39-impeller-binning.md)已在默认硬件分箱下修复。 | 已归档 |
@@ -107,7 +107,7 @@
 | --- | --- | --- |
 | [S3](platform.md) | 超过 35 °C 的 BQ、sysctl 与 IOKit 温度均已核对，powerd 温度分桶待验 | 待验收 |
 | [P2](platform.md) | 触觉反馈与手电档位 | 待验收 |
-| [P3](platform.md) | 四次设置扫描正常完成，噪声与固件一致，已关联发送速率实测 867 Mbit/s。[#40](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40#issuecomment-7890342332) 收包与重连修复待实测，固件取消、超时及高干扰漫游待验 | 待验收 |
+| [P3](platform.md) | [#92](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/92) 修正无线门铃与网卡重启。K90 扫描取消、唤醒、重新关联和四次受控恢复成功。继续复核 [#40](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40#issuecomment-7890342332) 弱信号及漫游 | 待验收 |
 | [P27](platform.md) | 首次搜索并加入 Wi-Fi：排队扫描、无密码开放热点（`a3147b27`，[#28](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/28) 已关闭）、国家码等待与 6 GHz 过滤（`f7f9f1ce`）及 `purplebuddy.sentinel`（`0272424`）已合入，K90 实测 26 个中国信道、0 个 6 GHz 信道；余无保存网络首连耗时与认证门户复核 | 待验收 |
 | [P28](platform.md) | 输入密码无法加入 Wi-Fi：开放热点（`a3147b27`）与 TKIP／6 GHz／国家码等待（`f7f9f1ce`）已合入，余特定路由器 WPA3／PMF 故障汇总核对 | 待验收 |
 | [P13 无卡待机](platform.md) | [#5](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/5) 基带鉴权安全世界等待队列已修复，待反馈者在新版本复核 | 待验收 |
@@ -128,7 +128,7 @@
 | [P17](platform.md) | 隔空投送默认启用并验收与 Mac 双向传图，Iris 镜像至 Mac／电视通过，无服务 AWDL 离信道 ROC 清零；余首次超时、大文件直连速度与投屏延迟 | 待验收 |
 | [P18](platform.md) | USB 当次 UTC 与越界年份拦截已验；余无 USB 独立上电、联网 NTP 校时及跨重启保持 | 待验收 |
 | [P19](platform.md) | 背光板温采样（`289163f7`）与 DPU 12.0 硬件 PCC 矩阵（`92b04761`）已落地；Wave 27A～32（`4c88e4f6`/`44df1c2`）K90 实测 `266` 次 `DSPP_{0,1}` 写入零闪烁并将 `fb_pcc` 默认开启；余 HBM 温控限幅、原生 DCS 渐变与逐帧 EDR 契约 | 待验收 |
-| [P20](platform.md) | APFS 卸载阻塞已修，USB 载荷重启交回 loader 通过；余独立启动关机与自动复位重入验证 | 待验收 |
+| [P20](platform.md) | 系统请求重启时在停核前归还基带内存。USB 复位后已重新挂载 Data 和两个 Cryptex | 待独立启动验收 |
 | [P22](platform.md) | 翻页功耗降至 3.1～3.3 W，Wave 3 合入 TSENS／P22 诊断（`c27e664f`）；余当前日常载荷固定起始温度基线复测 | 待验收 |
 | [P23](platform.md) | 息屏整片睡眠平均 0.29 W，[#37](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/37) 已关闭；Wave 4 `29f6504e` 合入 DDR LDO 休眠（K90 验证 `ddr_sleep_mode=12`）与空闲唤醒收敛，Track I6 `32ac7bdc` 降低麦克风唤醒；余 Wi-Fi 下 DDR 休眠长测与后台唤醒继续收敛 | 待验收 |
 | [P4](platform.md) | 单台 K90 跨两轮地址、关联和路由已验；余两台同网对照 | 条件待办 |
@@ -146,7 +146,7 @@
 
 | 编号 | 问题 | 状态 |
 | --- | --- | --- |
-| [S42](system.md#1-当前批次) | [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) 开机早期文件操作延迟，需区分可写卷等待与调度时间 | 待定因 |
+| [S42](system.md#1-当前批次) | [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) 启动时低优先级 I/O 长时间等待。已区分 UFS 介质类型与设置服务的进程类别 | 待验收 |
 | [S40](system.md#1-当前批次) | [关闭密码时连续输入两次](../analysis/2026-12-19-s33-passcode-ratchet.md#123-关闭密码时连续输入两次)。已在同一设置页复现，首次授权的触发条件待核对 | 🔍 未验证/待确认 |
 | [S39](system.md#1-当前批次) | [#90](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/90) 第三方 VPN 新建配置失败。仅设密码时，[测试应用](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#67-补齐容量统计后的真机回归)已通过新建、删除重建和本机隧道启停。已录指纹时通过密码确认保存，取消后列表不变。[未设密码时](../analysis/2026-12-27-wave3-p15-second-finger-and-app-auth-audit.md#69-移动用户读取设备状态)允许后直接保存，拒绝后列表不变。反馈应用待验 | 🔍 未验证/待确认 |
 | [S38](../analysis/annibale-uefi-build.md#7-poco-f8-pro-的启动镜像与槽位识别2026-12-28) | [#80](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/80#issuecomment-8158445770) 全球版 POCO F8 Pro 在 `v0.3.9` 通过 `loader-shell-v3` 临时引导与 `--header-version 3` 驻留刷入验收（菜单正确显示 `iOS Slot B` / `Android Slot A` 且 `Boot Android` 直接返回 Android）；K90 v1 驻留刷入已随 `v0.3.10` 验证通过 | 已归档 |

@@ -301,3 +301,61 @@ W8-3 的真机数据只覆盖 §18.5。W12 仍需在设置中复测自动回连�
 - `sta_runs()` 原先对 `ops->join()` 返回的所有非零错误重试两次，导致输错密码（`EAUTH`，`boundary_join()` 内部已对握手超时重试一次）或遇到不支持加密（`ENOTSUP`）时重复等待最多 3 轮。现对 `EAUTH`、`ENOTSUP`、`EINVAL` 直接结束并上报，保留 `ETIMEDOUT`、`ENOENT` 等瞬态错误重试。
 
 宿主验证通过新增 [扫描游标与缓存回归](../../hackios-xnu-kernel/tools/tests/test-annibale-apple80211-scan.py)（4 项编译变异）及扩展 [关联重试回归](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-join-retry.py)（3 项编译变异），ASan 与 UBSan 均通过，涉及的 XNU 12377 `arm64` 编译单元语法检查均为 `rc=0`。真机仍待在无已保存网络和认证门户热点环境实测首次手动加入与 WebSheet 弹出。
+
+## 19. WCN7850 休眠期间的 MHI 门铃访问（2026-12-29）
+
+[Issue #92](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/92) 的诊断报告在 v0.3.11 导出，保存的 panic 发生在 2026-12-28 17:11 UTC，调用栈与 v0.3.9 发布内核一致。基带关闭 QRTR 客户端时，路由器向各节点发送 `QRTR_DEL_CLIENT`。Wi-Fi 端的 `ipcr_send()` 读到 `CHDBOFF=0xffffffff`，加上通道 20 的偏移 `0xa0` 后，32 位结果为 `0x9f`。写门铃高半字时访问 `BAR0+0xa3`，触发非对齐异常。
+
+现场缺少同一时刻的 MHI 状态和根端口链路状态。后续 K90 复测区分了休眠、软件拒绝读寄存器和受控重启，仍缺故障机掉链时刻的数据。
+
+### 19.1 原厂对照与驱动处理
+
+- Linux 7.0.14 的 `drivers/bus/mhi/host/init.c` 在 `mhi_init_mmio()` 中校验通道和事件门铃偏移，给各环设置地址。`main.c` 根据电源状态和访问掩码决定是否通知设备，`pm.c` 在返回 M0 时检查未完成的环。
+- K90 原厂 `OS3.0.303.0.WPKCNXM` 的 `mhi.ko` BTF 将 `m2_no_db` 定义在控制器配置偏移 `0x29`。`cnss2.ko` 的四份配置均为 1，`mhi.ko` 的 `parse_config()` 将门铃访问掩码设为 `0x4`，仅允许 M0。`cnss_mhi_read_reg()` 读回全 1 时检查链路，确认异常后返回 `-EIO`。原厂镜像及校验记录在本地 `out/p13-ipa-vendor-dlkm/`。
+- [门铃布局](../../hackios-xnu-kernel/xnu/files/bsd/dev/mhi/mhi_pcie_db.inc)随固件上下文初始化，检查对齐、映射范围和区域重叠。[休眠处理](../../hackios-xnu-kernel/xnu/files/bsd/dev/mhi/mhi_pcie_sleep.inc)在 M2 保留每个环最新的写指针，唤醒后确认 M0 再通知设备。仅确认休眠事件时，网卡保持休眠。
+- [故障恢复](../../hackios-xnu-kernel/xnu/files/bsd/dev/mhi/mhi_pcie_recovery.inc)先核对根端口、设备 ID 和通道上下文地址。原上下文仍有效且已恢复 M0 时继续提交。设备报告 SYS_ERR 或未能在等待期内恢复时，日常载荷撤下 Wi-Fi 路由，停止 DMA，重新训练链路并启动无线驱动。重启时保留蓝牙使能状态和用户的 Wi-Fi 开关选择。
+
+### 19.2 离线验证
+
+以内核仓库 `ca6fb971` 加本次改动单独构建。23 个宿主脚本成功，覆盖[实际 IPCR 发送与完成处理](../../hackios-xnu-kernel/tools/tests/test-mhi-card-sleep.py)、[链路与设备识别](../../hackios-xnu-kernel/tools/tests/test-mhi-pcie-bt-lifecycle.py)、[多节点 QRTR 路由](../../hackios-xnu-kernel/tools/tests/test-qrtr-node5-publish.py)及 Wi-Fi、休眠相关回归。宿主模型模拟寄存器和设备复位，真机验收条件见 [P3](../backlog/platform.md)。
+
+XNU 12377 ARM64 DEVELOPMENT 从空构建目录编译链接成功。内核 SHA-256 为 `f366dff6c4b61a45b6703a83a2630cc64583f3c6a28791ebe68ac8faa5ba4ee3`。构建日志、测试输出与 `ipcr_send()` 反汇编保存在本地 `out/mhi92.SFre7rpy/`。
+
+### 19.3 空闲时的时钟读数
+
+以双路缩放内核 `efb690c3` 和 v0.3.13 辅助盘为基准，固定 `cpufreq_mhz=1800`。首轮在开启 L1.2 后三次报 `MHI status 0xffffffff, link active 0`。前两次重启成功，环缓冲区的分配末端每次前进 8 MiB。第三次分配 4 KiB 时空间不足。
+
+第二轮记录了返回全 1 之前的检查。两个电源域均开启，`cfg_ahb`、`slv_axi` 和 `aux` 正常，只有 `mstr_axi` 读到 `0x88000000`。GCC 投票寄存器 `0x52008` 读到 `0x4b3c027f`，位 1 仍然有效。软件据停钟位提前返回全 1，尚未读取设备的 MHI 状态。原始 #92 没有这组读数。
+
+[Linux gcc-sm8750.c](https://github.com/torvalds/linux/blob/master/drivers/clk/qcom/gcc-sm8750.c) 的 `gcc_pcie_0_mstr_axi_clk` 用该位投票，并设置 `BRANCH_HALT_SKIP`。[运行态检查](../../hackios-xnu-kernel/xnu/files/bsd/dev/mhi/mhi_pcie.c)只允许这条已投票的时钟处于空闲。冷启动仍检查全部必要时钟，运行时保留电源域、其他时钟、全 1 和链路活动判据。
+
+### 19.4 休眠、扫描与受控恢复
+
+修正时钟判据后，K90 运行 405.8 秒。141 份快照共 5,044 个显示帧号，未见 IPCR 暂停、网卡重启或内核异常。网卡计数为两次休眠、一次唤醒、三次推迟通知，`failed=0 faults=0`。三次锁屏唤醒后网络可用，无卡基带服务和蓝牙继续运行。
+
+20 次扫描中 19 次正常结束，另一次在约 754 ms 时由关闭 Wi-Fi 中断。固件上报 `completed [cancelled]`、`reason 1`，上层收到一次 `a scan is over, 89`，随后收到断电事件。重新打开后恢复自动关联、IPv4 地址和默认路由。该轮没有固件 `TIMEDOUT` 样本。
+
+复位前先停止新提交，拉低 WLAN 的 PERST，排空在途收发和工作队列。释放驱动持有的环缓冲时保留独立的包缓冲区。仅在设备复位后复用固件区，保留先前分配的 MSI 接收区与驱动 DMA 池。编译进独立测试内核的触发器请求四次恢复，每次释放前记录的环区均为 33,177,664 字节、128 项，未归还的包为 0。四次均重新关联，首次确认时分别经过 6.648、6.745、6.373、6.535 秒。诊断触发器仅用于该轮。
+
+### 19.5 恢复期间的请求与中断
+
+- [扫描与关联回放](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-scan-queue.py)覆盖两次扫描和一次用户关联排队时撤下网卡。原实现丢失三条完成事件，先关电再重挂还会重复报告关电。撤下时现由工作线程结束在途请求，其余请求在解锁后各发一次 `ECANCELED`。重新挂载仍按用户最后的开关状态工作。
+- [中断回放](../../hackios-xnu-kernel/tools/tests/test-annibale-wifi-lpi.py)复现了跨重启沿用旧判断。上一轮中断正常时，新映射还没收到中断就等 1 秒。上一轮发生漏报时，新映射即使收到 CE 和 DP 中断也每 5 ms 检查一次。现在每次重新映射都从未确认状态开始，数据通路开启前每 20 ms 检查，收到本次中断后再启用 1 秒看门狗。
+- [MHI 回放](../../hackios-xnu-kernel/tools/tests/test-mhi-card-sleep.py)覆盖已有客户端保持唤醒时模拟掉链。后续寄存器访问仍需核对链路，已有唤醒请求保留到对应方释放。
+
+28 个无线、蓝牙与休眠宿主脚本成功。前三轮的自然重连、受控重启和本节的宿主测试各有独立条件，尚需在故障机上复验原始场景。工作线程在启动注册前遇到复位、真实物理掉链和重训失败后的长期功耗还缺真机样本。
+
+本地 `docs/progress/evidence/k90auto/audit-1230/` 下，`reuse-db30-dual-mhi-1800/wlan-sanitized.log` 记录初版失败，`reuse-db30-dual-link-observation-1800/wlan-sanitized.log` 记录时钟读数。正常轮见 `reuse-db30-dual-link2-1800/scan-steps.log` 与 `wlan-live.json`。受控轮见 `reuse-db30-dual-restart-probe-1800/assess/restart4-stages.log` 与 `restart1.json` 至 `restart4.json`。宿主日志见 `wifi/`。
+
+### 19.6 最终内核复测
+
+内核 `179f6d77` 与停机修复 `904df85c` 一起构建，SHA-256 为 `9e4a5c0f85d62d5e35093a1f8ce1e1b692d647ba266f94ce088b19a959a02c8d`。整机退出时，基带可能在停核前再次发送 QRTR 消息。网卡收到停机请求后停止发起恢复，重训期间发生停机时也不再启动驱动。30 个宿主脚本成功。
+
+K90 运行 439 秒，156 份快照无合并缺口。全程 44 次正常结束和 1 次固件取消。在设置页接受的 42 次请求均能逐项匹配扫描开始、固件完成和上层完成事件。上层收到 40 次成功和 2 次取消，两次关停的顺序不同。
+
+| 日志 | 固件与关停顺序 | 上层事件 |
+| --- | --- | --- |
+| `run/s067.log` | 系统先要求关电，固件在扫描第 1,529 ms 正常完成 | 一次 `SCAN_DONE=89`，随后报告关电 |
+| `run/s108.log` | 第 746 ms 请求取消，固件报告 `completed [cancelled]` | 一次 `SCAN_DONE=89`，随后报告关电 |
+
+两次重新打开后，链路、地址与默认路由均自动恢复。三次锁屏唤醒分别间隔 6.389、25.864 和 6.451 秒，最后一次双击唤醒。蓝牙就绪，基带状态 4。网卡的睡眠、唤醒与推迟通知计数从首次桌面采样起保持 2、1、3，未观察到新的休眠周期。无 IPCR 暂停、LPI 漏报、GPU 拒绝或 panic。原始记录在同批 `reuse-db30-dual-wlan-shutdown-1800/`，逐次结果见 `assess/final-network.json`。

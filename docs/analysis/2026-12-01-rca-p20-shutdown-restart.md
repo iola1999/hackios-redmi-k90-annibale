@@ -95,3 +95,31 @@ USB 临时载荷已经通过 `GenericARMPE::haltRestart` 和 `loader_return_for`
 loader 记录 `iOS asked to restart`，状态为 `returned-held`。主机取回日志并复位 loader，确认空闲且常驻区为空。
 
 `kernel-12377-p20ref1-p20-clean` 沿用修复版内核，移除重启测试程序。辅助盘与 `p27-saved` 的 755 个条目逐项一致。原 Data 卷重新挂载，两个 Cryptex 嫁接成功，Wi-Fi 获得 IPv4 地址和默认路由。设置打开并返回桌面，两次采样的 SpringBoard、backboardd 和 cameracaptured 进程号一致。
+
+## 11. 基带内存在停核前归还（2026-12-30）
+
+### 11.1 中断栈上的互斥锁
+
+临时辅助盘中图形库的模式错误导致 SpringBoard 多次退出，详见 [G58](2026-12-30-air-graphics-exits.md#4-k90-启动与绘制)。系统随后请求重启。`GenericARMPE::haltRestart(1)` 进入 `loader_return_for`，PSCI 把退出工作转给启动核。此时调用栈经过 `gic_irq_handler` 和 `psci_smp_stop_here`，已在中断上下文。基带的两次 `PAS_SHUTDOWN` 均成功，接着 `modem_dsm_unassign` 经 `ipa_ensure_tz_hdr_pages` 获取 `ipa_lock`，触发 `__lck_mtx_preemption_disabled_panic`。
+
+内核 `904df85c` 的[退出入口](../../hackios-xnu-kernel/xnu/files/osfmk/arm64/loader_return.c)在未发生 panic 且允许抢占时，先停基带，再结束 USB 服务。关机、重启和五指退回共用此入口。PSCI 交接后的[基带停机](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_modem_boot.inc)只收尾仍有效的固件状态。DSM 分配、启动失败回收与正常停机共用同一份 PAS 状态，尚未归还的区域保留至复位。
+
+[基带回放](../../hackios-xnu-kernel/tools/tests/test-annibale-modem-ssr.py)在旧版的停核后归还路径触发断言。修正后 26 个宿主脚本成功，覆盖重启、断电请求、五指退回、部分归还失败及禁止抢占时的处理。[loader 返回测试](../../hackios-xnu-kernel/tools/tests/test-annibale-iris-return.py)覆盖 42 个场景，10 组移除保护的变体均被识别。
+
+### 11.2 USB 临时启动与复位后重挂
+
+K90 使用双路缩放，`modem=3 ipa_data=1 cpufreq_mhz=1800`，启动卷与辅助盘均取自 v0.3.13。内核 SHA-256 为 `bf0d1c5fd1445e7f110df5ce6a84a7b6cae0a7da38c275d25d971782eab26f9c`。正常调用 `reboot(0)` 一次，约 7.12 秒后 loader 返回 `returned-held`。
+
+| 设备单调时间（秒） | 事件 |
+| --- | --- |
+| 284.971275 | launchd 调用 `reboot(2)`，参数为 0 |
+| 285.150467～285.797694 | 卸载 Data、`/dev` 与根卷，`vfs_unmountall(system) end` |
+| 285.800665～285.800751 | `MACH Reboot`、`GenericARMPE::haltRestart(1)` |
+| 288.239327～288.243338 | 基带固件与设备树分别停机，两个返回码均为 0 |
+| 288.283273 | `HYP_UNASSIGN` 两项成功，`mask=0`，随后进入 `return: gpu` |
+
+本轮没有 panic。loader 同时记录了 `iOS asked to restart` 和 `KERNEL DEVICE SHUTDOWN FAILED: device 4`。后者在原版内核由主机结束运行时也出现。[IPA 判据](../../hackios-xnu-kernel/xnu/files/bsd/dev/annibale/annibale_ipa_data.inc)在 IPA 启动供电后保留该标志，即使基带共享区均已归还，也要求复位后才能复用设备内存。
+
+复位后已核对 loader 空闲且常驻区为空。后续 USB 临时启动重挂原 Data 卷和两个 Cryptex，临时程序已清除，桌面与 Wi-Fi 正常。菜单启动后的自动重启、实际断电与按键恢复仍需独立验收。
+
+本地记录位于 `docs/progress/evidence/k90auto/audit-1230/`。故障栈见 `reuse-db30-dual-g58-1800/shutdown-stack.json`，复测见 `reuse-db30-dual-p20-intent-1800/assess/return/returned-held.log` 和 `summary.json`，复位后见 `reuse-db30-dual-bootwait-1800/assess/p20-remount.json`，宿主日志见 `p20/`。
