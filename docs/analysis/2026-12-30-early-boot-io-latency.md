@@ -43,6 +43,8 @@ QQ `com.tencent.mqq` 的下载对比验证了正常链路：01:21:25 开始 `App
 
 App Store 界面在 QQ 下载期间长时间停在 loading，因为 FairPlay 后台准备 726 MB 原包耗时约 94 秒，界面没有对应进度；`READY` 之后应用才开始本地安装。该阶段不是下载失败。
 
+抖音 `com.ss.iphone.ugc.Aweme` 再次确认了同一链路：01:32:10 开始购买，01:32:24 开始 `AppInstallDownloadTask`（`dp=0 sinf=0 bytes=1211472570`）；`fairplayd.log` 记录 01:32:24 `QUEUE`、01:33:41 `DL`、01:34:08 `READY ... bytes=719613885 plaintext_verified=1 passthrough=0 verified_hashes=30 ms=99153`；01:34:16 `installd` 验证 `Aweme.app`，随后完成安装并可正常打开。转圈约 2 分钟对应 FairPlay 下载 1.21 GB 原包与明文转换（99 秒），界面没有进度；转换完成后安装很快，所以显示可直接打开。QQ、抖音均在 FairPlay `READY` 后安装并可打开，进一步支持豆包失败与转换未完成时留下加密包有关。
+
 ## 6. 密码弹窗与 `[?]`
 
 豆包在 01:19:09 的购买请求触发了 `authentication`，01:19:39 的 `auth.itunes.apple.com/auth/v1/native/fast` 返回 HTTP 429，随后 `FailPurchaseTask` 以 `AMSErrorDomain:100 Authentication Failed` 结束；这是短时重复认证触发的限流，和更早的 429 同类。
