@@ -13,16 +13,16 @@
 
 ## 2. 目标用户流程
 
-1. 更新到带「Apple 账户」入口的 K90 控制版本。无根环境与插件注入默认保持关闭。
-2. 打开「K90 控制」→「无根环境与插件管理」，安装 Irisin 并选择 Rootless 布局。当前控制默认 RootHide，而当前 ElleKit 插件功能和 iAuth 的 Rootless 包都使用 `/var/jb` 前缀。开启无根环境并按界面提示重启。
+1. 更新到带「Apple 账户与 App Store」入口的 K90 控制版本。无根环境与插件注入默认保持关闭。
+2. 打开「K90 控制」→「无根环境与插件管理」，安装 Irisin 并选择 Rootless 布局。K90 控制已默认选择 Rootless；当前 ElleKit 插件功能和 iAuth 的 Rootless 包都使用 `/var/jb` 前缀。开启无根环境并按界面提示重启。
 3. 在 Irisin 或 Sileo 中安装 ElleKit 1.2。Rootless 默认源已经配置 ElleKit，安装后确认 `/var/jb/usr/lib/libellekit.dylib` 可用。
-4. 回到 K90 控制打开「插件注入」开关。该开关独立于无根环境，需二次确认且要求 ElleKit 已安装；按提示重启或注销桌面让注入生效。
-5. 在 K90 控制的「Apple 账户」页安装兼容包。控制服务从固定 GitHub Release 资产下载 `.deb`，核对长度与 SHA-256 后交给无根环境安装；用户也可以手动下载 `.deb` 后在 Irisin 或 Sileo 中安装。
-6. 在 K90 控制的「可选后台服务」中逐个启用三个守护进程：anisetted、nacd、fairplayd。启动后状态应显示进程在运行、本地端口在监听；安全模式或关闭无根环境时它们停止启动。
+4. 在 K90 控制的「Apple 账户与 App Store」页安装兼容包。控制服务从固定 GitHub Release 资产下载 `.deb`，核对长度与 SHA-256 后交给无根环境安装；用户也可以手动下载 `.deb` 后在 Irisin 或 Sileo 中安装。
+5. 回到 K90 控制打开「插件注入」开关并重启手机，让系统守护进程加载兼容层。该开关独立于无根环境，需二次确认且要求 ElleKit 已安装。
+6. 在「Apple 账户与 App Store」页的「后台服务」中逐个启用三个守护进程：Anisette 认证服务（`idroid-anisetted`）、NAC 签名服务（`idroid-nacd`）、FairPlay 解密服务（`idroid-fairplayd`）。状态应显示运行中；安全模式或关闭无根环境时它们停止启动。
 7. 打开系统「设置」→「登录 iPhone」，输入 Apple ID 邮箱、密码和双重认证验证码。首次 iCloud 登录等待 nacd 从 Apple CDN 下载约 55 MB 的 macOS 26A434 `AppleAccount` 组件，之后使用本地缓存。
 8. 打开 App Store 搜索应用，点「获取」或下载已购买应用，按提示输入 Apple ID 密码。只支持 iPhone 的应用自动走 Apple Configurator 下载通道。
-9. 运行加密 App Store 应用需要导入用户自己的 FairPlay 授权：从登录同一 Apple ID 的 Apple Silicon Mac 导出 `.fpauth`，或从已越狱的 iPhone 导出 16 字节 credential，放入「文件」或共享目录后，在 Apple Auth 导入应用里选择并导入。状态显示「授权已导入」后重新下载或重装目标应用，再启动。
-10. 清理入口：导入应用提供清除授权；K90 控制提供关闭三个后台服务、关闭插件注入和卸载兼容包；关闭无根环境或彻底清除无根环境会移除 `/var/jb` 可用性并停止相关服务。
+9. 运行加密 App Store 应用需要导入用户自己的 FairPlay 授权：从登录同一 Apple ID 的 Apple Silicon Mac 导出 `.fpauth`，或从已越狱的 iPhone 导出 16 字节 credential，放入「文件」后，在 K90 控制的「FairPlay 授权」中选择「导入 FairPlay 授权文件」。状态显示「已导入」后重新下载或重装目标应用，再启动。
+10. 清理入口：「FairPlay 授权」提供清除授权；K90 控制提供关闭三个后台服务、关闭插件注入和卸载兼容包；关闭无根环境或彻底清除无根环境会移除 `/var/jb` 可用性并停止相关服务。
 
 ## 3. 组件与工作方式
 

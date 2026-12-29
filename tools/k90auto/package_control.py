@@ -52,6 +52,7 @@ SOURCES = [
     "userland/src/apps/control_app_jb_vc.m",
     "userland/src/apps/control_app_usb_vc.m",
     "userland/src/apps/control_app_ipa_vc.m",
+    "userland/src/apps/control_app_apple_vc.m",
     "userland/src/apps/control_app_download.inc",
     "userland/src/apps/control_app_irisin.inc",
     "userland/src/apps/control_app_overlay.inc",
@@ -65,7 +66,7 @@ SOURCES = [
     "userland/src/apps/control_l10n/zh-Hans.lproj/Localizable.strings",
     *["userland/src/bootstrap/" + name for name in (
         "ellekit.gpg", "havoc.gpg", "chariz.gpg", "memo.gpg",
-        "build.sh", "packages.json", "irisin.json", "irisin.go", "irisin_service.go", "roothide.go", "archive.go", "metadata.go", "install.go", "go.mod", "go.sum", "NOTICE.txt",
+        "build.sh", "packages.json", "irisin.json", "appleauth.json", "appleauth.go", "irisin.go", "irisin_service.go", "roothide.go", "archive.go", "metadata.go", "install.go", "go.mod", "go.sum", "NOTICE.txt",
     )],
 ]
 

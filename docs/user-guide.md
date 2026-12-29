@@ -174,7 +174,7 @@ fastboot -s "$ANDROID_SERIAL" reboot
 
 ### 系统设置与应用
 
-- [K90 控制](k90-control.md)随固件安装和更新，可调整充电、性能、显示和指纹样式，切换 USB 模式或选择单次安全启动。无根环境和插件默认关闭。[Apple 账户使用范围](k90-control.md#4-apple-账户和-iauth)
+- [K90 控制](k90-control.md)随固件安装和更新，可调整充电、性能、显示和指纹样式，切换 USB 模式或选择单次安全启动。无根环境和插件默认关闭。[Apple 账户与 App Store 使用指南](apple-account-guide.md)
 - 安装应用时，在「文件」中选中已解密的 `.ipa` 或 `.tipa`，从共享菜单用 TrollStore 打开。也可在 TrollStore 点右上角 `+`，选择「Install IPA File」。
 - 在 TrollStore 的「Apps」中打开或卸载应用。可调试的应用还可以选「Open with JIT」。如需重建图标缓存，选择「Settings → Rebuild Icon Cache」。
 

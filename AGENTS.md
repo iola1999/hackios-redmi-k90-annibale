@@ -59,6 +59,7 @@ Refs: P8
 
 - **开轮前自动收敛至驻留 loader**：运行中 iOS 先 `oem stop` 等内核静默再 `reboot` 并 `oem recovery` 锁空闲态，对侧 Android 槽位经 `recover-loader.py` 切回；退回后须满足 `result: idle`、`product: xnuloader` 与常驻区为空三项硬校验，软件恢复失败则记录现场并报告用户。
 - **序列号为空视同未枚举**：`adb devices` 序列号为空时除轮询外不发任何命令，必须原样读出序列号。
+- **设备枚举先核对通道**：`adb` 只覆盖 Android，`fastboot` 只覆盖 LK 与驻留 loader；运行中的 HackiOS 通过苹果原生 USB（usbmuxd）枚举，`adb devices`／`fastboot devices` 为空不能判定离线。先查 Finder、`ioreg`、`/var/run/usbmuxd` 与 `tools/k90auto/usbmux.py` 的 K90M `OP_INFO`，详见[真机调试手册](docs/plan/device-test-playbook.md)。
 - **单轮完成默认留在 iOS 运行态**：复用同一次开机依次执行多项测试，单项完成清理对应测试进程，整轮验收后留在桌面供观察；换载荷、开下轮或恢复故障时再执行退回 loader 与三项硬校验。
 - **运行态稳定性巡检与整屏闪烁紧急停**：留机前核查三项（系统进程反复重启、GPU `submissions closed`／`AnnibaleGPU client refused`、整屏亮暗交替），`cycle.py` 与 `--hold` 收尾检查 `render-report.txt` 的 restart 与 gpu 段。遇整屏闪烁立即单次 `oem screenshot` 与 `oem log` 取证，随即经 `recover-loader.py` 退回 loader 停闪。
 - **高耗能状态限时保持**：相机传感器、高亮度与 GPU 满载仅在测试动作期间保持，单项完成即退出应用并恢复常规亮度，连续轮次间隙回桌面待机。

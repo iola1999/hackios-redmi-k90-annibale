@@ -44,21 +44,23 @@
 
 清除无根环境会保留这份备份。要移回原处，需在正常启动、原位置空闲且未安装无根环境时点「恢复旧目录」。备份与原文件位于同一块存储，重要文件还需单独备份。
 
-首次安装使用 Irisin，下载约 5.05 MB。默认选择 RootHide。需要使用当前的 ElleKit 插件功能，或软件包明确要求 Rootless 时，选择 Rootless。已安装 Sileo 的设备会保留原环境。切换布局前请先备份，清除原环境会删除其中的软件包和配置。
+首次安装使用 Irisin，下载约 5.05 MB。默认选择 Rootless（推荐）；RootHide 仅适合明确要求该布局的软件包。已安装 Sileo 的设备会保留原环境。切换布局前请先备份，清除原环境会删除其中的软件包和配置。
 
 Rootless 默认配置 Procursus 1900、ElleKit、Havoc 和 Chariz。更新前请查看队列里的版本变化。如有降级或移除项，取消本次更新。在 Sileo 中安装 ElleKit 1.2 时，其上游安装脚本会尝试运行 `ellekit/loader` 并输出一行错误提示，随后继续完成安装；K90 使用固件自带的 `libannibale-tweaks.dylib` 加载 `libellekit.dylib`，该提示不影响插件注入开关识别。
 
 确认安装前请检查「安装 OwnGoal 基础包」。此选项默认勾选，会额外下载命令行工具、OpenSSH 和附加应用。OwnGoal 主源未提供可验证的发布签名。如果无法确认来源可信，请取消勾选。
 
+首次安装 OwnGoal 基础包需要逐文件解包，可能需要数分钟；期间请留在当前页面，不要退出、重启或反复点击重试。完成后界面会提示已安装，状态区刷新后变为已启用。
+
 安装后插件注入保持关闭。Irisin 的包管理服务按需启动。其他可选后台服务可在「可选后台服务」中单独管理。
 
-## 4. Apple 账户和 iAuth
+## 4. Apple 账户、iCloud 与 App Store
 
-**K90 当前的 iOS 26.6.2 不在 iAuth 0.6.0 公布的适用范围内。** 请勿按 iDroid 的安装教程在 K90 上输入账户密码或验证码。K90 控制无需这些信息。
+「K90 控制」的「Apple 账户与 App Store」页面提供 Apple Auth 兼容包的下载校验、安装、后台服务管理和 FairPlay 授权导入入口。兼容包当前只支持 Rootless 布局，需要开启无根环境、安装 ElleKit 并开启插件注入。完整步骤和限制见 [Apple 账户、iCloud 与 App Store 使用指南](apple-account-guide.md)。
 
-[iAuth 的使用说明](https://iauth.cc/zh/)针对 iDroid 中的 iPhone 系统 iOS 27.2.1，要求宿主版本高于 0.12.0。[上游排错页](https://iauth.cc/zh/troubleshooting/#ellekit)还列出了与 ElleKit 的软件包冲突。仅安装包管理器无法解决系统版本和依赖差异。
+上游 iDroid 版 iAuth 的安装教程不适用于 K90。请通过 K90 控制的固定发布入口安装兼容包，不要在 K90 控制或第三方页面输入 Apple ID 密码、验证码或授权文件。
 
-- 设备登录、退出登录、iCloud 同步、商店下载和第三方应用的「通过 Apple 登录」是不同功能。上游对其中几项有单独的限制。
+- 设备登录、退出登录、iCloud 同步、App Store 下载和第三方应用的「通过 Apple 登录」是不同能力；第三方应用的「通过 Apple 登录」、Apple Music 和 iCloud 云盘当前不支持。
 - 如需检查账户或受信任设备，请使用你信任的设备访问 [Apple 账户网站](https://account.apple.com/)。遇到无法确认来源的登录提醒，先拒绝请求，再按 [Apple 账户安全指引](https://support.apple.com/zh-cn/102560)核查。
 - 反馈问题时只提供系统和应用版本、操作步骤及脱敏错误信息。请勿提交邮箱、手机号、密码、验证码、账户授权文件或完整日志。
 

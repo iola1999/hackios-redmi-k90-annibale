@@ -169,7 +169,9 @@ K90 上的 `/private/var/jb` 是非空实体目录，顶层只有 `usr`、`etc` 
 | 功能范围 | 设备登录、iCloud 同步、商店下载及已购应用运行分别验收。上游说明仍将第三方应用的「通过 Apple 登录」、Apple Music 和 iCloud 云盘列为不可用。 |
 | 发布与隐私 | 上游项目标注 [GPL-3.0](https://github.com/tiann/iauth/blob/main/LICENSE)。本次只核对公开文档，固件未捆绑该组件。K90 控制不采集账户凭据，测试中未登录真实账户。 |
 
-用户入口见[K90 控制使用指南](../k90-control.md#4-apple-账户和-iauth)。无根环境由 [#74](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/74) 跟踪，账户组件的兼容性需求记录在 [#46](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/46#issuecomment-8115655088)。
+用户入口见[K90 控制使用指南](../k90-control.md#4-apple-账户icloud-与-app-store)。无根环境由 [#74](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/74) 跟踪，账户组件的兼容性需求记录在 [#46](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/46#issuecomment-8115655088)。
+
+2026-12-29 已确定以独立 GPL-3.0-or-later 包移植 iAuth 用户态组件并接入 K90 控制，见 [K90 的 iAuth 方案移植与 Apple 账户、App Store 接入设计](2026-12-29-iauth-k90-port-design.md)。
 
 ### 7.4 iDroid 包管理更新对照（2026-12-29）
 
@@ -262,3 +264,11 @@ v0.13.0 之后，旧导入工具修正了[跨段沿用包名](https://github.com
 K90 首次全量配置时，80 个包全部解包通过，但在第 85 步 `wiki.qaq.fila.postinst` 调用 `icli svc load` 报 `launchd status 154 (Requestor is not a platform binary)`。检查 `com.icli.icli 1.2.1` 签名确认 `ldid` 生成的 `CodeDirectory` 未置 `CS_ADHOC`（`flags=0x0`）且路径位于 `/private/var/containers/Bundle/Application/.jbroot-<16HEX>/` 下，被内核 `kern_minimac.c` 排除在平台二进制之外。
 
 修正 `kern_minimac.c` 对 `.jbroot-<16HEX>` 路径及声明 `platform-application` 的 `ldid` 程序的判定后，K90 实测完成 `INSTALL_IRISIN_ROOTHIDE`、`INSTALL_OWNGOAL`（95/95 步、`irisin-install exit 0`）、`id root`/`id mobile`、`jbroot`/`jbrand`、`sudo -V`、账户库与 SSH 主机密钥检查以及完整 90 包环境的 `WIPE_JB`（`OK wiped=1`，25.3 秒，无残留 `.jbroot-*` 且同级 UUID 容器完好）。
+
+### 7.12 Rootless OwnGoal 首次安装耗时与无进度提示（2026-12-29）
+
+2026-12-29 首次在空白 K90 Rootless 环境实测 Irisin 安装 OwnGoal 基础包。22:26:19 `annibale-settingsd` 拉起 `annibale-bootstrap owngoal`，随后 `irisin-cli` 启动；22:28:45 `irisind`/`irisin-install` 开始 88 个包的事务，22:29:05 进入 Bootstrap Install 放置阶段，22:31:05 开始 176 步 unpack/configure，22:35:29 `irisin-install exit 0`，总耗时约 9 分 10 秒。慢点在逐文件解包（`vim` 约 31 秒、`git` 约 10 秒、`zsh` 约 26 秒），日志持续推进，未出现源或网络错误。RootHide 的 OwnGoal 全流程已在 v0.3.11 验收，本次补齐 Rootless 空白环境的结果：安装成功。
+
+用户可见的问题是控制页在整段安装期间只有静态文案「正在安装 OwnGoal 基础包…」，没有进度、步骤或已用时；状态区在完成前仍显示「无根环境 未安装」，容易让人误判为卡死并触发重试。详细进度只写入设备上的 `/private/var/annibale-jb/procursus/var/log/irisin-install.log`，控制应用和主机无法直接看到。
+
+同时记录一个超时风险：`annibale-bootstrap` 的 `invoke()` 对 `irisin-cli` 使用 15 分钟 `exec.CommandContext` 超时，本次剩余余量约 5 分 50 秒；超时只终止直接子进程 `irisin-cli`，已独立运行的 `irisind`/`irisin-install` 仍可能继续执行并把事务做完，设置服务却会返回 `ERR 5 owngoal_failed`，界面显示失败并可能诱导用户重试。改进方向是为安装动作提供进度或已用时状态、完成前正确展示进行中，并处理超时后的存活事务及子进程退出；相关跟进登记在[系统待办 S41](../backlog/system.md)。

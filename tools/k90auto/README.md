@@ -7,6 +7,7 @@
 ## 1. 前提与产物位置
 
 - 设备通过 USB 连接主机；`cycle.py` 自动将独立运行态、收尾态或对侧 Android 槽位收敛到驻留 loader 的 `idle` 状态（`fastboot -s xnuloader getvar result` 输出 `result: idle`）。同一设备一次只跑一个队列。
+- 设备连接枚举按通道区分：`adb` 只覆盖 Android，`fastboot` 只覆盖 LK 与驻留 loader；运行中的 HackiOS 通过苹果原生 USB（usbmuxd）枚举，`adb devices`／`fastboot devices` 为空不能判定离线。先用 Finder、`ioreg`、`/var/run/usbmuxd` 和 `tools/k90auto/usbmux.py` 的 `discover()`／OP_INFO（返回 `board=annibale`、`osversion`）核对设备在线，再执行命令；`system_profiler` 可能列不出该设备。
 - 驻留双启动 loader 刷写在 HackiOS 所在槽位的 `boot` 分区（本地默认产物 `hackios-xnu-kernel/out/boot-a-ios.img`），构建见 [annibale UEFI 与 loader 镜像构建](../../docs/analysis/annibale-uefi-build.md)，刷写见[真机调试手册 §3](../../docs/plan/device-test-playbook.md#3-安装驻留-loader)。
 - 主机需要 Python 3.12 或更新版本、`adb`、`fastboot`；截图转换需要 `ffmpeg`，截图统计需要 NumPy。
 - 输出目录默认是 `docs/progress/evidence/k90auto`（Git 忽略），可用 `K90_EVIDENCE` 改。一轮的目录是 `kernel-<内核名>-<标签>/`，含 `manifest.json` 和 `run/`（`s###.log` 日志快照、截图、`commands.jsonl`、`reboot.json`、`tour.json`）。

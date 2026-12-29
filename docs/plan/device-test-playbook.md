@@ -18,7 +18,7 @@
 ## 2. 操作前检查
 
 1. 确认本轮内核、loader、载荷、辅助盘和启动卷的文件大小与 SHA-256；修改源码后重新构建对应产物。`cycle.py`／`run-auto.py` 按 `manifest.json` 自动核对，手工运行时自己核对。
-2. 先看 `adb devices -l` 和 `fastboot devices`，把目标 Android／LK 序列号设为环境变量 `ANDROID_SERIAL`；驻留 loader 使用 `xnuloader`。每次切换后重新确认身份，判别方法见 [SOP §1](device-boot-target-sop.md#1-先判当前身份)。
+2. 先看 `adb devices -l` 和 `fastboot devices`，把目标 Android／LK 序列号设为环境变量 `ANDROID_SERIAL`；驻留 loader 使用 `xnuloader`。每次切换后重新确认身份，判别方法见 [SOP §1](device-boot-target-sop.md#1-先判当前身份)。`adb` 和 `fastboot` 只覆盖 Android、LK 与驻留 loader；**运行中的 HackiOS 通过苹果原生 USB 枚举，不能因 `adb devices`／`fastboot devices` 为空判定设备离线**。先用 Finder 或 `ioreg` 查看 Apple iPhone 设备、`/var/run/usbmuxd` 列出设备，并用 `tools/k90auto/usbmux.py` 的 `discover()` 读取 K90M `OP_INFO`（返回 `board=annibale`、`osversion`）确认；`system_profiler` 可能列不出该设备，不作为唯一依据。
 3. 确认当前槽位与 HackiOS 所在槽位的重试次数（`slot-retry-count:<hackios_slot>`）。写启动镜像只刷 HackiOS 所在槽位的 `boot_<hackios_slot>`，不覆盖对侧 Android 槽位。连续实验耗尽重试次数后 LK 会回退到对侧 Android 槽位，经 ADB 回到 LK 执行 `set_active <hackios_slot>` 即可恢复已有 loader，无需重写镜像，见 [SOP §4](device-boot-target-sop.md#4-常见问题与注意事项均为实测) 第 4 条。
 4. 无人值守测试轮遵守 [AGENTS.md](../../AGENTS.md) 第 5 节。
 
@@ -153,6 +153,8 @@ python3 tools/k90auto/rsh.py - "/annibale/bin/anntouch button lock"  # 亮屏，
 ## 5. 读取日志和截图
 
 常规轮次从 `run/` 读取运行器采集的 `sNNN.log`、`reboot.json` 和截图。用 `python3 tools/k90auto/ui.py "$ROUND_DIR" shot NAME` 拍一张并导出 PNG。采样期间由运行器处理；`cycle.py` 留机后脚本直接读取 USB，此时不要并发运行其他设备命令。需要执行设备命令时用 `rsh.py "$ROUND_DIR" ...`。
+
+HackiOS 正常运行时不会出现 `adb` 或 `fastboot` 设备；采集运行态现场先按 §2 核对 usbmuxd／K90M 通道，再选择 `usbmux.py`、`rsh.py` 或对应工具，不要因 Android 通道为空就判定离线。
 
 留机后要测点击到画面的时间，使用 [`screenrec.py --touch`](../../tools/k90auto/README.md#10-长录屏)。由录屏脚本安排点击和采集，无需并行运行 `ui.py`。
 

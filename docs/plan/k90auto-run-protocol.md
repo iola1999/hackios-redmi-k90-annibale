@@ -5,6 +5,7 @@
 ## 1. 设备访问与一轮的设计
 
 - 同一时刻只允许一个 fastboot／adb 客户端：两个客户端同时 `getvar` 曾留下未终止的 IN 请求，只能复位恢复。设备命令都带序列号，枚举类也带。
+- 设备枚举先分通道：`adb` 只覆盖 Android，`fastboot` 只覆盖 LK 与驻留 loader；运行中的 HackiOS 通过苹果原生 USB（usbmuxd）枚举，`adb devices`／`fastboot devices` 为空不能判为离线。先查 Finder、`ioreg`、`/var/run/usbmuxd` 与 K90M `OP_INFO`（`tools/k90auto/usbmux.py` 的 `discover()`），再决定是否转入静态分析。
 - 一轮只改一个变量，启动测试轮前写下变量、能回答问题的日志行和判据。其他变化（换库、换内核、换探针）用 `ROUND_NOTES="变化一;变化二"` 打包，写进 manifest 的 `round_notes`。
 - 持续功能测试复用同一次开机，单项测试完成后设备保持 iOS 运行。结束运行或更换启动载荷时执行本手册的收尾与恢复步骤；具体入口见 [k90auto 说明](../../tools/k90auto/README.md#3-排队方式运行测试轮)。
 - 性能轮的手势要落在会重绘的界面上，静止的主屏不重画。轮次时长属于验收口径，不随故障缩短。
