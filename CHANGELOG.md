@@ -31,7 +31,7 @@
 
 - 修复 Apple Auth 兼容包 `0.7.0-k90.2` 在 K90 上的后台续签循环：`fmflocatord` 不在上游 iAuth 的 Find My 屏蔽列表内，而 K90 保留了该后台进程；`accountsd` 因此约每 60–75 秒做一次完整 Apple 账户登录，约半小时后触发 Apple 的密码验证提示。
 - `AuthCompat 0.7.0-k90.3` 将 `fmflocatord` 纳入续签屏蔽，成功续签缓存从 60 秒延长到 6 小时，并在缓存窗口内统一返回续签成功，避免后台客户端收到 `Rejected` 后重试；同时为 iOS 26 的 `ACDKeychainManager` 更新选择器增加实例方法回退。
-- 「K90 控制」隐藏的兼容包清单更新到 `0.7.0-k90.3`，刷入本版并更新内置控制应用后，在「Apple 账户与 App Store」中更新兼容包即可；无需重新导入 FairPlay 授权。使用现象与升级步骤见[使用指南](docs/apple-account-guide.md)。
+- 「K90 控制」改为每次刷新时从 iAuth 最新 GitHub Release 的 `appleauth.json` 获取版本、下载地址、大小和 SHA-256，不再把版本写死在控制应用里；当前最新为 `0.7.0-k90.3`。刷入本版并更新内置控制应用后，在「Apple 账户与 App Store」中更新兼容包即可；后续 iAuth 发版无需再次更新控制应用。无需重新导入 FairPlay 授权；使用现象与升级步骤见[使用指南](docs/apple-account-guide.md)。
 
 ### [v0.3.12](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.12)（2026-12-30）
 

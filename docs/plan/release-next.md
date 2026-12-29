@@ -10,11 +10,11 @@
 
 [iAuth 上游](https://github.com/tiann/iauth)同样存在 60 秒缓存和 `fmflocatord` 不在 Find My 屏蔽列表内的代码；iDroid 通过 [`fwprep` PR #4768](https://github.com/tiann/iDroid/pull/4768) 禁用了 `com.apple.icloud.fmflocatord`。K90 的 `AuthCompat 0.7.0-k90.3` 将 `fmflocatord` 纳入续签屏蔽，把成功续签缓存延长到 6 小时，并在缓存窗口内统一返回续签成功，避免后台客户端收到 `Rejected` 后反复重试；同时为 iOS 26 的 `ACDKeychainManager` 更新选择器增加实例方法回退，减少启动日志中的 hook 不可用提示。
 
-「K90 控制」内置的兼容包清单更新到 `0.7.0-k90.3`。本版沿用 iOS 26.6.2（23G90），为修订号更新。
+「K90 控制」不再在应用包内写死兼容包版本：每次进入或刷新「Apple 账户与 App Store」时，从 iAuth 最新 GitHub Release 读取 `appleauth.json`，校验版本、发布地址、文件名、大小和 SHA-256 后下载，并把清单暂存给 `annibale-bootstrap` 校验安装。当前最新为 `0.7.0-k90.3`；后续 iAuth 发布新版本时只需在页面刷新更新，不需要更新控制应用。本版沿用 iOS 26.6.2（23G90），为修订号更新。
 
 ## 2. Apple 账户与 App Store 使用指引与常见情况
 
-1. **Rootless 环境。** 在「K90 控制」→「无根环境与插件管理」使用 Rootless 布局（不能使用 RootHide），安装 ElleKit 1.2，并在「Apple 账户与 App Store」安装兼容包。打开插件注入并按提示重启；首次安装若选中 OwnGoal，等待逐文件解包完成。
+1. **Rootless 环境。** 在「K90 控制」→「无根环境与插件管理」使用 Rootless 布局（不能使用 RootHide），安装 ElleKit 1.2，并在「Apple 账户与 App Store」安装兼容包（页面读取当前最新发布，现为 `0.7.0-k90.3`）。打开插件注入并按提示重启；首次安装若选中 OwnGoal，等待逐文件解包完成。
 2. **登录与授权。** 在「设置」登录 Apple 账户并完成双重认证，再打开 App Store 单独登录。只下载应用不需要 FairPlay 授权；运行加密应用前，在「FairPlay 授权」导入与下载应用同一 Apple ID 的 `.fpauth` 或 16 字节 credential。完整步骤见[使用指南](https://github.com/iola1999/hackios-redmi-k90-annibale/blob/v0.3.13/docs/apple-account-guide.md)。
 3. **重启后的等待。** 本地 Anisette/NAC 服务可能需要约 1–2 分钟就绪，早期认证请求会自动等待；等待三项后台服务运行中后再操作，避免连续重试。
 4. **密码框显示 `[?]`。** 这是 App Store 在登录前启动时账号显示名未刷新；输入当前 Apple ID 密码即可，必要时先关闭 App Store，在设置登录成功后重新打开。
@@ -35,7 +35,7 @@ Apple 账户与 App Store 为可选扩展，不随固件预装；APNs 推送、�
 
 - **新安装。** 按[体验说明](https://github.com/iola1999/hackios-redmi-k90-annibale/blob/v0.3.13/docs/user-guide.md)完成分区、合成和刷入，再按[使用指南](https://github.com/iola1999/hackios-redmi-k90-annibale/blob/v0.3.13/docs/apple-account-guide.md)安装 Rootless、ElleKit 和兼容包 `0.7.0-k90.3`。
 - **从 `v0.3.12` 及更早 `v0.3.x` 升级。** 本版为修订号更新，只需复用固件、Wi-Fi 出厂地址和 `ipsw/` 重新合成并刷入 `boot-ios.img`；不需要重新分区、重写系统盘或清空数据卷。Rootless 环境、软件包、Apple 账户登录状态、兼容包和已导入的 FairPlay 授权均保留。
-- **更新兼容包。** 刷入本版后内置「K90 控制」随镜像更新；打开「Apple 账户与 App Store」，如提示更新兼容包，安装 `0.7.0-k90.3` 并按提示重启。已导入的 FairPlay 授权无需重新导入；`v0.3.12` 内置控制应用只识别 `0.7.0-k90.2`，因此需要刷入本版更新控制应用后才能在页面中获取 `0.7.0-k90.3`。
+- **更新兼容包。** 刷入本版后内置「K90 控制」随镜像更新；打开「Apple 账户与 App Store」，页面会读取最新发布清单，如提示更新兼容包，安装当前最新版 `0.7.0-k90.3` 并按提示重启。已导入的 FairPlay 授权无需重新导入；`v0.3.12` 内置控制应用只识别 `0.7.0-k90.2`，因此需要刷入本版更新控制应用后才能在页面中获取最新版。之后再发布 iAuth 新包时无需更新控制应用，刷新页面即可。
 - **后续版本与旧格式边界。** 后续 `v0.3.x` 修订版默认同样只需刷引导镜像，兼容包在 K90 控制内独立更新；只有发布说明明确要求时才需调整分区、系统盘或数据卷。已由 `v0.3.6` 或更高版本挂载的数据卷，请勿降级到 `v0.3.5` 或更早版本。
 
 ## 5. 源码与记录
