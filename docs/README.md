@@ -8,6 +8,7 @@
 - [P33 黑屏与复位、P13 来电复测交接（2026-12-26）](progress/2026-12-26-p33-p13-handoff.md)
 - [S35 与巨魔打开 IPA 交接（2026-12-26）](progress/2026-12-26-s35-ipa-handoff.md) 记录共享块的回退风险、离线验证结果和真机验收顺序。
 - [下一版发布说明草稿](plan/release-next.md) · [更新日志与升级说明](../CHANGELOG.md)。待发布内容与已发布版本分开列出。
+- [v0.3.13 发布记录（2026-12-30）](progress/2026-12-30-release-v0.3.13.md)。修复 Apple Auth 后台续签循环并处理 `fmflocatord`；K90 控制改为运行时读取最新 iAuth Release 清单，不再固定兼容包版本；记录构建、宿主校验与未做真机复验的范围。
 - [v0.3.12 发布记录（2026-12-30）](progress/2026-12-30-release-v0.3.12.md)。Rootless Apple 账户、iCloud 与 App Store（兼容包 `0.7.0-k90.2`）、早期守护进程注入与启动等待、设备信息/自定义序列号/容量显示；记录使用说明、离线合成校验与升级范围。
 - [接近传感器近态掩码与模式处理（2026-12-21）](progress/2026-12-21-sensors-proximity-mask.md)：`0x440` 在 passive HID 路径的 near/far 真机结果，模式变化与剩余验收。
 - [UniXNU 参考项吸收进展（2026-12-25）](progress/2026-12-25-unixnu-absorption.md)：图形、无线、相机、亮度、内核与基带共 11 项改动的实现状态、离线验证与真机验收步骤，均未上机。
