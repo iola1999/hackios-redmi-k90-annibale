@@ -25,3 +25,11 @@
 `FocusNow` 的 `LockTimeout` 没有解析，锁定会保持到下一次焦点命令或停流；HAL 是否依赖超时自动恢复连续对焦需在设备上核对。跟踪测试未断言 `AFLocked`、`AFStable` 与 `FocusNowCommandID` 元数据，低照度或强噪声下退回对比度搜索的耗时也需实测。
 
 真机验收先用系统相机完成后摄预览与拍照，再切换前摄并来回切换两次，确认每次只有新流工作且无黑屏、无进程重启；随后对固定普通纹理目标执行点击对焦，记录焦点日志和元数据，并用固定二维码目标核对扫码与镜头停点。`userland/build.sh` 与正式打包也要补做，#95 与 #101 在验收前保持开放。
+
+隔离副本已用 `tools/k90auto/package.py` 成功重建用户态候选根盘，780 个路径中只有 `AnnibaleAudio` 与 `libannibale-media.dylib` 两个二进制发生变化，其余 778 项与既有正式组合基线一致。候选尚待上机，完整 `userland/build.sh` 的全量静态目标重建仍未执行。
+
+12 月 30 日 09:54～10:00 在 K90 上用该候选根盘与内核 `bcafc273…` 运行一轮，启动参数加 `cpufreq_mhz=1800`。首次未限频启动在 31 秒时 domain 1 峰温 100.0 °C，按温控急停，记为无效轮；限频轮结束峰温 52.3／45.7 °C，无 panic、GPU 拒绝或进程重启。
+
+系统相机后摄预览正常，按快门后图库日志记录 `the photograph is given (1 so far)`、`StillImage 2352x1764 … made`，DCIM 文件数增加。后摄→前摄→后摄→前摄→后摄共两次往返，前后摄截图均有画面；SpringBoard 30、backboardd 39、cameracaptured 109、Camera 340 全程不变。168.809 秒出现一次 `transient capture error (1/3) … error 6 (Device not configured)`，随后自动恢复，没有黑屏或进程退出。
+
+两次点击对焦触发 `stream: focus: LockAFNow`，CommandID 3 与 4、`LockAfterFocus=1`，后摄分别移动 8 次／1565 毫秒（锐度 0.047）与 9 次／1745 毫秒（锐度 0.478）。没有验证锁定后的光照变化重搜、低照度、`AFStatus/AFLocked/AFStable/FocusNowCommandID` 元数据，也没有固定二维码目标，扫码与微信场景未验收。`#95` 的注入音量键未计入硬件按键计数，只有开机时的 volume 与 speaker 路由日志，静默调档、路由切换、最低音量与串音都未取得结果。两项 Issue 保持开放。
