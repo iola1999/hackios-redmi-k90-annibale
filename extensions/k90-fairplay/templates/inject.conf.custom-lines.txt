@@ -1,0 +1,5 @@
+/annibale/lib/libatap.dylib AppStore appstored
+/annibale/lib/libstoretap.dylib AppStore annsh net_test store_test
+/annibale/redwood/lib/redwood26_store.dylib AppStore appstored akd accountsd storekitd itunesstored jetpackassetd appleaccountd mobileactivationd amsaccountsd amsengagementd passd itunescloudd amsondevicestoraged adprivacyd promotedcontentd absd installd installcoordinationd cdpd cloudd bird cloudphotod dataaccessd calaccessd com.apple.sbd ProtectedCloudKeySyncing apsd ind familycircled
+/private/var/fpdec/libbuysolve.dylib appstored
+/private/var/fpdec/libredwood26_fp.dylib installd installcoordinationd fileproviderd

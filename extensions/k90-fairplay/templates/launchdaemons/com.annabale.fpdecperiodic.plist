@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.annabale.fpdecperiodic</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/private/var/fpdec/fpdec</string>
+		<string>--scan-installed</string>
+		<string>--offline-decrypt</string>
+		<string>--no-resign</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/private/var/log/fpdec_periodic.log</string>
+	<key>StandardOutPath</key>
+	<string>/private/var/log/fpdec_periodic.log</string>
+	<key>StartInterval</key>
+	<integer>20</integer>
+	<key>UserName</key>
+	<string>root</string>
+</dict>
+</plist>

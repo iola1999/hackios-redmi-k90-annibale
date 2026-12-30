@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.annibale.sapd</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/private/var/hakios_sapd/sapd/sapd</string>
+		<string>-home</string>
+		<string>/private/var/hakios_sapd/sapd/sapd-home</string>
+	</array>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Adaptive</string>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/private/var/sapd.log</string>
+	<key>StandardOutPath</key>
+	<string>/private/var/sapd.log</string>
+	<key>ThrottleInterval</key>
+	<integer>10</integer>
+	<key>UserName</key>
+	<string>root</string>
+</dict>
+</plist>
