@@ -124,4 +124,5 @@
 | v0.3.5 | 把日常工作区的 Mesa 源码包硬链接进新克隆后，容器没有及时看到该文件，`curl` 又下载一次并写进同一个文件，日常工作区的源码包被截断 | 从另一份独立副本恢复并校验 SHA-256。下载工具可能写入的文件一律用 APFS 克隆（`cp -c`）复制 |
 | v0.3.5 | 根盘的 `bin/bluetoothd` 是改过两条指令并重签名的 iOS 程序，被当作本项目文件放进发布包。预发布包 `v0.3.5-g48.1` 已带有它，正式版在发布前与上一版比对文件清单时发现 | 改为由用户从自己的 IPSW 生成（`FORMAT=4`）。`build-release.py` 按 `LC_UUID` 检查包内程序，发现改过的 iOS 程序即停止。第 5 节仍要与上一版逐项比对文件清单 |
 | v0.3.10 | 新克隆缺少 `hackios-xnu-userland/xnu-deps -> ../hackios-xnu-kernel/xnu-deps` 符号链接，与后台 `kernel` 并行执行的 `mesa` 阶段因找不到 `xnu-deps/host/bin` 提前退出；`e814362` 为 `assemble.py` 增加 APFS 元数据校验后，`test-usb-inject.py` 的合成桩用例因写入伪造 `root.apfs` 报错 | 新克隆阶段预先建立 `hackios-xnu-userland/xnu-deps` 符号链接并创建 `xnu-deps/host/bin`；独立校验用 `usb_inject.py verify` 核对正式内核并保持 `residual_stock_vas=0` |
+| v0.3.15 | `test-loader-boot-line.py` 和 `test-loader-nvram-bootargs.py` 单独编译引导参数代码时缺少 `struct xnuloader_device_identity` 的完整定义 | 两组测试均引入引导程序的 `efi.h` 和 `device_identity.h`，使用实际机型结构校验 NVRAM 参数。调整机型字段时同时运行这两组测试和 `test-loader-identity-audio.py` |
 | v0.3.15 | USB 组装测试原先写入四个占位字节，无法通过 APFS 元数据检查。改用真实卷后，参考文件名不同也会改变卷 UUID | 参考卷与组装卷分别在独立目录生成，均命名为 `root.apfs`。用生产工具建卷，核对根盘摘要和交给封装步骤的内核。发布前同时运行 `test-usb-inject.py` 与独立校验 |
