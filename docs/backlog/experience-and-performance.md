@@ -9,7 +9,7 @@
 | 编号 | 问题 | 状态 |
 | --- | --- | --- |
 | [G58](graphics.md#1-渲染与资源契约) | iGhostVT 1.7.7（480）启动退出。K90 通过背景绘制和应用启动复测，原栈的触发输入待确认 | 待验收 |
-| [G59](graphics.md#2-显示完成与性能) | [#100](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/100) 抖音滑动与评论区掉帧，和 G51 的白闪分开验收 | 待定因 |
+| [G59](graphics.md#2-显示完成与性能) | [#100](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/100) 抖音滑动与评论区掉帧。双 BGRA 合成已改为单次行写入，离屏程序与宿主像素验证通过 | 待验收 |
 | [G37](graphics.md) | 王者荣耀对局地面缺失、顶点缓冲泄漏（8192 句柄耗尽闪退）与灵动岛回读掉帧已修复（`g37g` 全图 120 fps），并补齐 PVRTC 解码；Wave 4（`7fcca1fb`／`a462381`）合入上传与拷贝同步修复，Wave 5 Track I2（`297dcecc`／`7284154`）补齐驱动契约，余对局静态场景实屏回归 | 待验收 |
 | [G38](graphics.md) | 多任务界面横屏应用卡片四角半透明遮罩：Wave 4（`63478223`）修复旋转纹理视图，待 K90 多任务切换回归 | 待验收 |
 | [G41](graphics.md#3-已解决归档) | 从相册选照片设为墙纸：完整流程与 Wave 23 K90 墙纸自定义全彩渲染均通过，与 G43 一并归档 | 已归档 |
@@ -26,7 +26,7 @@
 | [G53](graphics.md#3-已解决归档) | [#76](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/76) 半屏视频遮挡评论标题。两层 BGRA 组合已在 K90 展开、滚动、收起评论复验 | 已归档 |
 | [G54](graphics.md#1-渲染与资源契约) | [#78](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/78)、[#84](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/84) 中央竖缝。整幅缩放引入[横带和上下不同步](../analysis/2026-12-01-rca-s7-dpu-scale-vsync.md#1012-主屏横滑时出现横带上下部分移动不同步2026-12-30)，主干已恢复双路缩放 | 暂停，待现场观察 |
 | [G55](graphics.md#2-显示完成与性能) | 双 BGRA 硬件合成已验证图层更新和锁存，待实拍缩放边缘及核对静态功耗 | 待验收 |
-| [G56](graphics.md#2-显示完成与性能) | 桌面空闲时相机服务反复建管线，转入非活跃状态时内存占用超限 | 待定因 |
+| [G56](graphics.md#2-显示完成与性能) | 桌面空闲时相机服务反复建管线，[释放闲置管线后仍超过非活跃内存限额](../analysis/2026-12-27-idroid-reference-review.md#106-重复启动的相机服务) | 排查中 |
 | [G57](graphics.md#2-显示完成与性能) | 管线预热、控制中心首次展开与连续开合。已定位合成前等待及多批命令提交延迟 | 待验收 |
 | [G42](graphics.md#3-已解决归档) | 从桌面打开设置或 PiliPlus 后画面变白、上滑手势时变暗：已关闭 EDR 余量修复，`reuse-edroff` 轮桌面与应用帧亮度一致；恢复 EDR 的逐帧同步亮度契约见 P19 | 已归档 |
 | [G40](graphics.md#3-已解决归档) | PiliPlus 播放入口 ES3 context 失败与 media_kit 强解包闪退已修复；`g40p6` 播放、音频计数、暂停恢复和退出通过，无新增 `Runner` 崩溃 | 已归档 |
@@ -72,8 +72,8 @@
 | --- | --- | --- |
 | [M1](multimedia.md) | 应用播放兼容与硬解会话恢复 | 待验收 |
 | [M2](multimedia.md) | 持续流、DMA 和后摄亮度循环已有验收。仅余前摄有效照度阶跃及停流复验 | 待验收 |
-| [M26](multimedia.md#1-当前验证) | [#101](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/101) 微信视频通话画面倒置与扫码取景不稳 | 待定因 |
-| [M27](multimedia.md#1-当前验证) | [#95](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/95) 微信语音消息输出、通话听筒最低音量及串音 | 待定因 |
+| [M26](multimedia.md#1-当前验证) | [#101](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/101) 微信视频通话画面倒置与扫码取景不稳。锁焦与重复纹理置信度已在宿主验证 | 待验收 |
+| [M27](multimedia.md#1-当前验证) | [#95](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/95) 微信语音消息输出、通话听筒最低音量及串音。停用流与重复写入已修，双活动流路由竞争待定 | 修复中 |
 | [M24](multimedia.md#1-当前验证) | 抖音扫一扫取景黑屏 | 待定因 |
 | [M25](multimedia.md#1-当前验证) | [#88](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/88) 抖音登录刷脸闪退 | 待定因 |
 | [M22](multimedia.md#1-当前验证) | [#72](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/72) 用户态 `58e9c59` 修复 Bayer 边界色度与内存不足回退，GH `#72` 已关闭；余系统相机前后摄切换与音画同步复核 | 待验收 |
@@ -116,7 +116,7 @@
 | [P13 双卡](platform.md) | [#18](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/18)／[#20](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20#issuecomment-7904150476) Wave 4 `856dac6a` 修复 UIM 槽位预配 TLV、热插拔状态清理与 `nas_sub >= 2` 隔离，待实卡双卡并发及换槽验收 | 待验收 |
 | [P5](platform.md) | 3 Mbaud 蓝牙耳机配对与 10 分钟 A2DP 播放、LE bit 40 裁剪、HFP／SCO 重写与 Wave 3 会话交接（`5c932a39`）已落地；余重启自动重连与实卡通话 HFP | 待验收 |
 | [P7](platform.md) | 内核 `db28d4af` 暴露零隐私 P7 HCI 计数（Wave 14 K90 实测通过），余双路径外设可见性对照 | 待验收 |
-| [P8](platform.md) | SDP 2500／3000 mA、Stage 2 SC8585、`'CHLS'`、`#31` OTG 守卫、可选 Stage 3A 9 V PD（`0ab1744a`，默认 `chg_hv=0`）与 SPMI v7 重试（`df79f460`，Wave 14 `pmic_adc5=2` 通过）已合入；余低电量全程与 9 V 适配器验收 | 待验收 |
+| [P8](platform.md) | SDP 2500／3000 mA、Stage 2 SC8585、`'CHLS'`、`#31` OTG 守卫、可选 Stage 3A 9 V PD（`0ab1744a`，默认 `chg_hv=0`）与 SPMI v7 重试（`df79f460`，Wave 14 `pmic_adc5=2` 通过）已合入；余 [#97](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/97) 低电量亮屏净电流、全程充电及 9 V 适配器验收 | 待验收 |
 | [S8](platform.md) | 原生 USB 设备模式：Wave 15～25 在 K90 通过 D0／R1／D1／D2-Full（`bd24e0ef` `rc=0`）与 Stage D4 `AnnibaleControl` USB 页冷启开关可用（`145bc8e`，120/120 FPS），合入 Stage D3 持久可选模式（`01547d23`），维持默认 `annibale_usb=0`。[启动保护](../analysis/2026-10-25-usb-recovery-lessons.md#42-持久模式启动保护)待真机验证正常枚举、拔线取消及超时退回 | 待验收 |
 | [P9](platform.md) | 面板休眠、整片睡眠与 `syssleep=1`（`d1e68d09`，K90 Round 2B `sys_sleep_arm=1` 零 panic）已落地；余拔线物理按键唤醒与系统休眠长测 | 待验收 |
 | [P10](platform.md) | PMIC ADC5 板温（`2aff30d1`/`df79f460`）、`THERMALMONITORD=1` 与 UFS `TN0n` 存储温度（`0ab1744a`/`58e9c59`，Wave 14 K90 `ufs_temp` `52.0 C` 与 `"NAND CH0 temp"` 注册通过）已落地；余高温原生限频动作验收 | 待验收 |

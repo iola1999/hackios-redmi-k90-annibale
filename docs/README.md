@@ -4,7 +4,7 @@
 
 ## 1. 当前进展、任务与决策
 
-- [开放 Issue 核查与真机回归（2026-12-30）](progress/2026-12-30-issue-audit.md)记录 23 个开放问题的原始场景、版本与实测范围。
+- [开放 Issue 核查与真机回归（2026-12-30）](progress/2026-12-30-issue-audit.md)记录首查 23 个问题的原始场景、版本、实测范围和关闭情况。
 - [iDroid 参考项吸收计划与 120 Hz 流畅度专项（2026-12-27）](plan/2026-12-27-idroid-absorption-plan.md)：汇总 Wave 5 十二条参考项吸收主线（`I1`～`I12`）、120 Hz 桌面滑动掉帧专项（`P-PERF`）、验收门禁与明确排除项。
 - [P33 黑屏与复位、P13 来电复测交接（2026-12-26）](progress/2026-12-26-p33-p13-handoff.md)
 - [S35 与巨魔打开 IPA 交接（2026-12-26）](progress/2026-12-26-s35-ipa-handoff.md) 记录共享块的回退风险、离线验证结果和真机验收顺序。
@@ -107,6 +107,7 @@
 
 ## 5. 图形、显示与性能
 
+- [双 BGRA 合成单次面板写入（2026-12-30）](analysis/2026-12-30-framebuffer-bgra-single-write.md)：两个 BGRA 层的软件合成合并为单次行写入，记录宿主像素对照、K90 离屏计时与短视频场景待验收边界。
 - [G58 图形着色器提前返回与跨阶段数据类型](analysis/2026-12-30-air-graphics-exits.md)记录 iGhostVT 的异常栈、Ghostty 的 9 个着色器、宿主编译和 K90 启动复测。
 - [内核帧缓冲性能悬浮窗（2026-12-19）](analysis/2026-12-19-framebuffer-performance-overlay.md)：面板锁存 FPS 口径、方向链路、合成开销和真机验收。
 - [Wave 5 Track I1：Metal 管线预热加固与收窄 NIR 缓存失效键（2026-12-27）](analysis/2026-12-27-wave5-i1-pipeline-prewarm-hardening.md)：内容寻址 blob 去重、两级崩溃隔离、`flock` 分阶段 LRU 清理、前台让出与按编译器哈希收窄缓存键。
@@ -188,6 +189,7 @@
 
 ## 7. 硬件、网络与多媒体
 
+- [音频停用流与相机对焦的宿主修复（2026-12-30）](analysis/2026-12-30-audio-camera-host-fixes.md)：记录 #95 停用流旧回调与重复写入、#101 锁焦和重复纹理置信度的宿主验证与待验收边界。
 - [iOS 26 CommCenter 与基带桥接设计（2026-11-29）](analysis/2026-11-29-baseband-commcenter.md)：ABM 查找的 IOKit 服务与通道、QMUX 与 QRTR 的转发、设备树 `baseband` 节点判据、固件目录与分轮验证方案。
 - [K90 电源、系统休眠与 USB 热插拔详细设计（2026-12-21）](plan/2026-12-21-power-sleep-usb-design.md)覆盖 P9 多核下线与唤醒、P11 面板命令和 DSI 传输、P23 联网功耗对照，以及 P25 固件事件与资源归属。
 - [P20 关机与侧键链路、#54 熄屏唤醒收敛及 P9 第二阶段设计（2026-12-27）](analysis/2026-12-27-p20-shutdown-sidebutton-and-54-wakeups.md)：熄屏分层节拍、锁外休眠 HUD、`PMK8550` RTC 唤醒、`pon_hlos` 关机链路与 `ANNBNXT1` 启动切换编解码。

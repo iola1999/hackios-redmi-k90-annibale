@@ -2,14 +2,14 @@
 
 ## 1. 核查范围
 
-北京时间 02:17，GitHub Issues 接口和 `gh issue list` 均返回 23 个开放问题。内核、用户态和 TrollStore 子仓未开启 Issues。以下按原始现象区分验收条件，状态变更以各条 Issue 为准。[问题清单](../backlog/experience-and-performance.md)跟踪后续验收。
+北京时间 02:17，GitHub Issues 接口和 `gh issue list` 均返回 23 个开放问题。内核、用户态和 TrollStore 子仓未开启 Issues。以下按原始现象区分验收条件，状态变更以各条 Issue 为准。截至北京时间 05:40，#70 与 #102 已关闭，其余 21 条仍开放。[问题清单](../backlog/experience-and-performance.md)跟踪后续验收。
 
 | Issue | 复核结果 | 仍需核对的场景 |
 | --- | --- | --- |
-| [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) | [线程计时与对照](../analysis/2026-12-30-early-boot-io-latency.md#9-介质类型与进程类别的对照)定位到 I/O 限速。默认类别约 103.6 秒，交互类别 ≤1.321 秒即开始监听 | [无探针复测](../analysis/2026-12-30-early-boot-io-latency.md#10-正式实现和复测)已通过启动和本地应答。空载功耗另按 #54 跟踪 |
+| [#102](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102) | [线程计时与对照](../analysis/2026-12-30-early-boot-io-latency.md#9-介质类型与进程类别的对照)定位到 I/O 限速。默认类别约 103.6 秒，交互类别 ≤1.321 秒即开始监听 | [已关闭](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/102#issuecomment-8200444649)。[无探针复测](../analysis/2026-12-30-early-boot-io-latency.md#10-正式实现和复测)已通过启动和本地应答。空载功耗另按 #54 跟踪 |
 | [#101](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/101) | 前摄安装角已由[前后摄切换](2026-11-28-batch18-results.md)核定为 0 度。后摄对焦另有独立复现 | 分开检查通话本地与对端方向。扫码要固定目标，记录镜头位置和解码结果 |
 | [#100](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/100) | 旧版半屏评论滚动与收起后单层显示的帧间隔差异见 [G53](../analysis/2026-10-28-iomfb-selector-names.md#108-视频遮挡评论头76w10) | 上下切视频、展开评论、持续滚动和收起分别取样，记录最慢帧 |
-| [#97](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/97) | #98、#99 已作为重复项关闭。本轮满电且充电上限为 80%，电池处于停充状态 | 低电量时同时读端口类型、输入限流、输入功率、电池净电流和温度 |
+| [#97](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/97) | #98、#99 已作为重复项关闭。已复现[限值写入中断及旧供电能力残留](../analysis/2026-12-27-wave3-charging-chls-and-probes.md#6-充电限值写入和供电采样2026-12-30)。本轮满电且充电上限为 80%，电池处于停充状态 | 低电量时同时读端口类型、输入限流、输入功率、电池净电流和温度 |
 | [#95](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/95) | 停用流的旧音频回调可改变路由。两个活动流同时输出仍可能在写入前切换路由 | 分开测接近状态、消息播放输出、通话最低音量和扬声器串音 |
 | [#92](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/92) | 留存的崩溃栈匹配 v0.3.9。内核 `179f6d77` 校验 MHI 门铃，[K90 设置页 42 次扫描均收到完成事件](../analysis/2026-12-01-rca-p3-wifi-stability.md#196-最终内核复测)。#93 为已关闭的机型验证记录 | POCO 原始故障机的休眠和基带客户端关闭场景，含带卡服务与蓝牙共存 |
 | [#91](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/91) | 跟帖更正为重启后主动拨号可用，首次来电失败后电话应用卡住。日志仅列出诊断文件名 | 同一故障时刻的电话、来电界面和音频线程栈及受控来电 |
@@ -27,7 +27,7 @@
 | [#46](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/46) | 复核外置扩展提案与当前[交付范围](2026-12-30-release-v0.3.13.md) | 仍属扩展范围与兼容性讨论，本轮未改动相关服务 |
 | [#40](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40) | [第 7 项复测](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40#issuecomment-8119555771)覆盖 Wi-Fi 重新关联和网络可用性 | [USB 正常重启与重挂](../analysis/2026-12-01-rca-p20-shutdown-restart.md#11-基带内存在停核前归还2026-12-30)已验。其余按音频、录屏、蓝牙、按键、服务及独立断电逐项核对 |
 | [#31](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/31) | [Type-C 核查](../analysis/2026-12-26-usbc-headset-and-s8-d0-r0.md)区分供电、模拟开关和数字音频路径 | 需对应耳机实物，检查插入识别及拔出后扬声器恢复 |
-| [#7](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/7) | 基带服务重启与射频恢复有独立记录。副卡绑定拒绝后仍发送网络偏好已在宿主复现 | 双卡实际生效的订阅、弱信号切换与数据恢复 |
+| [#7](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/7) | [副卡绑定与网络选择](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#930-副卡网络偏好的确认顺序2026-12-30)的宿主回放已通过，拒绝或超时后不发送排队中的偏好 | 双卡实际生效的订阅、弱信号切换与数据恢复 |
 | [#6](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/6) | 已与 #46、#74 和 v0.3.13 的发布范围对照 | 账号使用及授权需单独验收，本轮仅核对已发布的功能边界 |
 
 ## 2. 版本与采样边界
@@ -51,7 +51,12 @@
 
 控制中心有两次间隔超过 90 ms。一次在合成开始后出现多次管线编译，另一次在合成开始前已等了约 88 ms。后两次手势没有新建管线，合计仍只有约 65 fps。[同条件 GPU 时间线](../analysis/2026-12-22-display-clock-and-scroll-power.md#19-双路缩放下的控制中心长帧2026-12-30)已分开核对命令入队、执行和显示锁存。数据见同批 `reuse-db30-dual-clean-1800/assess/` 下 `desk`、`nc`、`cc`、`library` 的 `result.json`。目前缺少 iPhone 17 和原厂 Android 的同条件读数。
 
+桌面空闲期间还观察到相机服务反复预热和超限。单次释放闲置管线后占用仍超过非活跃限额，见 [G56 分项回放](../analysis/2026-12-27-idroid-reference-review.md#106-重复启动的相机服务)。
+
+第九批用三份临时内核按单变量依次验证 [#97](../analysis/2026-12-27-wave3-charging-chls-and-probes.md#6-充电限值写入和供电采样2026-12-30) 写入保护、[#7](../analysis/2026-12-01-rca-p13-baseband-sahara-sbl.md#930-副卡网络偏好的确认顺序2026-12-30) 副卡确认与 [#100](../analysis/2026-12-30-framebuffer-bgra-single-write.md) 单次合成。三轮共 539 秒、249 份样本，峰温 55.0 °C；设置服务在 USB 请求后 2.46～3.70 秒监听，开屏 48.5～54.6 秒，第三轮桌面 106.6 fps、通知中心 104.4 fps。满电保持下 `en=0`、`stop_unconf=0`，无 SIM 时基带服务正常；三轮新增 6 次 MCA USB 输入电流读取超时，归因见 #97 分析。手势前后功率点值重叠，不能据此判断基带或 BGRA 的省电效果。
+
 ## 4. 其他反馈
 
 - 无密码时新建 VPN 已有独立验收。关闭设备密码时先后两次输入的条件见 [S40](../backlog/system.md#1-当前批次)。保留系统授权流程，待与同版本、同保护状态的 iPhone 对照。
 - iGhostVT 1.7.7（480）前台退出。第 12 线程在图形编译期间访问地址 `0x98`，第 13 线程也停在同一函数。K90 已通过独立管线绘制与应用启动复测，见 [G58](../analysis/2026-12-30-air-graphics-exits.md#4-k90-启动与绘制)。
+- [#95](../analysis/2026-12-30-audio-camera-host-fixes.md#2-音频停用流) 与 [#101](../analysis/2026-12-30-audio-camera-host-fixes.md#3-相机对焦) 的用户态修复通过宿主回归与离线编译，尚未上机打包。双活动输出流的路由竞争仍需确定跨仓接口，相机对焦待真机预览、切换与扫码验收，两项 Issue 保持开放。

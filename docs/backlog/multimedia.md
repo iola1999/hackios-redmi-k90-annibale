@@ -6,8 +6,8 @@
 
 | 编号 | 事项 | 当前边界 | 下一步与验收 | 来源 |
 |---|---|---|---|---|
-| M26 | 微信视频通话方向及扫码取景 | 前摄默认安装角为 0 度。后摄重复纹理的相位歧义，以及指定锁焦后重新搜索，已分别在宿主复现 | 记录前后摄、本端与对端的方向。固定二维码后同时核对焦点、取景稳定性及解码结果 | [#101](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/101) · [安装角实测](../progress/2026-11-28-batch18-results.md) |
-| M27 | 听筒与扬声器切换及通话最低音量 | 宿主复现了停用流的旧回调改变路由，以及两个活动流同时输出时的路由竞争 | 对照接近事件、微信听筒模式与实际输出。单独测听筒最低音量、逐档变化和扬声器是否串音 | [#95](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/95) |
+| M26 | 微信视频通话方向及扫码取景 | 前摄默认安装角为 0 度。[锁焦后重新搜索与重复纹理相位误判的宿主修复](../analysis/2026-12-30-audio-camera-host-fixes.md#3-相机对焦)已通过，低照度、真实帧、真机预览与正式打包待验 | 记录前后摄、本端与对端的方向。固定二维码后同时核对焦点、取景稳定性及解码结果 | [#101](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/101) · [安装角实测](../progress/2026-11-28-batch18-results.md) |
+| M27 | 听筒与扬声器切换及通话最低音量 | [停用流旧回调改变路由与重复通知、ioctl 的修复](../analysis/2026-12-30-audio-camera-host-fixes.md#2-音频停用流)已通过 23 组 HAL 宿主场景；两个活动流并发时的路由与 PCM 写入竞争仍待跨仓方案 | 对照接近事件、微信听筒模式与实际输出。单独测听筒最低音量、逐档变化和扬声器是否串音 | [#95](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/95) |
 | M24 | 抖音扫一扫取景黑屏 | 本地观察到取景区黑屏，缺少同次采集与显示记录 | 未登录进入扫一扫，核对相机权限、会话类型和首帧交付，确认取景随场景连续变化 | [多摄能力与取帧判据](../analysis/2026-12-27-wave3-camera-video-and-live-photo-audit.md#94-第三方应用的多摄能力查询2026-12-28) |
 | M25 | 抖音登录刷脸闪退 | 反馈发生在进入验证时，本地未复现 | 从脱敏崩溃报告核对退出进程和异常栈，确认前摄取景能启动且验证页面保持运行 | [#88](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/88) |
 | M3（归零） | 媒体音量为零仍出声与 `#31` HAL 静音恢复 | 内核 `21740be0` 补齐无锁 `annibale_audio_reach_wake()`，用户态 `f392282` 补齐 `OBJECT_SPEAKER_MUTE`/`OBJECT_RECEIVER_MUTE` 静音控件、`NaN` 防护、`ControlList` 部分读截断与非实时 `StartIO` 延迟重开恢复；Wave 14 K90 静默 `sound_test activate route level 0 tone 3` 通过（`sent 565 done 565 completion_error 0`） | 人工播放本地媒体用音量键与控制中心归零听辨并复测重启；实体 Type-C 耳机插拔随 `#31` 硬件条件复验 | [音频分析 §8](../analysis/2026-12-12-ux02-speaker-playback.md#8-2026-12-28-m3归零与-m21冷启动音量条延迟静态审计与契约补齐) · [HAL 静音与恢复 §4.4](../analysis/2026-12-27-wave3-audio-call-teardown-ux12-usbc.md#44-hal-静音控件列表截断与延迟打开设备恢复) |

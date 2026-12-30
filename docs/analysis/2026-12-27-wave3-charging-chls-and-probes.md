@@ -102,3 +102,23 @@
 ### 5.3 P2 充电触感（`X1`）审计结论
 
 - 复核 `AnnibaleBattery.cpp`（同步发布 `ExternalConnected` 与 `AppleRawExternalConnected` 供 `powerd` 触发 `Play Charging Chime`／`Show Charging UI` 及 SpringBoard 事件 `1003` -> 系统音 `1106` -> `ConnectedToPower.ahap`）、`annibale_haptic.c`（`HAPTIC_MAX_MS = 1000 ms` 覆盖 0.4 s 连续段，启动 `MiniAHSFirmwareReadyNotifierStart()`）与 `annibale_haptic_stream.inc`（前 6 周期谐振驱动，第 7 周期起按 134 Hz 载波限幅 `wf-vmax-mv` 并接闭环刹车），确认软件与契约层无截断、频率或门控缺陷。`134 Hz` 离谐振与 `173.7 Hz` 谐振振感取舍属人工体感项，依 `AGENTS.md §5` 保持现状。
+
+## 6. 充电限值写入和供电采样（2026-12-30）
+
+[#97](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/97) 反馈外接电源时亮屏净掉电。测试机电量 100%，充电上限 80%，`hold=1`。这时无法判断低电量时电池的净充电速度。参照[写入顺序](../plan/2026-12-20-charging-design.md#6-架构与模块拆分)与[反向供电条件](2026-12-26-usbc-headset-and-s8-d0-r0.md#42-已证实的内核缺陷otg-5-v-升压误判外接充电与-buck-写冲突)，宿主回放确认以下独立问题，原反馈与其中哪一项有关仍待确认。
+
+| 条件 | 原行为 | 验证结果 |
+|---|---|---|
+| 换温区时暂停成功，后续写入失败，温度又回到原区间 | 已确认值仍指向失败前的运行状态，下一轮可能跳过配置 | 下发前撤销已确认标志，最后一次应答通过检查后才更新。七个步骤各注入拒发、应答超时、DSP 报错，21 组都能恢复。停充未确认时先重试停充 |
+| 更新电流、恢复输入或使能时收到接口隔离故障或 OTG 通知 | 同步收包可能在原有检查后改变角色或故障状态 | 写入前和最后应答后都重查。隔离故障下补停充和输入挂起，切换至反向供电后不再发使能。`battery_only=1` 同时要求 `en=0 susp=1` |
+| 端口类型和电压已更新，供电能力表超过 12 秒 | 限流已回到保守值，IOKit 和诊断仍能引用旧表 | `MCA_PDOS`、电压、电流及状态按相同时间窗读取。模拟 5 V／3 A 供电，IOKit 初始 15 W，供电能力过期后为 0 W，收到 5 V／2 A 的新表后为 10 W。读数指适配器能力，瞬时输入要另测 |
+
+默认 `chg_hv=0`。可选路径的切换测试均在宿主进行。正常且已确认限流的样本只申请一次 9 V。缺少当前目标、反向供电、故障或供电能力过期均阻止申请。模拟 9 V 应答时切入 OTG，下一条命令请求回落到 5 V。未调整充电电压、电流上限或热保护阈值。
+
+[策略测试](../../hackios-xnu-kernel/tools/tests/test-annibale-charger-policy.py)覆盖事务、通知、温区与读数有效期。[电池发布测试](../../hackios-xnu-kernel/tools/tests/test-battery-temperature.py)提供 IOKit 回放环境。本地附加回放在 `out/audit-1230/policy-review/` 的 `partial-recovery.py`、`charger-window.py`、`isolation.py`、`pdo-age.py`、`adapter-telemetry.py` 和 `role-before-hv.py`。
+
+第九批真机用三个只在充电与基带改动上递增的临时内核，均以 `cpufreq_mhz=1800` 经 USB 临时启动。三轮分别运行 150、150 和 239 秒，保留 75、73 和 101 份样本，峰温 52.7、55.0 和 55.0 °C。系统服务在启动请求后 2.46～3.70 秒开始监听，开屏为 48.5～54.6 秒；电池 31～33 °C，电量 100% 且 `CHLS=80 hold=1`，目标与实际 `en=0`、`stop_unconf=0`、`faults=0`，USB 输入读数为 4932～5085 mV、594～962 mA，电池净电流为 0 或 -23～-12 mA。三轮均未记录充电写失败或停充未确认。
+
+八轮累计记录 27 次 MCA 请求超时并各伴随一次迟到应答，可辨属性的 14 个时间窗末次属性全部为 `0x20004` 的 USB 输入电流读取，无写请求失败。三轮的累计次数分别为 1、1 和 4，旧轮在没有充电改动时也出现过 0→1→4。超时窗口内诊断可能保留最多 12 秒的旧读数，这些点不能用于判断瞬时输入功率；DSP 应答延迟与唤醒后收包迟滞仍待区分。汇总见 `docs/progress/evidence/k90auto/audit-1230/batch09-mca-coverage.json` 与 `batch09-power-points.json`。
+
+本轮设备满电且处于充电上限保持状态，没有覆盖低电量时的实际充电写入、停充保护或升压路径。`chg_hv` 保持默认 0，相关切换只在宿主回放中验证。

@@ -1513,3 +1513,15 @@ WDS 全程关闭，未取得逐订阅 NAS 或 DSD 读数。`cmcc-slot-one-late-r
 - 基带桥对 `VOICE (0x09)` 与 `QOS (0x04)` 按客户端分配独立 QRTR 端口并改写 `QOS_BIND_DATA_PORT (0x002b)` 为 `4:1`；`libIPTelephony.dylib` 全部 37 处 `MutableMessageBase` 调用确认 `AVCRTPStackController` 仅发送 `AUDIO (0xe1) NotifyIpVersion (0x0038)`（桥已回成功），`QMIRTPCommandDriver::Audio` 其余消息在启用 AP 媒体栈时跳过。
 - `QMISipLogger:MAVIMS (0xe6)` 与 `call.AudioDriver.qmi`/`AudioRoutingCommandDriver.qmi`（`0xe1`）立即返回 `NOT_SUPPORTED`，无 20 秒超时阻塞；`IMSNasClient` 发送的 `NAS 0x00a1`／`0x1007`／`0x1008` 出错回调（`0x20de8a0dc`）不阻塞。`v0.3.4` 与 `v0.3.5` 均早于 `440e8caa`、`a3147b27` 与 `47bef909` 三项麦克风／ADSP 修复，带卡复测时需一并关注 `NAS 0x00a1`/`0x1007`/`0x1008` 20 秒超时日志、锁屏期 `AppleIPAppender blockPDPTraffic` 与 `RTPManager` 重建事件。
 - 针对 `1.280000 s` 周期 GPU 停顿窗口：`AnnibaleBaseband` 与 `annibale_modem_worker` 仅持独立 `bb_lock`／`modem_lock`，不触及 GPU 或显示锁，且 `QMI_NAS_SIG_INFO_IND (0x51)` 仅每 `2.56–5.12 s` 出现一次，软件日志与中断处理已排除。该周期对应驻网 MPSS 自主 3GPP 空闲 DRX 寻呼唤醒（`T = 128` 帧）；配合 `modem=0`、`llcc=0`、`adreno8_ifpc=0` 单变量对照，必要时可在 `modem=3` 下切换飞行模式（DMS `LPM`）区分 DRX 射频唤醒与静态基带驻留。
+
+### 9.30 副卡网络偏好的确认顺序（2026-12-30）
+
+[#7](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/7) 还需要带卡核对 4G 选择和状态栏显示。第 9.29 节检查过模式掩码，但副卡专用端口发出 `0x45` 绑定请求时，旧实现随即认定绑定成功。宿主让基带拒绝绑定，回复到达之前已发出两次 `0x33`，分别是使用偏好和制式偏好。
+
+[基带策略](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleBasebandPolicy.inc)在同一端口收到来源、事务号及结果都匹配的成功回复后，才发送最新的副卡选择。等待回复期间沿用已有基带线程的唤醒策略。拒绝、超过 20 秒或服务换代时回收旧端口，主卡和副卡在发送前都核对 NAS 服务代次。`EAGAIN` 保留请求，其他发送错误允许再次明确选择相同制式。
+
+[制式测试](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-rat.py)与[共享端口测试](../../hackios-xnu-kernel/tools/tests/test-annibale-bb-mux.py)分别拦截 9 和 30 组变异。独立回放覆盖绑定发送失败、制式发送失败后重选、超时到达的成功回复、副卡旧回复和主卡排队后换代，五项均通过。原先提前发送的两次 `0x33` 现为零。本地记录见 `out/audit-1230/policy-review/baseband-boundary-final.log`、`rat-mut.log` 和 `mux-mut.log`。
+
+这些回放验证请求顺序，无法判断运营商侧是否实际驻留 LTE。带卡复测时分开记录所选订阅、`0x34` 返回的模式、实际驻网和运营商包显示。[#91](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/91) 的首次来电卡住与 [#66](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/66) 的连续来电仍按第 9.28 节核对。
+
+第九批第二轮用加入本改动的临时内核运行 150 秒。无 SIM 卡时 `modem=4`，基带进程、CommCenter、wifid 与蓝牙保持正常，日志未见 NAS 超时或绑定失败。无卡无法触发订阅偏好、4G 选择与实际驻网，带卡验收条件不变。
