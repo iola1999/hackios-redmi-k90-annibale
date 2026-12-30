@@ -45,6 +45,7 @@ WORKSPACE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import screenrec  # noqa: E402  (tools/k90auto/screenrec.py: frames of the screen stream, read in this loop)
 from frame_watchdog import FrameWatchdog, frame_progress  # noqa: E402
+from rsh import command_end  # noqa: E402
 import shotraw  # noqa: E402
 from boot_profile import boot_options, check_firmware, effective_options, factory_wifi, needs_factory_wifi  # noqa: E402
 screenrec_mtime = Path(screenrec.__file__).stat().st_mtime
@@ -558,16 +559,34 @@ CMD_FAST_FOLLOW = 3.0
 command_reads = []      # (host time due, seq)
 
 
+def publish_log(path):
+    """Expose a complete transfer to readers polling cmd-SEQ.log or sNNN.log."""
+    partial = path.with_suffix(".part")
+    try:
+        reply = call(["get_staged", partial], 20, False)
+        if reply["rc"] or "FAILED" in reply["output"] or not partial.is_file():
+            return False
+        partial.replace(path)
+        return True
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def publish_reply(path, record):
+    partial = path.with_suffix(".part")
+    partial.write_text(json.dumps(record) + "\n")
+    partial.replace(path)
+
+
 def follow_command(seq):
     """Read the log into cmd-SEQ.log every 0.2 s until command SEQ's end line is in it; False when
     CMD_FAST_FOLLOW passes first."""
     log = run / f"cmd-{seq}.log"
-    end = re.compile(rf"annsh {seq} exit ", re.M)   # not anchored: see end_pattern in rsh.py
     deadline = time.monotonic() + CMD_FAST_FOLLOW
     while time.monotonic() < deadline:
         time.sleep(0.2)
-        if (call(["oem", "log"], 8, False)["rc"] == 0 and call(["get_staged", log], 20, False)["rc"] == 0
-                and log.exists() and end.search(log.read_text(errors="replace"))):
+        if (call(["oem", "log"], 8, False)["rc"] == 0 and publish_log(log)
+                and command_end(seq, log.read_text(errors="replace"))):
             return True
     return False
 
@@ -585,14 +604,13 @@ def serve_commands():
         match = re.search(r"^\(bootloader\) (\d+)\s*$", record["output"], re.M)
         seq = int(match.group(1)) if match and record["rc"] == 0 and "FAILED" not in record["output"] else None
         reply = run / request.name.replace("cmd-request-", "cmd-reply-").replace(".txt", ".json")
-        reply.write_text(json.dumps({"text": text, "seq": seq, "rc": record["rc"],
-                                     "output": record["output"]}) + "\n")
+        publish_reply(reply, {"text": text, "seq": seq, "rc": record["rc"], "output": record["output"]})
         if seq is not None and not follow_command(seq):
             command_reads.extend((time.monotonic() + after, seq) for after in CMD_FOLLOW_SECONDS)
     for due in sorted(item for item in command_reads if item[0] <= time.monotonic()):
         command_reads.remove(due)
         if call(["oem", "log"], 8, False)["rc"] == 0:
-            call(["get_staged", run / f"cmd-{due[1]}.log"], 20, False)
+            publish_log(run / f"cmd-{due[1]}.log")
 
 
 def requests_waiting():
@@ -610,7 +628,7 @@ def serve_pushes():
         staged = call(["stage", path], 60, False) if pushed["rc"] == 0 and "FAILED" not in pushed["output"] else pushed
         ok = staged["rc"] == 0 and "FAILED" not in staged["output"]
         reply = run / request.name.replace("push-request-", "push-reply-").replace(".txt", ".json")
-        reply.write_text(json.dumps({"path": path, "ok": ok, "output": staged["output"][-300:]}) + "\n")
+        publish_reply(reply, {"path": path, "ok": ok, "output": staged["output"][-300:]})
 
 
 def take_shot(elapsed):
@@ -631,7 +649,7 @@ def leave_running(elapsed):
         open_stream.close()
     print("LEAVE_RUNNING_REQUESTED", round(elapsed, 1), flush=True)
     if call(["oem", "log"], 8, False)["rc"] == 0:
-        call(["get_staged", run / f"s{index:03d}.log"], 20, False)
+        publish_log(run / f"s{index:03d}.log")
         check_boot_header(run / f"s{index:03d}.log", expected_kernel_bytes)
         index += 1
     summary = {"off_seen": False, "mode": "ios", "seconds": 0.0, "left": "running-held", "reset": False,
@@ -678,7 +696,7 @@ while duration <= 0 or time.monotonic() - start < duration:
             break
     if elapsed >= next_log_due:
         if call(["oem", "log"], 8, False)["rc"] == 0:
-            call(["get_staged", run / f"s{index:03d}.log"], 20, False)
+            publish_log(run / f"s{index:03d}.log")
         snap_path = run / f"s{index:03d}.log"
         index += 1
         check_boot_header(snap_path, expected_kernel_bytes)

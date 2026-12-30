@@ -18,8 +18,6 @@ SOURCE = Path(os.environ.get("K90_UI_SOURCE", HERE / "ui.py"))
 PACKAGE = HERE / "package.py"
 sys.path.insert(0, str(HERE))
 
-from package_diagnostics import enabled_probes, extension_environment
-
 OLD = "# Demo pid 41 screen 100 200\n10 20 20 40\tUIButton\tOld\t\n"
 CURRENT = "# Demo pid 42 screen 100 200\n10 20 20 40\tUIButton\tTarget\t\n"
 
@@ -228,15 +226,12 @@ class UICommandTests(unittest.TestCase):
 class PackageInjectSplitTests(unittest.TestCase):
     def eval_inject_config(self, env_overrides):
         tree = ast.parse(PACKAGE.read_text(), filename=str(PACKAGE))
-        wanted = {"LOG_PROBES", "EXT_ENV", "DEFAULT_GUI_INJECT",
-                  "AX_PROCESSES", "STATUSBAR_PROCESSES", "POSTER_METAL", "TOUCH_LAT",
-                  "SB26_EXTRA", "INJECT", "AX_SOURCES", "STATUSBAR_SOURCES",
-                  "MESCAL", "MESCAL_PROCESSES", "MESCAL_JOB_LINE"}
+        wanted = {"AX_SOURCES", "STATUSBAR_SOURCES"}
         selected = [node for node in tree.body
                     if isinstance(node, ast.Assign)
                     and any(isinstance(t, ast.Name) and t.id in wanted for t in node.targets)]
-        ns = {"os": types.SimpleNamespace(environ={**env_overrides}),
-              "enabled_probes": enabled_probes, "extension_environment": extension_environment}
+        with patch.dict(os.environ, env_overrides, clear=True):
+            ns = runpy.run_path(str(HERE / "package_inject.py"))
         exec(compile(ast.Module(body=selected, type_ignores=[]), str(PACKAGE), "exec"), ns)
         return ns
 

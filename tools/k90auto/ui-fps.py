@@ -157,10 +157,49 @@ def _summarize_beats(beats_list, beat_us):
     }
 
 
-def _collect_animation_beats(text, periods, label_list, hz, pause_ms):
+def _swap_phases(text):
+    phases = collections.defaultdict(set)
+    for m in re.finditer(r"tl: ([bs]) (\d+) (\d+) \d+ backboardd at (\d+)(?=\s|$)", text):
+        phases[m[1], int(m[2])].add((int(m[3]), int(m[4])))
+    return phases
+
+
+def _touch_windows(phases, periods, latch, labels):
+    """Count swaps begun and latched during each contact, including the wait before the first."""
+    ordered = sorted((at, n) for n, (at, _) in latch.items())
+    times = [at for at, _ in ordered]
+    windows = []
+    for i, (start, end, _) in enumerate(periods):
+        seen = ordered[bisect.bisect_left(times, start):bisect.bisect_right(times, end)]
+        gaps = sum(b != ((a + 1) & 0xffffffff) for (_, a), (_, b) in zip(seen, seen[1:]))
+        unmatched = 0
+        fresh = []
+        for at, swap in seen:
+            begin, finish = phases["b", swap], phases["s", swap]
+            if len(begin) != 1 or len(finish) != 1:
+                unmatched += 1
+                continue
+            (pid, b), = begin
+            (owner, s), = finish
+            if pid != owner or not b <= s <= at:
+                unmatched += 1
+            elif start <= b:
+                fresh.append(at - start)
+        # Without continuous coverage even the order of the first two swaps is uncertain.
+        complete = bool(seen) and not (gaps or unmatched) and end > start
+        windows.append({
+            "label": labels[i] if i < len(labels) else "", "duration_us": end - start,
+            "latches": len(seen), "gaps": gaps, "unmatched": unmatched,
+            "swaps": len(fresh) if complete else None,
+            "first_us": fresh[0] if complete and fresh else None,
+            "second_us": fresh[1] if complete and len(fresh) >= 2 else None,
+        })
+    return windows
+
+
+def _collect_animation_beats(latch, periods, label_list, hz, pause_ms):
     beat_us = 1e6 / hz
     pause_us = pause_ms * 1000.0
-    latch = hitch.latches(text)
     latches = sorted((t, n, fr) for n, (t, fr) in latch.items())
     latch_t = [item[0] for item in latches]
 
@@ -207,19 +246,31 @@ def analyze_scene(text, labels=None, hz=120.0, pause_ms=90.0, expected_periods=N
     label_list = list(labels) if labels else []
     selected = list(range(min(len(label_list), len(periods)) if label_list else len(periods)))
     rows = [r for r in rows if r["period"] in selected]
+    measured = [periods[i] for i in selected]
+    observed, refreshes = hitch.latch_times(text)
+    latch = refreshes or observed
+    phases = _swap_phases(text)
+    windows = _touch_windows(phases, measured, latch, label_list)
 
     def moving_stats(subset_periods, subset_rows):
         stats = _summarize_beats([r["beats"] for r in subset_rows], beat_us)
         times = sorted(first_latch[p] for p in subset_periods if p in first_latch)
         p50_touch = round(times[math.ceil(len(times) / 2) - 1] / 1e3, 2) if times else None
+        duration = sum(windows[p]["duration_us"] for p in subset_periods)
+        counts = [windows[p]["swaps"] for p in subset_periods]
+        swaps = sum(counts) if counts and None not in counts else None
         return {
             "moving": stats,
+            "touch_window": {
+                "duration_us": duration, "swaps": swaps,
+                "fps": round(1e6 * swaps / duration, 2) if swaps is not None else None,
+            },
             "touch_to_latch_p50_ms": p50_touch,
             "matched_periods": len(times),
             "total_periods": len(subset_periods),
         }
 
-    anim = _collect_animation_beats(text, [periods[i] for i in selected], label_list, hz, pause_ms)
+    anim = _collect_animation_beats(latch, measured, label_list, hz, pause_ms)
     subgroups = collections.OrderedDict()
     subgroups["all"] = {**moving_stats(selected, rows), **anim.get("all", {"post_release": None, "touch_anim": None})}
     for name in dict.fromkeys(label_list):
@@ -262,6 +313,9 @@ def analyze_scene(text, labels=None, hz=120.0, pause_ms=90.0, expected_periods=N
         "insufficient": insufficient,
         "gpu_stopped": gpu_stopped,
         "springboard_pids": sb_pids,
+        "touch_clock": "frame_info" if refreshes else "ctl_flush",
+        "touch_windows": windows,
+        "ctl_flush_windows": _touch_windows(phases, measured, observed, label_list) if refreshes else None,
         "subgroups": subgroups,
         "long_causes": dict(causes.most_common()),
         "long_other_gpu_clients": dict(others.most_common(6)),

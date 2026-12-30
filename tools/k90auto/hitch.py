@@ -51,21 +51,27 @@ def touch_periods(text):
     return sorted(periods, key=lambda p: p[0])
 
 
-def latches(text):
-    """{swap: (time in us, refresh number)} of the frames the panel took."""
+def latch_times(text):
+    """Return CTL_FLUSH observations and any matching FrameInfo refresh estimates by swap."""
     seen = {int(m[1]): (int(m[2]), int(m[3]))
             for m in re.finditer(r'tl: l (\d+) at (\d+) frame (\d+) source ctl_flush(?:\s|$)', text)}
     taken = {int(m[1]): (int(m[2]), int(m[3])) for m in re.finditer(
         r'tl: fi (\d+) taken (\d+) shown \d+ requested \d+ pulse \d+ period (\d+) at \d+', text)}
     taken = sorted((at, n, period / 1e3) for n, (at, period) in taken.items() if n in seen and at and period)
     if not taken:
-        return seen
+        return seen, {}
     result, refresh, last = {}, 0, taken[0][0]
     for at, n, period in taken:
         refresh += round((at - last) / period)
         last = at
         result[n] = (at, refresh)
-    return result
+    return seen, result
+
+
+def latches(text):
+    """{swap: (time in us, refresh number)} of the frames the panel took."""
+    observed, refreshes = latch_times(text)
+    return refreshes or observed
 
 
 def source_spans(text, shown):

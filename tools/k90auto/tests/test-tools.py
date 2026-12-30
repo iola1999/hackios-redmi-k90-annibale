@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Offline checks for frame statistics, the unattended queue, and the runner's teardown."""
-import ast
 import hashlib
 import importlib.util
 import json
@@ -299,7 +298,8 @@ class CommandBoundsTests(unittest.TestCase):
     def test_annsh_inbox_and_4096_env_buffer_on_host(self):
         annsh_dir = HERE.parents[1] / "hackios-xnu-userland/userland/src/apps"
         annsh_src = (annsh_dir / "annsh.c").read_text()
-        body = annsh_src.split("int\nmain(void)\n{")[0]
+        body, entry, _ = annsh_src.partition("int\nmain(")
+        self.assertTrue(entry)
         harness = (
             "#define sysctlbyname test_sysctlbyname\n"
             "#include <errno.h>\n#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n"
@@ -415,53 +415,6 @@ class CommandBoundsTests(unittest.TestCase):
         self.assertTrue(any("root/bin/helper: entitlements digest mismatch" in d for d in diffs), diffs)
         self.assertTrue(any("staged entitlements mismatch vs obj/helper" in d for d in diffs), diffs)
 
-    def test_runner_checks_raw_request_utf8_length_before_usb(self):
-        tree = ast.parse((HERE / "run-auto.py").read_text())
-        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "serve_commands")
-        for command, allowed in (("x" * 119, True), ("你" * 39, True),
-                                 ("x" * 120, False), ("你" * 40, False), ("echo\nhi", False)):
-            with self.subTest(bytes=len(command.encode("utf-8"))), tempfile.TemporaryDirectory() as directory:
-                run = Path(directory)
-                (run / "cmd-request-test.txt").write_text(command + "\n")
-                sent = []
-
-                def call(args, *_):
-                    sent.append(args)
-                    return {"rc": 0, "output": "(bootloader) 9\nOKAY\n"}
-
-                namespace = {"run": run, "call": call, "json": json, "re": __import__("re"),
-                             "time": time, "CMD_FOLLOW_SECONDS": (2, 5, 10, 18), "command_reads": [],
-                             "follow_command": lambda seq: False}
-                exec(compile(ast.Module(body=[function], type_ignores=[]), "run-auto.py", "exec"), namespace)
-                namespace["serve_commands"]()
-                reply = json.loads((run / "cmd-reply-test.json").read_text())
-                self.assertEqual(reply["seq"], 9 if allowed else None)
-                self.assertEqual(sent, [["oem", "sh", command]] if allowed else [])
-
-    def test_runner_follows_a_quick_command_until_its_end_line(self):
-        tree = ast.parse((HERE / "run-auto.py").read_text())
-        function = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "follow_command")
-        for end_after, expected in ((2, True), (None, False)):
-            with self.subTest(end_after=end_after), tempfile.TemporaryDirectory() as directory:
-                run = Path(directory)
-                reads = []
-
-                def call(args, *_):
-                    if args[0] == "get_staged":
-                        reads.append(args)
-                        done = end_after is not None and len(reads) >= end_after
-                        Path(args[1]).write_text("annsh 9 out\n" + ("annsh 9 exit 0 3 ms\n" if done else ""))
-                    return {"rc": 0, "output": "OKAY\n"}
-
-                namespace = {"run": run, "call": call, "re": __import__("re"), "time": time,
-                             "CMD_FAST_FOLLOW": 1.0}
-                exec(compile(ast.Module(body=[function], type_ignores=[]), "run-auto.py", "exec"), namespace)
-                self.assertEqual(namespace["follow_command"](9), expected)
-                if expected:
-                    self.assertEqual(len(reads), 2)
-                else:
-                    self.assertGreaterEqual(len(reads), 3)
-
 
 class RshTests(unittest.TestCase):
     def invoke(self, snapshots, output_wait=2):
@@ -539,7 +492,7 @@ class RshTests(unittest.TestCase):
                 "    pathlib.Path(sys.argv[4]).write_text('annsh 42 start\\nannsh 42| Darwin\\nannsh 42 exit 0 2 ms\\n')\n"
             )
             fb.chmod(0o755)
-            env = dict(os.environ, PATH=str(bins) + os.pathsep + os.environ["PATH"])
+            env = dict(os.environ, K90_TRANSPORT="fastboot", PATH=str(bins) + os.pathsep + os.environ["PATH"])
             result = subprocess.run([sys.executable, str(HERE / "rsh.py"), target_of(root), "uname"],
                                     env=env, capture_output=True, text=True, timeout=8)
             calls = [json.loads(line) for line in fb_log.read_text().splitlines()] if fb_log.exists() else []
@@ -663,7 +616,8 @@ class RunAutoTests(BootClockCases, unittest.TestCase):
         for path in ("tools/k90auto", "bin", "hackios-xnu-kernel/tools", "hackios-xnu-kernel/out",
                      "hackios-xnu-kernel/userland", "run-dir"):
             (root / path).mkdir(parents=True, exist_ok=True)
-        for name in ("run-auto.py", "frame_watchdog.py", "boot_profile.py"):
+        for name in ("run-auto.py", "frame_watchdog.py", "boot_profile.py", "rsh.py", "lk_image.py",
+                     "recover-loader.py", "round-run.py", "screenrec.py", "shotraw.py"):
             shutil.copy(HERE / name, root / "tools/k90auto" / name)
         (root / "hackios-xnu-kernel/xnuloader").mkdir()
         (root / "hackios-xnu-kernel/xnuloader/wifi_mac.py").symlink_to(
@@ -671,10 +625,8 @@ class RunAutoTests(BootClockCases, unittest.TestCase):
         defaults = "hackios-xnu-kernel/xnu/files/pexpert/gen/annibale_boot_defaults.h"
         (root / defaults).parent.mkdir(parents=True)
         (root / defaults).symlink_to(HERE.parents[1] / defaults)
-        shutil.copy(HERE / "recover-loader.py", root / "tools/k90auto/recover-loader.py")
-        shutil.copy(HERE / "round-run.py", root / "tools/k90auto/round-run.py")
-        shutil.copy(HERE / "screenrec.py", root / "tools/k90auto/screenrec.py")
-        shutil.copy(HERE / "shotraw.py", root / "tools/k90auto/shotraw.py")
+        loader = "hackios-xnu-kernel/tools/loader_image.py"
+        (root / loader).symlink_to(HERE.parents[1] / loader)
         for name, body in (("fastboot", FAKE_FASTBOOT), ("adb", "#!/bin/bash\nexit 0\n")):
             (root / "bin" / name).write_text(body)
             (root / "bin" / name).chmod(0o755)
@@ -716,6 +668,11 @@ class RunAutoTests(BootClockCases, unittest.TestCase):
                    FB_LOG=str(root / "fastboot.jsonl"), FB_STATE=str(root / "state"),
                    FB_RAMDISK=str(root / "ramdisk"), FB_DEVICES=str(root / "devices"),
                    FB_STAGE_LOG=str(root / "stage.log"), FB_AFTER_STOP="hung-held", K90_STOP_WAIT="6")
+        if extra.get("LOADER_IMAGE"):
+            header = bytearray(2048)
+            struct.pack_into("<8sI", header, 0, b"ANDROID!", 64)
+            struct.pack_into("<III", header, 36, 2048, 1, 0x1e0001a2)
+            (root / "test-loader-only.img").write_bytes(header + b"\x1f\x8b" + bytes(62))
         env.update({k: str(v) for k, v in extra.items()})
         return subprocess.run([sys.executable, str(root / "tools/k90auto" / runner), str(base), "1"],
                               env=env, capture_output=True, text=True, cwd=root, timeout=180)

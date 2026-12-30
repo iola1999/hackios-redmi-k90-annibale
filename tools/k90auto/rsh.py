@@ -53,8 +53,20 @@ def end_pattern(seq):
     return re.compile(rf"annsh {seq} exit (-?\d+) (\d+) ms$", re.M)
 
 
+def command_end(seq, text):
+    done = end_pattern(seq).search(text)
+    # A live ring can wrap during the copy. Wait for another snapshot of the same command.
+    if done and text.find(f"annsh {seq} start ", done.end()) >= 0:
+        return None
+    return done
+
+
 def finish(seq, text_seen, where, observe=None):
     """Print the output lines of command SEQ and return its exit status, or 3 without its end."""
+    done = command_end(seq, text_seen)
+    if done is None and end_pattern(seq).search(text_seen):
+        print(f"rsh: annsh {seq} exit precedes its start in {where}", file=sys.stderr)
+        return 3
     line_mark = f"annsh {seq}| "
     for line in text_seen.splitlines():
         at = line.find(line_mark)
@@ -62,7 +74,6 @@ def finish(seq, text_seen, where, observe=None):
             print(line[at + len(line_mark):])
         elif f"annsh {seq} dropped" in line:
             print(f"rsh: {line}", file=sys.stderr)
-    done = end_pattern(seq).search(text_seen)
     if done is None:
         started = f"annsh {seq} start" in text_seen
         print(f"rsh: no end of the output in {where}"
@@ -165,7 +176,6 @@ def direct(text, observe=None):
         print(f"rsh: the loader did not take the command:\n{sent.stdout}{sent.stderr}", file=sys.stderr)
         return 2
     seq = int(match.group(1))
-    end = end_pattern(seq)
     log = Path(f"/tmp/rsh-direct-{seq}-{os.getpid()}.log")
     text_seen = ""
     deadline = time.monotonic() + OUTPUT_TIMEOUT
@@ -179,7 +189,7 @@ def direct(text, observe=None):
             pulled = subprocess.run(["fastboot", "-s", "xnuloader", "get_staged", str(log)], capture_output=True)
             if pulled.returncode == 0 and log.exists():
                 text_seen = log.read_text(errors="replace")
-                if end.search(text_seen):
+                if command_end(seq, text_seen):
                     break
     finally:
         log.unlink(missing_ok=True)
@@ -213,7 +223,6 @@ def via_round(run, text, observe=None):
     seq = answer["seq"]
 
     log = run / f"cmd-{seq}.log"
-    end = end_pattern(seq)
     deadline = time.monotonic() + OUTPUT_TIMEOUT
     text_seen = ""
     while time.monotonic() < deadline:
@@ -224,12 +233,10 @@ def via_round(run, text, observe=None):
         for source in logs:
             if source.exists():
                 candidate = source.read_text(errors="replace")
-                if source == log or end.search(candidate):
+                if command_end(seq, candidate):
+                    return finish(seq, candidate, source.name, observe)
+                if source == log:
                     text_seen = candidate
-            if end.search(text_seen):
-                break
-        if end.search(text_seen):
-            break
         time.sleep(0.1)
     return finish(seq, text_seen, log.name, observe)
 

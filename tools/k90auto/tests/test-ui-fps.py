@@ -62,6 +62,45 @@ def make_log():
 
 
 class UiFpsTests(unittest.TestCase):
+    def test_touch_window_includes_initial_wait_and_excludes_inflight_swap(self):
+        text = ui_fps.filter_touch_log(make_log(), 500000)
+        # The first displayed swap started before touch down. The two threads can differ.
+        for swap, begin in [(10, 999000), (11, 1008100), (12, 1019500), (13, 1040000)]:
+            text += f"\ntl: b {swap} 29 2 backboardd at {begin}\n" * 2
+        res = ui_fps.analyze_scene(text, ["pull"])
+        window, = res["touch_windows"]
+        self.assertEqual(res["touch_clock"], "ctl_flush")
+        self.assertIsNone(res["ctl_flush_windows"])
+        self.assertEqual(window["first_us"], 12333)
+        self.assertEqual(window["second_us"], 37333)
+        self.assertEqual(window["swaps"], 3)
+        self.assertEqual(window["duration_us"], 46000)
+        self.assertEqual(res["subgroups"]["pull"]["touch_window"]["fps"], 65.22)
+        self.assertEqual(res["subgroups"]["all"]["moving"]["fps"], 72.0)
+
+    def test_last_refresh_before_release_observed_after_release(self):
+        text = ui_fps.filter_touch_log(make_log(), 500000).replace("l 13 at 1045667", "l 13 at 1046200")
+        for swap, begin, taken in [(10, 999000, 1003500), (11, 1008100, 1011833),
+                                   (12, 1019500, 1036833), (13, 1040000, 1045167)]:
+            text += f"tl: b {swap} 29 2 backboardd at {begin}\n"
+            text += f"tl: fi {swap} taken {taken} shown 0 requested 0 pulse 0 period 8333333 at {taken + 1100}\n"
+        res = ui_fps.analyze_scene(text)
+        self.assertEqual(res["touch_clock"], "frame_info")
+        refresh, = res["touch_windows"]
+        observed, = res["ctl_flush_windows"]
+        self.assertEqual((refresh["swaps"], refresh["second_us"]), (3, 36833))
+        self.assertEqual((observed["swaps"], observed["second_us"]), (2, 37333))
+
+    def test_touch_window_flags_ambiguous_or_missing_swaps(self):
+        text = ui_fps.filter_touch_log(make_log(), 500000)
+        for swap, begin in [(10, 1000100), (11, 1008100), (12, 1019500), (13, 1040000)]:
+            text += f"\ntl: b {swap} 29 2 backboardd at {begin}\n"
+        for log in [text + "tl: s 11 29 1 backboardd at 1009500\n",
+                    text.replace("tl: l 11 at", "omitted"), text.replace("tl: b 11 29", "tl: b 11 31")]:
+            res = ui_fps.analyze_scene(log)
+            self.assertIsNone(res["subgroups"]["all"]["touch_window"]["fps"])
+            self.assertIsNone(res["touch_windows"][0]["second_us"])
+
     def test_command_lengths_under_119_bytes(self):
         for scene in ui_fps.ALL_SCENES:
             spec = ui_fps.build_scene_spec(scene, swipe_rounds=3, pull_rounds=4, pages=3, no_shots=False)
