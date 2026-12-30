@@ -110,6 +110,7 @@
 | [P3](platform.md) | [#92](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/92) 修正无线门铃与网卡重启。K90 扫描取消、唤醒、重新关联和四次受控恢复成功。继续复核 [#40](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/40#issuecomment-7890342332) 弱信号及漫游 | 待验收 |
 | [P27](platform.md) | 首次搜索并加入 Wi-Fi：排队扫描、无密码开放热点（`a3147b27`，[#28](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/28) 已关闭）、国家码等待与 6 GHz 过滤（`f7f9f1ce`）及 `purplebuddy.sentinel`（`0272424`）已合入，K90 实测 26 个中国信道、0 个 6 GHz 信道；余无保存网络首连耗时与认证门户复核 | 待验收 |
 | [P28](platform.md) | 输入密码无法加入 Wi-Fi：开放热点（`a3147b27`）与 TKIP／6 GHz／国家码等待（`f7f9f1ce`）已合入，余特定路由器 WPA3／PMF 故障汇总核对 | 待验收 |
+| [P13 应用联网](../analysis/2026-12-29-i4tools-verification-data-gaps.md#6-机型字段修正与序列号自定义) | [#108](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/108) 保留原机数据升级后，核对 `RegionInfo=LL/A` 和新装应用首次联网提示。关闭 WLAN 后复测哔哩哔哩能否收到验证码，接入 WLAN 后复测网易云音乐能否联网。两项均需切换网络对照，并记录应用原有的联网权限。 | 待验收 |
 | [P13 无卡待机](platform.md) | [#5](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/5) 基带鉴权安全世界等待队列已修复，待反馈者在新版本复核 | 待验收 |
 | [P13 RPMB](platform.md) | [#20](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/20) `v0.3.4` 修正 UFS RPMB 帧数限制，偶发无服务待原机冷启动日志复核 | 待验收 |
 | [P13 单卡升级](../analysis/2026-12-27-wave3-cellular-p66-ipa-audit.md#713-83-首次连接与重启复测2026-12-28) | [#83 原机复测](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/83#issuecomment-8138895033)通过。`v0.3.8-bb.1` 首次启动、重启与跨系统切换均正常 | 已归档 |

@@ -1,5 +1,7 @@
 # 一加平板 2 Pro macOS 移植（v0.6～v0.15.0）与 TurnipMetal 对 K90 iOS 26 的参考对照（2026-12-24）
 
+当前切换建议见[第 8 节](#8-turnipmetal-100-切换评估2026-12-29)，含独立版 TurnipMetal 1.0.0、AetherMetal 的 iOS 移植和 K90 控制中心长帧复算。
+
 本轮核查 [yzddmr6/onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) 从早期版本（`v0.6`～`v0.14.1`）到新版 `v0.15.0`（提交 `c5dee36f`，及 `dev` 分支 `742018e5`）的架构演进与驱动源码，重点评估其自研图形栈 TurnipMetal 在 REDMI K90（`annibale`，SM8750）iOS 26.6.2 移植上的参考价值，并系统梳理其余子系统中可借鉴项与无需跟进项。12 月 24 日初版为纯静态源码核查，12 月 25 日已完成候选项的分层吸收与宿主验证，实施结果见第 7 节与[吸收与验证进展](../progress/2026-12-25-erhai-macos-absorption.md)。
 
 ## 1. 核对范围与双方基线
@@ -164,3 +166,62 @@ K90 在 2026-12-23 已实现芯片普通空闲下的 `cxsd` 整片睡眠（平�
 - **已有等价实现**：`AnnibaleSMC` 枚举终止（`3c7f1352`）、蓝牙 Erroneous Data Reporting 与全 MTU ACL 透传、Wi-Fi AWDL 按需 MO 过滤与中断驱动 `wifi_lpi=3`。
 - **跳过或不适用**：`MTLCompilerService` 进程外编译插件（受 Gallium `freedreno` 后端模型限制）、GPU 512 GiB 独立分区与替换 MSM GEM 核心对象模型、共享库 16 KiB 邻页重试、AMP 双簇放置、`s2idle` 骨架、UFS per-bank SMMU ASID、蓝牙 WBS／512 B ATT／BT 5.0 扩展广播、Wi-Fi `mpdu_start` 聚合帧／一致性 DMA／校验和卸载／WPA3-SAE、Iris 内核直连 `IOSurface` SMMU 物理页零拷贝与 HEIC 网格硬解。
 
+## 8. TurnipMetal 1.0.0 切换评估（2026-12-29）
+
+**建议 K90 保留 AnnibaleMetal，优先用 TurnipMetal 的用例验证计算着色器输入和控制中心合成开销。** 若后续需要 Metal 4 或长计算与界面并行运行，再用同一台 K90 对照两套驱动。此次核查涵盖源码、宿主布局检查和已有真机日志复算，未在 K90 上运行 TurnipMetal。
+
+核查版本为 [TurnipMetal v1.0.0](https://github.com/yzddmr6/TurnipMetal/tree/v1.0.0)（`33f30f7`）、[AetherMetal](https://github.com/AristraHane/AetherMetal/tree/78ef592)（`78ef592`）和 K90 iOS 26.6.2（23G90，内核 `daf2267c`、用户态 `5b29b50`）。第 1～7 节保留 12 月 24～25 日的版本和验证范围。
+
+### 8.1 哪些收益适用于 K90
+
+[原文](https://mp.weixin.qq.com/s/7lGMpLTT-SUk1q-76-bJmg)和[上游分版本结果](https://github.com/yzddmr6/TurnipMetal/blob/v1.0.0/docs/ARCHITECTURE.zh-CN.md)对比的是一加平板 2 Pro 上的 macOS 驱动。`0.14.1` 经 Rust 和 `metal2vulkan` 转译，`0.15.0` 改用 TurnipMetal 时，网页滚动已从 84 升至 115 fps。此后增加了多队列调度和 Metal 4 等能力。三个版本的测试结果不能用来预测 K90 更换驱动后的增幅。
+
+| 一加平板上的测量 | 0.14.1 | 0.15.0 | 1.0.0 |
+|---|---:|---:|---:|
+| MotionMark 1.3.1，同一脚本 | 1,015 | 3,471 | 3,971 |
+| 单次计算提交往返中位数 | 204 µs | 24 µs | 32 µs |
+
+[提交测试](https://github.com/yzddmr6/TurnipMetal/blob/v1.0.0/bench/Benchmark.mm#L243-L278)连续运行 3,000 次，每次派发 64 个线程，从创建命令缓冲计时到 `waitUntilCompleted` 返回。它只测小任务的端到端延迟。原文的整机功耗还受同期内存调频和外设唤醒改动影响。
+
+K90 与 TurnipMetal 都走 AIR → NIR → ir3，直接生成 Adreno 机器码。K90 用 [Gallium freedreno](../../hackios-xnu-userland/tools/mesa/air/air_metal.c) 录制命令，同一进程内的绘制共用一个上下文和 `rwa_lock`。[硬件管线状态创建](../../hackios-xnu-userland/tools/mesa/air/air_metal_render_create.inc)已单独加锁。TurnipMetal 静态链接 Turnip，改用显式命令录制，交给系统编译服务生成着色器变体。录制、同步和编译各自占用的时间需要分开测量。
+
+上游维护的 [Mesa 补丁序列](https://github.com/yzddmr6/TurnipMetal/blob/v1.0.0/mesa/series)从平板版 0.15.0 的 19 项增至 1.0.0 的 52 项，涉及 Turnip 内部接口和 ir3。升级 Mesa 仍需逐项适配。macOS 的 358 项一致性用例可作为测试来源，K90 还需覆盖现有的 [iOS 图形行为](2026-12-27-wave5-metal-air-gles-contracts.md)和 [PVRTC 贴图](../../hackios-xnu-userland/tools/mesa/air/air_metal_allocation.inc)。
+
+### 8.2 控制中心第二遍滑动仍有长帧
+
+复算 [12 月 28 日 A、B 两轮](2026-12-27-idroid-reference-review.md#101-air-与界面帧间隔)的第二遍手势。两轮均为 120 Hz、关闭基带，每遍每个场景 6 次手势。用 [hitch.py](../../tools/k90auto/hitch.py) 的 `analyze` 统计手指移动期间的相邻锁存间隔。跨两次及以上刷新计为多拍。两轮控制中心首遍分别记录到 28 和 35 条 `backboardd` 新建渲染管线日志，第二遍均为 0 条。
+
+| 第二遍场景 | 多拍间隔 / 总间隔 | 帧率 | 单拍间隔前 8.33 ms 内的 GPU 执行时间中位数 | 多拍间隔前 8.33 ms 内的 GPU 执行时间中位数 |
+|---|---:|---:|---:|---:|
+| A 桌面 | 0 / 290 | 120.00 fps | 3.28 ms | 无多拍 |
+| B 桌面 | 0 / 288 | 120.00 fps | 3.10 ms | 无多拍 |
+| A 控制中心 | 55 / 192 | 90.71 fps | 4.27 ms | 6.47 ms |
+| B 控制中心 | 62 / 185 | 87.75 fps | 4.07 ms | 7.21 ms |
+
+原始日志在 `out/graphics-013/live/{a,b}/ui{1,2}/{cc,desktop}/run/s000.log`。按 [GMU 完成记录](../../hackios-xnu-kernel/xnu/files/bsd/dev/adreno8/adreno8_hfi.c)的 `tl: R clock` 将 A、B 的 `sop` 和 `eop` 分别减去 773、772 µs，对齐到系统时钟。只累计各执行区间与锁存后首个 8,333 µs 窗口的交集，截止到下次锁存。各组的观察窗口最长为一拍。
+
+多拍间隔内，GPU 在首拍执行任务的时间更长。日志包含所有进程的提交，缺少 `tl: Q` 的进程归属，无法区分合成器自身工作与其他任务排队的影响。建议分别测首次建管线和重复滑动期间的录制、屏障及每个渲染通道的 GPU 周期。没有新建渲染管线时也会出现多拍间隔。开启基带时每 1.280 秒出现的[射频共存停顿](../plan/2026-12-27-idroid-absorption-plan.md#46-wave-2732-基带ipa-共存边界收口与-launch_boost-p0-竞态修复)应单独统计。
+
+### 8.3 移植边界
+
+- **硬件和内核接口。** K90 的[芯片编号](../../hackios-xnu-kernel/xnu/files/bsd/dev/adreno8/adreno8_gmu.c)与 [TurnipMetal 的 A830 目标](https://github.com/yzddmr6/TurnipMetal/blob/v1.0.0/shader_abi.h#L14-L22)同为 `0x44050001`。[K90 早期 Turnip 探针](../progress/2026-10-26-gpu-desktop-acceleration.md#6-turnip-探针)已通过复制、计算和三角形读回。该探针使用 [AnnibaleGPU 的 MSM GEM 接口](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/AnnibaleGPU.cpp)。TurnipMetal 另有队列和事件时间线，提交时声明每张 IOSurface 的读写，还需要内核配合管理内存回收和故障恢复。
+- **iOS 适配。** [TurnipMetal 移植指南](https://github.com/yzddmr6/TurnipMetal/blob/v1.0.0/docs/PORTING.zh-CN.md)的同芯片复用条件适用于 macOS。[AetherMetal](https://github.com/AristraHane/AetherMetal/blob/78ef592/README.zh-CN.md)基于平板项目 `0.15.0`，用小米 17 Pro 的 A840 和 iOS 27.2.1 验证。可参照它适配 `backboardd` 和 OpenGL ES。
+- **显示同步。** AetherMetal 的[板级代码](https://github.com/AristraHane/AetherMetal/blob/78ef592/ports/xnu-sm8850/README.md)需另行提供。按其[移植说明](https://github.com/AristraHane/AetherMetal/blob/78ef592/docs/PORTING.md)，上报 Apple7 前还需让显示驱动等待并回送共享事件，否则合成器可能一直等不到信号。
+- **两份 ABI 有冲突。** [TurnipMetal](https://github.com/yzddmr6/TurnipMetal/blob/v1.0.0/gpu_abi.h) 的 `GpuOpenType` 为 `0x41330002`，`GpuInfo.flags` 的掩码 `2` 表示硬件光线追踪。[AetherMetal](https://github.com/AristraHane/AetherMetal/blob/78ef592/drivers/soc/gpu/Sm8750Gpu/gpu_abi.h) 使用 `0x4133`，同一位表示稀疏资源。两者的稀疏绑定请求和执行顺序也不同。若立项，建议以同一版本的 A830 编译器、后端和内核协议为准，单独核对 iOS 26 接口。
+- **调度和恢复。** K90 已有第 7 节的跨槽同步及延迟释放。[周期调频](../../hackios-xnu-kernel/xnu/files/bsd/dev/adreno8/adreno8_hfi_speed.inc)在常规启动时已默认开启。[抢占和恢复](../../hackios-xnu-kernel/xnu/files/bsd/dev/adreno8/adreno8.c)仍需显式启用，[G30](../backlog/graphics.md#2-显示完成与性能)已验证恢复后新客户端可提交。[上游四环调度](https://github.com/yzddmr6/TurnipMetal/blob/v1.0.0/kernel/GpuHardware.h)面向长计算与前台并发。验证收益时要同时看前台等待、后台吞吐和故障后其他队列能否继续完成任务。
+
+### 8.4 计算着色器输入与压缩送显
+
+**计算着色器输入。** [23G90 离线语料](2026-12-01-rca-eng08-shader-corpus.md#11-2026-12-28-前端修复与全量-100-ir3-通过复验hackios-xnu-userland96904a3)中，1,910 个模块有 1,587 个完成翻译，这部分全部通过 ir3。SceneKit 和 VFX 各有 17 个计算内核因 `[[stage_in]]` 在[翻译阶段](../../hackios-xnu-userland/tools/mesa/air/air_interface.inc)被拒。[命令编码器](../../hackios-xnu-kernel/tools/userland-driver/annibalemetal_compute_argencoder.inc)也未处理输入区域。原文 99.87% 来自 macOS 语料，无法比较两套驱动在 iOS 上的覆盖率。
+
+TurnipMetal 依靠系统服务先把输入转换成缓冲区读取。[编译器](https://github.com/yzddmr6/TurnipMetal/blob/v1.0.0/compiler/stage_io.cpp#L615-L616)仍会拒绝未经转换的输入。可用 [compute.stage-input](https://github.com/yzddmr6/TurnipMetal/blob/v1.0.0/tests/conformance/cases/Compute.mm#L541-L615) 核对格式、步长和直接或间接指定的区域，再对照上述 34 个内核的实际管线描述符与输出。[23G90 静态核查](../progress/2026-12-25-erhai-macos-absorption.md#51-f1-mtlcompilerservice-进程外编译插件)已确认服务入口。还需验证插件加载和跨进程缓存。Gallium 会随绘制状态生成着色器变体，接入服务还需核对变体选择和缓存键。
+
+**压缩送显。** 用 v1.0.0 的 [surfacePixels](https://github.com/yzddmr6/TurnipMetal/blob/v1.0.0/SurfacePixels.h#L34-L47) 在宿主编译期检查 K90 的 1206×2622 单平面 BGRA，行距 4,864 字节、偏移 0。即使声明 AGX 压缩，现有 12,763,136 字节仍走线性布局。扩到 12,849,152 字节才容得下 86,016 字节的 UBWC 元数据。未声明压缩时扩大分配也走线性布局。结果与 [K90 的 Mesa 布局测试](2026-12-27-idroid-reference-review.md#91-单层送显与片上渲染)及 `out/graphics-013/ubwc.log` 相符。
+
+[AetherMetal 的 iOS 插件](https://github.com/AristraHane/AetherMetal/blob/78ef592/userland/metal/driver/Plugin.mm#L16-L21)关闭了 Core Animation 的帧缓冲和 IOSurface 压缩。K90 已有 [DPU 直扫](2026-12-22-display-clock-and-scroll-power.md)，启用 UBWC 还要让分配方、GPU 和 DPU 约定布局，并验证截图、录屏与软件合成读到的像素。宿主检查只覆盖布局选择。
+
+### 8.5 改变默认驱动的条件
+
+建议沿用[现有基线方案](2026-12-25-unixnu-nativemetal.md#8-决策选项)，补测上游 `metal-bench` 的小任务、批量录制及管线构建场景。若现用驱动的命令录制或同步持续占用帧预算，或目标应用需要当前缺失的 Metal 功能，再开展 K90 单进程对照。单进程测试也需要匹配的内核接口，不能测出整机合成和功耗变化。
+
+切换前需在同机同版本上交替运行两套完整驱动，固定亮度、温度区间和基带状态，分开报告首次和重复操作。控制中心和网页滚动比较多拍占比、P95 帧间隔及每帧能耗。游戏对照持续帧率和画面正确性。只有目标场景反复获益，且桌面、OpenGL ES、相机与视频、截图录屏和休眠恢复均通过回归，才建议更换默认驱动。

@@ -54,7 +54,8 @@
 
 ## 6. 机型字段修正与序列号自定义
 
-- 机型错配的根因在 loader：`v57` 身份仍硬编码了旧机型的 `model-number`/`regulatory-model-number`（iPhone X 的 MQAC2/A1865），与 `product-name=iPhone 17` 不一致。已在身份表增加 `model_number`/`region_info`/`regulatory_model` 字段，`v57` 使用国行 iPhone 17 的公开型号标识 `MG744`/`CH/A`/`A3521`，`d22` 保持旧值。真机 `mg_test` 与爱思主界面已确认读出为 iPhone 17、`MG744CH/A`、`A3521`。
+- `v0.3.11` 的 `v57` 沿用 iPhone X 的 `MQAC2LL/A` 和 `A1865`，与 `product-name=iPhone 17` 不一致。`v0.3.12` 起，loader 将机型字段移入身份表，`v57` 改用国行 iPhone 17。真机 `mg_test` 与爱思主界面均读出 `MG744CH/A` 和 `A3521`。
+- `v0.3.15` 起，`v57` 默认改用美版 iPhone 17 的 [MG4H4LL/A](https://www.cdw.com/product/apple-iphone-17-512gb-mist-blue/8504756) 和 [A3258](https://support.apple.com/en-us/108044)，`d22` 保持原值。宿主测试核对了两种设备树的型号和销售地区。临时封装的 `boot-ios.img` 选用 `v57`，内含的 `loader.efi` 与本次编译结果一致。应用联网行为见[原机复测待办](../backlog/experience-and-performance.md#3-外设连接与电源)。
 - `xnuloader` 默认从硬件种子派生整机与主板序列号。`synth2` 的组件默认值使用设备树中可读的整机和主板标识、芯片 ID 及 Wi-Fi 和蓝牙地址。设备树未提供任何输入时，诊断库再查 MobileGestalt。两处都读不到时使用固定值，可能跨设备重复。尚未在多台设备上比较默认值。
 - Loader：`device_identity.h` 增加自定义整机/主板序列号与 Wi-Fi/蓝牙 MAC 校验；`loader_04b_nvram_bootargs.inc` 从 NVRAM `annibale-serial-number`、`annibale-mlb-serial-number`、`annibale-wifi-mac`、`annibale-bt-mac` 读取覆盖，缺省或非法时回退硬件派生值。
 - settingsd：统一维护 `serial-overrides.conf` 与 NVRAM，提供 `GET_SERIAL_OVERRIDES`、`SET_SERIAL_OVERRIDE`、`CLEAR_SERIAL_OVERRIDE`、`CLEAR_ALL_SERIAL_OVERRIDES` 及 `get-serials`/`set-serial-item`/`clear-serial-item`/`clear-serials` 命令行；`GET_DEVICE_INFO` 返回 `serial_custom`/`mlb_custom`。
@@ -84,4 +85,4 @@
 - iPhone 17（iPhone18,3）青雾蓝的公开 Find My 颜色代码为 `1-9`，即 `DeviceColor=1`、`DeviceEnclosureColor=9`；设置后爱思主界面和设备详情均显示青雾蓝。覆盖文件会持续增长，`hwinfo` 的覆盖项上限必须同步大于已写入条目数，否则排在末尾的 `device_color`、`enclosure_color` 会被截断并回退默认值。
 - 临时把 `ASPStorage` 诊断字典改为 512GB 时，爱思顶部容量、设备详情容量和 Finder 仍显示实际文件系统容量 128.82GB。该字段只服务于 IORegistry 存储诊断描述，不改变 `statfs`/Lockdown/AFC 的容量来源。
 - 尝试在注入库中用 `__interpose` 替换 lockdownd 的 `statfs` 以验证 512GB 展示，实机 `lockdownd` 出现反复启动并退出，未得到可用结果；该实验代码已从工作树移除，设备已回退到稳定的 synth9 临时镜像。之后未再修改真实分区或写入槽位。
-- 当前 14 项覆盖全部保留，设备详情已显示 iPhone17、MG744 CH/A、A3521、青雾蓝、128GB、90% 电池健康、参考组件串号、Wi-Fi/蓝牙/蜂窝地址；爱思仍返回“异常项过多，暂无法验机”。剩余差异至少包括真实容量 128GB 与参考记录 512GB，以及未显示的前/后盖板、环境光、Wi-Fi 序列号等字段；服务端阈值与判定字段未公开，无法保证继续补项后能够生成报告。
+- 2026-12-29 的 synth9 临时镜像保留 14 项覆盖，设备详情显示 iPhone17、MG744 CH/A、A3521、青雾蓝、128GB、90% 电池健康、参考组件串号、Wi-Fi/蓝牙/蜂窝地址。爱思仍返回“异常项过多，暂无法验机”。剩余差异至少包括真实容量 128GB 与参考记录 512GB，以及未显示的前/后盖板、环境光、Wi-Fi 序列号等字段。服务端阈值与判定字段未公开，无法保证继续补项后能够生成报告。

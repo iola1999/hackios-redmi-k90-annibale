@@ -40,6 +40,8 @@ K90 的扫描缓冲始终保持面板原生竖屏几何。横屏应用的画面�
 
 ## 3. FPS 与指标采样口径
 
+温度栏按 CPU、GPU、电池的顺序显示。CPU 取[两簇最近有效读数中较高的一项](../../hackios-xnu-kernel/xnu/files/iokit/Kernel/MiniFramebufferOverlay.inc)，GPU 和电池分别读取各自的传感器。浮层只反映最近一次更新，无法显示整个任务的峰温或外壳温度。结合调频日志判断热限制时，要核对窗口与实际负载的起止时刻，见[六核跑分记录](2026-12-15-thermal-policy-and-geekbench7.md#21-12-月-30-日六核日常配置)。
+
 早期版本直接按面板锁存间隔倒数计算 FPS；由于 iOS 按需刷新，静止页面归零、桌面时钟秒针 10 Hz 局部刷新显示 10 fps，容易将空闲误判为卡顿。2026-12-24 起改为「单帧制作耗时反推等效 FPS + 大面积连续更新帧间隔封顶」口径：
 
 - `kFBMethodSwapBegin` 在悬浮窗开启时以无锁 16 槽环形表记录 `swap_id -> begin_ts`（关闭时不增加计时调用）；`show()` 扣除 `gOnTheBeat` 节拍睡眠后，在 `overlayAfterLayers()` 中仅对实际发生绘制的帧以 O(1) 记录 `CA = ready - swap_begin`（CoreAnimation 编码提交与 GPU 完成等待）和 `FB = now - copy_began`（内核面板拷贝与合成），单帧制作耗时 `work_us = CA + FB`。

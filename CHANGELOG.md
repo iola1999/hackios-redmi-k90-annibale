@@ -8,7 +8,7 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.12`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘、数据盘、Rootless 环境、已安装兼容包与已导入的 FairPlay 授权。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.14`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘、数据盘、Rootless 环境、已安装兼容包与已导入的 FairPlay 授权。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
@@ -19,13 +19,25 @@
 
 `v0.3.6` 起 `darwin_var` 启用 APFS 写时复制克隆（共享块引用计数），首次以 `v0.3.6` 挂载后请勿再降级刷回 `v0.3.5` 或更早内核直接挂载同一数据卷，详见[兼容性不变量](docs/analysis/2026-11-16-apfs-write-path.md#53-s35-与旧内核的兼容性不变量及防混挂约束2026-12-27)。
 
-本版 `v0.3.13` 以及后续 `v0.3.x` 修订版默认都只需重新合成并刷入引导镜像。分区、系统盘和数据盘的结构只有在该版发布说明明确要求时才需要调整；Apple Auth 兼容包的更新在「K90 控制」中完成，不需要为了更新兼容包重新刷机。使用 Apple 账户或 App Store 前请确认当前是 Rootless 布局；RootHide 布局需先备份并清除，再安装 Rootless 环境、ElleKit 与兼容包。
+本版 `v0.3.15` 以及后续 `v0.3.x` 修订版默认都只需重新合成并刷入引导镜像。分区、系统盘和数据盘的结构只有在该版发布说明明确要求时才需要调整；Apple Auth 兼容包的更新在「K90 控制」中完成，不需要为了更新兼容包重新刷机。使用 Apple 账户或 App Store 前请确认当前是 Rootless 布局；RootHide 布局需先备份并清除，再安装 Rootless 环境、ElleKit 与兼容包。
 
 ## 2. v0.3.x
 
+### [v0.3.15](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.15)（2026-12-31）
+
+[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.13...v0.3.15) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/ca6fb9717701a85d71a371d522791c26f80a9a58...v0.3.15) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.13...v0.3.15)
+
+沿用 iOS 26.6.2（23G90）。从此前的 v0.3.x 升级，只需重新合成并刷入引导镜像，保留现有分区、系统卷和数据卷。
+
+- 沿用 v0.3.13 的双路显示缩放。从已撤回的 v0.3.14 升级后，主屏恢复双路显示，避开整幅缩放下横滑时出现的横向色带。部分画面仍可能出现中央细缝。
+- 减少图形管线预热的重复写入、文件替换引起的额外同步和绘制统计开销，优化双层 BGRA 合成。修正部分着色器提前返回时的渲染错误，以及触摸期间偶发的 CPU 降频。测量条件见[性能与功耗复测](docs/progress/2026-12-30-issue-audit.md#5-性能与功耗复测)。
+- 改进 Wi-Fi 异常恢复、基带重启和蜂窝数据服务绑定，修正充电读数偶发超时和恢复供电后更新过慢的问题。「K90 控制」的后台服务更早开始接受请求，空闲时等待事件。
+- 修正对焦锁定和重复纹理下的相位对焦判断。已停用的音频流不再切换输出，减少重复音量写入。
+- 默认改用美版 iPhone 17 的机型和销售地区标识。保留数据升级后，部分应用的联网提示与原有权限仍待[原机复测](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/108)。
+
 ### v0.3.14（已转为草稿，2026-12-30）
 
-单管线整幅缩放消除了实体屏中央竖缝，但主屏翻页时出现横向色带，色带上下的图标移动不同步。本版已撤回，当前公开版本为 [v0.3.13](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.13)。已安装 `v0.3.14` 的设备仍运行原有镜像。详见[撤回记录](docs/progress/2026-12-30-release-v0.3.14.md)。
+单管线整幅缩放消除了实体屏中央竖缝，但主屏翻页时出现横向色带，色带上下的图标移动不同步。撤回后，公开下载恢复到 [v0.3.13](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.13)。已安装 `v0.3.14` 的设备可直接升级到 `v0.3.15`。详见[撤回记录](docs/progress/2026-12-30-release-v0.3.14.md)。
 
 ### [v0.3.13](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.13)（2026-12-30）
 

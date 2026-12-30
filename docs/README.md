@@ -141,7 +141,7 @@
 - [G46：原神进入 3D 场景后的残余渲染异常（2026-12-18）](analysis/2026-12-18-rca-g46-genshin-residual-rendering.md)：压缩纹理 usage、cube 渲染附件、Stencil8 创建与纹理 copy 格式四条待核契约。
 - [G47：原神兼容模式画面冻结（2026-12-18）](analysis/2026-12-18-rca-g47-genshin-compat-shadow.md)：颜色纹理比较采样的原生 texel 语义、command buffer 冻结因果链与运行时校验修复。
 - [K90 图形性能基准（2026-12-28）](analysis/2026-12-27-idroid-reference-review.md#10-k90-真机对照2026-12-28)区分常规手势、10 位半屏视频、双 BGRA 实验和管线预热。早期版本对照见[四场景手势基线与 v0.3.3 复测](analysis/2026-12-09-ui-gestures-120hz-baseline.md)。
-- [温控策略对齐与 Geekbench 7／120 Hz 手势实测（2026-12-15）](analysis/2026-12-15-thermal-policy-and-geekbench7.md)：CPU `90/82/95 °C` 与 GPU `90/85/95 °C` 对齐、开放 SCMI 4320／3532 MHz 上限、电池 42／45 °C 联动护栏，以及 `cpus=4`／`cpus=7` Geekbench 7 跑分与 `ui-fps.py` 四场景复测。
+- [温控策略对齐与 Geekbench 7／120 Hz 手势实测（2026-12-15）](analysis/2026-12-15-thermal-policy-and-geekbench7.md)：四核与七核温控对照、120 Hz 手势及 [12 月 30 日六核跑分和跑后温度](analysis/2026-12-15-thermal-policy-and-geekbench7.md#21-12-月-30-日六核日常配置)。
 
 相关轮次记录：
 
