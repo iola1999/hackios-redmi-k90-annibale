@@ -8,7 +8,7 @@
 
 | 当前版本 | 升级步骤 |
 |---|---|
-| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.14`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘、数据盘、Rootless 环境、已安装兼容包与已导入的 FairPlay 授权。 |
+| `v0.2.3`～`v0.2.8`、`v0.3.0`～`v0.3.15`、`v0.3.8-bb.1`、`v0.3.8-boot.1`、`v0.3.4-rpmb.1`、`v0.3.5-g48.1` | 复用同一台手机的固件和 Wi-Fi 出厂地址，重新[合成](docs/user-guide.md#6-合成引导镜像)并[刷入引导镜像](docs/user-guide.md#10-刷入引导镜像)。保留原分区、系统盘、数据盘、Rootless 环境、已安装兼容包与已导入的 FairPlay 授权。 |
 | `v0.2.0`～`v0.2.2` | 先在 Android 下按[第 5 步](docs/user-guide.md#5-读取手机固件)补采 `wifi-mac`，再合成并刷入引导镜像。 |
 | `v0.1.2`～`v0.1.4` | 先按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)将 `ANNFS001` 数据盘转为 APFS 并划出 `darwin_nvram`，再补采 Wi-Fi 地址、合成并刷入引导镜像。 |
 | `v0.1.0`、`v0.1.1` | 旧数据盘无法转换。备份后按[部署手册](docs/plan/dual-boot-setup.md#4-建立数据卷)重建数据卷，再按[体验说明](docs/user-guide.md)准备固件和引导镜像。重建会清空原 iOS 数据。 |
@@ -19,9 +19,26 @@
 
 `v0.3.6` 起 `darwin_var` 启用 APFS 写时复制克隆（共享块引用计数），首次以 `v0.3.6` 挂载后请勿再降级刷回 `v0.3.5` 或更早内核直接挂载同一数据卷，详见[兼容性不变量](docs/analysis/2026-11-16-apfs-write-path.md#53-s35-与旧内核的兼容性不变量及防混挂约束2026-12-27)。
 
-本版 `v0.3.15` 以及后续 `v0.3.x` 修订版默认都只需重新合成并刷入引导镜像。分区、系统盘和数据盘的结构只有在该版发布说明明确要求时才需要调整；Apple Auth 兼容包的更新在「K90 控制」中完成，不需要为了更新兼容包重新刷机。使用 Apple 账户或 App Store 前请确认当前是 Rootless 布局；RootHide 布局需先备份并清除，再安装 Rootless 环境、ElleKit 与兼容包。
+`v0.3.15`、`v0.3.16` 以及后续 `v0.3.x` 修订版默认都只需重新合成并刷入引导镜像。分区、系统盘和数据盘的结构只有在该版发布说明明确要求时才需要调整；Apple Auth 兼容包的更新在「K90 控制」中完成，不需要为了更新兼容包重新刷机。使用 Apple 账户或 App Store 前请确认当前是 Rootless 布局；RootHide 布局需先备份并清除，再安装 Rootless 环境、ElleKit 与兼容包。
 
 ## 2. v0.3.x
+
+### [v0.3.16](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.16)（2027-01-02，预发布，未经过真机实测）
+
+> **预发布版说明：本版未经过 K90 真机实测。** 本次发布仅完成静态分析、iOS 26.6.2 共享缓存反汇编核对、宿主回归测试与离线构建合成校验；GitHub 最新正式版仍保持 [v0.3.15](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.15)。刷入测试前请先备份个人数据并保留上一版可正常启动的 `boot-ios.img`；本版未改动分区表、系统卷与 `darwin_var` 数据卷落盘结构，若遇到启动或运行异常，可通过开机 5 秒菜单或 Fastboot 直接刷回 `v0.3.15` 的 `boot-ios.img` 恢复。
+
+[主仓差异](https://github.com/iola1999/hackios-redmi-k90-annibale/compare/v0.3.15...v0.3.16) · [内核差异](https://github.com/iola1999/hackios-xnu-kernel-redmi-k90-annibale/compare/v0.3.15...v0.3.16) · [用户态差异](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale/compare/v0.3.15...v0.3.16)
+
+沿用 iOS 26.6.2（23G90）。从此前的 v0.3.x 升级只需重新合成并刷入引导镜像，保留现有分区、系统卷、数据卷、无根环境与已导入的 FairPlay 授权；首次安装或指南针与运动传感器未初始化的设备，可在 Android 下运行 `assemble.py sensors` 提取本机传感器配置与校准数据并在合成时传入 `--sensors fw/sensors.tar`。
+
+- 修复 1,447 和 1,448 字节 TCP 报文发送时多算 2 字节尾长、超出以太网 1,514 字节帧上限被路由器丢弃的问题 [#116](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/116)。修正 WCN7850 原生 Wi-Fi 模式的多缓冲聚合帧接收与头部扩展，动态省电超时设为 200 ms [#112](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/112)、[#119](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/119)。个人热点请求直接返回不支持状态码，停止无效重试 [#107](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/107)。
+- 图形管线预热后台清理增加文件锁与打开后元数据复核，消除清理旧记录时误删前台新管线文件的竞态 [#111](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/111)。移植 Adreno 830 缓存刷写时间戳释放、帧缓冲自读屏障与双波顶点重收敛等 `fd6`/`ir3`/AIR 修复，异步管线编译改用 4 线程固定池 [#54](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/54)、[#104](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/104)。
+- 硬件缩放器修正水平与垂直翻转位序以解决微信前摄倒置 [#101](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/101)，补齐三平面 YUV 纹理与 Iris 异步 B 帧显示序输出 [#100](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/100)，相机移除多摄并发标记并开启人脸检测元数据 [#88](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/88)。
+- 听筒补齐助听兼容控制项、会话激活通知与数字增益调整，音频插件增加双输出流 500 ms 保持仲裁与回声消除参考环回，语音备忘录改用单声道采集配置 [#95](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/95)、[#117](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/117)。补齐 Mach 服务沙盒扩展与通话服务按需拉起事件 [#91](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/91)。
+- 新增 `assemble.py sensors` 提取传感器配置与出厂校准归档，配合 100 字节九轴融合报告供指南针与定位服务读取 [#114](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/114)。
+- APFS 补齐文档标识查询、转移与同步根查询三项接口；对齐 iPhone 17 内存水位表、开发态内存统计与后台进程回收检查，黑屏时暂停指纹后台轮询 [#119](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/119)。
+- 修正 Rootless 下 Irisin 应用镜像同步、软件包工具升级自愈与后台服务按需加载，应用兼容层改为 `arm64` 与 `arm64e` 双架构 [#74](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/74)、[#110](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/110)、[#118](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/118)。
+- 外置 Apple Auth 兼容包更新至 `0.7.0-k90.4` [#115](https://github.com/iola1999/hackios-redmi-k90-annibale/issues/115)，可在「K90 控制」中直接在线更新，详情见[上游与同类生态核查](docs/analysis/2027-01-02-upstream-peer-review.md)与[Apple 账户指南](docs/apple-account-guide.md)。
 
 ### [v0.3.15](https://github.com/iola1999/hackios-redmi-k90-annibale/releases/tag/v0.3.15)（2026-12-31）
 
