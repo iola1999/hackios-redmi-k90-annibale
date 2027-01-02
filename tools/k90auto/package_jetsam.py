@@ -14,40 +14,58 @@ from pathlib import Path
 JETSAM_PREFIX = "com.apple.jetsamproperties."
 REQUIRED_SECTIONS = ("System", "Daemon", "Extension")
 
-# On K90, iconservicesagent loads libAnnibaleMetal + Mesa/freedreno whose idle dirty footprint
-# exceeds stock V57's 15 MB InactiveHardMemoryLimit, causing memorystatus to kill it while idle
-# and forcing a ~0.5 s cold respawn when SpringBoard re-renders dynamic Calendar/Clock icons.
+# On K90, processes loading libAnnibaleMetal + Mesa/freedreno carry extra dirty footprint,
+# and several 23G90 daemons/extensions either lack a V57 Override entry (falling into
+# Override.Global = 6 MB) or carry caps too tight for neural third-party keyboards / snapshots:
+# - iconservicesagent: raise InactiveHardMemoryLimit (stock 15 MB -> 256 MB) while preserving
+#   existing ActiveSoftMemoryLimit (1124 MB) and JetsamPriority (140).
+# - com.annibale.jpegd: 256 MB ActiveSoft/InactiveHard for 12 MP+ IOSurface mapping.
+# - com.apple.gamepolicyd: absent from V57 Daemon.Override (would hit 6 MB Global cap).
+# - com.apple.CallHistorySyncHelper: raise from stock 16/12 MB to 48/32 MB for CallKit sync.
+# - com.apple.keyboard-service: raise from stock 177/177 MB (ThreadLimit 32) to 512/384 MB
+#   (ThreadLimit 64) for neural third-party IMEs + Metal/Mesa dirty pages.
+# - com.apple.NTKFaceSnapshotService: raise from stock 150/150 MB to 256/192 MB.
 K90_INACTIVE_HARD_MIN_MB = {
     "com.apple.iconservices.iconservicesagent": 256,
 }
 
-# On K90 with opt-in apple_jpeg=1, annibale-jpegd maps 12 MP+ (18+ MB) camera/CMPhoto IOSurfaces.
-# 23G90 launchd (0x10000df54..0x10000dfd4) resolves Version4.Daemon.Override[label] ahead of
-# Override.Global (ActiveSoft/InactiveHard = 6 MB), which in turn precedes the job's own plist.
 K90_DAEMON_JETSAM_OVERRIDES = {
     "com.annibale.jpegd": {
         "ActiveSoftMemoryLimit": 256,
         "InactiveHardMemoryLimit": 256,
         "JetsamPriority": 140,
     },
+    "com.apple.gamepolicyd": {
+        "ActiveSoftMemoryLimit": 48,
+        "InactiveHardMemoryLimit": 32,
+    },
+    "com.apple.CallHistorySyncHelper": {
+        "ActiveSoftMemoryLimit": 48,
+        "InactiveHardMemoryLimit": 32,
+    },
+}
+
+K90_SECTION_JETSAM_OVERRIDES = {
+    "Daemon": K90_DAEMON_JETSAM_OVERRIDES,
+    "Extension": {
+        "com.apple.keyboard-service": {
+            "ActiveHardMemoryLimit": 512,
+            "InactiveHardMemoryLimit": 384,
+            "ThreadLimit": 64,
+        },
+    },
+    "XPCService": {
+        "com.apple.NTKFaceSnapshotService": {
+            "ActiveSoftMemoryLimit": 256,
+            "InactiveHardMemoryLimit": 192,
+        },
+    },
 }
 
 
-def apply_k90_jetsam_overrides(doc):
-    """Apply K90-specific daemon memory overrides in Version4.Daemon.Override."""
-    overrides = doc.get("Version4", {}).get("Daemon", {}).get("Override")
-    if not isinstance(overrides, dict):
-        return []
+def _raise_override_map(overrides, specs):
     patched = []
-    for label, min_mb in K90_INACTIVE_HARD_MIN_MB.items():
-        entry = overrides.get(label)
-        if not isinstance(entry, dict):
-            continue
-        cur = entry.get("InactiveHardMemoryLimit")
-        if isinstance(cur, int) and not isinstance(cur, bool) and 0 < cur < min_mb:
-            entry["InactiveHardMemoryLimit"] = min_mb
-            patched.append(label)
-    for label, spec in K90_DAEMON_JETSAM_OVERRIDES.items():
+    for label, spec in specs.items():
         entry = overrides.get(label)
         if not isinstance(entry, dict):
             overrides[label] = dict(spec)
@@ -61,6 +79,35 @@ def apply_k90_jetsam_overrides(doc):
                 changed = True
         if changed:
             patched.append(label)
+    return patched
+
+
+def apply_k90_jetsam_overrides(doc):
+    """Apply K90-specific memory/thread overrides across Version4 sections."""
+    v4 = doc.get("Version4")
+    if not isinstance(v4, dict):
+        return []
+    patched = []
+    daemon_ov = v4.get("Daemon", {}).get("Override") if isinstance(v4.get("Daemon"), dict) else None
+    if isinstance(daemon_ov, dict):
+        for label, min_mb in K90_INACTIVE_HARD_MIN_MB.items():
+            entry = daemon_ov.get(label)
+            if not isinstance(entry, dict):
+                continue
+            cur = entry.get("InactiveHardMemoryLimit")
+            if isinstance(cur, int) and not isinstance(cur, bool) and 0 < cur < min_mb:
+                entry["InactiveHardMemoryLimit"] = min_mb
+                patched.append(label)
+    for section, specs in K90_SECTION_JETSAM_OVERRIDES.items():
+        sec_dict = v4.get(section)
+        if not isinstance(sec_dict, dict):
+            continue
+        overrides = sec_dict.get("Override")
+        if not isinstance(overrides, dict):
+            continue
+        for label in _raise_override_map(overrides, specs):
+            if label not in patched:
+                patched.append(label)
     return patched
 
 

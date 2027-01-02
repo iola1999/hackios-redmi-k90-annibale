@@ -294,6 +294,7 @@
 - [UniXNU 近期更新与 K90 对照（2026-12-25）](analysis/2026-12-25-unixnu-changelog-review.md)：逐项核对 12 条更新日志，并补查 11-29～12-25 的显示、内核、多媒体、无线、基带与账号服务改动，列出已吸收项、立项与约束例外和仍待核查的候选。
 - [iDroid 参考对照与对 K90 的借鉴建议（2026-12-27）](analysis/2026-12-27-idroid-reference-review.md) 涵盖图形、原生框架、固件制备和测试。[12 月 28 日的 v0.13.0 对照](analysis/2026-12-27-idroid-reference-review.md#8-idroid-v0130-显示与渲染性能2026-12-28)核对 AHB 直出与硬件合成。[离线实现](analysis/2026-12-27-idroid-reference-review.md#9-k90-离线实现与验收范围2026-12-28)与[八轮真机对照](analysis/2026-12-27-idroid-reference-review.md#10-k90-真机对照2026-12-28)记录视频合成、片上渲染、临时纹理和着色器复用的测量方法及结果。
 - [NX789J 零虚拟机 Apple 服务、APNs 与原厂运行环境对齐方案分析（2026-12-27）](analysis/2026-12-27-nx789j-zero-vm-apple-services-review.md)：拆解 `GIT-LINCC/nx789j-hakios-ios26`（`ddd2fa2`）机内 FairPlay 凭证自生成（`appleseum`）、端侧 arm64 `redwood_nacd`、零虚拟机独立 APNs 自动签发、`/dev/hakios_fp` 按页透明解密与 Wave 57 银行应用运行环境对齐的实现机制、许可与风险边界，并给出对 K90 的分层参考路径。
+- [上游与同类生态全量核查及分级吸收对照（2027-01-02）](analysis/2027-01-02-upstream-peer-review.md)：覆盖 `nx789j-hakios-ios26`（Wave 60～99）与 `iDroid` `v0.15.2`／`iauth` `v0.9.0`，同时核查 `UniXNU` 组件仓与 `TurnipMetal` `1.3.0`，以及 HakiOS 重组五仓、Mesa A830 `26.2.7`～`26.3.x` 和 `23G90` `fileproviderd`／APFS VFS 契约，区分本批离线吸收项（Tier 1）、真机遥测门控项（Tier 2）和架构／许可证排除项（Tier 3）。
 
 ## 9. 跨主题问题与阶段交接
 

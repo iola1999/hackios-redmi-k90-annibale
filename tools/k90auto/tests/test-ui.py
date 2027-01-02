@@ -269,6 +269,8 @@ class PackageInjectSplitTests(unittest.TestCase):
                          ["/annibale/lib/libannibale-media.dylib", "/annibale/lib/libannibale-vt.dylib"])
         self.assertEqual([line.split()[0] for line in inject.splitlines() if "Camera" in line.split()[1:]],
                          ["/annibale/lib/libannibale-vt.dylib"])
+        self.assertEqual([line.split()[0] for line in inject.splitlines() if "VoiceMemos" in line.split()[1:]],
+                         ["/annibale/lib/libannibale-vt.dylib"])
         self.assertEqual(package_video.H264H7_PATH, "/lib/VideoEncoders/H264H7.videoencoder")
         self.assertIn("userland/src/inject/h264h7_plugin.c", package_video.H264H7_SOURCES)
         self.assertIn("userland/src/inject/annibale_avc_vui.h", package_video.CODEC_INPUTS)

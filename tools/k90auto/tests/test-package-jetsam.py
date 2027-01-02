@@ -34,7 +34,27 @@ def sample_jetsam_plist():
                     },
                 },
             },
-            "Extension": {"Default": {"Global": {}}, "Override": {"Global": {"ThreadLimit": 32}}},
+            "Extension": {
+                "Default": {"Global": {}},
+                "Override": {
+                    "Global": {"ThreadLimit": 32},
+                    "com.apple.keyboard-service": {
+                        "ActiveHardMemoryLimit": 177,
+                        "InactiveHardMemoryLimit": 177,
+                        "JetsamPriority": 80,
+                    },
+                },
+            },
+            "XPCService": {
+                "Default": {"Global": {}},
+                "Override": {
+                    "Global": {"ActiveSoftMemoryLimit": 6, "InactiveHardMemoryLimit": 6},
+                    "com.apple.NTKFaceSnapshotService": {
+                        "ActiveSoftMemoryLimit": 150,
+                        "InactiveHardMemoryLimit": 150,
+                    },
+                },
+            },
         }
     }
 
@@ -68,6 +88,20 @@ class PackageJetsamTest(unittest.TestCase):
             self.assertEqual(jpeg_cfg["ActiveSoftMemoryLimit"], 256)
             self.assertEqual(jpeg_cfg["InactiveHardMemoryLimit"], 256)
             self.assertEqual(jpeg_cfg["JetsamPriority"], 140)
+            gp_cfg = staged_doc["Version4"]["Daemon"]["Override"]["com.apple.gamepolicyd"]
+            self.assertEqual(gp_cfg["ActiveSoftMemoryLimit"], 48)
+            self.assertEqual(gp_cfg["InactiveHardMemoryLimit"], 32)
+            ch_cfg = staged_doc["Version4"]["Daemon"]["Override"]["com.apple.CallHistorySyncHelper"]
+            self.assertEqual(ch_cfg["ActiveSoftMemoryLimit"], 48)
+            self.assertEqual(ch_cfg["InactiveHardMemoryLimit"], 32)
+            kb_cfg = staged_doc["Version4"]["Extension"]["Override"]["com.apple.keyboard-service"]
+            self.assertEqual(kb_cfg["ActiveHardMemoryLimit"], 512)
+            self.assertEqual(kb_cfg["InactiveHardMemoryLimit"], 384)
+            self.assertEqual(kb_cfg["ThreadLimit"], 64)
+            self.assertEqual(kb_cfg["JetsamPriority"], 80)
+            ntk_cfg = staged_doc["Version4"]["XPCService"]["Override"]["com.apple.NTKFaceSnapshotService"]
+            self.assertEqual(ntk_cfg["ActiveSoftMemoryLimit"], 256)
+            self.assertEqual(ntk_cfg["InactiveHardMemoryLimit"], 192)
             # Re-applying is idempotent.
             self.assertEqual(package_jetsam.apply_k90_jetsam_overrides(staged_doc), [])
             # Unrelated daemon limits remain untouched.
@@ -76,13 +110,30 @@ class PackageJetsamTest(unittest.TestCase):
                 12,
             )
 
+            # Minimal synthetic plist without optional XPCService still stages cleanly.
+            doc_no_xpc = sample_jetsam_plist()
+            del doc_no_xpc["Version4"]["XPCService"]
+            patched_no_xpc = package_jetsam.apply_k90_jetsam_overrides(doc_no_xpc)
+            self.assertIn("com.apple.keyboard-service", patched_no_xpc)
+            self.assertNotIn("com.apple.NTKFaceSnapshotService", patched_no_xpc)
+
             # Unlimited (-1) or already-higher limits must not be lowered.
             doc_unlim = sample_jetsam_plist()
             doc_unlim["Version4"]["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]["InactiveHardMemoryLimit"] = -1
-            doc_unlim["Version4"]["Daemon"]["Override"]["com.annibale.jpegd"] = {
+            for lbl in ("com.annibale.jpegd", "com.apple.gamepolicyd", "com.apple.CallHistorySyncHelper"):
+                doc_unlim["Version4"]["Daemon"]["Override"][lbl] = {
+                    "ActiveSoftMemoryLimit": -1,
+                    "InactiveHardMemoryLimit": -1,
+                    "JetsamPriority": 140,
+                }
+            doc_unlim["Version4"]["Extension"]["Override"]["com.apple.keyboard-service"] = {
+                "ActiveHardMemoryLimit": -1,
+                "InactiveHardMemoryLimit": -1,
+                "ThreadLimit": 128,
+            }
+            doc_unlim["Version4"]["XPCService"]["Override"]["com.apple.NTKFaceSnapshotService"] = {
                 "ActiveSoftMemoryLimit": -1,
                 "InactiveHardMemoryLimit": -1,
-                "JetsamPriority": 140,
             }
             self.assertEqual(package_jetsam.apply_k90_jetsam_overrides(doc_unlim), [])
             self.assertEqual(
@@ -91,10 +142,20 @@ class PackageJetsamTest(unittest.TestCase):
             )
             doc_high = sample_jetsam_plist()
             doc_high["Version4"]["Daemon"]["Override"]["com.apple.iconservices.iconservicesagent"]["InactiveHardMemoryLimit"] = 512
-            doc_high["Version4"]["Daemon"]["Override"]["com.annibale.jpegd"] = {
+            for lbl in ("com.annibale.jpegd", "com.apple.gamepolicyd", "com.apple.CallHistorySyncHelper"):
+                doc_high["Version4"]["Daemon"]["Override"][lbl] = {
+                    "ActiveSoftMemoryLimit": 512,
+                    "InactiveHardMemoryLimit": 512,
+                    "JetsamPriority": 160,
+                }
+            doc_high["Version4"]["Extension"]["Override"]["com.apple.keyboard-service"] = {
+                "ActiveHardMemoryLimit": 1024,
+                "InactiveHardMemoryLimit": 768,
+                "ThreadLimit": 128,
+            }
+            doc_high["Version4"]["XPCService"]["Override"]["com.apple.NTKFaceSnapshotService"] = {
                 "ActiveSoftMemoryLimit": 512,
                 "InactiveHardMemoryLimit": 512,
-                "JetsamPriority": 160,
             }
             self.assertEqual(package_jetsam.apply_k90_jetsam_overrides(doc_high), [])
             self.assertEqual(
@@ -155,6 +216,18 @@ class PackageJetsamTest(unittest.TestCase):
             self.assertEqual(jpeg_cfg["ActiveSoftMemoryLimit"], 256)
             self.assertEqual(jpeg_cfg["InactiveHardMemoryLimit"], 256)
             self.assertEqual(jpeg_cfg["JetsamPriority"], 140)
+            self.assertEqual(v4["Daemon"]["Override"]["com.apple.gamepolicyd"]["ActiveSoftMemoryLimit"], 48)
+            self.assertEqual(v4["Daemon"]["Override"]["com.apple.gamepolicyd"]["InactiveHardMemoryLimit"], 32)
+            self.assertEqual(v4["Daemon"]["Override"]["com.apple.CallHistorySyncHelper"]["ActiveSoftMemoryLimit"], 48)
+            self.assertEqual(v4["Daemon"]["Override"]["com.apple.CallHistorySyncHelper"]["InactiveHardMemoryLimit"], 32)
+            kb_cfg = v4["Extension"]["Override"]["com.apple.keyboard-service"]
+            self.assertEqual(kb_cfg["ActiveHardMemoryLimit"], 512)
+            self.assertEqual(kb_cfg["InactiveHardMemoryLimit"], 384)
+            self.assertEqual(kb_cfg["ThreadLimit"], 64)
+            self.assertEqual(kb_cfg["JetsamPriority"], 80)
+            ntk_cfg = v4["XPCService"]["Override"]["com.apple.NTKFaceSnapshotService"]
+            self.assertEqual(ntk_cfg["ActiveSoftMemoryLimit"], 256)
+            self.assertEqual(ntk_cfg["InactiveHardMemoryLimit"], 192)
 
             mkjobs = ROOT / "hackios-xnu-userland/userland/mkjobs.py"
             mkcache = ROOT / "hackios-xnu-userland/userland/mkcache.py"

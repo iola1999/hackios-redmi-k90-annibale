@@ -6,8 +6,11 @@ usage: assemble.py ipsw DIR
            into DIR and decrypts them (about 10.4 GB of downloads, 15 GB on disk)
        assemble.py wifi-mac --serial SERIAL -o FILE
            saves wlan0's permanent address from the phone running Android
+       assemble.py sensors --serial SERIAL -o FILE
+           saves the phone's /vendor/etc/sensors, /odm/etc/sensors and /mnt/vendor/persist/sensors
+           config and factory calibration archive from Android (requires su)
        assemble.py build --ipsw DIR --modem IMG --bluetooth IMG --zap FILE [--iris FILE] [--camera DIR]
-                         [--wifi-mac-file FILE] [--header-version {1,3,4}] [-o DIR]
+                         [--wifi-mac-file FILE] [--sensors FILE] [--header-version {1,3,4}] [-o DIR]
            makes DIR/root.apfs and DIR/boot-ios.img (default DIR: ./out)
 
 Run it from the unpacked release (hackios-k90-vX.Y.Z/tools/release/assemble.py). --modem and
@@ -21,6 +24,7 @@ Needs Python 3.10 or newer and 7-Zip 23 or newer (7zz or 7z) on PATH; `ipsw` als
 Python package cryptography. The wifi-mac command uses adb to read wlan0 on stock Android.
 """
 import argparse
+import io
 import json
 import os
 import plistlib
@@ -28,6 +32,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import zlib
 from contextlib import closing
@@ -236,7 +241,183 @@ def export_wifi_mac(serial, output):
     say("saved the permanent wlan0 address")
 
 
-def seal_boot(root_image, payload, image, wifi_mac_file=None, kernel_path=None, header_version=1):
+SENSORS_MAX_FILES = 4096
+SENSORS_MAX_FILE_BYTES = 1 << 20
+SENSORS_MAX_TOTAL_BYTES = 16 << 20
+SENSORS_MAX_PATH_BYTES = 190
+SENSORS_PREFIXES = ("vendor/etc/sensors/", "odm/etc/sensors/", "persist/sensors/")
+
+
+def _normalize_sensor_rel(raw_name):
+    rel = raw_name.strip().lstrip("./")
+    while rel.endswith("/") and len(rel) > 1:
+        rel = rel[:-1]
+    if rel.startswith("mnt/vendor/persist/"):
+        rel = rel[len("mnt/vendor/"):]
+    parts = rel.split("/")
+    if not rel or raw_name.startswith("/") or any(p in ("", ".", "..") for p in parts):
+        raise ValueError(f"invalid sensor archive path: {raw_name!r}")
+    if len(rel.encode("utf-8")) > SENSORS_MAX_PATH_BYTES:
+        raise ValueError(f"sensor archive path too long: {rel!r}")
+    if rel in ("vendor", "vendor/etc", "vendor/etc/sensors",
+               "odm", "odm/etc", "odm/etc/sensors",
+               "persist", "persist/sensors"):
+        return rel
+    if not any(rel.startswith(p) for p in SENSORS_PREFIXES):
+        raise ValueError(f"unexpected path in sensor archive: {rel!r}")
+    return rel
+
+
+def sanitize_sensors_tar(raw_bytes):
+    """Validate and repack an Android sensor archive into a canonical USTAR archive."""
+    files = {}
+    total = 0
+    try:
+        with tarfile.open(fileobj=io.BytesIO(raw_bytes), mode="r:*") as src:
+            members = src.getmembers()
+            if len(members) > SENSORS_MAX_FILES:
+                raise ValueError("sensor archive exceeds 4096 entries")
+            for member in members:
+                if Path(member.name.rstrip("/")).name.startswith("._"):
+                    continue
+                rel = _normalize_sensor_rel(member.name)
+                if member.isdir():
+                    continue
+                if not member.isfile():
+                    raise ValueError(f"non-regular entry in sensor archive: {rel}")
+                if member.size < 0 or member.size > SENSORS_MAX_FILE_BYTES:
+                    raise ValueError(f"sensor file too large: {rel}")
+                extracted = src.extractfile(member)
+                data = extracted.read() if extracted is not None else b""
+                if len(data) != member.size:
+                    raise ValueError(f"truncated sensor file: {rel}")
+                total += len(data)
+                if total > SENSORS_MAX_TOTAL_BYTES:
+                    raise ValueError("sensor archive exceeds 16 MiB unpacked")
+                files[rel] = data
+    except (tarfile.TarError, OSError, UnicodeError) as exc:
+        raise ValueError(f"unreadable sensor archive: {exc}") from None
+    return _emit_sensors_ustar(files)
+
+
+def _emit_sensors_ustar(files):
+    if "vendor/etc/sensors/sns_reg_config" not in files:
+        raise ValueError("sensor archive lacks vendor/etc/sensors/sns_reg_config")
+    if "odm/etc/sensors/config/json.lst" not in files:
+        raise ValueError("sensor archive lacks odm/etc/sensors/config/json.lst")
+    if not any(k.startswith("persist/sensors/registry/registry/") for k in files):
+        raise ValueError("sensor archive lacks persist/sensors/registry/registry calibration entries")
+    dirs = set()
+    for rel in files:
+        parts = rel.split("/")
+        for idx in range(1, len(parts)):
+            dirs.add("/".join(parts[:idx]))
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as dst:
+        for d in sorted(dirs):
+            info = tarfile.TarInfo(d)
+            info.type = tarfile.DIRTYPE
+            info.mode = 0o755
+            info.uid = info.gid = info.mtime = 0
+            info.uname = info.gname = ""
+            dst.addfile(info)
+        for rel in sorted(files):
+            data = files[rel]
+            info = tarfile.TarInfo(rel)
+            info.type = tarfile.REGTYPE
+            info.mode = 0o644
+            info.size = len(data)
+            info.uid = info.gid = info.mtime = 0
+            info.uname = info.gname = ""
+            dst.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
+
+
+def read_sensors_input(path):
+    if path is None:
+        return None
+    if path.is_dir():
+        files = {}
+        total = 0
+        count = 0
+        for root_rel, mapped in (("vendor/etc/sensors", "vendor/etc/sensors"),
+                                 ("odm/etc/sensors", "odm/etc/sensors"),
+                                 ("mnt/vendor/persist/sensors", "persist/sensors"),
+                                 ("persist/sensors", "persist/sensors")):
+            base = path / root_rel
+            if not base.is_dir():
+                continue
+            for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+                dirnames.sort()
+                for fname in sorted(filenames):
+                    if fname.startswith("._"):
+                        continue
+                    count += 1
+                    if count > SENSORS_MAX_FILES:
+                        raise SystemExit("--sensors directory exceeds 4096 files")
+                    fpath = Path(dirpath) / fname
+                    st = fpath.lstat()
+                    if not stat.S_ISREG(st.st_mode):
+                        raise SystemExit(f"--sensors contains non-regular file: {fpath.name}")
+                    if st.st_size > SENSORS_MAX_FILE_BYTES:
+                        raise SystemExit(f"--sensors file exceeds 1 MiB: {fpath.name}")
+                    rel = f"{mapped}/{fpath.relative_to(base).as_posix()}"
+                    _normalize_sensor_rel(rel)
+                    data = fpath.read_bytes()
+                    total += len(data)
+                    if total > SENSORS_MAX_TOTAL_BYTES:
+                        raise SystemExit("--sensors directory exceeds 16 MiB")
+                    files[rel] = data
+        try:
+            return _emit_sensors_ustar(files)
+        except ValueError as exc:
+            raise SystemExit(f"invalid --sensors directory: {exc}") from None
+    if not path.is_file():
+        raise SystemExit(f"{path}: not found")
+    if path.stat().st_size > SENSORS_MAX_TOTAL_BYTES + (2 << 20):
+        raise SystemExit("--sensors archive exceeds size limit")
+    try:
+        return sanitize_sensors_tar(path.read_bytes())
+    except ValueError as exc:
+        raise SystemExit(f"invalid --sensors archive: {exc}") from None
+
+
+def export_sensors(serial, output):
+    if not serial.strip():
+        raise SystemExit("an Android device serial is required")
+    command = [
+        "adb", "-s", serial, "shell",
+        "su -c 'tar -cf - -C / vendor/etc/sensors odm/etc/sensors mnt/vendor/persist/sensors'",
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, timeout=60, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        raise SystemExit("could not query the selected Android device with adb") from None
+    if result.returncode != 0 or not result.stdout:
+        raise SystemExit("could not read sensor configuration and calibration from Android (requires su)")
+    try:
+        clean_tar = sanitize_sensors_tar(result.stdout)
+    except ValueError as exc:
+        raise SystemExit(f"Android did not return a valid sensor archive: {exc}") from None
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=output.parent, delete=False) as f:
+            temporary = Path(f.name)
+            os.fchmod(f.fileno(), 0o600)
+            f.write(clean_tar)
+        os.replace(temporary, output)
+    except OSError:
+        raise SystemExit("could not save the sensor archive file") from None
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    say(f"saved the phone's sensor configuration and factory calibration ({len(clean_tar)} bytes)")
+
+
+def seal_boot(root_image, payload, image, wifi_mac_file=None, kernel_path=None, header_version=1,
+              private_output=False):
     kernel = RELEASE / "payload/kernel.bin" if kernel_path is None else kernel_path
     command = [sys.executable, K / "xnuloader/mkstandalone.py", "--kernel", kernel,
                "--ramdisk", root_image, "--boot-image", RELEASE / "payload/flashboot.apfs", "-o", payload, "--no-lz4"]
@@ -246,7 +427,7 @@ def seal_boot(root_image, payload, image, wifi_mac_file=None, kernel_path=None, 
     shell, _ = localfiles.BOOT_HEADERS[header_version]
     reseal = [sys.executable, K / "tools/reseal-loader-img.py", RELEASE / "payload" / shell,
               payload, "--header-version", str(header_version), "-o"]
-    if wifi_mac_file is None:
+    if wifi_mac_file is None and not private_output:
         run([*reseal, image], stdout=subprocess.DEVNULL)
         return
     with tempfile.TemporaryDirectory(dir=image.parent) as private:
@@ -311,6 +492,7 @@ def verify_root_image(image, volume, entries):
 def build(args):
     manifest, recipes = load_release()
     check_wifi_mac_input(manifest, args.wifi_mac_file)
+    sensors_tar = read_sensors_input(getattr(args, "sensors", None))
     shell, boot_key = localfiles.BOOT_HEADERS[args.header_version]
     if boot_key not in manifest["expected"] or f"payload/{shell}" not in manifest["files"]:
         raise SystemExit(f"release has no verified v{args.header_version} loader")
@@ -386,32 +568,57 @@ def build(args):
         seal_kw = {"kernel_path": boot_kernel, "header_version": args.header_version}
         payload = work / "payload.bin"
         boot = args.output / "boot-ios.img"
-        if root_sha == expected["root_sha256"]:
+        generic_root_sha = root_sha
+
+        def pack_personal_sensors():
+            sensors_dest = staging / "fw/sensors.tar"
+            sensors_dest.parent.mkdir(parents=True, exist_ok=True)
+            sensors_dest.write_bytes(sensors_tar)
+            os.chmod(sensors_dest, 0o600)
+            personal_entries = list(entries)
+            if not any(rel == "fw" for rel, _, _, _ in personal_entries):
+                personal_entries.append(("fw", "dir", 0o755, ""))
+            personal_entries.append(("fw/sensors.tar", "file", 0o600, ""))
+            run([sys.executable, U / "tools/apfs/mkapfs.py", "-z", "--plain", "fw", "-o", root_image,
+                 f"{manifest['volume']}={staging}"], stdout=subprocess.DEVNULL)
+            verify_root_image(root_image, manifest["volume"], personal_entries)
+            os.chmod(root_image, 0o600)
+            return digest(root_image)
+
+        if generic_root_sha == expected["root_sha256"]:
             reference = work / "reference.img"
             seal_boot(root_image, payload, reference, **seal_kw)
             if digest(reference) != expected[boot_key]:
                 raise SystemExit("generic boot image SHA-256 differs from the release reference")
-            if args.wifi_mac_file is None:
+            if sensors_tar is None and args.wifi_mac_file is None:
                 shutil.copyfile(reference, boot)
             else:
-                seal_boot(root_image, payload, boot, args.wifi_mac_file, **seal_kw)
+                if sensors_tar is not None:
+                    root_sha = pack_personal_sensors()
+                seal_boot(root_image, payload, boot, args.wifi_mac_file,
+                          private_output=(sensors_tar is not None), **seal_kw)
         else:
-            seal_boot(root_image, payload, boot, args.wifi_mac_file, **seal_kw)
+            if sensors_tar is not None:
+                root_sha = pack_personal_sensors()
+            seal_boot(root_image, payload, boot, args.wifi_mac_file,
+                      private_output=(sensors_tar is not None), **seal_kw)
 
     say(f"{root_image}: {root_image.stat().st_size} bytes, SHA-256 {root_sha}")
     say(f"{boot}: {boot.stat().st_size} bytes, SHA-256 {digest(boot)}")
     if not same_fw:
         changed = [n for n, h in expected["firmware_sha256"].items() if localfiles.sha256(fw[n]) != h]
         say(f"the phone's firmware differs from the tested version in {', '.join(changed)}")
-    elif root_sha != expected["root_sha256"]:
+    elif generic_root_sha != expected["root_sha256"]:
         say(f"the root tree matches the release; this Python's zlib is {zlib.ZLIB_RUNTIME_VERSION}, "
             f"the release used {expected['zlib']}")
-    elif args.wifi_mac_file is None:
+    elif args.wifi_mac_file is None and sensors_tar is None:
         say("both images are byte for byte the release's")
     else:
         say("the root image and generic boot image match the release reference")
     if args.wifi_mac_file is not None:
         say("boot-ios.img includes the phone's factory Wi-Fi address")
+    if sensors_tar is not None:
+        say("boot-ios.img includes the phone's sensor configuration and factory calibration")
 
 
 def main():
@@ -422,11 +629,15 @@ def main():
     p = sub.add_parser("wifi-mac", help="save wlan0's factory address from stock Android")
     p.add_argument("--serial", required=True, help="Android device serial for adb")
     p.add_argument("-o", "--output", type=Path, required=True, help="local address file, created with mode 0600")
+    p = sub.add_parser("sensors", help="save sensor configs and factory calibration from stock Android")
+    p.add_argument("--serial", required=True, help="Android device serial for adb")
+    p.add_argument("-o", "--output", type=Path, required=True, help="local sensor archive, created with mode 0600")
     p = sub.add_parser("build", help="make root.apfs and boot-ios.img")
     p.add_argument("--header-version", type=int, choices=tuple(localfiles.BOOT_HEADERS), default=1,
                    help="match the loader shell tested on this phone (default: 1)")
     p.add_argument("--ipsw", type=Path, required=True)
     p.add_argument("--wifi-mac-file", type=Path, help="file containing the phone's factory Wi-Fi address")
+    p.add_argument("--sensors", type=Path, help="archive or directory with the phone's Android sensor configs")
     p.add_argument("--modem", type=Path, required=True)
     p.add_argument("--bluetooth", type=Path, required=True)
     p.add_argument("--zap", type=Path, required=True)
@@ -441,6 +652,8 @@ def main():
         fetch_ipsw(args.dir)
     elif args.command == "wifi-mac":
         export_wifi_mac(args.serial, args.output)
+    elif args.command == "sensors":
+        export_sensors(args.serial, args.output)
     else:
         build(args)
 

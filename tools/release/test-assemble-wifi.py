@@ -275,6 +275,94 @@ class AssembleWifiTest(unittest.TestCase):
         finally:
             c.close()
 
+    def test_sensors_export_sanitization_and_build_packing(self):
+        import apfs
+        import tarfile
+
+        def make_raw_tar(entries):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w") as tf:
+                for name, body, kind in entries:
+                    ti = tarfile.TarInfo(name)
+                    if kind == "link":
+                        ti.type = tarfile.SYMTYPE
+                        ti.linkname = "/etc/passwd"
+                        tf.addfile(ti)
+                    else:
+                        ti.type = tarfile.REGTYPE
+                        ti.size = len(body)
+                        tf.addfile(ti, io.BytesIO(body))
+            return buf.getvalue()
+
+        valid_raw = make_raw_tar([
+            ("./vendor/etc/sensors/sns_reg_config", b"version=1\n", "file"),
+            ("odm/etc/sensors/config/json.lst", b"sm8750_lsm6dsv_0.json\n", "file"),
+            ("mnt/vendor/persist/sensors/registry/registry/cal.json", b"{}\n", "file"),
+        ])
+        sensors_out = self.work / "fw/sensors.tar"
+        with patch.object(assemble.subprocess, "run",
+                          return_value=subprocess.CompletedProcess([], 0, stdout=valid_raw)):
+            with contextlib.redirect_stdout(io.StringIO()) as out_text:
+                assemble.export_sensors(self.serial, sensors_out)
+        self.assertNotIn(self.serial, out_text.getvalue())
+        self.assertEqual(sensors_out.stat().st_mode & 0o777, 0o600)
+
+        # Invalid archives (missing required files, path traversal, symlinks) are rejected without clobbering.
+        for bad_entries in [
+            [("vendor/etc/sensors/sns_reg_config", b"v", "file")],
+            [("vendor/etc/sensors/../../etc/shadow", b"v", "file"),
+             ("odm/etc/sensors/config/json.lst", b"j", "file"),
+             ("persist/sensors/registry/registry/c", b"c", "file")],
+            [("vendor/etc/sensors/sns_reg_config", b"v", "file"),
+             ("odm/etc/sensors/config/json.lst", b"j", "file"),
+             ("persist/sensors/registry/registry/link", b"", "link")],
+        ]:
+            raw = make_raw_tar(bad_entries)
+            with patch.object(assemble.subprocess, "run",
+                              return_value=subprocess.CompletedProcess([], 0, stdout=raw)):
+                with self.assertRaises(SystemExit) as err:
+                    assemble.export_sensors(self.serial, sensors_out)
+                self.assertNotIn(self.serial, str(err.exception))
+
+        for name in assemble.DMGS:
+            (self.work / f"{name}.dmg").write_bytes(b"x")
+        empty = self.work / "empty_ref"
+        empty.mkdir()
+        ref_img = self.work / "root.apfs"
+        assemble.run([sys.executable, assemble.U / "tools/apfs/mkapfs.py", "-z", "--plain", "fw",
+                      "-o", ref_img, f"test={empty}"], stdout=subprocess.DEVNULL)
+        expected = dict(tree_sha256=assemble.localfiles.tree_digest(empty),
+                        root_sha256=assemble.digest(ref_img),
+                        boot_sha256=assemble.localfiles.sha256(b"generic"),
+                        firmware_sha256={})
+        manifest = {"requires_factory_wifi_mac": False, "root": {"entries": []}, "volume": "test",
+                    "files": {"payload/loader-shell.img": "fixture"},
+                    "ios": {"dmg_bytes": dict.fromkeys(assemble.DMGS, 1)}, "expected": expected}
+        output = self.work / "out_sensors"
+        args = SimpleNamespace(ipsw=self.work, modem=sensors_out, bluetooth=sensors_out, zap=sensors_out,
+                               iris=None, output=output, header_version=1, wifi_mac_file=None,
+                               sensors=sensors_out)
+
+        def seal(root, payload, image, address=None, **options):
+            image.write_bytes(b"personal" if options.get("private_output") else b"generic")
+
+        with (patch.object(assemble, "load_release", return_value=(manifest, [])),
+              patch.object(assemble, "seven_zip", return_value="7zz"), patch.object(assemble, "extract_ios"),
+              patch.object(assemble, "var_skeleton"), patch.object(assemble, "firmware", return_value={}),
+              patch.object(assemble, "seal_boot", side_effect=seal) as sealer,
+              contextlib.redirect_stdout(io.StringIO())):
+            assemble.build(args)
+        self.assertEqual(sealer.call_count, 2)
+        self.assertEqual((output / "boot-ios.img").read_bytes(), b"personal")
+        self.assertEqual((output / "root.apfs").stat().st_mode & 0o777, 0o600)
+        c = apfs.Container(str(output / "root.apfs"))
+        try:
+            vol = c.volumes()[0]
+            tar_ino, _ = vol.lookup("/fw/sensors.tar")
+            self.assertEqual(stat.S_IMODE(vol.inode(tar_ino).mode), 0o600)
+        finally:
+            c.close()
+
 
 if __name__ == "__main__":
     unittest.main()

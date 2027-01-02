@@ -32,6 +32,7 @@ SOURCES = [
     "userland/src/apps/annibale_directory.inc",
     "userland/src/apps/annibale_safemode.c",
     "userland/src/apps/annibale_jb_daemons.h",
+    "userland/src/apps/annibale_jb_daemons_launchd.inc",
     "userland/src/apps/annibale_jb_daemons.c",
     "userland/src/apps/annibale_settingsd_ext.inc",
     "userland/src/apps/annibale_settingsd_packages.inc",

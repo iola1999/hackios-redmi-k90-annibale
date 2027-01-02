@@ -58,6 +58,7 @@ python3 tools/release/assemble.py ipsw ipsw
 ```sh
 mkdir -p fw/camera
 python3 tools/release/assemble.py wifi-mac --serial "$ANDROID_SERIAL" -o fw/wifi-mac.txt
+python3 tools/release/assemble.py sensors --serial "$ANDROID_SERIAL" -o fw/sensors.tar
 adb -s "$ANDROID_SERIAL" pull /odm/firmware/gen80000_zap.mbn fw/
 adb -s "$ANDROID_SERIAL" pull /odm/lib64/camera/com.qti.sensormodule.annibale_sunny_ov20b40_front_i.bin fw/camera/
 adb -s "$ANDROID_SERIAL" pull /odm/lib64/camera/com.qti.sensormodule.annibale_aac_ovx8000_wide_i.bin fw/camera/
@@ -75,7 +76,7 @@ IRIS_FIRMWARE_PATH='<找到的固件路径>'
 adb -s "$ANDROID_SERIAL" pull "$IRIS_FIRMWARE_PATH" fw/vpu35_4v.mbn
 ```
 
-`fw/wifi-mac.txt` 保存本机的 Wi-Fi 出厂地址。固件和地址文件仅供这台手机使用，请保存在本地。
+`fw/wifi-mac.txt` 保存本机的 Wi-Fi 出厂地址，`fw/sensors.tar` 保存本机的传感器配置与出厂校准数据。固件和本机数据文件仅供这台手机使用，请保存在本地。
 
 ## 6. 合成引导镜像
 
@@ -84,10 +85,10 @@ REDMI K90 默认使用 v1。全球版 POCO F8 Pro（2510DPC44G）先按[第 7 �
 ```sh
 python3 tools/release/assemble.py build --ipsw ipsw --modem fw/modem_a.img.gz \
   --bluetooth fw/bluetooth_a.img.gz --zap fw/gen80000_zap.mbn --iris fw/vpu35_4v.mbn --camera fw/camera \
-  --wifi-mac-file fw/wifi-mac.txt -o out
+  --wifi-mac-file fw/wifi-mac.txt --sensors fw/sensors.tar -o out
 ```
 
-合成成功后，`out/boot-ios.img` 是这台手机专用的引导镜像，含 Wi-Fi 出厂地址，请保存在本机。换手机时重新执行第 5、6 节。
+新安装或传感器未初始化时，建议带上 `--sensors fw/sensors.tar`，首次启动会自动写入运动、光线与距离传感器配置及出厂校准；保留已有正常数据卷升级时可省略该参数。合成成功后，`out/boot-ios.img` 是这台手机专用的引导镜像，含本机 Wi-Fi 出厂地址与传感器校准数据，请保存在本机。换手机时重新执行第 5、6 节。
 
 如果校验报告文件权限、类型或符号链接不符，先检查解包目录和临时目录所在的文件系统，再重新解包和合成。校验失败时停止刷写。
 

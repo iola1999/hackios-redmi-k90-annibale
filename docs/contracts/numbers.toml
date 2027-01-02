@@ -101,6 +101,7 @@ kAKSGetExtendedState = 0x23
 kAKSGeneration = 0x28
 kAKSVerifyPasswordOpts = 0x2a
 kAKSRefKey = 0x2b
+kAKSRemotePeerGetState = 0x39
 kAKSAssertPromote = 0x64
 kAKSAssertConsume = 0x65
 kAKSNotifyStateSet = 0x66
@@ -215,7 +216,7 @@ battery_cycles = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_b
 battery_design_uah = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
 battery_from_dsp = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
 battery_full_uah = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
-battery_only = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_power.inc" }
+battery_only = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_battery_power.inc" }
 battery_power_capture = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_battery_power.inc" }
 battery_power_report = { type = "PROC", source = "xnu/files/bsd/dev/annibale/annibale_battery_power.inc" }
 battery_present = { type = "INT", source = "xnu/files/bsd/dev/annibale/annibale_battery_state.c" }
