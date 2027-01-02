@@ -115,6 +115,7 @@ Android 和 iOS 使用不同的启动槽位。选择 iOS 时，引导程序启�
 | [hackios-xnu-userland-redmi-k90-annibale](https://github.com/iola1999/hackios-xnu-userland-redmi-k90-annibale) | 用户态适配、镜像与图形工具 | `k90-port` |
 | [TrollStore-redmi-k90-annibale](https://github.com/iola1999/TrollStore-redmi-k90-annibale) | 应用安装器 | `k90-port` |
 | [hackios-mu-silicium-redmi-k90-annibale](https://github.com/iola1999/hackios-mu-silicium-redmi-k90-annibale) | K90 的 UEFI，需单独克隆 | `k90-port` |
+| [hackios-k90-annibale-release](https://github.com/3939687517/hackios-k90-annibale-release) | v0.4.0 预编译固件包（App Store 新应用获取、APNs 推送、本机生成 2FA 验证码，含 cpupower1 与 camfix2）与打包脚本 | `main` |
 
 本项目基于 [OOSEX GANG](https://github.com/oosexgang) 的 HackiOS 内核与用户态仓库，感谢原作者开放 XNU 移植、loader、用户态适配和图形工具；UEFI 基于 [Project Silicium](https://github.com/Project-Silicium) 的 Mu-Silicium，原有许可证和版权声明保留在各仓库中。
 
